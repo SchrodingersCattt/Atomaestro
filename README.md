@@ -56,8 +56,8 @@ distribution name is `atomaestro`. See the [migration guide](docs/rebranding.md)
 
 ### From PyPI
 
-For the renamed release, use a new environment or uninstall the legacy
-`matter-vis` package first:
+The renamed release is `atomaestro` 0.0.7 on PyPI. Use a new environment
+or uninstall the legacy `matter-vis` package first:
 
 ```bash
 python -m pip uninstall -y matter-vis
@@ -135,10 +135,8 @@ mat-vis render structure.cif -o plastic.png --backend cpu \
   --surface-material hard_plastic --renderer general
 
 # Optional native offscreen GPU PNG (explicit; no CPU fallback).
-# Published extra today:
-python -m pip install "matter-vis[gpu]==0.0.6"
+python -m pip install "atomaestro[gpu]"
 # This source checkout: python -m pip install -e ".[gpu]"
-# Future, only after atomaestro is on PyPI: python -m pip install "atomaestro[gpu]"
 mat-vis capabilities --require gpu --json
 mat-vis render structure.cif -o figure-gpu.png --backend gpu --json
 
@@ -156,10 +154,8 @@ mat-vis render structure.cif -o si_figure.html --backend plotly \
   --show-hydrogen --show-labels
 
 # Launch the interactive browser viewer (Dash 2.18.2 or newer).
-# Published extra today:
-python -m pip install "matter-vis[web]==0.0.6"
+python -m pip install "atomaestro[web]"
 # This source checkout: python -m pip install -e ".[web]"
-# Future, only after atomaestro is on PyPI: python -m pip install "atomaestro[web]"
 mat-vis serve --cif structure.cif
 ```
 

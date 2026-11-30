@@ -9,7 +9,7 @@ optional boundaries, so preflight with
 `mat-vis capabilities --require cube tui --json` and use its exact
 `python -m pip install "atomaestro[cube,tui]"` command. Missing Cube support is
 an explicit error; the TUI does not omit density lobes. Use `mat-vis inspect
-INPUT --json` for ordinary agent diagnosis; it is bounded and needs no Textual.
+INPUT --json` for ordinary agent diagnosis; it is bounded and needs no Textual. The `inspect-structure` skill owns that command.
 
 ## Modes
 

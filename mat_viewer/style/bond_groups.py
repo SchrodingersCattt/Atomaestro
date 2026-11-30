@@ -44,6 +44,8 @@ up; the at-rest selector dict is a forward-compatible shape):
   homo-element bonds (O-O); two distinct elements match either
   ordering (O-H or H-O). Element symbols are case-sensitive on
   whatever the loader put in ``draw_atoms[i]["elem"]``.
+* ``{"molecule_indices": [0, 2]}`` -- match internal bonds whose two
+  endpoints belong to the same selected source molecule.
 
 The grammar is intentionally a strict subset of the atom_groups
 selector schema so a future "by-bond-index" or "by-fragment" filter
@@ -105,6 +107,28 @@ def _bond_label_pair(
     return label_i, label_j
 
 
+def _bond_molecule_indices(
+    bond: Dict[str, Any], atoms: Sequence[Dict[str, Any]]
+) -> Tuple[Optional[int], Optional[int]]:
+    """Resolve both endpoint identities using the atom selector's provenance."""
+    result: list[Optional[int]] = []
+    for index in (
+        bond.get("i", bond.get("left_global_index", -1)),
+        bond.get("j", bond.get("right_global_index", -1)),
+    ):
+        try:
+            index = int(index)
+            atom = atoms[index] if 0 <= index < len(atoms) else {}
+            molecule = atom.get(
+                "_source_molecule_index",
+                atom.get("_molecule_index", atom.get("molecule_index")),
+            )
+            result.append(int(molecule) if molecule is not None else None)
+        except (TypeError, ValueError, OverflowError):
+            result.append(None)
+    return result[0], result[1]
+
+
 def bond_matches_selector(
     bond: Dict[str, Any],
     selector: Dict[str, Any],
@@ -128,6 +152,8 @@ def bond_matches_selector(
       ``Pb1`` to ``Cl3``). Used by per-instance overrides applied
       from the right-click bond menu.
     * ``is_minor``: matches the bond's ``is_minor`` flag exactly.
+    * ``molecule_indices``: both endpoints must belong to the same selected
+      source molecule; bonds between different molecules never match.
     """
     if selector.get("all"):
         return True
@@ -161,6 +187,15 @@ def bond_matches_selector(
         matched_any = True
     if "is_minor" in selector:
         if bool(bond.get("is_minor", False)) != bool(selector["is_minor"]):
+            return False
+        matched_any = True
+    if "molecule_indices" in selector:
+        try:
+            wanted_molecules = {int(item) for item in selector["molecule_indices"]}
+        except (TypeError, ValueError, OverflowError):
+            return False
+        first, second = _bond_molecule_indices(bond, atoms)
+        if first is None or first != second or first not in wanted_molecules:
             return False
         matched_any = True
     return matched_any
@@ -252,6 +287,8 @@ def bond_groups_cache_key(bond_groups: Optional[Sequence[Dict[str, Any]]]) -> Tu
                         if label is not None
                     )
                 ),
+                (tuple(sorted(int(i) for i in selector["molecule_indices"]))
+                 if "molecule_indices" in selector else None),
                 selector.get("is_minor"),
                 str(group.get("color") or ""),
                 bool(group.get("visible", True)),

@@ -622,9 +622,26 @@ Join clauses with `+` for AND, for example `element:O+minor`. Atom overrides are
 `color`, `color_light`,
 `visible`, `opacity`, `style`, and `material`.
 
-Bond selectors are `all`, `minor`, `major`, `between:...`, and `label:...`.
+Bond selectors are `all`, `minor`, `major`, `between:...`, `label:...`,
+and `molecule:...` (or `molecules:...`). A molecule selector matches a bond
+only when both endpoints have the same selected source-molecule index. It
+does not match bonds between molecules or endpoints without source identity.
 Bond overrides are `color`, `visible`, `opacity`, `style`, and `radius_scale`.
 Use `--check --json` to inspect the normalized rules without loading the input.
+
+Atom and bond opacity are independent. To fade both atoms and bonds of the
+same molecular components in a single depth-tested CPU scene, use:
+
+```bash
+mat-vis render structure.extxyz -o faded.png --backend cpu \
+  --atom-group molecule:0,1 opacity=0.2 \
+  --bond-group molecule:0,1 opacity=0.2
+```
+
+For a trajectory, check that the source molecule indices remain stable across
+frames. The CPU renderer sorts transparent fragments by depth; an opaque
+object can therefore occlude a translucent one, or be visible through it,
+depending on their positions.
 
 For CPU GIF/MP4, `--vector-overlays JSON` applies one fixed source-frame vector
 overlay to every selected frame. This supports equilibrium-centred vibration

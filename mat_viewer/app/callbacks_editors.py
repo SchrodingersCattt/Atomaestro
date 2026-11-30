@@ -18,8 +18,10 @@ from .editor_tables import (
     _BOND_GROUP_KIND_ALL,
     _BOND_GROUP_KIND_MAJOR,
     _BOND_GROUP_KIND_MINOR,
+    _BOND_GROUP_KIND_MOLECULE,
     _atom_groups_table_rows,
     _bond_groups_table_rows,
+    _bond_selector_kind,
 )
 from .status_helpers import surface_callback_error
 
@@ -80,10 +82,14 @@ def _build_bond_groups(
     elements_lists,
     opacities,
     radius_scales,
+    molecule_values=None,
+    existing_groups=None,
 ):
     new_groups = []
+    existing = {group.get("id"): group for group in (existing_groups or [])}
     for index, id_dict in enumerate(color_ids):
         group_id = id_dict.get("group_id")
+        previous = existing.get(group_id, {})
         kind_value = kinds[index] if index < len(kinds) else _BOND_GROUP_KIND_ALL
         if kind_value == _BOND_GROUP_KIND_ALL:
             selector = {"all": True}
@@ -91,6 +97,13 @@ def _build_bond_groups(
             selector = {"is_minor": True}
         elif kind_value == _BOND_GROUP_KIND_MAJOR:
             selector = {"is_minor": False}
+        elif kind_value == _BOND_GROUP_KIND_MOLECULE:
+            raw = molecule_values[index] if molecule_values and index < len(molecule_values) else ""
+            old_selector = previous.get("selector") or {}
+            selector = dict(old_selector) if _bond_selector_kind(old_selector) == kind_value else {}
+            selector["molecule_indices"] = [
+                int(part.strip()) for part in str(raw or "").split(",") if part.strip()
+            ]
         else:
             raw_elements = elements_lists[index] if index < len(elements_lists) else []
             elements = [str(element) for element in (raw_elements or []) if element]
@@ -104,7 +117,8 @@ def _build_bond_groups(
                 "visible": "yes" in (visibles[index] if index < len(visibles) else []),
                 "opacity": float(opacities[index]) if index < len(opacities) and opacities[index] is not None else None,
                 "radius_scale": float(radius_scales[index]) if index < len(radius_scales) and radius_scales[index] is not None else None,
-                "enabled": True,
+                "style": previous.get("style"),
+                "enabled": previous.get("enabled", True),
             }
         )
     return new_groups
@@ -234,6 +248,7 @@ def register_editor_callbacks(app, backend):
         Input({"type": "bg-row-color", "group_id": ALL}, "value"),
         Input({"type": "bg-row-kind", "group_id": ALL}, "value"),
         Input({"type": "bg-row-elements", "group_id": ALL}, "value"),
+        Input({"type": "bg-row-molecules", "group_id": ALL}, "value"),
         Input({"type": "bg-row-opacity", "group_id": ALL}, "value"),
         Input({"type": "bg-row-radius", "group_id": ALL}, "value"),
         Input({"type": "bg-row-delete", "group_id": ALL}, "n_clicks"),
@@ -247,6 +262,7 @@ def register_editor_callbacks(app, backend):
         colors,
         kinds,
         elements_lists,
+        molecule_values,
         opacities,
         radius_scales,
         deletes,
@@ -286,16 +302,18 @@ def register_editor_callbacks(app, backend):
         if isinstance(triggered, dict) and triggered.get("type", "").startswith("bg-row-"):
             if not color_ids:
                 return no_update, no_update
-            new_groups = _build_bond_groups(
-                color_ids=color_ids,
-                visibles=visibles,
-                colors=colors,
-                kinds=kinds,
-                elements_lists=elements_lists,
-                opacities=opacities,
-                radius_scales=radius_scales,
-            )
             try:
+                new_groups = _build_bond_groups(
+                    color_ids=color_ids,
+                    visibles=visibles,
+                    colors=colors,
+                    kinds=kinds,
+                    elements_lists=elements_lists,
+                    molecule_values=molecule_values,
+                    existing_groups=backend.list_bond_groups(scene_id=scene_id),
+                    opacities=opacities,
+                    radius_scales=radius_scales,
+                )
                 backend.commit_patch({"bond_groups": new_groups}, scene_id=scene_id, broadcast=False)
             except Exception as exc:
                 _surface_error("Update bond group", exc)

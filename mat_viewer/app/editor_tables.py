@@ -517,11 +517,14 @@ _BOND_GROUP_KIND_ALL = "all"
 _BOND_GROUP_KIND_BETWEEN = "between"
 _BOND_GROUP_KIND_MINOR = "minor"
 _BOND_GROUP_KIND_MAJOR = "major"
+_BOND_GROUP_KIND_MOLECULE = "molecule"
 
 
 def _bond_selector_kind(selector: dict[str, Any]) -> str:
     if selector.get("all"):
         return _BOND_GROUP_KIND_ALL
+    if "molecule_indices" in selector:
+        return _BOND_GROUP_KIND_MOLECULE
     # An empty list is still the between-elements editor, not "all bonds".
     if "between_elements" in selector:
         return _BOND_GROUP_KIND_BETWEEN
@@ -587,6 +590,7 @@ def _bond_groups_table_rows(
                                 options=[
                                     {"label": "all bonds", "value": _BOND_GROUP_KIND_ALL},
                                     {"label": "between elements", "value": _BOND_GROUP_KIND_BETWEEN},
+                                    {"label": "within molecules", "value": _BOND_GROUP_KIND_MOLECULE},
                                     {"label": "minor only", "value": _BOND_GROUP_KIND_MINOR},
                                     {"label": "major only", "value": _BOND_GROUP_KIND_MAJOR},
                                 ],
@@ -606,6 +610,18 @@ def _bond_groups_table_rows(
                                     "minWidth": "120px",
                                     "fontSize": "12px",
                                     "display": "block" if kind == _BOND_GROUP_KIND_BETWEEN else "none",
+                                },
+                            ),
+                            dcc.Input(
+                                id={"type": "bg-row-molecules", "group_id": group["id"]},
+                                type="text",
+                                value=",".join(map(str, selector.get("molecule_indices", []))),
+                                debounce=True,
+                                placeholder="Molecule indices, e.g. 0,2",
+                                style={
+                                    "flex": "2", "marginLeft": "4px", "minWidth": "120px",
+                                    "fontSize": "12px",
+                                    "display": "block" if kind == _BOND_GROUP_KIND_MOLECULE else "none",
                                 },
                             ),
                             html.Button(

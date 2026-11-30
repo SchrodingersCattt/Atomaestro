@@ -25,7 +25,14 @@ def test_source_checkout_wins_over_foreign_top_level_skills_package(tmp_path: Pa
     script = """
 from mat_viewer.skill_viewer import list_skills
 names = [item.name for item in list_skills()]
-assert names == ['inspect-structure-tui', 'visualize-materials'], names
+assert names == [
+    'inspect-structure',
+    'inspect-structure-tui',
+    'operate-structure',
+    'serve-viewer',
+    'visualize-materials',
+], names
+assert 'foreign' not in names
 """
     for roots in ((project_root, foreign_root), (foreign_root, project_root)):
         env = os.environ.copy()

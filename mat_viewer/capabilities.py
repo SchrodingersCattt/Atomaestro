@@ -17,6 +17,10 @@ from typing import Iterable, Mapping
 CAPABILITIES_SCHEMA = "mattervis.capabilities/v1"
 RESOLUTION_SCHEMA = "mattervis.requirements/v1"
 DIST_NAME = "atomaestro"
+# Lowest published atomaestro release on PyPI (v0.0.7, 2026-11-24).
+# Recovery may install this lower bound when the package is missing or older.
+# Do not treat it as a blanket upgrade of a satisfying install.
+ATOMAESTRO_PUBLISHED_MINIMUM = "0.0.7"
 GPU_INSTALL = 'python -m pip install "atomaestro[gpu]"'
 MOLCRYSKIT_MINIMUM = "0.9.0"
 MOLCRYSKIT_UPPER = "0.10.0"
@@ -621,6 +625,7 @@ class _CallableCapabilitiesModule(ModuleType):
 __all__ = [
     "CAPABILITIES_SCHEMA",
     "CAPABILITY_REGISTRY",
+    "ATOMAESTRO_PUBLISHED_MINIMUM",
     "GPU_INSTALL",
     "MOLCRYSKIT_MINIMUM",
     "MOLCRYSKIT_UPPER",

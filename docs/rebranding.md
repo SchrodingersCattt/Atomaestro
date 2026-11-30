@@ -1,8 +1,6 @@
 # Atomaestro name and package migration
 
-**Current status:** The GitHub repository is **[Atomaestro](https://github.com/SchrodingersCattt/Atomaestro)** (formerly MatterVis). This checkout builds the PyPI distribution `atomaestro`. The command remains `mat-vis`. Python imports remain `mat_viewer`. Machine-facing contracts such as `mattervis.capabilities/v1`, `mattervis.tui.renderers`, and `mattervis.native-v1` are unchanged.
-
-Check [`atomaestro` on PyPI](https://pypi.org/project/atomaestro/) for release availability. The old [`matter-vis` 0.0.6](https://pypi.org/project/matter-vis/) remains available under its original name.
+**Current status:** The GitHub repository is **[Atomaestro](https://github.com/SchrodingersCattt/Atomaestro)** (formerly MatterVis). The renamed distribution [`atomaestro` 0.0.7](https://pypi.org/project/atomaestro/) was published on PyPI on 2026-11-24. This checkout continues to build `atomaestro`. The command remains `mat-vis`. Python imports remain `mat_viewer`. Machine-facing contracts such as `mattervis.capabilities/v1`, `mattervis.tui.renderers`, and `mattervis.native-v1` are unchanged. The old [`matter-vis` 0.0.6](https://pypi.org/project/matter-vis/) remains available under its original name.
 
 | Surface | Previous distribution and interfaces | What this repository now builds |
 |---|---|---|
@@ -12,7 +10,7 @@ Check [`atomaestro` on PyPI](https://pypi.org/project/atomaestro/) for release a
 | Python imports | `mat_viewer` | `mat_viewer` |
 | Plugin contract | `mattervis.tui.renderers` / `mattervis.native-v1` | Same entry-point group and name |
 
-Tracked by [issue #316](https://github.com/SchrodingersCattt/Atomaestro/issues/316). That issue stays open until a release is published and the remaining checklist items are done. Its draft spelling `atomestro` is not the distribution name; the project name is `atomaestro`.
+Tracked by [issue #316](https://github.com/SchrodingersCattt/Atomaestro/issues/316). `atomaestro` 0.0.7 has been published; that issue stays open for the remaining checklist items. Its draft spelling `atomestro` is not the distribution name; the project name is `atomaestro`.
 
 ## Why this is a new PyPI project
 
@@ -71,7 +69,7 @@ Do not publish an empty `matter-vis` wheel that depends on `atomaestro`. Pip ins
 
 `.github/scripts/build_matter_vis_forwarder.py` refuses to write the wheel. The release check rejects an artifact whose name is `matter-vis`, including when `--project matter-vis` is passed. [Archiving](https://docs.pypi.org/project-management/archiving-projects/) the existing project is a separate decision. Do not delete `matter-vis`.
 
-Until `atomaestro` is on PyPI, `pip install -U matter-vis` stays on 0.0.6. After it is published, install it in a new environment, or uninstall the old distribution first:
+`atomaestro` 0.0.7 is on PyPI. `pip install -U matter-vis` is not the migration and stays on 0.0.6. Install `atomaestro` in a new environment, or uninstall the old distribution first:
 
 ```bash
 python -m pip uninstall -y matter-vis
@@ -101,7 +99,7 @@ The workflow file on disk is `.github/workflows/release.yml`. PyPI asks for the 
 
 ## MolCrysKit dependency and release gate
 
-The Atomaestro 0.0.7 release candidate declares
+The published Atomaestro 0.0.7 release declares
 `molcrys-kit[desktop]>=0.9.0,<0.10.0`. CI tests against `molcrys-kit==0.9.0` and
 the release workflow rejects direct references in the metadata of the wheel
 and sdist. The upload mechanism is unchanged.
@@ -113,17 +111,15 @@ dependency. Do not use MolCrysKit 0.8.0 for this release.
 
 ## Version
 
-The predecessor is `matter-vis` 0.0.6. The renamed release candidate is `atomaestro` 0.0.7; verify upstream compatibility and the package build before tagging.
+The predecessor is `matter-vis` 0.0.6. The published renamed release is `atomaestro` 0.0.7 (2026-11-24). Later checkout versions stay on the `atomaestro` distribution name.
 
 ## Still open
 
-- The pending publisher is configured. The GitHub environment `pypi` reviewer and tag limits are unchanged.
-- Verify the published versions and a clean installation after release.
-- A chosen tag publishes `atomaestro` and is verified by install.
+- The trusted publisher is configured. The GitHub environment `pypi` reviewer and tag limits are unchanged.
+- `atomaestro` 0.0.7 is on PyPI. Later releases still need a tag and a clean-install check.
 - An empty `matter-vis` forwarder is not published. Automatic `pip install -U matter-vis` is not a supported migration.
 - No second command. `atomestro` in issue #316 is a stale spelling and is not a console script. The command remains `mat-vis`. The help banner still says `MatterVis`; changing that string is a separate decision.
-- Name, domain, and trademark review. The PyPI 404s above are not that review and are not a commercial signoff.
-- Dependent-pin updates after `atomaestro` is actually on PyPI.
+- Name, domain, and trademark review. The historical PyPI 404s above are not that review and are not a commercial signoff.
 - The Discussions announcement. A draft is below. It has not been posted.
 
 ## Announcement draft

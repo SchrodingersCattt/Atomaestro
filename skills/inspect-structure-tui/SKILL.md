@@ -5,9 +5,13 @@ description: "Use when a non-visual agent must inspect an atomistic structure th
 
 # Inspect a structure in the terminal
 
-Use this only for a perception-level Atomaestro session. Do not select or focus
-atoms. Selection opens a chemistry inspector that prints names, CIP labels, and
-measurements; those are a different capability.
+Use this only for a perception-level Atomaestro session. For bounded CLI
+diagnosis without a session, use the `inspect-structure` skill
+(`mat-vis inspect --json`). Do not select or focus atoms. The session API
+also implements `select`, `focus`, `clear_selection`, `clear_focus`,
+`rotation_sequence`, `set_slice`, and `step_slice`; this skill does not use
+them. Selection opens a chemistry inspector that prints names, CIP labels,
+and measurements; those are a different capability.
 
 ## Start
 

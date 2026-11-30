@@ -19,6 +19,9 @@ mat-vis capabilities --require png ortep --json
 Do not run a separate render preflight before ordinary CPU output. Use the exact
 `install` command in the resolver result only after a real missing-capability
 error. Never install `[all]` when a smaller reported extra is sufficient.
+If `atomaestro` already meets the published minimum, add a missing extra
+rather than running `pip install --upgrade` or `-U` against a satisfying
+install. `pip install -U matter-vis` is not the migration.
 
 
 <!-- capability-matrix:start -->

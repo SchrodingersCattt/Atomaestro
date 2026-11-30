@@ -34,7 +34,15 @@ _LINK_RE = re.compile(
 )
 _INLINE_CODE_RE = re.compile(r"`+[^`\n]*`+")
 _SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
-_BUNDLED_SKILL_NAMES = frozenset({"inspect-structure-tui", "visualize-materials"})
+_BUNDLED_SKILL_NAMES = frozenset(
+    {
+        "inspect-structure",
+        "inspect-structure-tui",
+        "operate-structure",
+        "serve-viewer",
+        "visualize-materials",
+    }
+)
 
 
 def _skills_root():

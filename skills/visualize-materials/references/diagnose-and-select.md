@@ -1,6 +1,6 @@
 # Diagnose and Select the Scene
 
-Read this before selecting a Atomaestro display mode or formal-figure style.
+Read this before selecting an Atomaestro display mode or formal-figure style.
 
 ## Required diagnosis
 
@@ -10,14 +10,18 @@ Start with the bounded public command:
 mat-vis inspect INPUT --json
 ```
 
-Record, where available:
+The payload schema is `mattervis.inspect/v1`. Record the fields that are
+actually present:
 
-- `periodic`, `pbc`, `has_lattice`, and `synthetic_cell`;
-- raw/asymmetric-site and symmetry-expanded atom counts;
-- selected-scene atom and bond counts;
-- major and minor occupancy counts and fraction;
-- fragment count and formulas or species;
-- formula/moiety, disorder, bond-table, parser, and performance warnings.
+- `structure.periodic`, `structure.pbc`, `structure.has_lattice`, and
+  `structure.synthetic_cell`;
+- `structure.site_records` and `structure.bond_records` (MolCrysKit public
+  record counts, or `null`);
+- `structure.parsed_atoms` (raw parsed atom count) and
+  `structure.displayed_atoms` (current scene draw-atom count);
+- `structure.fragments` and `structure.has_disorder`;
+- `warnings`, a flat list of strings. This command does not report major or
+  minor occupancy counts, formulas or species, or a typed warning taxonomy.
 
 For a uniformly compressed or expanded structure, diagnose bonding with one
 global MolCrysKit `bond_scale` first. Values below `1.0` tighten all calibrated

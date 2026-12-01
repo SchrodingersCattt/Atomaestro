@@ -10,6 +10,8 @@ after its Scene closes.
 | Submit work | `POST /science/jobs` |
 | Inspect or cancel a job | `GET` or `DELETE /science/jobs/<job_id>` |
 | Read an artifact | `GET /science/artifacts/<artifact_id>` |
+| Bind a report to the source Scene and show all segments or one contact | `POST /science/artifacts/<artifact_id>/bind` with the explicit Scene, structure and revision, optional `contact_id` and `visible` |
+| Retrieve one named archive member | `GET /science/artifacts/<artifact_id>/members/<name>` |
 | Download manifest and companions | `GET /science/artifacts/<artifact_id>/export` |
 | Stage one structure from a result | `POST /science/artifacts/<artifact_id>/preview` with an integer `index` |
 | Commit a staged result | `POST /operate/commit` with its `candidate_id`, `scene_id` and `expected_revision` |

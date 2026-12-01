@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from flask import jsonify, request, send_file
+from flask import Response, jsonify, request, send_file
 
 from ..effects.errors import ValidationError
 from ..workbench.registry import describe
@@ -59,6 +59,24 @@ def register_science_routes(v2, backend) -> dict:
     def science_export(artifact_id):
         return send_file(workbench(backend).artifacts.path(artifact_id).resolve(),
                          mimetype="application/zip", as_attachment=True)
+
+    @v2.get("/science/artifacts/<artifact_id>/members/<path:member>")
+    def science_member(artifact_id, member):
+        artifacts = workbench(backend).artifacts
+        return Response(artifacts.member(artifacts.read(artifact_id), member),
+                        mimetype="application/octet-stream")
+
+    @v2.post("/science/artifacts/<artifact_id>/bind")
+    def science_bind(artifact_id):
+        from ..workbench.layers import bind
+
+        body = request.get_json()
+        visible = body.get("visible", True)
+        if type(visible) is not bool:
+            raise ValidationError("visible must be a boolean")
+        artifact = workbench(backend).artifacts.read(artifact_id)
+        return jsonify(bind(backend, artifact, body["scene_id"], required_ref(backend, body),
+                            visible=visible, selected=body.get("contact_id")))
 
     @v2.post("/science/artifacts/<artifact_id>/preview")
     def science_preview(artifact_id):

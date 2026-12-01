@@ -221,6 +221,8 @@ class _StateBackendMixin:
         if "disorder_replicas" in patch:
             replicas = patch.get("disorder_replicas") or []
             state["disorder_replicas"] = replicas if isinstance(replicas, list) else []
+        if "scientific_artifact" in patch:
+            state["scientific_artifact"] = patch["scientific_artifact"]
         # ``supercell`` is a v2 shorthand: ``{"a": Na, "b": Nb, "c": Nc}``
         # replaces any existing display ``repeat``. It does not stack and
         # it does not commit a structure. Keeps the AI scripting path one-line for the

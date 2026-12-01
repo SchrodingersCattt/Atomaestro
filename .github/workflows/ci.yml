@@ -99,6 +99,8 @@ jobs:
           ruff check mat_viewer/
 
       - name: Run fast tests
+        env:
+          MATTERVIS_RASTER_EVIDENCE_DIR: ci-diagnostics/raster
         run: |
           set -o pipefail
           python -m pytest tests/ -n 4 --dist loadfile \

@@ -8,6 +8,7 @@ and scientific warnings in the result archive.
 
 | Capability | Selection and result |
 |---|---|
+| `disorder_candidates` | Archive the same realizations as the live disorder explorer. Every member records its stable realization ID, source-site mapping, effective seed and integrity checks. The report gives requested, actual and unique counts. |
 | `carve_cluster` | A stable `seed_site_id` selects a coordination cluster. Choose `bond_shells` for ligand-complete traversal or `rcut` with an Å cutoff for the radial diagnostic. Supply pairs of stable IDs for explicit C–C cuts. The native structure retains the source IDs of kept atoms. Caps have separate IDs. The archive includes MolCrysKit's XYZ and freeze/cap sidecar plus its convention note. |
 | `carve_nanocluster` | Select complete `molecule` or `unit_cell` units by implicit shape. The result has three nonperiodic axes. Specify a shape centre using a site ID with an optional integer periodic image, Cartesian Å or fractional coordinates. |
 | `carve_void` | Returns the periodic remainder and the removed molecules as separately labelled members. MCK uses topology-aware species IDs, `target_spec`, optional charges, and either an inside/cover boundary rule or a fixed number of stoichiometric units. |

@@ -10,23 +10,24 @@ from pydantic import Field, model_validator
 from ..effects.disorder_candidates import disorder_request, generate_realizations
 from ..effects.errors import ValidationError
 from ..operations.disorder import MAX_CANDIDATES_PER_SET, MAX_DISORDER_SEED
-from .construction import MAX_PRODUCT_SITES, member, product, require_periodic, spec
-from .contracts import Parameters
+from .construction import MAX_PRODUCT_SITES, Member, member, product, require_periodic, spec
+from .contracts import Capability, Parameters, Product
 from .structural_edits import Positive
 
 
-class Assembly(Parameters):
-    scaling: Annotated[list[Positive], Field(min_length=3, max_length=3)]
-    realization_ids: Annotated[
-        list[str], Field(min_length=1, max_length=MAX_PRODUCT_SITES)
-    ] = Field(
-        description="One selected realization ID per cell. c varies fastest, then b, then a."
-    )
+class Generation(Parameters):
     method: Literal["optimal", "enumerate", "random"] = "enumerate"
     count: int = Field(default=5, ge=1, le=MAX_CANDIDATES_PER_SET)
     seed: int | None = Field(default=None, ge=0, le=MAX_DISORDER_SEED)
     coupled: bool = False
     independent_assemblies: bool = False
+
+
+class Assembly(Generation):
+    scaling: Annotated[list[Positive], Field(min_length=3, max_length=3)]
+    realization_ids: Annotated[
+        list[str], Field(min_length=1, max_length=MAX_PRODUCT_SITES)
+    ] = Field(description="One selected realization ID per cell. c varies fastest, then b, then a.")
 
     @model_validator(mode="after")
     def validate_design(self):
@@ -35,6 +36,36 @@ class Assembly(Parameters):
         if len(self.realization_ids) != math.prod(self.scaling):
             raise ValueError("supply exactly one realization ID per supercell position")
         return self
+
+
+class EnsembleReport(Parameters):
+    members: list[Member]
+    method: str
+    requested_count: int
+    actual_count: int
+    unique_count: int
+    effective_seed: int | None
+
+
+def ensemble(inputs, params):
+    require_periodic(inputs)
+    request = disorder_request(**params.model_dump())
+    if inputs.snapshot.n_sites * request["count"] > MAX_PRODUCT_SITES:
+        raise ValidationError("requested disorder structure set exceeds the interactive site budget")
+    replicas, warnings = generate_realizations(inputs.crystal, inputs.snapshot, request)
+    outputs, reports, unique_ids = [], [], set()
+    for index, replica in enumerate(replicas):
+        known = replica.realization_id in unique_ids
+        unique_ids.add(replica.realization_id)
+        output, report = member(inputs, f"{request['method'].capitalize()} {index + 1}", replica.crystal,
+                                replica.kept_site_ids, {**request, "realization_id": replica.realization_id,
+                                "kept_site_ids": replica.kept_site_ids, "kept_indices": replica.kept_indices,
+                                "duplicate": known})
+        outputs.append(output)
+        reports.append(report)
+    return Product({"members": reports, "method": request["method"], "requested_count": request["count"],
+                    "actual_count": len(replicas), "unique_count": len(unique_ids), "effective_seed": request["seed"]},
+                   structures=outputs, warnings=list(warnings), status="constructed" if replicas else "indeterminate")
 
 
 def assemble(inputs, params):
@@ -97,6 +128,12 @@ def assemble(inputs, params):
 
 
 SPECS = (
+    Capability(
+        "disorder_candidates", "Explore ordered disorder candidates", "StructureSet", Generation, ensemble,
+        requires=("molcrys_kit.analysis.disorder.generate_ordered_replicas_from_disordered_sites",
+                  "molcrys_kit.analysis.check_cell_integrity"),
+        data_model=EnsembleReport,
+    ),
     spec(
         "assemble_replica_supercell",
         "Assemble chosen disorder realizations",

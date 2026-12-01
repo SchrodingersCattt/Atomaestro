@@ -267,7 +267,7 @@ assert.deepEqual(committing.selected, ['scene_result00001', 'scene_later000001']
 def test_commit_callback_does_not_focus_the_catalog():
     source = (ROOT / "mat_viewer" / "app" / "callbacks_operations.py").read_text(encoding="utf-8")
     script = MATTERVIS_JS.read_text(encoding="utf-8")
-    assert 'Output("operate-scene-focus", "data")' in source
+    assert 'Output("operate-scene-focus", "data", allow_duplicate=True)' in source
     assert 'Input("operate-scene-focus", "data")' in source
     assert 'Input("operate-status", "children")' not in source
     assert "MatterVisNoteCommitFocus" in source

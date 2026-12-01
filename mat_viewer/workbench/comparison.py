@@ -94,7 +94,8 @@ def _graph_map(inputs, same_cell):
     return result
 
 
-def _correspondence(inputs, args, same_cell):
+def correspondence(inputs, args, same_cell):
+    """Resolve a common explicit, lineage or unique-graph map for scientific clients."""
     a, b = inputs.snapshot, inputs.target_snapshot
     if args.site_map is not None:
         if not args.site_map:
@@ -253,7 +254,7 @@ def compare(inputs: Inputs, params: CompareOptions) -> Product:
     }
     composition_delta = {s: count for s, count in observed.items() if count}
     try:
-        mapping, method = _correspondence(inputs, params, same_cell)
+        mapping, method = correspondence(inputs, params, same_cell)
     except ValueError as exc:
         return Product(
             {"reason": str(exc), "cell": cell, "composition_delta": composition_delta},

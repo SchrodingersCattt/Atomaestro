@@ -315,6 +315,26 @@ async function main() {
       assert.equal(ordered.data.representation,"ordered_realization");
       assert.deepEqual(ordered.data.selected_alternatives,selected);
       assert.equal((await get("/api/v2/science/scenes/"+scene)).ref.revision,1);
+    } else if(mode==="io") {
+      await parameters("scientific_io",{format:"xyz",mode:"export",strict:true});
+      const rejected=await run("scientific_io");
+      assert.equal(rejected.status,"rejected");
+      assert.ok(rejected.data.fields.some(s=>s.status==="lost" || s.status==="changed"));
+      await result.getByRole("region",{name:"Projection fidelity"}).waitFor();
+      assert.match(await result.innerText(),/XYZ · refused/);
+      await parameters("scientific_io",{format:"native",mode:"export",strict:true});
+      const exact=await run("scientific_io");
+      assert.equal(exact.data.outcome,"preserved");
+      const content=await (await request.get(base+"/api/v2/science/artifacts/"+exact.artifact_id+"/members/"+exact.data.native_member)).body();
+      await page.screenshot({path:directory+"/scientific-io.png"});
+      const upload=page.waitForResponse(r=>r.url().endsWith("/api/v2/upload") && r.request().method()==="POST");
+      await page.setInputFiles("#scene-cif-upload-input",{name:"restored.native.json",mimeType:"application/json",buffer:content});
+      const created=await (await upload).json();
+      assert.ok(created.scene_id);
+      await page.waitForFunction(id=>window.MatterVisCurrentScene()===id,created.scene_id,{timeout:90000});
+      const recovered=await get("/api/v2/science/scenes/"+created.scene_id);
+      assert.equal(recovered.fingerprint,ctx.fingerprint);
+      assert.deepEqual(recovered.sites,ctx.sites);
     }
     assert.deepEqual(problems,[]);
   } catch (error) {

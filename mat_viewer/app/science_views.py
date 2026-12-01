@@ -15,6 +15,7 @@ from ..workbench.artifacts import decode_structure_record, digest, encoded
 
 
 TILE_PIXELS = 420
+CONTACT_WIDTH, CONTACT_HEIGHT = 540, 260
 MAX_ANIMATION_FRAMES = 128
 
 
@@ -162,7 +163,7 @@ def artifact_views(board, artifact_id, *, index=0, reference="source", contact_i
     if contact_id is not None:
         from .scientific_contact_view import contact_plan
         crystal, _ = _input(board, manifest, 0)
-        plan, details = contact_plan(crystal, manifest, contact_id, TILE_PIXELS, TILE_PIXELS)
+        plan, details = contact_plan(crystal, manifest, contact_id, CONTACT_WIDTH, CONTACT_HEIGHT)
         label = f"{details['kind'].replace('_', ' ')} · {details['distance_A']:.3g} Å"
         if fmt != "png":
             return _vector_download(manifest, [plan], [label], {"contact": details}, fmt, cancel)

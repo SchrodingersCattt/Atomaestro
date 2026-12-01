@@ -238,6 +238,10 @@ async function main() {
       await page.locator("#science-path-play").click();
       await result.locator(".science-panels[data-index='1'] figure img").waitFor({timeout:90000});
       await page.locator("#science-path-play").click();
+      await page.waitForFunction(()=>{
+        const pane=document.querySelector("#science-result .science-panels"), slider=document.getElementById("science-path-frame");
+        return pane?.dataset.index===slider?.value && pane.getAttribute("aria-busy")==="false";
+      },null,{timeout:90000});
       await page.screenshot({path:directory+"/path.png"});
       await save("Download path animation","path-animation.zip");
       await save("Archive ZIP","path.zip");

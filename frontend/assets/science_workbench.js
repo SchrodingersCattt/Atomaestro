@@ -199,7 +199,13 @@
     clearView();
     contactId=selectedContact;
     const tick=viewGeneration, still=()=>active===m && tick===viewGeneration && openNow();
-    pane.replaceChildren(el("p",selectedContact?"Rendering the selected sites and their periodic images…":"Rendering with a shared camera…"));
+    pane.setAttribute("aria-busy","true");
+    if(m.kind==="Path" && pane.querySelector("figure")) {
+      pane.querySelector(".science-render-pending")?.remove();
+      pane.append(el("small","Rendering image "+(index+1)+"…",{class:"science-render-pending"}));
+    } else {
+      pane.replaceChildren(el("p",selectedContact?"Rendering the selected sites and their periodic images…":"Rendering with a shared camera…"));
+    }
     try {
       const request={index,reference,contact_id:selectedContact};
       const j=await json(path(m.artifact_id)+"/views","POST",request);
@@ -207,7 +213,7 @@
       viewJob=j.job_id;
       const result=await poll(j.job_id,still);
       if (!still() || !result) return;
-      pane.replaceChildren();pane.dataset.index=String(index);
+      pane.replaceChildren();pane.dataset.index=String(index);pane.setAttribute("aria-busy","false");
       for (const item of result.panels) {
         const f=el("figure"); f.dataset.camera=JSON.stringify(item.camera); f.dataset.fingerprint=item.png_sha256;
         f.append(el("img",null,{src:item.src,alt:item.label}),el("figcaption",item.label));pane.append(f);
@@ -228,7 +234,7 @@
       exports.append(link("Images + evidence",path(m.artifact_id)+"/views/"+j.job_id+"/export","comparison.zip"));
       for(const fmt of ["svg","pdf"]) exports.append(button(fmt.toUpperCase()+" + evidence",()=>vector(m,request,fmt).catch(fail)));
       pane.append(exports);
-    } catch (e) {if(still()) pane.replaceChildren(el("p",e.message));}
+    } catch (e) {if(still()) {pane.setAttribute("aria-busy","false");pane.replaceChildren(el("p",e.message));}}
   }
   async function vector(m,options,fmt) {
     message("Rendering "+fmt.toUpperCase()+" geometry…");

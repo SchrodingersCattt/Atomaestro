@@ -133,6 +133,19 @@ def contact_plan(crystal, manifest, contact_id, width, height):
     # Put the endpoint axis horizontally across the image and keep labels
     # clear of the spheres. The recipe retains the unrounded world geometry.
     camera = replace(camera, up=tuple(np.cross(direction, axis)))
+    # The panel is wider than it is tall. Fit the projected geometry in this
+    # orientation so a boundary contact fills the panel instead of occupying
+    # a small fraction of a cell-sized square.
+    provisional = CameraTransform(camera, width, height)
+    all_points = np.vstack([p.vertices if hasattr(p, "vertices") else p.segments.reshape(-1, 3)
+                            for p in primitives])
+    centered = all_points - camera.target
+    horizontal = float(np.max(np.abs(centered @ provisional.right)))
+    vertical = float(np.max(np.abs(centered @ provisional.up)))
+    available_width = 0.88  # leave room for both endpoint labels
+    available_height = 0.74
+    scale = max(horizontal * height / (width * available_width), vertical / available_height, .1)
+    camera = replace(camera, ortho_scale=scale)
     projection = CameraTransform(camera, width, height).project_world(positions)
     for i, item in enumerate(endpoints):
         label = item["label"].split(",")[0] if not item["role"].startswith("ring") else item["role"]

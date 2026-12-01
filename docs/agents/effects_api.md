@@ -151,3 +151,23 @@ site/image pairs into a `PBC=False` cluster and rejects provenance-free
 ghosts. A periodic request must supply `cell` and `equivalences`; the
 committed crystal then uses that cell and those PBC flags. A periodic
 request without them is rejected and does not return a finite cluster.
+
+## Disorder candidate sets
+
+`EffectSession.preview_disorder_candidates(ref, *, method="enumerate", count=5, seed=None, coupled=False, independent_assemblies=False, property_policy=None)` returns `atomaestro.disorder-set/v1`. The input is a pinned scientific revision. MolCrysKit generates the ensemble once from a private crystal copy. Each result is a sibling preview that can be inspected with `session.candidate_snapshot(candidate_id)` or drawn from `session.checkout_candidate(candidate_id)`.
+
+| Set field | Meaning |
+|---|---|
+| `input`, `input_fingerprint`, `source_sha256` | Parent StructureRef, scientific content fingerprint and original CIF byte digest when recorded at import. In-memory sources may have a null file digest. |
+| `method`, `count`, `seed`, `coupled`, `independent_assemblies`, `molcryskit_version` | Generation parameters and installed engine version. Blank random seeds are generated once and returned for replay. The default MCK coupling and assembly flags are both false. |
+| `candidates` | MCK return order. Each row has a zero-based `index`, `label`, `n_sites`, MCK `kept_indices`, stable `kept_site_ids`, a local `candidate_id` commit handle and the scientific `fingerprint`. |
+| `realization_id`, `duplicate_of` (per row) | A digest of the input fingerprint and selected source site IDs. This identifies the same selection across independent submissions. Repeated samples point to the first local handle in `duplicate_of`. |
+| `warnings` | Structured diagnostics. An ordered input or an isolated partial occupancy without competing sites returns an empty list of candidates with `NoExclusiveSites`. |
+
+1. Submit `POST /api/v2/operate/disorder-candidates` with a JSON object containing `scene_id`, `structure_id`, integer `expected_revision` and the generation parameters. The response is HTTP 202 with a `job_id`. Methods are `optimal`, `enumerate`, and `random`. Count is 1–64 and the expanded input limit is 2,000 sites. Optimal produces one candidate. When enumeration yields fewer alternatives, the result lists the actual outputs.
+2. Poll `GET /api/v2/operate/disorder-candidates/<job_id>`. Status is `running`, `ready` (with `result`), `failed` (with `error` and `error_type`) or `cancelled`. Each viewer has one scientific worker and a bounded queue. HTTP 429 means the queue is full. A submitted job can be cancelled while MCK is running. Its eventual output is discarded.
+3. Fetch `GET /api/v2/operate/candidates/<candidate_id>` for each selected preview. Pin both drawings to the same camera. A snapshot includes stable site IDs, site coordinates, retained endpoints and the MCK bond's integer `right_image_shift`.
+4. Commit one selected handle through `POST /api/v2/operate/commit` with the original `scene_id`, `candidate_id`, `expected_revision` and a distinct `request_id` for retries. An intervening commit yields HTTP 409. `DELETE /api/v2/operate/disorder-candidates/<job_id>` releases uncommitted siblings. `POST /api/v2/operate/undo` restores the parent.
+5. Fetch the committed revision through `GET /api/v2/export/revision?structure_id=...&revision=...&frame_ref=0` or `session.export_scientific_revision(ref)`. Save the `cif` string as UTF-8 and the `provenance` object as JSON. The sidecar records `cif_sha256`, `representation="p1"`, the committed fingerprint, the source and selection, MCK's disorder audit, export warnings and a scientific snapshot. A restored session can export the committed revision after closing its Scene.
+
+To replay, load the source with the recorded byte digest, use the recorded MCK version and parameters, and match the chosen `realization_id` and `fingerprint`. A CIF alone omits stable session handles, candidate ancestry and the evidence for the occupancy choice. The sidecar retains those fields.

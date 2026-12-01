@@ -47,6 +47,8 @@ def test_expanded_and_true_asu_reproduce_mck_and_commit_only_one_revision(tmp_pa
     assert artifact["status"] == "constructed"
     assert artifact["data"]["pose_analyses"][0]["orbit_multiplicity"] == 2
     assert artifact["data"]["realized_operations"] == 2
+    assert {layer["operation_index"] for layer in artifact["data"]["symmetry_layers"]} == {0, 1}
+    assert artifact["data"]["preview_image_member"] in artifact["files"]
     ops = [FractionalAffineOperation(np.eye(3) * sign, np.zeros(3)) for sign in (1, -1)]
     ctx = prepare_construction_context(config["cell"], ops, space_group_number=2)
     template = MolecularTemplate(Atoms("CO", positions=[[0, 0, 0], [1.2, 0, 0]]),
@@ -62,6 +64,9 @@ def test_expanded_and_true_asu_reproduce_mck_and_commit_only_one_revision(tmp_pa
     assert board.session.current_ref(ref.id) == ref
     candidate = board.preview(artifact["artifact_id"], 0)
     actual = board.session.checkout_candidate(candidate.candidate_id)
+    from mat_viewer.effects.materialize import loaded_crystal_from_crystal
+    loaded = loaded_crystal_from_crystal(actual, name="restored-mates")
+    assert len(loaded.molcrys_analysis.mol_indices) == 2
     assert [site.site_id for site in actual.get_site_records()] == [site.site_id for site in expected.get_site_records()]
     assert np.allclose(actual.to_ase().positions, expected.to_ase().positions)
     assert len({m["operation_index"] for m in artifact["data"]["members"]}) == 2

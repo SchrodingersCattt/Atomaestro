@@ -275,13 +275,27 @@ def _ordered_product(inputs, crystal, origins, analyses, *, asu):
         template = crystal.molecules[site.molecule_index].info["forward_template_identifier"]
         source_ids.append(origins[template][site.local_index] if template in origins else None)
     for molecule, site_ids in zip(crystal.molecules, by_molecule):
+        # MCK's forward writer stores the complete typed edge set. In 0.9.x
+        # the corresponding NetworkX nodes may lack the element attribute its
+        # own stoichiometry matcher reads. Supply the actual ASE identity at
+        # the identical molecule-local index; no edge is added or perceived.
+        graph = molecule.get_graph()
+        for index, symbol in enumerate(molecule.get_chemical_symbols()):
+            graph.nodes[index]["symbol"] = symbol
         members.append({"template": molecule.info["forward_template_identifier"], "site_ids": site_ids,
                         "pose_index": molecule.info["forward_pose_index"],
                         "operation_index": molecule.info["forward_operation_index"]})
     files = {"ordered/p1.cif": write_forward_cif(crystal, representation="p1").encode("utf-8")}
     if asu:
         files["ordered/asu.cif"] = write_forward_cif(crystal, representation="asu").encode("utf-8")
-    layers, png = ordered_preview(crystal, len(source_ids))
+    warnings = []
+    try:
+        layers, png = ordered_preview(crystal, len(source_ids))
+    except (ImportError, ValueError, KeyError, RuntimeError) as error:
+        # The scientific crystal and native files remain selectable when an
+        # optional renderer cannot generate the illustrative layer.
+        layers, png = [], None
+        warnings.append({"category": "ProjectionUnavailable", "message": str(error)})
     if png:
         files["ordered/mates.png"] = png
     realized = crystal.metadata["realized_symmetry"]
@@ -294,7 +308,7 @@ def _ordered_product(inputs, crystal, origins, analyses, *, asu):
             "preview_image_member": "ordered/mates.png" if png else None}
     outcome = structure_outcome(crystal, inputs.snapshot, source_ids=source_ids,
                                 provenance={"representation": representation, "selected_alternatives": selected})
-    return Product(data, [(representation.replace("_", " ").capitalize(), outcome)], files, status="constructed")
+    return Product(data, [(representation.replace("_", " ").capitalize(), outcome)], files, warnings, status="constructed")
 
 
 @attach_scientific_warnings

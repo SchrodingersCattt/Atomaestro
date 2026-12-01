@@ -8,7 +8,8 @@
   const histories = new Map(), jobs = new Map();
   let scene = null, context = null, specs = [], active = null, readForm = null;
   let bound = null, sourceGeneration = 0, resultGeneration = 0, viewGeneration = 0;
-  let viewJob = null, lastVersion = -1, lastServer = null, staging = null, runPending = false;
+  let viewJob = null, lastVersion = -1, lastServer = null, staging = null;
+  const pendingSubmissions = new Set();
   let lastTrigger = null;
   function openNow() {return byId("science-panel") && !byId("science-panel").hidden;}
   function current() {return window.MatterVisCurrentScene?.() || scene;}
@@ -45,7 +46,7 @@
   }
   function markControls() {
     const job=jobs.get(scene);
-    byId("science-run").disabled=!context || Boolean(job) || runPending || !readForm;
+    byId("science-run").disabled=!context || Boolean(job) || pendingSubmissions.has(scene) || !readForm;
     byId("science-cancel").hidden=!job;
   }
   function clearView() {++viewGeneration; if (viewJob) release(viewJob); viewJob=null;}
@@ -126,7 +127,7 @@
       bind:opts=>bind(m,opts).catch(fail), capture:()=>capture(m).catch(fail),
       view:(index,ref,pane)=>view(m,index,ref,pane), movie:()=>movie(m).catch(fail),
       commit:(index,policy)=>commit(m,index,policy).catch(fail),
-      validate:(index,policy)=>validate(m,index,policy).catch(fail), outputChanged:discardStage,
+      examine:(capability,index,policy)=>examine(m,capability,index,policy).catch(fail), outputChanged:discardStage,
     });
     const history=historyFor(scene);
     if (history.length>1) {
@@ -164,10 +165,10 @@
     }
   }
   async function submit() {
-    if (!context || !readForm || runPending || jobs.has(scene)) return;
+    if (!context || !readForm || pendingSubmissions.has(scene) || jobs.has(scene)) return;
     const ctx=context, spec=specs.find(s=>s.name===byId("science-capability").value);
     const payload={...address(ctx),capability:spec.name,parameters:readForm()};
-    runPending=true;markControls();
+    pendingSubmissions.add(ctx.scene_id);markControls();
     try {
       if (spec.target_required) {
         const id=byId("science-target").value;
@@ -176,7 +177,7 @@
       }
       if(current()!==ctx.scene_id) return;
       await runRequest(ctx.scene_id,payload);
-    } finally {runPending=false;markControls();}
+    } finally {pendingSubmissions.delete(ctx.scene_id);markControls();}
   }
   async function cancel() {
     const job=jobs.get(scene); if (!job) return;
@@ -245,10 +246,13 @@
       if (byId("science-commit")) byId("science-commit").disabled=false;
     }
   }
-  async function validate(m,index,policy) {
+  async function examine(m,capability,index,policy) {
     const ctx=context, stage=staged(m,index,policy), candidate=await stage.promise;
     if(active!==m || current()!==ctx.scene_id) return;
-    await runRequest(ctx.scene_id,{...address(ctx),capability:"validate",parameters:{},source_candidate_id:candidate.candidate_id});
+    const target=capability==="compare_structures"
+      ? {...address(ctx,true),target_candidate_id:candidate.candidate_id}
+      : {source_candidate_id:candidate.candidate_id};
+    await runRequest(ctx.scene_id,{...address(ctx),capability,parameters:{},...target});
   }
   async function capture(m) {
     const ctx=context, graph=document.querySelector("#crystal-graph .js-plotly-plot");

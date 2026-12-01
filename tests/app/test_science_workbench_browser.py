@@ -40,7 +40,8 @@ def test_scientific_result_drawer(tmp_path, monkeypatch, mode, fixture, capabili
     try:
         result = subprocess.run([node, str(HERE / "science_workbench_browser.js"), playwright, chrome,
                                  app.url, str(tmp_path), mode], capture_output=True, text=True,
-                                timeout=210)
+                                encoding="utf-8", errors="replace", timeout=210)
+        (tmp_path / "node-stderr.txt").write_text(result.stderr, encoding="utf-8")
         assert result.returncode == 0, result.stderr
         if mode in {"core", "contacts"}:
             name = "comparison.zip" if mode == "core" else "contact-figure.zip"

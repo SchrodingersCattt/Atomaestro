@@ -55,7 +55,7 @@
       visible = !visible;
       overlay.textContent = visible ? "Hide layer" : "Show layer";
       overlay.setAttribute("aria-pressed", String(visible));
-      api.bind({visible, contact_id:selected, network_index:which, kinds:filter ? [filter] : null});
+      api.bind({visible, contact_id:selected, network_index:networks.length ? which : null, kinds:filter ? [filter] : null});
     });
     overlay.id = "science-layer"; overlay.setAttribute("aria-pressed","true");
     controls.append(overlay);
@@ -73,7 +73,7 @@
       selected = null; visible = true; overlay.textContent = "Hide layer"; overlay.setAttribute("aria-pressed","true");
       evidence.replaceChildren();
       render();
-      api.bind({visible:true, network_index:which, kinds:filter ? [filter] : null});
+      api.bind({visible:true, network_index:networks.length ? which : null, kinds:filter ? [filter] : null});
     }
     function render() {
       const available = ofNetwork();
@@ -103,7 +103,7 @@
             table.querySelectorAll("button[data-contact]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
             evidence.replaceChildren(el("h3", "Contact evidence"));
             for (const [k, v] of rows(item)) evidence.append(record(k,v));
-            api.bind({visible:true, contact_id:selected, network_index:which});
+            api.bind({visible:true, contact_id:selected, network_index:networks.length ? which : null});
           });
           btn.dataset.contact = item.id; btn.setAttribute("aria-pressed", String(item.id===selected));
           const metric = rows(item.metrics).find(([k,v]) => k.toLowerCase().includes("distance") && typeof v==="number");
@@ -171,7 +171,8 @@
       if (m.structures.length && m.status==="constructed") {
         box.append(policyDetails);
         const ops=el("div",null,{class:"science-actions"});
-        if (api.has("validate")) ops.append(button("Validate output",()=>api.validate(Number(right.value),policy.value)));
+        if (api.has("validate")) ops.append(button("Validate output",()=>api.examine("validate",Number(right.value),policy.value)));
+        if (api.has("compare_structures")) ops.append(button("Compare changes",()=>api.examine("compare_structures",Number(right.value),policy.value)));
         const commit=button("Commit selected output",()=>api.commit(Number(right.value),policy.value));
         commit.id="science-commit"; ops.append(commit); box.append(ops);
       }

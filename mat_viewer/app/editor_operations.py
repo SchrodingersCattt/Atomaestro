@@ -1,11 +1,15 @@
 from __future__ import annotations
 
-from .shared import *
+from typing import Any
+
+from dash import dcc, html
+
+from ..phone.candidates import HARD_MAX_CANDIDATES
 
 
 def _operation_count(value: Any) -> int:
     try:
-        return max(1, min(int(value), 128))
+        return max(1, min(int(value), HARD_MAX_CANDIDATES))
     except (TypeError, ValueError):
         return 5
 
@@ -16,8 +20,8 @@ def _operation_panel_section(disorder_resolve: dict[str, Any] | None = None):
         [
             html.Div("Structural operations", className="analysis-section-title"),
             html.Div(
-                "These commands commit a new structure revision. "
-                "Display repeats stay in the Display tab and do not edit the source.",
+                "Use Commit to create a structure revision. "
+                "Display repeats are in the Display tab.",
                 className="operation-help-text",
             ),
             html.Div(
@@ -64,7 +68,7 @@ def _operation_panel_section(disorder_resolve: dict[str, Any] | None = None):
                                 id="disorder-resolve-count",
                                 type="number",
                                 min=1,
-                                max=128,
+                                max=HARD_MAX_CANDIDATES,
                                 step=1,
                                 value=_operation_count(disorder_resolve.get("count")),
                                 debounce=True,
@@ -87,7 +91,16 @@ def _operation_panel_section(disorder_resolve: dict[str, Any] | None = None):
                         ],
                         className="operation-control-row",
                     ),
-                    html.Button("Resolve", id="disorder-resolve-btn", n_clicks=0, className="operation-button"),
+                    html.Div([
+                        html.Button("Resolve", id="disorder-resolve-btn", n_clicks=0, className="operation-button"),
+                        html.Button("Cancel candidates", id="disorder-cancel", disabled=True, className="operation-button"),
+                    ], className="operation-control-row"),
+                    dcc.Store(id="disorder-job"),
+                    dcc.Store(id="disorder-selected-id"),
+                    dcc.Store(id="disorder-comparison-job"),
+                    dcc.Interval(id="disorder-job-poll", interval=500, disabled=True),
+                    dcc.Interval(id="disorder-comparison-poll", interval=500, disabled=True),
+                    html.Div(id="disorder-action-status", className="operation-help-text", role="status"),
                     dcc.Loading(
                         id="disorder-replicas-loading",
                         type="dot",
@@ -103,6 +116,14 @@ def _operation_panel_section(disorder_resolve: dict[str, Any] | None = None):
                             ],
                         ),
                     ),
+                    html.Div([
+                        html.Label("Compare selected candidate with", htmlFor="disorder-reference", className="analysis-label"),
+                        dcc.Dropdown(id="disorder-reference", value="source", clearable=False,
+                                     options=[{"value": "source", "label": "Source revision"}]),
+                        html.Div(id="disorder-comparison", **{"aria-live": "polite"}),
+                        html.Button("Commit selected candidate", id="disorder-commit",
+                                    disabled=True, className="operation-button"),
+                    ], id="disorder-candidate-tools", hidden=True),
                 ],
                 className="operation-subsection",
             ),
@@ -121,6 +142,9 @@ def _operation_panel_section(disorder_resolve: dict[str, Any] | None = None):
                         className="operation-button",
                         title="Download the current source structure as a CIF file",
                     ),
+                    html.Button("Export CIF and provenance", id="revision-export", className="operation-button"),
+                    dcc.Download(id="revision-download"),
+                    html.Div(id="revision-export-status", className="operation-help-text", role="status"),
                 ],
                 className="operation-subsection",
             ),

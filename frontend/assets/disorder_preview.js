@@ -69,6 +69,8 @@
   function prepare(store) {
     var gd = graph();
     if (!gd || !root.Plotly || !gd.data || typeof gd.on !== "function") return nope();
+    var shown = sceneId(gd);
+    if (shown && store && store.scene_id && shown !== String(store.scene_id)) return nope();
     var oldIndices = [];
     for (var i = 0; i < gd.data.length; i += 1) {
       if (String(gd.data[i].name || "").indexOf(PREFIX) === 0) oldIndices.push(i);
@@ -153,6 +155,28 @@
     if (!indices.length) return nope();
     enqueue(gd, function () { return root.Plotly.restyle(gd, {opacity: opacity}, indices); });
     return nope();
+  }
+
+  // Enlarge the two existing, equally framed images. A native modal keeps
+  // keyboard focus inside the comparison and supports Escape to return.
+  if (root.document && root.document.addEventListener) {
+    root.document.addEventListener("click", function (event) {
+      var trigger = event.target.closest && event.target.closest(".disorder-enlarge");
+      if (!trigger) return;
+      var pair = trigger.parentElement.querySelector(".disorder-comparison-pair");
+      var dialog = root.document.createElement("dialog");
+      dialog.className = "disorder-comparison-dialog";
+      dialog.setAttribute("aria-label", "Same-camera structure comparison");
+      var close = root.document.createElement("button");
+      close.type = "button";
+      close.className = "operation-button";
+      close.textContent = "Close comparison";
+      close.addEventListener("click", function () { dialog.close(); });
+      dialog.append(pair.cloneNode(true), close);
+      root.document.body.appendChild(dialog);
+      dialog.addEventListener("close", function () { dialog.remove(); });
+      dialog.showModal();
+    });
   }
 
   root.MatterVisDisorderPreview = {prepare: prepare, hover: hover};

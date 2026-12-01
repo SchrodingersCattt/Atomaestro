@@ -18,6 +18,10 @@ archived results. Open or download an older result by its capability, input
 revision and fingerprint. Reopening a saved result leaves the active tab
 selected. Native periodic bundles can be opened from their structure and graph
 sidecar, and the paired-file controls preserve multiline CIF and JSON data.
+The scientific I/O task shows each projection field as preserved, changed,
+lost, absent or unverified. A strict export exposes the reason for a refusal.
+The native scientific JSON companion can be uploaded into a new Scene with
+the same underlying scientific fingerprint.
 
 For interaction and polyhedron-network reports, select a contact to inspect
 its source identities, periodic image and geometry. Filter by interaction

@@ -180,6 +180,18 @@
       for (const item of m.data.checks) checks.append(record(item.name + " · " + item.status, item));
       box.append(checks);
     }
+    const fidelity=m.capability==="scientific_io" && Array.isArray(m.data.fields);
+    if (fidelity) {
+      const audit=el("section",null,{"aria-label":"Projection fidelity"});
+      audit.append(el("h3",String(m.data.format).toUpperCase()+" · "+m.data.outcome));
+      if(m.data.reason) audit.append(el("p",m.data.reason));
+      for(const row of m.data.fields) {
+        const line=el("div",null,{class:"science-report-record"});
+        line.append(el("strong",caption(row.field)+" · "+row.status),el("div",row.detail,{class:"science-meta"}));
+        audit.append(line);
+      }
+      box.append(audit);
+    }
     const frames=m.data.frames || [];
     if (m.kind==="Path" && m.status==="constructed" && frames.length) {
       const pane=el("div",null,{class:"science-panels"}), value=el("output");
@@ -239,7 +251,8 @@
       box.append(assemblyControls(m,api));
     }
     for (const [key,value] of rows(m.data)) {
-      if (!["segments","checks","frames"].includes(key) && (key!=="contacts" || !contactReport)) box.append(record(key,value));
+      if (!["segments","checks","frames"].includes(key) && (key!=="contacts" || !contactReport) &&
+          (!fidelity || !["fields","reason","outcome","format"].includes(key))) box.append(record(key,value));
     }
     if (rows(m.files).length) {
       const docs=el("details"); docs.append(el("summary","Companion files"));

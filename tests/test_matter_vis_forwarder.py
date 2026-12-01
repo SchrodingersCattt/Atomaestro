@@ -266,6 +266,14 @@ def _script(python: Path) -> Path:
     return python.parent / name
 
 
+def _entrypoint_text(script: Path) -> str:
+    """pip embeds the generated Python entry point in its Windows console launcher."""
+    if script.suffix.lower() == ".exe":
+        with zipfile.ZipFile(script) as archive:
+            return archive.read("__main__.py").decode("utf-8")
+    return script.read_text(encoding="utf-8")
+
+
 def _purelib(python: Path, cwd: Path) -> Path:
     completed = _run(
         [str(python), "-c", "import sysconfig; print(sysconfig.get_paths()['purelib'])"],
@@ -302,7 +310,7 @@ def _make_venv(path: Path, cwd: Path) -> Path:
 def _assert_predecessor(python: Path, cwd: Path) -> None:
     script = _script(python)
     assert script.is_file()
-    text = script.read_text(encoding="utf-8")
+    text = _entrypoint_text(script)
     assert "from mat_viewer import main" in text
     assert "from mat_viewer.cli import main" not in text
     run = _run([str(script)], cwd)
@@ -326,7 +334,7 @@ def _assert_predecessor(python: Path, cwd: Path) -> None:
 
 def _assert_real_install(python: Path, cwd: Path, wheel_init: bytes) -> bytes:
     script = _script(python)
-    text = script.read_text(encoding="utf-8")
+    text = _entrypoint_text(script)
     assert "from mat_viewer.cli import main" in text
     assert "mat_viewer.marker" not in text
     help_run = _run([str(script), "--help"], cwd)

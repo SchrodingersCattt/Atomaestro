@@ -141,9 +141,12 @@ def test_light_scale_is_not_a_surface_field() -> None:
         )
 
 
-def test_omitted_lighting_matches_explicit_studio_soft_bytes() -> None:
+def test_omitted_lighting_matches_explicit_studio_soft_bytes(request) -> None:
+    from _raster_golden import record_png
+
     omitted = _png(_ball_stick_scene(), _render_spec())
     explicit = _png(_ball_stick_scene(), _render_spec(lighting="studio_soft"))
+    record_png(request, "two-atom-studio", omitted)
     assert hashlib.sha256(omitted).hexdigest() == _BALL_STICK_PNG_SHA256
     assert explicit == omitted
     omitted_plan = prepare_render(
@@ -177,6 +180,7 @@ def test_omitted_lighting_matches_explicit_studio_soft_bytes() -> None:
         ],
     }
     iso_png = _png(iso, {"width": 64, "height": 64, "scale": 1, "show_cell": False})
+    record_png(request, "isosurface-studio", iso_png)
     assert hashlib.sha256(iso_png).hexdigest() == _ISOSURFACE_PNG_SHA256
 
 

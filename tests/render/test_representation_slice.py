@@ -278,7 +278,9 @@ def test_flat_illustration_is_not_the_flat_material_or_shading_flag():
     assert stick["material"] == "flat"
 
 
-def test_default_ball_stick_png_matches_main():
+def test_default_ball_stick_png_matches_main(request):
+    from _raster_golden import record_png
+
     explicit = RenderSpec(
         show_cell=False,
         show_hydrogen=True,
@@ -301,6 +303,8 @@ def test_default_ball_stick_png_matches_main():
     assert explicit.representation == "ball_stick"
     first = render_png(prepare_render(_water(), render=explicit))
     second = render_png(prepare_render(_water(), render=omitted))
+    record_png(request, "water-ball-stick", first.data)
+    record_png(request, "water-ball-stick-explicit", second.data)
     assert first.output_sha256 == _DEFAULT_BALL_STICK_PNG_SHA256
     assert second.output_sha256 == _DEFAULT_BALL_STICK_PNG_SHA256
 

@@ -73,6 +73,11 @@ See [MRYX entry points, dependency and limitations](mryx.md).
 
 ### science — scientific reports and artifacts
 
+`mat-vis science apply_chemical_edit parent.cif --target replacement.cif --params-file edit.json -o frozen.zip`
+writes the mapped CF0 or its refusal evidence. Use `structure_inventory` to
+resolve stable molecule and site selectors. Parameters and measured comparison
+outputs are documented in [Frozen geometry edits and packing transfer](agents/scientific_counterfactual.md).
+
 `mat-vis science list --json` lists scientific capabilities and their parameter
 schemas. For example, `mat-vis science composition sample.cif -o composition.zip`
 writes a manifest with the source fingerprint, cell and species counts. Pass

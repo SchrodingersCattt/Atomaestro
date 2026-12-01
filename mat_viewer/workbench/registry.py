@@ -23,7 +23,9 @@ def composition(inputs: Inputs, _params: Parameters) -> Product:
 @lru_cache(maxsize=1)
 def capabilities() -> dict[str, Capability]:
     from .analysis import SPECS as analysis_specs
+    from .comparison import COMPARE
     from .construction import construction_specs
+    from .counterfactual import SPECS as counterfactual_specs
     from .structural_edits import SPECS as structural_edits
 
     specs = [Capability("composition", "Composition and cell", "AnalysisReport", Parameters,
@@ -31,6 +33,8 @@ def capabilities() -> dict[str, Capability]:
     specs.extend(structural_edits)
     specs.extend(analysis_specs)
     specs.extend(construction_specs())
+    specs.extend(counterfactual_specs)
+    specs.append(COMPARE)
     return {spec.name: spec for spec in specs}
 
 

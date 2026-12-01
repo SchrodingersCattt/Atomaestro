@@ -12,6 +12,16 @@ async function main() {
   page.on("pageerror",err=>problems.push(err.message));
   const request=page.request;
   const get=async p=>(await request.get(base+p)).json();
+  async function waitForScene(scene, predicate) {
+    const deadline = Date.now() + 60000;
+    let state;
+    while (Date.now() < deadline) {
+      state = await get("/api/v2/state?scene_id=" + encodeURIComponent(scene));
+      if (predicate(state)) return state;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    throw new Error("Timed out waiting for scientific layers in Scene " + scene);
+  }
   const post=async (p,data)=>{
     const r=await request.post(base+p,{data});
     assert.ok(r.ok(),await r.text());return r.json();
@@ -84,20 +94,19 @@ async function main() {
       assert.ok(m.data.contacts.length);
       const row=page.locator("#science-result button[data-contact]").first();
       const contact=await row.getAttribute("data-contact"); await row.click();
-      await page.waitForFunction(async ({scene,contact})=>{
-        const st=await (await fetch("/api/v2/state?scene_id="+scene)).json();
+      await waitForScene(scene, st=>{
         const group=st.vector_overlays.find(x=>x.scientific_artifact);
         return group?.arrows?.length && group.arrows.every(a=>a.metadata.contact_id===contact);
-      },{scene,contact});
+      });
       await page.locator("#science-layer").click();
-      await page.waitForFunction(async s=>!(await (await fetch("/api/v2/state?scene_id="+s)).json()).vector_overlays.some(g=>g.scientific_artifact),scene);
+      await waitForScene(scene, st=>!st.vector_overlays.some(g=>g.scientific_artifact));
       assert.equal(await result.getAttribute("data-artifact"),m.artifact_id);
       await page.locator("#science-layer").click();
-      await page.waitForFunction(async s=>{
-        const st=await (await fetch("/api/v2/state?scene_id="+s)).json();
+      const shown=await waitForScene(scene, st=>st.vector_overlays.some(row=>row.scientific_artifact));
+      await page.waitForFunction(revision=>{
         const g=document.querySelector("#crystal-graph .js-plotly-plot");
-        return st.vector_overlays.some(row=>row.scientific_artifact) && g?.layout?.meta?.mattervis_render?.render_revision===st.render_revision;
-      },scene,{timeout:60000});
+        return g?.layout?.meta?.mattervis_render?.render_revision===revision;
+      },shown.render_revision,{timeout:60000});
       await save("Figure + evidence","contact-figure.zip");
       await page.screenshot({path:directory+"/contacts.png"});
     } else if(mode==="network") {

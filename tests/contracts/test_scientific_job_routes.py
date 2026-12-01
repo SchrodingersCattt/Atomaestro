@@ -69,4 +69,12 @@ def test_job_report_binding_explicit_candidate_and_export(tmp_path):
         url = "/api/v2/science/artifacts/" + checked["artifact_id"] + "/members/" + member
         record = decode_structure_record(client.get(url).data)
         assert record["fingerprint"] == selected.get_json()["fingerprint"]
+        first = client.get("/api/v2/science/artifacts?limit=1").get_json()
+        latest = client.get("/api/v2/science/jobs").get_json()["jobs"][0]
+        assert latest["phase"] == "ready" and latest["capability"] == "composition"
+        assert latest["artifact_id"] == checked["artifact_id"] and "result" not in latest
+        assert len(first["artifacts"]) == 1 and first["next_cursor"]
+        second = client.get("/api/v2/science/artifacts", query_string={"limit": 1, "before": first["next_cursor"]}).get_json()
+        assert first["artifacts"][0]["artifact_id"] != second["artifacts"][0]["artifact_id"]
+        assert "data" not in first["artifacts"][0]
         assert backend.effect_session().counters.commits == 0

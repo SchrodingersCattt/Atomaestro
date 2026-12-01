@@ -254,6 +254,10 @@ late sync is dropped so it cannot put the previous controls back.
     function publishIdentity() {
       var clientside = root.dash_clientside;
       if (!clientside || typeof clientside.set_props !== "function") return false;
+      // Dash installs set_props before its first layout has registered these
+      // Stores. Wait for the mounted viewer rather than dispatching to an
+      // undefined component path on a slow scientific preload.
+      if (typeof documentRef.getElementById === "function" && !documentRef.getElementById("viewer-root")) return false;
       if (!root.__mvClientId) {
         root.__mvClientId = "mv-" + Math.random().toString(36).slice(2, 12);
       }

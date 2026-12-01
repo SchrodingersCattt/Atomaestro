@@ -10,7 +10,7 @@ async function main() {
   const page=await browser.newPage({viewport:{width:1440,height:900},acceptDownloads:true});
   page.setDefaultTimeout(35000);
   const problems=[];
-  page.on("pageerror",err=>problems.push(err.message));
+  page.on("pageerror",err=>problems.push(err.stack || err.message));
   const request=page.request;
   const get=async p=>(await request.get(base+p)).json();
   async function waitForScene(scene, predicate) {

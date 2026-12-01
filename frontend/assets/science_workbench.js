@@ -80,6 +80,7 @@
     active=null; context=null; readForm=null; bound=null;
     byId("science-result").replaceChildren(); delete byId("science-result").dataset.artifact;
     byId("science-fields").replaceChildren(); byId("science-target-field").hidden=true;
+    byId("science-undo").hidden=byId("science-redo").hidden=true;
     byId("science-source").textContent="Loading scientific source…"; message(""); markControls();
     try {
       const [found, catalog, caps]=await Promise.all([id?getContext(id).catch(error=>({error:error.message})):null,
@@ -88,6 +89,8 @@
       if (caps) specs=caps.capabilities;
       const ctx=found?.ref?found:{scene_id:id,ref:null,fingerprint:null,sites:[],selected:[],matching_sites:0};
       scene=id; context=ctx; bound=ctx.artifact_id;
+      byId("science-undo").hidden=!ctx.history?.undo;
+      byId("science-redo").hidden=!ctx.history?.redo;
       const title=ctx.ref?ctx.label+" · revision "+ctx.ref.revision+" · "+ctx.site_count+" sites":"No source structure";
       byId("science-source").textContent=title;
       byId("science-source").title=ctx.fingerprint;
@@ -357,6 +360,18 @@
     const url=URL.createObjectURL(blob);
     downloadLink(url,"scientific-figure.zip");setTimeout(()=>URL.revokeObjectURL(url),3000);
   }
+  async function moveHistory(direction) {
+    const ctx=context, control=byId("science-"+direction);
+    if(!ctx?.history?.[direction] || control.disabled) return;
+    control.disabled=true;
+    try {
+      const moved=await json(api+"operate/"+direction,"POST",address(ctx));
+      if(current()===ctx.scene_id) {
+        window.MatterVisNoteCommitFocus?.({operation:direction,source_scene_id:ctx.scene_id,
+          result_scene_id:moved.scene_id,revision:moved.structure.revision});
+      }
+    } finally {control.disabled=false;}
+  }
   function setOpen(value) {
     const panel=byId("science-panel"); if (!panel) return;
     panel.hidden=!value;
@@ -392,6 +407,7 @@
     if(id==="science-close") setOpen(false);
     if(id==="science-cancel") cancel().catch(fail);
     if(id==="science-library-open") library();
+    if(id==="science-undo" || id==="science-redo") moveHistory(id.split("-")[1]).catch(fail);
   });
   document.addEventListener("submit",event=>{
     if(event.target.id==="science-form"){event.preventDefault();submit().catch(fail);}

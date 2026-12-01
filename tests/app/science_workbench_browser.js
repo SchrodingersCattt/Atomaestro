@@ -108,6 +108,15 @@ async function main() {
       const next=await get("/api/v2/science/scenes/"+await page.evaluate(()=>window.MatterVisCurrentScene()));
       assert.equal(next.ref.revision,2);
       assert.equal(next.site_count,2*ctx.site_count);
+      await page.locator("#science-undo").click();
+      await page.waitForFunction(()=>document.querySelector("#science-source").textContent.includes("revision 1") &&
+        !document.getElementById("science-redo").hidden);
+      const restored=await get("/api/v2/science/scenes/"+await page.evaluate(()=>window.MatterVisCurrentScene()));
+      assert.equal(restored.fingerprint,ctx.fingerprint);
+      await page.locator("#science-redo").click();
+      await page.waitForFunction(()=>document.querySelector("#science-source").textContent.includes("revision 2") &&
+        !document.getElementById("science-undo").hidden);
+      assert.equal((await get("/api/v2/science/scenes/"+next.scene_id)).fingerprint,next.fingerprint);
       await page.locator("#science-library-open").click();
       const reopen=page.locator("#science-library button[data-artifact='"+initial.artifact_id+"']");
       await reopen.click();
@@ -245,6 +254,13 @@ async function main() {
       assert.deepEqual(assembled.parameters.realization_ids,ids);
       assert.equal(assembled.structures.length,1);
       assert.equal((await get("/api/v2/science/scenes/"+scene)).ref.revision,1);
+      await page.locator("#science-commit").click();
+      await page.waitForFunction(()=>document.querySelector("#science-source").textContent.includes("revision 2") &&
+        !document.getElementById("science-undo").hidden);
+      await page.locator("#science-undo").click();
+      await page.waitForFunction(()=>document.querySelector("#science-source").textContent.includes("revision 1") &&
+        !document.getElementById("science-redo").hidden);
+      assert.equal((await get("/api/v2/science/scenes/"+scene)).fingerprint,ctx.fingerprint);
     } else if(mode==="bundle") {
       const chain=JSON.parse(fs.readFileSync(fixtureDir+"/scientific_chain_winding.json","utf8"));
       await parameters("build_periodic_chains",chain);

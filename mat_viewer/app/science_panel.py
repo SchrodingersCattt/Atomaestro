@@ -20,7 +20,9 @@ def science_panel():
         html.Header([
             html.Div([html.H2("Scientific workbench", id="science-title"),
                       html.Div(id="science-source", className="science-source")]),
-            html.Div([html.Button("Saved results and jobs", id="science-library-open", type="button",
+            html.Div([html.Button("Undo structural commit", id="science-undo", type="button", hidden=True),
+                      html.Button("Redo structural commit", id="science-redo", type="button", hidden=True),
+                      html.Button("Saved results and jobs", id="science-library-open", type="button",
                                   **{"aria-controls": "science-library", "aria-expanded": "false"}),
                       html.Button("Close", id="science-close", type="button",
                                   **{"aria-label": "Close scientific workbench"})], className="science-actions"),

@@ -37,6 +37,10 @@ When the validation capability is installed, **Validate output** checks the
 selected candidate. **Commit selected output** advances the source revision
 once and opens the committed Scene on the initiating page. Select a previous
 result to return to its candidate set.
+**Undo structural commit** restores the preceding scientific revision.
+**Redo structural commit** restores the same committed result and its
+fingerprint. Both actions carry the displayed revision and operate on that
+structure's history. Other tabs keep their selected Scene.
 **Compare changes** runs the structured comparison on the source and staged
 output. The disorder ensemble's **Assign realizations to supercell positions**
 control lists the choices for every cell and requires an explicit realization

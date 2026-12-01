@@ -42,6 +42,7 @@ def scene_context(backend, scene_id, query="", offset=0, limit=80):
         raise ValidationError("site options require a nonnegative offset and a limit from 1 to 200")
     return {
         "scene_id": scene_id, "label": state.get("scene_label") or ref.id, "ref": ref.to_dict(),
+        "history": session.history_actions(ref),
         "fingerprint": snap.fingerprint, "artifact_id": state.get("scientific_artifact"),
         "selected": selected, "site_count": snap.n_sites, "matching_sites": len(hits),
         "sites": [{"site_id": s.site_id, "label": s.label, "symbol": s.symbol,

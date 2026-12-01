@@ -9,7 +9,9 @@ after its Scene closes.
 | Discover parameter schemas, output kinds and required MolCrysKit APIs | `GET /science/capabilities` |
 | Submit work | `POST /science/jobs` |
 | Inspect or cancel a job | `GET` or `DELETE /science/jobs/<job_id>` |
+| See queued, computing, ready, failed and cancelled scientific requests | `GET /science/jobs` |
 | Read an artifact | `GET /science/artifacts/<artifact_id>` |
+| List saved evidence independently of jobs and open Scenes | `GET /science/artifacts?limit=20`; pass the returned `next_cursor` as `before` for the next page |
 | Bind a report to the source Scene and show all segments or one contact | `POST /science/artifacts/<artifact_id>/bind` with the explicit Scene, structure and revision, optional `contact_id` and `visible` |
 | Retrieve one named archive member | `GET /science/artifacts/<artifact_id>/members/<name>` |
 | Download manifest and companions | `GET /science/artifacts/<artifact_id>/export` |
@@ -25,6 +27,9 @@ companion file. Failed and cancelled jobs leave scientific revisions intact.
 For precommit validation or comparison, supply a retained `source_candidate_id`
 or `target_candidate_id` alongside its parent Scene and revision. The manifest
 records whether the input was a candidate and verifies its sealed fingerprint.
+Candidate inputs include a native `inputs/N.json` companion and, when
+applicable, the originating artifact ID and member index. The comparison
+can be reopened even after the original preview handle expires.
 
 ZIP archives use the `atomaestro.scientific-artifact/v1` manifest and have a
 64 MiB uncompressed limit. Structure outputs include a CIF projection and

@@ -18,6 +18,9 @@ def test_analysis_archive_is_immutable_reproducible_and_independent_of_scenes(tm
     assert report["data"]["n_sites"] == session.snapshot(ref).n_sites
     assert report == board.run("composition", ref)
     assert report == Artifacts(tmp_path).read(report["artifact_id"])
+    independent = ScientificWorkbench(session, tmp_path / "second-client")
+    regenerated = independent.run("composition", ref)
+    assert independent.artifacts.path(regenerated["artifact_id"]).read_bytes() == board.artifacts.path(report["artifact_id"]).read_bytes()
     with ZipFile(board.artifacts.path(report["artifact_id"])) as archive:
         assert json.loads(archive.read("manifest.json")) == report
     assert session.current_ref("sample") == ref

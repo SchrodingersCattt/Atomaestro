@@ -37,7 +37,8 @@ def submit(backend, payload):
         lambda cancelled: board.run(name, ref, payload.get("parameters"), target_ref=target,
                                     source_candidate_id=payload.get("source_candidate_id"),
                                     target_candidate_id=payload.get("target_candidate_id"),
-                                    cancelled=cancelled, expected_heads=heads)
+                                    cancelled=cancelled, expected_heads=heads),
+        capability=name,
     )
 
 
@@ -45,6 +46,10 @@ def register_science_routes(v2, backend) -> dict:
     @v2.get("/science/capabilities")
     def science_capabilities():
         return jsonify(describe())
+
+    @v2.get("/science/jobs")
+    def science_jobs():
+        return jsonify({"jobs": backend.scientific_jobs().list()})
 
     @v2.post("/science/jobs")
     def science_submit():
@@ -55,6 +60,11 @@ def register_science_routes(v2, backend) -> dict:
     def science_job(job_id):
         jobs = backend.scientific_jobs()
         return jsonify(jobs.cancel(job_id) if request.method == "DELETE" else jobs.status(job_id))
+
+    @v2.get("/science/artifacts")
+    def science_artifacts():
+        return jsonify(workbench(backend).artifacts.list(int(request.args.get("limit", 20)),
+                                                        request.args.get("before")))
 
     @v2.get("/science/artifacts/<artifact_id>")
     def science_artifact(artifact_id):

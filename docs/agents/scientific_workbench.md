@@ -10,6 +10,8 @@ after its Scene closes.
 | Submit work | `POST /science/jobs` |
 | Inspect or cancel a job | `GET` or `DELETE /science/jobs/<job_id>` |
 | Read an artifact | `GET /science/artifacts/<artifact_id>` |
+| Bind a report to the source Scene and show all segments or one contact | `POST /science/artifacts/<artifact_id>/bind` with the explicit Scene, structure and revision, optional `contact_id` and `visible` |
+| Retrieve one named archive member | `GET /science/artifacts/<artifact_id>/members/<name>` |
 | Download manifest and companions | `GET /science/artifacts/<artifact_id>/export` |
 | Stage one structure from a result | `POST /science/artifacts/<artifact_id>/preview` with an integer `index` |
 | Commit a staged result | `POST /operate/commit` with its `candidate_id`, `scene_id` and `expected_revision` |
@@ -26,6 +28,15 @@ ZIP archives use the `atomaestro.scientific-artifact/v1` manifest and have a
 native crystal records for site identity, PBC, connectivity and metadata.
 The JSON manifest identifies both. Paths and periodic graphs can include
 additional companions. Use the whole archive to transfer a scientific result.
+
+Scientific edits such as `build_supercell`, `build_slab`, `replace_species`
+and `rotate_fragment` produce selectable structure artifacts. The native
+member preserves missing values in refinements and records their locations
+in `nonfinite`. Its CIF companion records the P1 geometry. Access the archive
+member by name or pass its index to preview. Analysis can compare explicit
+historical revisions. A running job checks whether either input's history
+advanced while it was queued or executing, and a commit requires its
+original parent to remain current.
 
 From Python, construct `ScientificWorkbench(session, directory)` from
 `mat_viewer.workbench.service`. Call `run(name, source_ref, parameters,

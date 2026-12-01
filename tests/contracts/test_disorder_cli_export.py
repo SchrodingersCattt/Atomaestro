@@ -11,7 +11,9 @@ from mat_viewer.effects import EffectSession
 from mat_viewer.structure.inspect import file_sha256
 
 
-def test_numbered_cli_selection_replays_the_same_scientific_output(tmp_path, capsys):
+@pytest.mark.filterwarnings("ignore:Structure contains disorder:UserWarning")
+@pytest.mark.filterwarnings("ignore:Setting the shape on a NumPy array has been deprecated:DeprecationWarning")
+def test_cli_selection_replays_the_same_scientific_output(tmp_path, capsys):
     source = Path(__file__).parents[1] / "fixtures" / "synthetic_disordered_cation.cif"
     original = source.read_bytes()
     args = ["operate", "disorder-candidates", str(source), "--method", "enumerate", "--count", "2", "--json"]

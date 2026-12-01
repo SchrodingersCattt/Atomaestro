@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, fields, is_dataclass
 from enum import Enum
 from typing import Any
@@ -134,7 +135,7 @@ class ScientificSnapshot:
             "sites": [site.to_dict() for site in self.sites],
             "bonds": [bond.to_dict() for bond in self.bonds],
             "properties": properties_from_fingerprint(self.properties),
-            "provenance": dict(self.provenance),
+            "provenance": deepcopy(dict(self.provenance)),
             "fingerprint": self.fingerprint,
             "n_sites": self.n_sites,
             "species_counts": self.species_counts,
@@ -171,7 +172,7 @@ def snapshot_from_crystal(
             distance_A=float(record.distance_A),
             role=str(record.role),
             vector_A=_vector(record.vector_A),
-            right_image_shift=tuple(int(x) for x in record.right_image_shift),
+            right_image_shift=tuple(int(value) for value in record.right_image_shift),
         )
         for record in crystal.get_bond_records()
     )

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from importlib.metadata import version
 from pathlib import Path
 
@@ -10,7 +9,7 @@ from ..effects.errors import OperationRejected, RevisionConflict, UnsupportedOpe
 from ..effects.operations import Outcome
 from ..effects.refs import StructureRef
 from ..effects.snapshot import to_jsonable
-from .artifacts import Artifacts, digest, encoded
+from .artifacts import Artifacts, decode_structure_record, digest, encoded, encode_structure_record
 from .contracts import Inputs
 from .registry import capabilities
 
@@ -34,7 +33,7 @@ class ScientificWorkbench:
         self.artifacts = Artifacts(directory)
 
     def run(self, capability: str, ref: StructureRef, parameters=None, *, target_ref=None,
-            cancelled=lambda: False) -> dict:
+            cancelled=lambda: False, expected_heads=None) -> dict:
         try:
             spec = capabilities()[capability]
         except KeyError:
@@ -46,19 +45,22 @@ class ScientificWorkbench:
             raise ValidationError(f"{capability} requires {2 if spec.target_required else 1} input revision(s)")
         args = spec.parameters.model_validate({} if parameters is None else parameters)
         refs = [ref] + ([target_ref] if target_ref else [])
+        heads = expected_heads if expected_heads is not None else [
+            self.session.current_ref(r.id, r.frame_ref) for r in refs
+        ]
         snapshots = [self.session.snapshot(r) for r in refs]
         inputs = [{"ref": snap.ref.to_dict(), "fingerprint": snap.fingerprint,
                    "source_sha256": dict(snap.provenance).get("source_sha256")} for snap in snapshots]
         recipe = {"capability": capability, "molcryskit_version": version("molcrys-kit"),
                   "parameters": args.model_dump(mode="json"), "inputs": inputs}
-        self._check(refs, cancelled)
+        self._check(heads, cancelled)
         cache = self.artifacts.directory / "reports" / digest(encoded(recipe))
         if spec.kind == "AnalysisReport" and cache.is_file():
             return self.artifacts.read(cache.read_text(encoding="ascii"))
         context = Inputs(self.session.checkout(ref), snapshots[0],
                          self.session.checkout(target_ref) if target_ref else None,
                          snapshots[1] if target_ref else None)
-        self._check(refs, cancelled)
+        self._check(heads, cancelled)
         product = spec.run(context, args)
         data = to_jsonable(product.data)
         if spec.data_model and product.status in {"reported", "constructed"}:
@@ -77,10 +79,14 @@ class ScientificWorkbench:
                           "site_orientations": outcome.site_orientations, "provenance": outcome.provenance}
                 if member + ".json" in files or member + ".cif" in files:
                     raise ValidationError("duplicate structure companion name")
-                files[member + ".json"] = encoded(to_jsonable(record))
-                files[member + ".cif"] = crystal_to_cif(outcome.crystal).encode("utf-8")
-                structures.append({"label": label, "member": member + ".json", "cif": member + ".cif"})
-        self._check(refs, cancelled)
+                files[member + ".json"] = encode_structure_record(to_jsonable(record))
+                files[member + ".cif"] = crystal_to_cif(outcome.crystal, representation="p1").encode("utf-8")
+                losses = ["The native JSON retains site identities, graph edges, site arrays and metadata."]
+                if not all(outcome.crystal.pbc):
+                    losses.append("CIF consumers may assume three-dimensional periodicity.")
+                structures.append({"label": label, "member": member + ".json", "cif": member + ".cif",
+                                   "representation": "p1", "export_notes": losses})
+        self._check(heads, cancelled)
         manifest = self.artifacts.put({
             **recipe, "kind": spec.kind, "status": product.status,
             "data": data, "structures": structures, "warnings": to_jsonable(product.warnings),
@@ -114,7 +120,7 @@ class ScientificWorkbench:
         self._check([ref], lambda: False)
         if self.session.snapshot(ref).fingerprint != parent["fingerprint"]:
             raise RevisionConflict("artifact source fingerprint differs from this revision")
-        record = json.loads(self.artifacts.member(artifact, artifact["structures"][index]["member"]))
+        record = decode_structure_record(self.artifacts.member(artifact, artifact["structures"][index]["member"]))
         crystal = _crystal_from_payload(record.pop("crystal"))
         record["site_orientations"] = {int(k): v for k, v in record["site_orientations"].items()}
         record["provenance"].update({"artifact_id": artifact_id, "member_index": index,

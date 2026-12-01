@@ -356,6 +356,38 @@
       "compatibility_test": "T01"
     },
     {
+      "id": "POST /api/v2/operate/disorder-candidates",
+      "surface": "rest",
+      "effect": "operate",
+      "writes_structure": false,
+      "module": "v2_operate.py",
+      "compatibility_test": "test_disorder_workbench"
+    },
+    {
+      "id": "GET /api/v2/operate/disorder-candidates/<job_id>",
+      "surface": "rest",
+      "effect": "operate",
+      "writes_structure": false,
+      "module": "v2_operate.py",
+      "compatibility_test": "test_disorder_workbench"
+    },
+    {
+      "id": "DELETE /api/v2/operate/disorder-candidates/<job_id>",
+      "surface": "rest",
+      "effect": "operate",
+      "writes_structure": false,
+      "module": "v2_operate.py",
+      "compatibility_test": "test_disorder_workbench"
+    },
+    {
+      "id": "GET /api/v2/export/revision",
+      "surface": "rest",
+      "effect": "structure-export",
+      "writes_structure": false,
+      "module": "v2_export.py",
+      "compatibility_test": "test_disorder_workbench"
+    },
+    {
       "id": "GET /api/v2/operate/capabilities",
       "surface": "rest",
       "effect": "operate",

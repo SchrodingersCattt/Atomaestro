@@ -96,6 +96,21 @@ Other commands take `--params-json`: `build-slab`, `insert-molecule`,
 `rotate-fragment` takes two ordered `sites` and `angle`; it does not take
 `axis`. `operate supercell` is not a command.
 
+List disorder candidates and use the returned `realization_id` to reproduce
+and commit one realization in a fresh offline session.
+
+```bash
+mat-vis operate disorder-candidates input.cif --method enumerate --count 4 --json
+mat-vis operate disorder-candidates input.cif --method enumerate --count 4 \
+  --select-realization ID_FROM_THE_LIST -o selected.zip --json
+```
+
+For random sampling, supply the same `--seed` on both calls. The archive
+contains `structure.cif` and `provenance.json`, including the parent, selected
+site identities, scientific fingerprint and SHA-256 of the CIF bytes.
+`inspect --json` reports `partial_occupancy_sites` and `confirmed_disorder_sites`
+separately. The existing `has_disorder` field includes partial occupancy.
+
 ```bash
 mat-vis operate rotate-molecule structure.cif \
   --params-json '{"sites":["site-1"],"axis":[0,0,1],"angle":90}' --preview --json

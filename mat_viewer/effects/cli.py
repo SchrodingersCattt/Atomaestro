@@ -36,15 +36,21 @@ def build_operate_parser(subparsers: argparse._SubParsersAction) -> argparse.Arg
     parser.add_argument("--params-json", help="JSON object of operation parameters.")
     parser.add_argument("--property-policy", help="JSON object of property policies.")
     parser.add_argument("--request-id")
+    disorder = parser.add_argument_group("disorder-candidates")
+    disorder.add_argument("--method", choices=("optimal", "enumerate", "random"))
+    disorder.add_argument("--count", type=int)
+    disorder.add_argument("--seed", type=int)
+    disorder.add_argument("--select-realization", metavar="ID",
+                          help="Commit this listed scientific realization; omit to list candidates.")
     parser.add_argument("--preview", action="store_true")
-    parser.add_argument("-o", "--output", help="Write the committed structure as CIF.")
+    parser.add_argument("-o", "--output", help="Write the committed CIF, or a ZIP with CIF and provenance for disorder-candidates.")
     parser.add_argument("--json", action="store_true", dest="json_output")
     return parser
 
 
 def operate_main(args: argparse.Namespace) -> None:
-    from ..structure.cif_parse import load_cif
-    from .persistence import export_structure
+    from ..agent import load_structure
+    from ..structure.inspect import file_sha256
     from .session import EffectSession
 
     operation = str(args.operation).strip().lower().replace("_", "-")
@@ -52,6 +58,17 @@ def operate_main(args: argparse.Namespace) -> None:
         raise SystemExit("use 'mat-vis operate build-supercell'; 'operate supercell' is not a command")
     if not args.structure:
         raise SystemExit("operate requires a structure file")
+    source_path = Path(args.structure)
+    bundle = load_structure(source_path, input_format="cif").frames[0].bundle
+    session = EffectSession()
+    ref = session.register(bundle.crystal, structure_id=source_path.stem,
+                           provenance={"path": str(source_path), "source_sha256": file_sha256(source_path)})
+    if operation == "disorder-candidates":
+        _disorder_candidates(args, session, ref)
+        return
+    if any(value is not None for value in (args.method, args.count, args.seed, args.select_realization)):
+        raise ValueError("--method, --count, --seed and --select-realization belong to disorder-candidates")
+    from .persistence import export_structure
     command = operation.replace("-", "_")
     params = {}
     if args.params_json:
@@ -65,13 +82,6 @@ def operate_main(args: argparse.Namespace) -> None:
     if args.vacuum is not None:
         params["vacuum"] = args.vacuum
     policy = json.loads(args.property_policy) if args.property_policy else None
-    parsed = load_cif(args.structure)
-    session = EffectSession()
-    ref = session.register(
-        parsed.crystal,
-        structure_id=Path(args.structure).stem,
-        provenance={"path": str(args.structure)},
-    )
     outcome = session.operate(
         command,
         params,
@@ -104,6 +114,47 @@ def operate_main(args: argparse.Namespace) -> None:
                 default=str,
             )
         )
+
+
+def _disorder_candidates(args, session, ref):
+    """An offline selection names a realization from reproducible generation parameters."""
+    from pathlib import Path
+    from tempfile import NamedTemporaryFile
+    from zipfile import ZIP_DEFLATED, ZipFile
+
+    if args.params_json or args.property_policy or any(
+        value is not None for value in (args.a, args.b, args.c, args.miller, args.layers, args.vacuum)
+    ):
+        raise ValueError("disorder-candidates takes --method, --count, --seed and --select-realization")
+    if args.output and (not args.select_realization or Path(args.output).suffix.lower() != ".zip"):
+        raise ValueError("to export, pass --select-realization ID and -o result.zip")
+    if args.select_realization and args.preview:
+        raise ValueError("omit --select-realization to preview the candidate set")
+    if args.method == "random" and args.seed is None:
+        raise ValueError("offline random sampling requires --seed to reproduce a selection")
+    result = session.preview_disorder_candidates(
+        ref, method=args.method or "enumerate", count=5 if args.count is None else args.count, seed=args.seed,
+    )
+    if args.select_realization:
+        candidate = next((c for c in result["candidates"] if c["realization_id"] == args.select_realization), None)
+        if candidate is None:
+            raise ValueError("the selected realization is absent from this source and these generation parameters")
+        commit = session.commit_candidate(candidate["candidate_id"], expected_revision=ref.revision, request_id=args.request_id)
+        result = {**commit.to_dict(), "realization_id": candidate["realization_id"]}
+        if args.output:
+            export = session.export_scientific_revision(commit.output_ref)
+            destination = Path(args.output)
+            with NamedTemporaryFile(dir=destination.parent, delete=False) as temporary:
+                staging = Path(temporary.name)
+            try:
+                with ZipFile(staging, "w", compression=ZIP_DEFLATED) as archive:
+                    archive.writestr("structure.cif", export["cif"].encode("utf-8"))
+                    archive.writestr("provenance.json", json.dumps(export["provenance"], indent=2).encode("utf-8"))
+                staging.replace(destination)
+            finally:
+                staging.unlink(missing_ok=True)
+            result["output_path"] = str(destination)
+    print(json.dumps(result, indent=2 if args.json_output else None))
 
 
 __all__ = ["build_operate_parser", "operate_main"]

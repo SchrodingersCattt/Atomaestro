@@ -23,6 +23,9 @@ def test_job_report_binding_explicit_candidate_and_export(tmp_path):
         server = Flask("scientific-reports")
         register_api(type("Dash", (), {"server": server})(), backend)
         client = server.test_client()
+        assert client.post("/api/v2/science/jobs", json=[]).get_json()["type"] == "ValidationError"
+        unknown = client.post("/api/v2/science/jobs", json={"capability": "missing"})
+        assert unknown.status_code == 400 and unknown.get_json()["type"] == "UnsupportedOperation"
         scene = backend.active_scene_id()
         other = backend.duplicate_scene(scene)["id"]
         focus = backend.active_scene_id()

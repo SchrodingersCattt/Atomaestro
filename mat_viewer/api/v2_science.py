@@ -6,13 +6,20 @@ from pathlib import Path
 
 from flask import Response, jsonify, request, send_file
 
-from ..effects.errors import ValidationError
+from ..effects.errors import UnsupportedOperation, ValidationError
 from ..workbench.registry import capabilities, describe
 from ..workbench.service import ScientificWorkbench
 
 
 def workbench(backend):
     return ScientificWorkbench(backend.effect_session(), Path(backend.root_dir) / ".local" / "scientific-artifacts")
+
+
+def _request_object():
+    body = request.get_json()
+    if not isinstance(body, dict):
+        raise ValidationError("a scientific request must be a JSON object")
+    return body
 
 
 def required_ref(backend, payload, prefix=""):
@@ -29,13 +36,15 @@ def submit(backend, payload):
     board = workbench(backend)
     name = payload.get("capability")
     spec = capabilities().get(name) if isinstance(name, str) else None
-    standalone = spec and spec.source_optional and not any(
+    if not isinstance(name, str) or not name:
+        raise ValidationError("capability is required")
+    if spec is None:
+        raise UnsupportedOperation(f"unknown scientific capability {name!r}")
+    standalone = spec.source_optional and not any(
         key in payload for key in ("scene_id", "structure_id", "expected_revision", "frame_ref")
     )
     ref = None if standalone else required_ref(backend, payload)
     target = required_ref(backend, payload, "target_") if payload.get("target_scene_id") else None
-    if not isinstance(name, str):
-        raise ValidationError("capability is required")
     heads = [board.session.current_ref(r.id, r.frame_ref) for r in (ref, target) if r is not None]
     return backend.scientific_jobs().submit(
         lambda cancelled: board.run(name, ref, payload.get("parameters"), target_ref=target,
@@ -57,7 +66,7 @@ def register_science_routes(v2, backend) -> dict:
 
     @v2.post("/science/jobs")
     def science_submit():
-        return jsonify(submit(backend, request.get_json())), 202
+        return jsonify(submit(backend, _request_object())), 202
 
     @v2.get("/science/jobs/<job_id>")
     @v2.delete("/science/jobs/<job_id>")
@@ -89,7 +98,7 @@ def register_science_routes(v2, backend) -> dict:
     def science_bind(artifact_id):
         from ..workbench.layers import bind
 
-        body = request.get_json()
+        body = _request_object()
         visible = body.get("visible", True)
         if type(visible) is not bool:
             raise ValidationError("visible must be a boolean")
@@ -101,7 +110,7 @@ def register_science_routes(v2, backend) -> dict:
 
     @v2.post("/science/artifacts/<artifact_id>/preview")
     def science_preview(artifact_id):
-        body = request.get_json()
+        body = _request_object()
         if type(body.get("index")) is not int:
             raise ValidationError("supply the integer index of a single output")
         result = workbench(backend).preview(artifact_id, body["index"], property_policy=body.get("property_policy"))

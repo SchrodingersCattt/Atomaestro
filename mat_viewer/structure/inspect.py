@@ -6,6 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from ..properties import catalog_from_arrays, catalog_from_columns, merge_catalogs
+from ..style.disorder import atom_is_disordered
 
 
 def file_sha256(path: Path) -> str:
@@ -53,20 +54,14 @@ def inspect_payload(structure) -> dict:
     bond_records = (
         _records(crystal, "get_bond_records") if crystal is not None else None
     )
-    disordered_sites = []
-    if site_records is not None:
-        for record in site_records:
-            occupancy = float(getattr(record, "occupancy", 1.0))
-            group = getattr(record, "disorder_group", 0)
-            if occupancy < 1.0 - 1.0e-8 or group not in (None, 0, "0", ".", "?"):
-                disordered_sites.append(record)
-    if disordered_sites and not any(
+    records = site_records or []
+    partial = sum(float(record.occupancy) < 1.0 - 1.0e-8 for record in records)
+    has_disorder = bool(partial or any(record.disorder_group not in (None, 0, "0", ".", "?") for record in records))
+    confirmed = sum(atom_is_disordered(atom) for atom in (getattr(bundle, "raw_atoms", ()) or ()))
+    if confirmed and not any(
         "disorder" in warning.lower() for warning in warnings
     ):
-        warnings.append(
-            f"MolCrysKit reports disorder in {len(disordered_sites)} of "
-            f"{len(site_records)} sites."
-        )
+        warnings.append(f"The loader identifies {confirmed} source sites as disorder alternatives.")
     return {
         "schema": "mattervis.inspect/v1",
         "ok": True,
@@ -83,7 +78,9 @@ def inspect_payload(structure) -> dict:
             "parsed_atoms": len(getattr(bundle, "raw_atoms", ()) or ()),
             "displayed_atoms": len(scene.get("draw_atoms", ()) or ()),
             "fragments": len(getattr(bundle, "fragment_table", ()) or ()),
-            "has_disorder": bool(disordered_sites),
+            "has_disorder": has_disorder,
+            "partial_occupancy_sites": partial,
+            "confirmed_disorder_sites": confirmed,
             "has_lattice": has_lattice,
             "pbc": None if pbc is None else [bool(value) for value in pbc],
             "synthetic_cell": synthetic_cell,

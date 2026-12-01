@@ -67,15 +67,29 @@ def _prune_bytecode(root: Path) -> None:
                 path.unlink()
 
 
+def copy_frontend_assets(source: Path, destination: Path) -> None:
+    """Keep incremental wheel builds in sync when an asset is renamed or removed."""
+    if not source.is_dir():
+        raise FileNotFoundError(f"missing frontend asset directory: {source}")
+    _reject_symlinks(source, "frontend asset")
+    if destination.is_dir():
+        _reject_symlinks(destination, "built frontend asset")
+        for path in sorted(destination.rglob("*"), reverse=True):
+            expected = source / path.relative_to(destination)
+            if path.is_file() and not expected.is_file():
+                path.unlink()
+            elif path.is_dir() and not expected.is_dir():
+                path.rmdir()
+    copytree(source, destination, dirs_exist_ok=True)
+
+
 class BuildResources(build_py):
     def run(self):
         super().run()
         source_root = Path(__file__).resolve().parent
         package = Path(self.build_lib) / "mat_viewer"
         copy_bundled_skills(source_root / "skills", package / "_bundled_skills")
-        assets = source_root / "frontend" / "assets"
-        _reject_symlinks(assets, "frontend asset")
-        self.copy_tree(str(assets), str(package / "_web_assets"))
+        copy_frontend_assets(source_root / "frontend" / "assets", package / "_web_assets")
 
     def get_outputs(self, include_bytecode=1):
         outputs = super().get_outputs(include_bytecode)

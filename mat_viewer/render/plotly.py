@@ -374,12 +374,14 @@ def interactive_document(
     figure: Any,
     *,
     include_plotlyjs: bool | str = True,
+    plan: RenderPlan | None = None,
 ) -> bytes:
     """Complete interactive HTML document for one Plotly figure.
 
     The default inlines Plotly.js so the file works offline. ``"directory"``
     references a sibling ``plotly.min.js`` instead of embedding a second copy.
-    A CDN URL is not a mode of this writer.
+    A CDN URL is not a mode of this writer. Fragments and an explicit CDN
+    script go through :func:`mat_viewer.render.html_export.interactive_html`.
     """
 
     if include_plotlyjs == "cdn":
@@ -387,14 +389,13 @@ def interactive_document(
             "a complete interactive document loads Plotly.js inline or from "
             "a local plotly.min.js; a CDN script is not a substitute"
         )
-    from .html_export import _standalone_compass_script
+    from .html_export import interactive_html
 
-    _, pio = _plotly()
-    return pio.to_html(
+    return interactive_html(
         figure,
-        include_plotlyjs=include_plotlyjs,
         full_html=True,
-        post_script=_standalone_compass_script(),
+        include_plotlyjs=include_plotlyjs,
+        plan=plan,
     ).encode("utf-8")
 
 
@@ -412,7 +413,7 @@ def render(
     scale = int(plan.metadata.get("scale", 1))
     try:
         if output_format == "html":
-            data = interactive_document(figure)
+            data = interactive_document(figure, plan=plan)
         else:
             data = pio.to_image(
                 figure,

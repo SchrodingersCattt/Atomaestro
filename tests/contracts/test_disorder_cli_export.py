@@ -45,3 +45,16 @@ def test_cli_selection_replays_the_same_scientific_output(tmp_path, capsys):
         main([*args, "--select-realization", "unrelated", "-o", str(destination)])
     with ZipFile(destination) as archive:
         assert archive.read("structure.cif") == cif
+
+
+@pytest.mark.filterwarnings("ignore:Structure contains disorder:UserWarning")
+def test_cli_returns_the_seed_needed_to_replay_a_random_preview(capsys):
+    source = Path(__file__).parents[1] / "fixtures" / "synthetic_disordered_cation.cif"
+    args = ["operate", "disorder-candidates", str(source), "--method", "random", "--count", "2", "--coupled",
+            "--independent-assemblies", "--json"]
+    main(args)
+    preview = json.loads(capsys.readouterr().out)
+    assert preview["coupled"] and preview["independent_assemblies"]
+    chosen = preview["candidates"][0]
+    main([*args, "--seed", str(preview["seed"]), "--select-realization", chosen["realization_id"]])
+    assert json.loads(capsys.readouterr().out)["fingerprint"] == chosen["fingerprint"]

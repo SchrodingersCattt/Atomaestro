@@ -11,9 +11,10 @@ import pytest
 from molcrys_kit.io import read_mol_crystal
 
 from mat_viewer.agent import load_structure, prepare_render
-from mat_viewer.loader import load_uploaded_cif
+from mat_viewer.loader import build_bundle_scene, load_uploaded_cif
 from mat_viewer.render.cpu.raster import render_rgba
 from mat_viewer.scene import build_scene_from_cif
+from mat_viewer.transforms import apply_transforms, atoms_within_bonds
 
 pytestmark = pytest.mark.filterwarnings("ignore:Structure contains disorder:UserWarning")
 
@@ -129,3 +130,37 @@ def test_group_zero_lone_partial_site_is_opaque(tmp_path):
         assert atom.metadata["occupancy"] == .5
         assert atom.metadata["is_disordered"] is False
         assert atom.rgba[3] == 1
+
+
+def test_grow_and_repeat_use_the_recorded_cross_face_vectors(inputs):
+    _, bundle, crystal = inputs
+    scene = build_bundle_scene(bundle, display_mode="cluster")
+    source_atoms = scene["_canonical_source_atoms"]
+    carbon = next(atom for atom in scene["draw_atoms"] if atom["label"] == "C1")
+    neighbours = atoms_within_bonds(
+        [carbon], scene["M"], seed_indices=[0], hops=1,
+        source_atoms=source_atoms,
+        site_records=scene["_canonical_site_records"],
+        bond_records=scene["_canonical_bond_records"],
+    )
+    records = crystal.get_bond_records()
+    by_source = {atom["_source_index"]: atom for atom in neighbours}
+    assert set(by_source) == {0, 1, 2, 3}
+    for bond in records:
+        assert bond.left_global_index == carbon["_source_index"]
+        actual = by_source[bond.right_global_index]["cart"] - carbon["cart"]
+        np.testing.assert_allclose(actual, bond.vector_A, atol=1e-10)
+
+    repeated = apply_transforms(scene, [{"kind": "repeat", "params": {"a": 2}}])
+    atoms = repeated["draw_atoms"]
+    seen = set()
+    for bond in repeated["bonds"]:
+        i, j = bond["i"], bond["j"]
+        left, right = atoms[i]["_source_index"], atoms[j]["_source_index"]
+        pair = tuple(sorted((left, right)))
+        ref = next(r for r in records if (r.left_global_index, r.right_global_index) == pair)
+        sign = 1 if left < right else -1
+        np.testing.assert_allclose(sign * (bond["end"] - bond["start"]), ref.vector_A, atol=1e-10)
+        assert tuple(sign * x for x in bond["right_image_shift"]) == ref.right_image_shift
+        seen.add(pair)
+    assert seen == {(r.left_global_index, r.right_global_index) for r in records}

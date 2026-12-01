@@ -297,6 +297,13 @@ def _bond_records_in_wrapped_home(
     return adjusted
 
 
+def display_bond_records(source_atoms, records, *, strict_cell=False):
+    """Express stored-site edges in the reference used by source_image_identity."""
+    if strict_cell or (source_atoms and "_bond_image_origin" in source_atoms[0]):
+        return _bond_records_in_wrapped_home(source_atoms, records)
+    return records
+
+
 def _manifest_strict_bonded_images(
     draw_atoms: list[dict[str, Any]],
     source_atoms: list[dict[str, Any]],

@@ -34,7 +34,7 @@ from .chemistry_records import (
     LineNotationRecord,
     NamingRecord,
 )
-from .connectivity import bond_role as _bond_role
+from .connectivity import project_bond_records
 from .connectivity import connectivity_fields as _connectivity_fields
 from .ring_geometry import (
     RING_MCB_EDGE_LIMIT,
@@ -781,43 +781,7 @@ def analyze_crystal(crystal, *, include_chemistry: bool = False, source_atoms=No
             for record in contract_bonds
         }
     )
-    site_image_shifts = {
-        int(record.global_index): np.asarray(record.image_shift, dtype=int)
-        for record in site_records
-    }
-    inverse_lattice = np.linalg.inv(crystal.lattice) if source_atoms is not None else None
-
-    def image_shift(record):
-        left, right = int(record.left_global_index), int(record.right_global_index)
-        if source_atoms is None:
-            return (
-                np.asarray(record.right_image_shift)
-                + site_image_shifts[right] - site_image_shifts[left]
-            ).tolist()
-        # A CIF crystal may already contain an unwrapped molecule. Express
-        # the authoritative bond vector in this loader's stored-site frame.
-        # This changes the image origin only; no neighbours are inferred.
-        displacement = np.asarray(record.vector_A) @ inverse_lattice
-        delta = source_atoms[right]["frac"] - np.asarray(source_atoms[left]["frac"])
-        return np.rint(displacement - delta).astype(int).tolist()
-
-    bond_records = [
-        {
-            "left": int(record.left_global_index),
-            "right": int(record.right_global_index),
-            "left_local_index": int(record.left_local_index),
-            "right_local_index": int(record.right_local_index),
-            "molecule_index": int(record.molecule_index),
-            "left_asym_index": record.left_asym_index,
-            "right_asym_index": record.right_asym_index,
-            "right_image_shift": image_shift(record),
-            "source_right_image_shift": list(record.right_image_shift),
-            "vector": list(record.vector_A),
-            "distance": float(record.distance_A),
-            "role": _bond_role(record),
-        }
-        for record in contract_bonds
-    ]
+    bond_records = project_bond_records(crystal, site_records, contract_bonds, source_atoms)
     connectivity_regime, connectivity_rank = _connectivity_fields(crystal)
 
     ring_records: list[dict] = []

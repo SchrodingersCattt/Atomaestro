@@ -7,9 +7,18 @@ import math
 from pathlib import Path
 
 
+def add_disorder_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add display-opacity and shell-selection options to ``mat-vis render``."""
+    parser.add_argument(
+        "--disorder", choices=("opacity", "none"),
+        help="Use loader-confirmed occupancies as opacity, or draw those sites opaque.",
+    )
+
+    add_polyhedron_disorder_argument(parser)
+
+
 def add_polyhedron_disorder_argument(parser: argparse.ArgumentParser) -> None:
     """Add the shell disorder-policy flag used by ``mat-vis render``."""
-
     parser.add_argument(
         "--polyhedron-disorder",
         choices=("major", "exclusive", "as_refined"),

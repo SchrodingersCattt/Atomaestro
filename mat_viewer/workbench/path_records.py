@@ -58,6 +58,7 @@ FrameRow = TypedDict(
         "index": int,
         "lambda": float,
         "member": str,
+        "native_member": str,
         "warnings": list[str],
         "hard_clash_count": int,
         "cell_A": list[list[float]],
@@ -315,6 +316,7 @@ def export_path(
                 "index": i,
                 "lambda": float(fraction),
                 "member": member,
+                "native_member": f"frames/{i:04d}.extxyz",
                 "warnings": warnings,
                 "hard_clash_count": clash.details["clash_count"],
                 "cell_A": raw.cell.array.tolist(),
@@ -345,6 +347,21 @@ def export_path(
                 path.with_suffix(".json").read_bytes().replace(b"\r\n", b"\n")
             )
         files["path.extxyz"] = path.read_bytes().replace(b"\r\n", b"\n")
+    # Keep the exact upstream frame including identity columns, the
+    # unwrapped coordinates and lambda. A slider reads one ZIP member.
+    trajectory = files["path.extxyz"]
+    stream = BytesIO(trajectory)
+    for row in rows:
+        inputs.check_cancelled()
+        start = stream.tell()
+        if int(stream.readline()) != len(source_ids):
+            raise ValueError("exported trajectory has a different site count")
+        for _ in range(len(source_ids) + 1):  # header plus one row per site
+            if not stream.readline():
+                raise ValueError("exported trajectory has an incomplete frame")
+        files[row["native_member"]] = trajectory[start:stream.tell()]
+    if stream.read().strip():
+        raise ValueError("exported trajectory contains unexpected trailing frames")
     pairs = [
         {
             "source_site_id": a.site_id,

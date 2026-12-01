@@ -105,6 +105,8 @@ def test_all_rigid_frames_match_mck_and_cif_extxyz_members(
     assert data["endpoint_max_error_A"]["target"] < 1.0e-10
     assert len(actual) == len(restored) == len(data["frames"]) == len(direct) == 5
     assert data["mapping_method"] == "molcryskit_unique_graph"
+    native = [board.artifacts.member(artifact, row["native_member"]) for row in data["frames"]]
+    assert b"".join(native) == board.artifacts.member(artifact, data["trajectory"])
     for i, (atoms, crystal, expected, record) in enumerate(
         zip(actual, restored, direct, data["frames"])
     ):

@@ -100,7 +100,7 @@ class _OperateBackendMixin:
         def discard(result):
             session.release_previews(row["candidate_id"] for row in result["candidates"])
 
-        return self.scientific_jobs().submit(generate, discard=discard)
+        return self.scientific_jobs().submit(generate, discard=discard, capability="disorder_candidates")
 
     def disorder_candidate_job(self, job_id):
         return self.scientific_jobs().status(job_id)

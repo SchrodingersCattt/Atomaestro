@@ -1,0 +1,25 @@
+# Synthetic P1 coordination lattice. Each center shares one ligand at 5 A
+# with each of its six axial neighbours in a cubic cell.
+data_corner_net
+_symmetry_space_group_name_H-M 'P 1'
+_symmetry_Int_Tables_number 1
+_cell_length_a 10
+_cell_length_b 10
+_cell_length_c 10
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+loop_
+_symmetry_equiv_pos_as_xyz
+'x,y,z'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+Na1 Na .25 .25 .25 1
+Cl1 Cl .75 .25 .25 1
+Cl2 Cl .25 .75 .25 1
+Cl3 Cl .25 .25 .75 1

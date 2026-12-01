@@ -54,12 +54,22 @@ class _OperateBackendMixin:
         crystal = getattr(bundle, "crystal", None)
         if crystal is None:
             raise ValueError(f"{bundle.name} has no molecular crystal to edit")
+        source_sha = getattr(bundle, "source_sha256", None)
+        if source_sha is None and getattr(bundle, "source", "") == "upload":
+            # Older loaded bundles can still carry their intake byte digest
+            # in the content-addressed upload manifest.
+            with self._lock:
+                uploads = self.upload_manifest.get("uploads", {})
+                source_sha = next((
+                    digest for digest, record in uploads.items()
+                    if record.get("name") == bundle.name and record.get("path") == bundle.cif_path
+                ), None)
         ref = session.register(
             crystal, structure_id=structure_id, frame_ref=frame, viewer_name=bundle.name,
             provenance={
                 "viewer_bundle": bundle.name,
                 "cif_path": getattr(bundle, "cif_path", ""),
-                "source_sha256": getattr(bundle, "source_sha256", None),
+                "source_sha256": source_sha,
             },
         )
         bundle.scientific_structure_id = ref.id

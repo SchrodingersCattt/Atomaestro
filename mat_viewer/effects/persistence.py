@@ -32,7 +32,7 @@ from .materialize import crystal_from_molecules
 from .properties import normalize_properties
 from .refs import StructureRef
 from .session import EffectSession
-from .snapshot import canonical_metadata, snapshot_from_crystal, to_jsonable
+from .snapshot import _stored_or_live, canonical_metadata, snapshot_from_crystal, to_jsonable
 
 SCHEMA = "mattervis.effects/v1"
 LEGACY_SCENE_VERSION = 1
@@ -375,8 +375,8 @@ def _crystal_payload(crystal) -> dict[str, Any]:
     try:
         if getattr(crystal, "extra_arrays", None):
             to_jsonable(crystal.extra_arrays)
-        chemistry = None if getattr(crystal, "chemistry", None) is None else to_jsonable(crystal.chemistry)
-        disorder = None if getattr(crystal, "disorder_provenance", None) is None else to_jsonable(crystal.disorder_provenance)
+        chemistry = _stored_or_live(crystal, "chemistry")
+        disorder = _stored_or_live(crystal, "disorder_provenance")
         metadata = canonical_metadata(getattr(crystal, "metadata", None))
     except ValidationError as exc:
         raise PersistenceError(str(exc)) from exc

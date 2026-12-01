@@ -89,6 +89,10 @@ def test_independent_imports_replay_parent_candidate_and_cif(tmp_path):
     assert first.counters.commits == 1
     original_export = first.export_scientific_revision(result.output_ref)
     save_session(first, str(tmp_path / "session.json"))
+    reopened = load_session(str(tmp_path / "session.json"))
+    # A second worker can flush an adopted session before its own commit.
+    # Preserve the restored chemistry projection on that second persistence.
+    save_session(reopened, str(tmp_path / "session.json"))
     exported = load_session(str(tmp_path / "session.json")).export_scientific_revision(result.output_ref)
     assert exported == original_export
     manifest = exported["provenance"]
@@ -150,14 +154,19 @@ def test_api_and_local_submission_share_candidates_and_idempotent_commit(tmp_pat
         server = Flask("disorder-workbench")
         register_api(type("Dash", (), {"server": server})(), backend)
         client = server.test_client()
-        scene = backend.active_scene_id()
-        target = dict(scene_id=scene, structure_id="source", expected_revision=1, count=2)
+        backend._upload_sync_mode = True
+        uploaded = backend.add_uploaded_file_bytes(SOURCE.read_bytes(), "renamed.cif")
+        # Simulate a loaded bundle predating the canonical loader's SHA field.
+        uploaded.source_sha256 = None
+        scene = backend.upload_scene_id(uploaded)
+        target = dict(scene_id=scene, structure_id=uploaded.name, expected_revision=1, count=2)
         root = "/api/v2/operate/disorder-candidates"
         submitted = client.post(root, json=target)
         assert submitted.status_code == 202, submitted.get_json()
         job_path = root + "/" + submitted.get_json()["job_id"]
         api = _finish(lambda: client.get(job_path).get_json())
         assert api["status"] == "ready", api
+        assert api["result"]["source_sha256"] == hashlib.sha256(SOURCE.read_bytes()).hexdigest()
         local_handle = backend.start_disorder_candidates(**target)
         local = _finish(lambda: backend.disorder_candidate_job(local_handle["job_id"]))["result"]
         actual = api["result"]["candidates"][1]
@@ -176,7 +185,7 @@ def test_api_and_local_submission_share_candidates_and_idempotent_commit(tmp_pat
         assert client.post("/api/v2/operate/commit", json={**commit, "candidate_id": sibling["candidate_id"],
                                                            "request_id": "another"}).status_code == 409
         assert client.delete(job_path).get_json()["status"] == "cancelled"
-        export = client.get("/api/v2/export/revision?structure_id=source&revision=2")
+        export = client.get("/api/v2/export/revision", query_string={"structure_id": uploaded.name, "revision": 2})
         assert export.status_code == 200
         assert export.get_json()["provenance"]["fingerprint"] == actual["fingerprint"]
         assert backend.effect_session().counters.commits == 1

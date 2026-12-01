@@ -120,6 +120,10 @@ def _isolated_project_artifacts(tmp_path: Path) -> list[Path]:
         destination,
         ignore=shutil.ignore_patterns(
             ".git",
+            ".venv",
+            "node_modules",
+            ".local",
+            "browser-artifacts",
             "dist",
             "build",
             ".pytest_cache",

@@ -72,10 +72,10 @@ def _member(board, manifest, item):
     return _crystal_from_payload(record["crystal"]), item["label"]
 
 
-def _trajectory(board, manifest, index):
+def _trajectory(board, manifest, index, member=None):
     from molcrys_kit.io import read_extxyz
 
-    name = manifest["data"].get("trajectory")
+    name = member or manifest["data"].get("trajectory")
     if not name:
         return None
     with TemporaryDirectory() as directory:
@@ -91,7 +91,12 @@ def _frame(board, manifest, index, trajectory=None):
     if not 0 <= index < len(frames):
         raise ValidationError("path frame index is outside the artifact")
     row = frames[index]
-    crystal = trajectory[index] if trajectory is not None else _trajectory(board, manifest, index)
+    if trajectory is not None:
+        crystal = trajectory[index]
+    elif row.get("native_member"):
+        crystal = _trajectory(board, manifest, 0, row["native_member"])
+    else:
+        crystal = _trajectory(board, manifest, index)
     if crystal is None:
         cif = board.artifacts.member(manifest, row["member"])
         crystal = read_mol_crystal(cif_text=cif.decode("utf-8"))
@@ -102,8 +107,12 @@ def _plan(crystal):
     from ..agent import prepare_render
     from ..render import RenderSpec, ViewSpec
 
-    return prepare_render(crystal, view=ViewSpec(display="unit_cell"), render_spec=RenderSpec(
-        width=TILE_PIXELS, height=TILE_PIXELS, scale=1, show_cell=all(crystal.pbc)))
+    view = ViewSpec(display="unit_cell")
+    style = RenderSpec(width=TILE_PIXELS, height=TILE_PIXELS, scale=1, show_cell=all(crystal.pbc))
+    plan = prepare_render(crystal, view=view, render_spec=style)
+    return replace(plan, metadata={**plan.metadata, "view_recipe": {
+        "view_spec": asdict(view), "render_spec": asdict(style),
+    }})
 
 
 def _shared_camera(plans):
@@ -120,6 +129,7 @@ def _panel(plan, label):
 
     png = encode_preview_raster(plan, backend="cpu", image_format="png")
     return {"label": label, "camera": camera_payload(plan), "png_sha256": digest(png), "plan_sha256": plan.fingerprint(),
+            "viewport_pixels": [plan.width, plan.height], "options": plan.metadata.get("view_recipe", {}),
             "src": "data:image/png;base64," + b64encode(png).decode("ascii")}
 
 
@@ -134,7 +144,8 @@ def _vector_download(manifest, plans, labels, options, fmt, cancel):
         output = render_vector(plan, format=fmt)
         files[name] = output.data
         panels.append({"member": name, "label": label, "camera": asdict(plan.camera),
-                       "viewport_pixels": [plan.width, plan.height], "plan_sha256": plan.fingerprint()})
+                       "viewport_pixels": [plan.width, plan.height], "options": plan.metadata.get("view_recipe", {}),
+                       "plan_sha256": plan.fingerprint()})
     recipe = {**options, "renderer": "cpu-vector", "format": fmt, "panels": panels}
     package = figure_package(manifest, recipe, files)
     return {"artifact_id": manifest["artifact_id"], "filename": "scientific-vector.zip",
@@ -195,7 +206,9 @@ def artifact_views(board, artifact_id, *, index=0, reference="source", contact_i
 
 
 def path_movie(board, artifact_id, *, cancel):
+    from PIL import Image
     from ..render.animation import encode_frame_paths
+    from ..render.animation_time import draw_time_label
     from ..render.preview import encode_preview_raster
 
     manifest = board.artifacts.read(artifact_id)
@@ -204,32 +217,37 @@ def path_movie(board, artifact_id, *, cancel):
         raise ValidationError(f"GIF export requires a path with 1 to {MAX_ANIMATION_FRAMES} frames")
     camera = _shared_camera([_plan(_input(board, manifest, i)[0]) for i in range(len(manifest["inputs"]))])
     trajectory = _trajectory(board, manifest, ":")
+    image_evidence = []
     with TemporaryDirectory() as directory:
         paths = []
         for i in range(len(frames)):
             if cancel():
                 raise OperationRejected("animation export cancelled")
-            plan = _plan(_frame(board, manifest, i, trajectory)[0])
+            crystal, frame_label = _frame(board, manifest, i, trajectory)
+            plan = _plan(crystal)
             plan = replace(plan, viewports=(replace(plan.viewports[0], camera=camera),))
             file = Path(directory) / f"{i}.png"
-            file.write_bytes(encode_preview_raster(plan, backend="cpu", image_format="png"))
+            raw = encode_preview_raster(plan, backend="cpu", image_format="png")
+            with Image.open(BytesIO(raw)) as image:
+                draw_time_label(image, frame_label).save(file)
+            image_evidence.append({"index": i, "lambda": frames[i]["lambda"], "plan_sha256": plan.fingerprint(),
+                                   "options": plan.metadata["view_recipe"]})
             paths.append(file)
         movie = Path(directory) / "path.gif"
         encode_frame_paths(paths, movie, fps=6)
         content = movie.read_bytes()
     package = figure_package(manifest, {"camera": asdict(camera), "display_fps": 6,
+                                        "viewport_pixels": [TILE_PIXELS, TILE_PIXELS], "rendered_frames": image_evidence,
                                         "frames": frames, "renderer": "cpu"}, {"path.gif": content})
     return {"artifact_id": artifact_id, "filename": "path-animation.zip", "download": b64encode(package).decode("ascii")}
 
 
 def figure_package(manifest, recipe, files):
-    from importlib.metadata import PackageNotFoundError, version
-    try:
-        viewer_version = version("atomaestro")
-    except PackageNotFoundError:
-        from .. import __version__ as viewer_version
+    from .. import __version__ as viewer_version
+    from .build_info import build_sha
     evidence = {"schema": "atomaestro.scientific-figure/v1", "artifact_id": manifest["artifact_id"],
-                "atomaestro_version": viewer_version, **recipe, "sha256": {k: digest(v) for k,v in files.items()}}
+                "atomaestro_version": viewer_version, "viewer_build": build_sha(), **recipe,
+                "sha256": {k: digest(v) for k,v in files.items()}}
     buffer = BytesIO()
     with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
         archive.writestr("manifest.json", encoded(manifest))

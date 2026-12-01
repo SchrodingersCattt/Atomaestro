@@ -258,6 +258,40 @@ async function main() {
       assert.ok((await native.locator("li").count())>0);
       await save("Archive ZIP","bundle.zip");
       await page.screenshot({path:directory+"/bundle.png"});
+      const members=base+"/api/v2/science/artifacts/"+m.artifact_id+"/members/";
+      const nativeCif=await (await request.get(members+m.data.projection_member)).body();
+      const sidecar=await (await request.get(members+m.data.sidecar_member)).body();
+      await cap.selectOption("inspect_periodic_bundle");
+      await page.getByLabel("Structure file",{exact:true}).setInputFiles({name:"structure.cif",mimeType:"text/plain",buffer:nativeCif});
+      await page.getByLabel("Matching MolCrysKit JSON",{exact:true}).setInputFiles({name:"structure.json",mimeType:"application/json",buffer:sidecar});
+      await page.getByText("Use paired files",{exact:true}).click();
+      await page.waitForFunction(()=>document.getElementById("science-parameter-sidecar_text").value.includes("\n"));
+      const loaded=await run("inspect_periodic_bundle");
+      assert.deepEqual(loaded.data.winding_cycles,m.data.winding_cycles);
+      assert.deepEqual(loaded.data.graph_edges,m.data.graph_edges);
+      assert.equal(loaded.files[m.data.sidecar_member].sha256,m.files[m.data.sidecar_member].sha256);
+    } else if(mode==="statistical") {
+      const config=JSON.parse(fs.readFileSync(fixtureDir+"/scientific_forward_poses.json","utf8"));
+      config.poses[0].anchor_fractional=[0,0,0];
+      await parameters("construct_statistical_disorder",config);
+      const average=await run("construct_statistical_disorder");
+      assert.equal(average.kind,"StatisticalDisorderModel");
+      assert.equal(average.structures.length,0);
+      assert.ok(average.files[average.data.sidecar_member]);
+      const native=result.getByRole("region",{name:"Native construction evidence"});
+      await native.getByRole("img",{name:"Marginal atomic occupancies"}).waitFor();
+      const selected={};
+      for(const [orbit,alts] of Object.entries(average.data.orbits)) {
+        selected[orbit]=alts[1].id;
+        await native.getByLabel(orbit,{exact:true}).selectOption(alts[1].id);
+      }
+      await native.getByRole("button",{name:"Use selected realization"}).click();
+      await page.waitForFunction(()=>document.getElementById("science-capability").value==="select_ordered_realization" &&
+        document.getElementById("science-parameter-average_cif").value.includes("\n"));
+      const ordered=await run("select_ordered_realization");
+      assert.equal(ordered.data.representation,"ordered_realization");
+      assert.deepEqual(ordered.data.selected_alternatives,selected);
+      assert.equal((await get("/api/v2/science/scenes/"+scene)).ref.revision,1);
     }
     assert.deepEqual(problems,[]);
   } catch (error) {

@@ -129,11 +129,14 @@ limit of the decomposition, not an element rule. Honours `display_mode`:
   `StoichiometryAnalyzer.get_simplest_unit()` (unit-cell species counts
   divided by their GCD), not Atomaestro-local hard-coded heuristics.
   An extended connectivity regime (`MolecularCrystal.get_connectivity_report()`,
-  rank 1–3, coordination edges included) does not keep that molecular unwrap:
-  displayed formula-unit centres are folded into the home cell so a cell
-  overlay does not show a one-sided exterior halo. A molecular regime keeps
-  the formula-unit unwrap. Scenes saved before the report existed still use
-  the inorganic composition fallback.
+  rank 1–3, coordination edges included) folds the extended component's
+  displayed centres into the home cell so a cell overlay does not show a
+  one-sided exterior halo. A finite molecule in that same cell stays whole:
+  a MolCrysKit molecule of at least two atoms whose periodic-component rank
+  is 0 keeps the formula-unit image, including a molecule that crosses a
+  face. A molecular regime keeps the formula-unit unwrap for every molecule.
+  Scenes saved before the report existed still use the inorganic composition
+  fallback for sites that are not finite molecules.
 - `unit_cell` — every atom of the conventional cell, with PBC bond
   imaging. When MolCrysKit canonical bond records are available, every
   manifested boundary-fragment image receives the corresponding canonical
@@ -144,13 +147,18 @@ limit of the decomposition, not an element rule. Honours `display_mode`:
   triggers an image, the complete molecule is translated. Image shifts are
   unioned per member; face signals from different members are never combined
   into an unsupported diagonal image.
-  An extended connectivity regime uses a lattice unit-cell contract.
-  Each crystallographic site is wrapped into the home cell and, when
-  boundary replicas are on, copied to the symmetric face, edge, and corner
-  images at 0 and 1. Molecular formula-unit unwrap and spanning-bond
-  context images (the shell at fractional `-0.5`) are not drawn.
-  With boundary replicas off, the same lattices stay on the wrapped sites
-  and do not grow a bonded-image shell outside the cell.
+  An extended connectivity regime uses a lattice unit-cell contract for
+  the extended component. Each of those crystallographic sites is wrapped
+  into the home cell and, when boundary replicas are on, copied to the
+  symmetric face, edge, and corner images at 0 and 1. A finite molecule
+  in the same cell is not wrapped one site at a time. It keeps the
+  molecular placement below, so a molecule that crosses a face is drawn
+  in one piece and may protrude outside the box. Molecular unwrap of the
+  framework and spanning-bond context images (the shell at fractional
+  `-0.5`) are not drawn. With boundary replicas off, every site, including
+  a finite molecule, is wrapped into the home cell and does not grow a
+  bonded-image shell outside the cell. That strict wrap is what cuts a
+  molecule on a cell face.
   Stick-capable styles (`ball_stick`, `stick`, `wireframe`, `ortep`,
   `flat_illustration`) draw
   every MolCrysKit neighbor-list edge whose manifested length matches
@@ -172,12 +180,15 @@ limit of the decomposition, not an element rule. Honours `display_mode`:
   in ball-and-stick use a sphere at least twice the bond-cylinder radius.
   `include_boundary_replicas=True` (the default) places each finite molecule
   so its anchor site lies in the home cell, then adds the near-face fragment
-  copies described above. An integer lattice translation of the stored
-  coordinates does not change that placement.
+  copies described above. A finite molecule inside an extended or mixed cell
+  uses that same placement; the extended component stays on its wrapped
+  sites. An integer lattice translation of the stored coordinates does not
+  change that placement.
   Library callers that need a strict publication cell can pass
   `include_boundary_replicas=False` to `build_scene_from_atoms` or
   `build_bundle_scene`. Every site is wrapped into the half-open home cell
-  `[0, 1)`, and near-face whole-fragment replicas are not emitted. The
+  `[0, 1)`, including the atoms of a finite molecule that would otherwise
+  stay in one piece, and near-face whole-fragment replicas are not emitted. The
   default `include_cross_boundary_bond_endpoints=True` still materializes the
   periodic images required by a MolCrysKit bond that crosses a cell face.
   Those images use `right_image_shift` translated into the wrapped-home

@@ -250,11 +250,14 @@ def build_scene_from_atoms(
                 )
         formula_unit_atoms = canonical_formula_atoms
 
-    # An extended connectivity regime is a lattice, not a molecule. A
-    # formula-unit unwrap and a spanning-bond shell both park framework
-    # sites at fractional coordinates such as -0.5, which draws a
-    # one-sided halo outside the conventional cell. Wrapped
-    # crystallographic sites stay inside [0, 1].
+    # An extended connectivity regime is a lattice plus any finite
+    # molecules that share the cell. A formula-unit unwrap and a
+    # spanning-bond shell both park framework sites at fractional
+    # coordinates such as -0.5, which draws a one-sided halo outside
+    # the conventional cell. Wrapped crystallographic sites of that
+    # extended component stay inside [0, 1]. ``selected_atoms_for_mode``
+    # keeps rank-0 multi-atom molecules whole unless the caller opts
+    # into a strict wrap (``include_boundary_replicas=False``).
     if connectivity_regime == "extended":
         lattice_site_display = display_mode in {"formula_unit", "unit_cell"}
     elif connectivity_regime == "molecular":

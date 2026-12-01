@@ -123,6 +123,171 @@ def _wrapped_unit_cell_atoms(
     return out
 
 
+# A finite molecule is a MolCrysKit fragment that can be drawn in one
+# piece. One site is a crystallographic position, not a molecule. Rank
+# above zero is a chain, layer, or framework.
+_FINITE_MOLECULE_MIN_ATOMS = 2
+
+
+def _molecule_index(atom: dict[str, Any]) -> int | None:
+    """MolCrysKit molecule index, preferring the source-site stamp."""
+    for key in ("_source_molecule_index", "_molecule_index"):
+        value = atom.get(key)
+        if value is None:
+            continue
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def _periodic_rank(atom: dict[str, Any]) -> int | None:
+    """Periodic-component rank already stamped on ``atom``, if present."""
+    if "_periodic_component_rank" not in atom:
+        return None
+    try:
+        return int(atom["_periodic_component_rank"])
+    except (TypeError, ValueError):
+        return None
+
+
+def _stamp_periodic_component_rank(
+    chosen: list[dict[str, Any]],
+    source_atoms: list[dict[str, Any]],
+) -> None:
+    """Copy periodic-component rank onto formula-unit atoms by source index.
+
+    Formula-unit selection translates molecule images. The rank belongs
+    to the source site, so a later split can tell a finite guest from
+    the extended component without re-deriving the quotient graph.
+    """
+    ranks: dict[int, int] = {}
+    for index, atom in enumerate(source_atoms):
+        rank = _periodic_rank(atom)
+        if rank is None:
+            continue
+        try:
+            source = int(atom.get("_source_index", index))
+        except (TypeError, ValueError):
+            source = index
+        ranks[source] = rank
+    for index, atom in enumerate(chosen):
+        try:
+            source = int(atom.get("_source_index", index))
+        except (TypeError, ValueError):
+            continue
+        rank = ranks.get(source)
+        if rank is not None:
+            atom["_periodic_component_rank"] = rank
+
+
+def _finite_molecule_indices(atoms: list[dict[str, Any]]) -> set[int]:
+    """Molecule indices that stay whole instead of being wrapped per site.
+
+    A finite molecule has at least two atoms and periodic-component rank
+    0 on every member. Missing ranks stay on the lattice path: an
+    extended component must not be copied as one fragment.
+    """
+    counts: dict[int, int] = {}
+    ranks: dict[int, int] = {}
+    unranked: set[int] = set()
+    for atom in atoms:
+        key = _molecule_index(atom)
+        if key is None:
+            continue
+        counts[key] = counts.get(key, 0) + 1
+        rank = _periodic_rank(atom)
+        if rank is None:
+            unranked.add(key)
+            continue
+        ranks[key] = max(ranks.get(key, 0), rank)
+    return {
+        key
+        for key, count in counts.items()
+        if count >= _FINITE_MOLECULE_MIN_ATOMS
+        and key not in unranked
+        and ranks.get(key, 0) == 0
+    }
+
+
+def _finite_display_atom(
+    continuous: dict[str, Any],
+    source: dict[str, Any],
+    molecule_index: int,
+    fallback_index: int,
+) -> dict[str, Any]:
+    """Copy one unwrapped member and keep the identity the replica pass needs."""
+    copied = dict(continuous)
+    copied["_source_molecule_index"] = molecule_index
+    rank = _periodic_rank(source)
+    if rank is not None:
+        copied["_periodic_component_rank"] = rank
+    if "_source_index" not in copied:
+        try:
+            copied["_source_index"] = int(source.get("_source_index", fallback_index))
+        except (TypeError, ValueError):
+            copied["_source_index"] = fallback_index
+    return copied
+
+
+def _unit_cell_with_finite_molecules(
+    atoms: list[dict[str, Any]],
+    continuous_atoms: list[dict[str, Any]],
+    M: Any,
+) -> list[dict[str, Any]]:
+    """Wrap the extended component and keep each finite molecule whole."""
+    from .boundary_replicas import expand_boundary_replicas
+
+    finite_ids = _finite_molecule_indices(atoms)
+    parallel = len(continuous_atoms) == len(atoms)
+    finite_atoms: list[dict[str, Any]] = []
+    lattice_atoms: list[dict[str, Any]] = []
+    for index, atom in enumerate(atoms):
+        key = _molecule_index(atom)
+        if key is not None and key in finite_ids:
+            continuous = continuous_atoms[index] if parallel else atom
+            finite_atoms.append(_finite_display_atom(continuous, atom, key, index))
+        else:
+            lattice_atoms.append(atom)
+    chosen: list[dict[str, Any]] = []
+    if finite_atoms:
+        chosen.extend(expand_boundary_replicas(finite_atoms, M))
+    if lattice_atoms:
+        sites = _independent_wrapped_sites(lattice_atoms, M)
+        chosen.extend(expand_boundary_replicas(sites, M))
+    return chosen
+
+
+def _formula_unit_with_finite_molecules(
+    chosen: list[dict[str, Any]],
+    source_atoms: list[dict[str, Any]],
+    M: Any,
+) -> list[dict[str, Any]]:
+    """Keep finite formula-unit molecules and wrap the extended component."""
+    _stamp_periodic_component_rank(chosen, source_atoms)
+    finite_ids = _finite_molecule_indices(chosen)
+    finite_flags: list[bool] = []
+    rest: list[dict[str, Any]] = []
+    for atom in chosen:
+        key = _molecule_index(atom)
+        is_finite = key is not None and key in finite_ids
+        finite_flags.append(is_finite)
+        if is_finite:
+            atom["_source_molecule_index"] = key
+        else:
+            rest.append(atom)
+    wrapped_rest = _independent_wrapped_sites(rest, M)
+    finite = [atom for atom, flag in zip(chosen, finite_flags) if flag]
+    if len(wrapped_rest) != len(rest):
+        return finite + wrapped_rest
+    wrapped = iter(wrapped_rest)
+    return [
+        atom if is_finite else next(wrapped)
+        for atom, is_finite in zip(chosen, finite_flags)
+    ]
+
+
 def selected_atoms_for_mode(
     ops: Any,
     atoms: list[dict[str, Any]],
@@ -145,23 +310,31 @@ def selected_atoms_for_mode(
 
     ``lattice_site_display`` is set for an extended connectivity regime
     (and, when that report is absent, for an inorganic composition).
-    Those views use wrapped crystallographic sites. Unit-cell replicas
-    are the symmetric 0/1 face, edge, and corner images of each site.
-    Formula-unit centres are folded into the home cell instead of
-    keeping a molecular unwrap that sits outside the box.
+    The extended component uses wrapped crystallographic sites. Unit-cell
+    replicas of those sites are the symmetric 0/1 face, edge, and corner
+    images. Formula-unit centres of that component are folded into the
+    home cell instead of keeping a molecular unwrap that sits outside
+    the box.
+
+    A finite molecule in the same scene is exempt. It is a MolCrysKit
+    molecule with at least two atoms and periodic-component rank 0.
+    Those atoms keep the unwrap and whole-fragment replica path, so a
+    molecule that crosses a face stays in one piece. Passing
+    ``include_boundary_replicas=False`` is the explicit strict wrap:
+    every site, including that molecule, is folded into the home cell.
     """
     from .boundary_replicas import expand_boundary_replicas
 
     continuous_atoms = unwrapped_atoms if unwrapped_atoms else atoms
     if display_mode == "unit_cell":
-        if lattice_site_display:
+        if lattice_site_display and not include_boundary_replicas:
+            # Explicit strict wrap. Face-crossing molecules are cut here.
             sites = _independent_wrapped_sites(atoms, M)
-            if not include_boundary_replicas:
-                for site in sites:
-                    site["_strict_unit_cell"] = True
-                chosen = sites
-            else:
-                chosen = expand_boundary_replicas(sites, M)
+            for site in sites:
+                site["_strict_unit_cell"] = True
+            chosen = sites
+        elif lattice_site_display:
+            chosen = _unit_cell_with_finite_molecules(atoms, continuous_atoms, M)
         elif not include_boundary_replicas:
             chosen = _wrapped_unit_cell_atoms(atoms, M)
         else:
@@ -179,5 +352,5 @@ def selected_atoms_for_mode(
             from mat_viewer.structure import molcrys_bridge
             chosen = molcrys_bridge.select_formula_unit(atoms, M)
         if lattice_site_display:
-            chosen = _independent_wrapped_sites(chosen, M)
+            chosen = _formula_unit_with_finite_molecules(chosen, atoms, M)
     return ensure_source_identity(chosen)

@@ -52,12 +52,14 @@ def scene_context(backend, scene_id, query="", offset=0, limit=80):
 def _input(board, manifest, index):
     item = manifest["inputs"][index]
     ref = StructureRef(**item["ref"])
-    if item.get("input_kind") == "candidate":
-        if not item.get("member"):
-            raise ValidationError("this older artifact did not archive its candidate input geometry")
+    if item.get("member"):
         from ..effects.persistence import _crystal_from_payload
         native = decode_structure_record(board.artifacts.member(manifest, item["member"]))
-        return _crystal_from_payload(native["crystal"]), f"{ref.id} · candidate {item['fingerprint'][:10]}"
+        name = (f"{ref.id} · candidate {item['fingerprint'][:10]}" if item.get("input_kind") == "candidate"
+                else f"{ref.id} · revision {ref.revision}")
+        return _crystal_from_payload(native["crystal"]), name
+    if item.get("input_kind") == "candidate":
+        raise ValidationError("this older artifact did not archive its candidate input geometry")
     if board.session.fingerprint(ref) != item["fingerprint"]:
         raise RevisionConflict("the displayed input differs from the artifact input")
     return board.session.checkout(ref), f"{ref.id} · revision {ref.revision}"

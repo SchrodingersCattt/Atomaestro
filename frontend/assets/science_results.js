@@ -42,6 +42,40 @@
     if (filename) a.download = filename;
     return a;
   }
+  function assemblyControls(m,api) {
+    const section=el("details",null,{id:"science-replica-design"});
+    section.append(el("summary","Assign realizations to supercell positions"));
+    const dimensions=el("div",null,{class:"science-row"}), cells=el("div");
+    const generate=button("Build assigned supercell",()=>{
+      const scaling=[...dimensions.querySelectorAll("input")].map(i=>Number(i.value));
+      const ids=[...cells.querySelectorAll("select")].map(s=>s.value);
+      if(ids.length && ids.every(Boolean)) api.assemble({...m.parameters,method:m.data.method,
+        count:m.data.requested_count,seed:m.data.effective_seed,scaling,realization_ids:ids});
+    });
+    function grid() {
+      cells.replaceChildren();generate.disabled=true;
+      const [a,b,c]=[...dimensions.querySelectorAll("input")].map(i=>Number(i.value));
+      if(![a,b,c].every(x=>Number.isInteger(x)&&x>=1)) return;
+      if(a*b*c>128) {cells.textContent="Use Parameter JSON for designs with more than 128 cells.";return;}
+      for(let i=0;i<a;i++) for(let j=0;j<b;j++) for(let k=0;k<c;k++) {
+        const name="Cell ["+[i,j,k].join(", ")+"]", label=el("label",name);
+        const select=el("select",null,{"aria-label":name});
+        select.append(option("","Choose a realization…"));
+        for(const member of m.data.members) {
+          const id=member.evidence.realization_id;
+          if(![...select.options].some(o=>o.value===id)) select.append(option(id,member.label+" · "+id.slice(0,10)));
+        }
+        select.onchange=()=>{generate.disabled=![...cells.querySelectorAll("select")].every(s=>s.value);};
+        label.append(select);cells.append(label);
+      }
+    }
+    for(const [i,axis] of ["a","b","c"].entries()) {
+      const label=el("label",axis), input=el("input",null,{type:"number",min:1,step:1,
+        value:i===0?2:1,"aria-label":"Scaling "+axis});
+      input.onchange=grid;label.append(input);dimensions.append(label);
+    }
+    section.append(dimensions,cells,generate);grid();return section;
+  }
   function filterContacts(box, manifest, api) {
     const data = manifest.data;
     const networks = data.networks || [];
@@ -132,7 +166,7 @@
     box.dataset.artifact = m.artifact_id;
     box.dataset.capability = m.capability;
     const refs=m.inputs.map(s=>s.ref.id+" @"+s.ref.revision).join(" → ");
-    box.append(el("p", refs + " · MolCrysKit " + m.molcryskit_version, {class:"science-meta"}));
+    box.append(el("p", (refs?refs+" · ":"")+"MolCrysKit " + m.molcryskit_version, {class:"science-meta"}));
     if (m.warnings?.length) box.append(record("Warnings",m.warnings));
     const actions = el("div",null,{class:"science-actions"});
     actions.append(link("Archive ZIP", url+"/export", title + ".zip"),
@@ -200,6 +234,9 @@
         commit.id="science-commit"; ops.append(commit); box.append(ops);
       }
       select();
+    }
+    if(m.capability==="disorder_candidates" && m.data.members?.length && api.canCapture(m) && api.has("assemble_replica_supercell")) {
+      box.append(assemblyControls(m,api));
     }
     for (const [key,value] of rows(m.data)) {
       if (!["segments","checks","frames"].includes(key) && (key!=="contacts" || !contactReport)) box.append(record(key,value));

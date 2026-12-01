@@ -16,6 +16,8 @@
   function current() {return window.MatterVisCurrentScene?.() || scene;}
   function message(text) {if (byId("science-status")) byId("science-status").textContent = text || "";}
   function friendly(name) {return specs.find(s=>s.name===name)?.title || name;}
+  function sameSource(m) {return !["PeriodicBundle","StatisticalDisorderModel"].includes(m.kind) &&
+    Boolean(context?.ref && m.inputs[0]?.fingerprint===context.fingerprint);}
   function fail(error) {message(error.message || String(error));}
   function path(id) {return base + "artifacts/" + encodeURIComponent(id);}
   function address(ctx, target=false) {
@@ -82,7 +84,7 @@
     try {
       const [found, catalog, caps]=await Promise.all([id?getContext(id).catch(error=>({error:error.message})):null,
         json(api+"scenes"),specs.length?null:json(base+"capabilities")]);
-      if (seq!==sourceGeneration || !openNow() || current()!==id) return;
+      if (seq!==sourceGeneration || !openNow() || scene!==id) return;
       if (caps) specs=caps.capabilities;
       const ctx=found?.ref?found:{scene_id:id,ref:null,fingerprint:null,sites:[],selected:[],matching_sites:0};
       scene=id; context=ctx; bound=ctx.artifact_id;
@@ -128,12 +130,13 @@
     const box=byId("science-result");
     renderResult(box,m,{
       title:friendly, has:name=>specs.some(s=>s.name===name && s.available),
-      canCapture:r=>Boolean(context?.ref && r.inputs[0]?.fingerprint===context.fingerprint),
+      canCapture:sameSource,
       bind:opts=>bind(m,opts).catch(fail), capture:()=>capture(m).catch(fail),
       view:(index,ref,pane)=>view(m,index,ref,pane), movie:()=>movie(m).catch(fail),
       contact:(id,pane)=>view(m,0,"source",pane,id),clearContact:clearView,
       commit:(index,policy)=>commit(m,index,policy).catch(fail),
       examine:(capability,index,policy)=>examine(m,capability,index,policy).catch(fail), outputChanged:discardStage,
+      assemble:params=>runRequest(scene,{...address(context),capability:"assemble_replica_supercell",parameters:params}).catch(fail),
     });
     const history=historyFor(scene);
     if (history.length>1) {
@@ -145,7 +148,7 @@
     }
   }
   async function bind(m, opts) {
-    if (!context?.ref || context.fingerprint!==m.inputs[0]?.fingerprint || m.artifact_id!==active?.artifact_id) return;
+    if (!sameSource(m) || m.artifact_id!==active?.artifact_id) return;
     const ctx=context;
     const next=Object.fromEntries(Object.entries(opts).filter(([,v])=>v!=null));
     await json(path(m.artifact_id)+"/bind","POST",{...address(ctx),...next});
@@ -162,7 +165,7 @@
       remember(id,result);
       if (id===current() && context?.scene_id===id && openNow()) {
         show(result);
-        if (context.ref && context.fingerprint===result.inputs[0]?.fingerprint) await bind(result,{visible:true});
+        if (sameSource(result)) await bind(result,{visible:true});
         message("");
       }
     } finally {
@@ -201,7 +204,7 @@
       viewJob=j.job_id;
       const result=await poll(j.job_id,still);
       if (!still() || !result) return;
-      pane.replaceChildren();
+      pane.replaceChildren();pane.dataset.index=String(index);
       for (const item of result.panels) {
         const f=el("figure"); f.dataset.camera=JSON.stringify(item.camera); f.dataset.fingerprint=item.png_sha256;
         f.append(el("img",null,{src:item.src,alt:item.label}),el("figcaption",item.label));pane.append(f);
@@ -216,6 +219,7 @@
           caption.append(item);
         }
         pane.append(caption);pane.dataset.endpointPixels=JSON.stringify(result.contact.endpoint_pixels);
+        pane.scrollIntoView({block:"nearest"});
       }
       const exports=el("div",null,{class:"science-actions science-panel-downloads"});
       exports.append(link("Images + evidence",path(m.artifact_id)+"/views/"+j.job_id+"/export","comparison.zip"));
@@ -300,7 +304,8 @@
     if (staging?.key===key) return staging;
     discardStage();
     const promise=json(path(m.artifact_id)+"/preview","POST",{index,property_policy:policy});
-    staging={key,promise,requestId:crypto.randomUUID(),committing:false};
+    const requestId=crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16)).join("-");
+    staging={key,promise,requestId,committing:false};
     const stage=staging;
     promise.catch(()=>{if(staging===stage) staging=null;});
     return stage;

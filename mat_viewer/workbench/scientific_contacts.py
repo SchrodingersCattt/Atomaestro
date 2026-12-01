@@ -55,6 +55,7 @@ class InteractionOptions(Parameters):
 class Segment(BaseModel):
     id: str
     kind: str
+    subtype: str | None = None
     start_A: Point
     end_A: Point
 
@@ -211,6 +212,7 @@ def interactions(inputs: Inputs, params: InteractionOptions) -> Product:
             {
                 "id": contact_id,
                 "kind": item.kind,
+                "subtype": getattr(item, "subtype", None),
                 "start_A": roles[endpoints[0]]["position_A"],
                 "end_A": roles[endpoints[1]]["position_A"],
             }

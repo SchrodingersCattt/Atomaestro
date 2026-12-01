@@ -51,6 +51,11 @@ To change thresholds, pass parameters such as
 Filter a retained result's contact IDs, family or pi subtype for display. Only
 a new scientific parameter or revision requires a new analysis.
 
+The artifact's `POST /bind` route accepts its source scene and revision plus
+`contact_id`, `visible` and `kinds`. For example,
+`"kinds": ["hydrogen_bond", "T_shape"]` shows hydrogen bonds and T-shaped
+ring pairs. An empty list hides all families.
+
 The workbench bounds contact and network searches to two million estimated
 molecule-pair/image combinations. A request above this bound returns a
 rejected artifact before the detectors allocate periodic-image tables.
@@ -75,3 +80,7 @@ segments. Each index describes a separate local condition. The reported
 ambiguity and warnings qualify its interpretation. The network calculation
 requires three periodic directions. A MolCrysKit refusal returns a rejected
 artifact with its reason.
+
+Supply `"network_index": 1` to bind the second local condition. Omitting
+the index selects network 0, or the network named by an explicit contact ID.
+A contact ID and network index must refer to the same output.

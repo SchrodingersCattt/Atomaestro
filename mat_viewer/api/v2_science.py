@@ -78,7 +78,8 @@ def register_science_routes(v2, backend) -> dict:
             raise ValidationError("visible must be a boolean")
         artifact = workbench(backend).artifacts.read(artifact_id)
         return jsonify(bind(backend, artifact, body["scene_id"], required_ref(backend, body),
-                            visible=visible, selected=body.get("contact_id")))
+                            visible=visible, selected=body.get("contact_id"),
+                            network_index=body.get("network_index"), kinds=body.get("kinds")))
 
     @v2.post("/science/artifacts/<artifact_id>/preview")
     def science_preview(artifact_id):

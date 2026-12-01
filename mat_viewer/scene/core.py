@@ -14,7 +14,7 @@ from ..structure.bonds import (
     bonds_conflict,
     inorganic_solid_profile,
 )
-from ..structure.cif_parse import load_cif, parse_asu
+from ..structure.cif_parse import parse_asu
 from ..structure import molcrys_bridge
 from ..style.disorder import (
     atom_is_disordered,
@@ -38,7 +38,7 @@ from ..viewpoint import auto_view_dir
 from ..legacy.plot_crystal import _compute_label_positions
 
 # ── New layered modules ──────────────────────────────────────────────
-from ..render.display_modes import selected_atoms_for_mode
+from ..render.display_modes import _wrap_fractional, selected_atoms_for_mode
 from ..render.boundary_replicas import expand_boundary_replicas
 
 # Re-export serialization / style helpers from their canonical homes.
@@ -81,7 +81,7 @@ __all__ = [
 ]
 
 from .periodic import (
-    _bond_records_in_wrapped_home,
+    display_bond_records as records_for_display,
     _canonical_display_bond_pairs,
     _manifest_spanning_bond_context,
     _manifest_strict_bonded_images,
@@ -159,6 +159,7 @@ def build_scene_from_atoms(
         provenance_keys = (
             "_source_index",
             "_source_site_id",
+            "_mck_atom_id",
             "_disorder_token",
             "_source_molecule_index",
             "_molecule_index",
@@ -281,14 +282,15 @@ def build_scene_from_atoms(
     if not include_minor:
         draw_atoms = [atom for atom in draw_atoms if not ops.is_minor(atom)]
 
-    image_records = list(canonical_records)
     strict_cell = display_mode == "unit_cell" and not include_boundary_replicas
-    # Strict cells draw wrapped homes. Bond shifts stay in the stored
-    # frame on the scene; only the display lifter uses the wrapped frame.
-    display_bond_records = (
-        _bond_records_in_wrapped_home(source_atoms, image_records)
-        if strict_cell
-        else image_records
+    stored_frame = getattr(molcrys_analysis, "bond_images_from_stored_sites", False)
+    if stored_frame:
+        # Compare every visible image in a common wrapped basis, even when
+        # a cluster site was already unwrapped by MCK before ingestion.
+        for source in source_atoms:
+            source["_bond_image_origin"] = _wrap_fractional(source["frac"])
+    display_bond_records = records_for_display(
+        source_atoms, canonical_records, strict_cell=strict_cell,
     )
     bonded_image_replica_count = 0
     framework_context_replica_count = 0
@@ -316,13 +318,13 @@ def build_scene_from_atoms(
             draw_atoms,
             source_atoms,
             M,
-            image_records,
+            display_bond_records,
             list(getattr(molcrys_analysis, "ring_records", ()) or ()),
         )
     draw_atoms = _prune_unconnected_spanning_replicas(
         draw_atoms,
         source_atoms,
-        image_records,
+        display_bond_records,
     )
 
     view_x = np.array(R[0], dtype=float)
@@ -391,6 +393,7 @@ def build_scene_from_atoms(
                 "start": start.copy(),
                 "end": end.copy(),
                 "role": role,
+                "right_image_shift": meta["right_image_shift"],
                 "distance": record_distance,
                 "color_i": ai["color"],
                 "color_j": aj["color"],
@@ -506,38 +509,18 @@ def build_scene_from_cif(
     display_mode: str = "formula_unit",
     ops=None,
 ) -> Dict[str, Any]:
-    ops = scene_ops() if ops is None else ops
+    """Build a compatibility scene from the same CIF bundle as the GUI and CLI."""
+    from ..loader import build_bundle_scene, build_loaded_crystal
+
     preset = default_preset() if preset is None else preset
-    parsed = load_cif(cif_path)
-    atoms = [dict(atom) for atom in parsed.atoms]
-    cell = parsed.cell
-    M = np.asarray(parsed.matrix, dtype=float)
-    analysis = molcrys_bridge.analyze_crystal(parsed.crystal)
-    view_dir, up = legacy_scene._resolve_view(
-        ops,
-        name,
-        atoms,
-        M,
-        cell,
-        preset,
-        molcrys_analysis=analysis,
+    bundle = build_loaded_crystal(
+        name=name, title=title, cif_path=cif_path, preset=preset, ops=ops,
     )
-    R = ops.view_rotation(view_dir, up)
-    scene = build_scene_from_atoms(
-        name=name,
-        title=title,
-        atoms=atoms,
-        cell=cell,
-        M=M,
-        R=R,
-        preset=preset,
-        show_hydrogen=show_hydrogen,
+    scene = build_bundle_scene(
+        bundle,
         display_mode=display_mode,
+        show_hydrogen=bundle.scene["show_hydrogen"] if show_hydrogen is None else show_hydrogen,
+        preset=preset,
         ops=ops,
-        unwrapped_atoms=None,
-        molcrys_analysis=analysis,
     )
-    scene["cif_path"] = cif_path
-    scene["view_direction"] = np.array(view_dir, dtype=float)
-    scene["up"] = np.array(up, dtype=float)
-    return scene
+    return {**scene, "title": title}

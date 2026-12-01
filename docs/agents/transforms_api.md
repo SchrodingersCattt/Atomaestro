@@ -14,7 +14,11 @@ site list. The legacy `supercell` field on `POST /api/v2/state` and a
 `operate supercell` alias.
 
 Display scenes keep MolCrysKit `SiteRecord` and `BondRecord` identities
-on each drawn instance. A committed operation re-enters the viewer
+on each drawn instance. Repeat and bond growth resolve each edge relative to
+the wrapped home sites. This keeps a molecule that crosses a face connected
+to the same periodic neighbor when a transform folds the displayed sites
+back into the cell. Each drawn bond retains its source image shift.
+A committed operation re-enters the viewer
 through `loaded_crystal_from_crystal`, which does not write a temporary
 CIF.
 

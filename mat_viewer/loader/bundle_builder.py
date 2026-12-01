@@ -37,13 +37,15 @@ def build_loaded_crystal_from_atoms(
     bond_thresholds: dict[tuple[str, str], float] | None = None,
     scene_metadata_extra: Optional[Dict[str, Any]] = None,
     molecule_indices=None,
+    source_crystal=None,
+    ops=None,
 ) -> LoadedCrystal:
     """Build the canonical render bundle from parsed atoms and a lattice.
 
     File-format adapters own parsing only. CIF, Cube, ASE, VASP and trajectory
     readers all converge here before scene construction and rendering.
     """
-    ops = scene_ops()
+    ops = scene_ops() if ops is None else ops
     preset = preset or {}
     M = np.asarray(M, dtype=float)
     raw_atoms = [dict(atom) for atom in raw_atoms]
@@ -67,6 +69,17 @@ def build_loaded_crystal_from_atoms(
     if bond_thresholds is not None:
         bond_thresholds = normalize_bond_thresholds(bond_thresholds)
 
+    if source_crystal is not None and bond_scale in (None, 1.0) and not bond_thresholds:
+        # A group-zero rotamer recognized by the loader needs the existing
+        # synthetic PART adapter for MCK molecule identification.
+        needs_parts = any(
+            "_is_minor" in atom and str(atom.get("dg")) in ("0", ".", "?", "")
+            for atom in raw_atoms
+        )
+        if not needs_parts:
+            molcrys_analysis = molcrys_bridge.analyze_crystal(
+                source_crystal, source_atoms=raw_atoms
+            )
     if molcrys_analysis is None:
         with perf_log.time_block(
             "loader:molcrys_analyze",

@@ -32,7 +32,7 @@ async function main() {
         await page.getByLabel("Structure file", {exact:true}).setInputFiles(path.join(directory, "structure.cif"));
         await page.getByLabel("Matching MolCrysKit JSON", {exact:true}).setInputFiles(path.join(directory, "structure.json"));
         await page.getByRole("button", {name:"Use paired files"}).click();
-        await page.waitForFunction(() => Boolean(document.getElementById("science-parameter-sidecar_text").value));
+        await page.waitForFunction(() => Boolean(document.getElementById("science-parameter-sidecar_base64").value));
         const bundle = await run("inspect_periodic_bundle");
         assert.equal(bundle.status, "reported");
         assert.deepEqual(bundle.data.winding_cycles, [[1, 0, 0], [1, 0, 0]]);

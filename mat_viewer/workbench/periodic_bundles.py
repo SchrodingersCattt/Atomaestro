@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from typing import Annotated, Any, Literal
 
 import numpy as np
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from ..operations.scientific_warnings import attach_scientific_warnings
 from .contracts import Capability, Inputs, Parameters, Product
@@ -92,8 +92,19 @@ class ChainParameters(Parameters):
 class BundleParameters(Parameters):
     structure_base64: str = Field(max_length=4 * ((MAX_MEMBER_BYTES + 2) // 3),
                                   description="Exact structure file bytes, encoded as base64.")
-    sidecar_text: str = Field(max_length=MAX_MEMBER_BYTES, description="Complete MCK structure.json file.",
-                              json_schema_extra={"format": "multiline"})
+    sidecar_base64: str | None = Field(default=None, max_length=4 * ((MAX_MEMBER_BYTES + 2) // 3),
+                                      description="Exact bytes of the matching MolCrysKit JSON.")
+    sidecar_text: str | None = Field(default=None, max_length=MAX_MEMBER_BYTES, description="Complete matching JSON as UTF-8 text.",
+                                     json_schema_extra={"format": "multiline"})
+
+    @model_validator(mode="after")
+    def canonical_sidecar(self):
+        if (self.sidecar_base64 is None) == (self.sidecar_text is None):
+            raise ValueError("provide exactly one of sidecar_base64 and sidecar_text")
+        if self.sidecar_text is not None:
+            self.sidecar_base64 = base64.b64encode(self.sidecar_text.encode("utf-8")).decode("ascii")
+            self.sidecar_text = None
+        return self
 
 
 class BundleReport(Parameters):
@@ -117,7 +128,7 @@ def uploaded_pair(structure: Path, sidecar: Path) -> dict[str, str]:
     if any(path.stat().st_size > MAX_MEMBER_BYTES for path in (structure, sidecar)):
         raise ValueError("periodic bundle uploads have a 12 MiB limit per member")
     return {"structure_base64": base64.b64encode(structure.read_bytes()).decode("ascii"),
-            "sidecar_text": sidecar.read_bytes().decode("utf-8-sig")}
+            "sidecar_base64": base64.b64encode(sidecar.read_bytes()).decode("ascii")}
 
 
 def _budget(cell, pbc, radius, n_atoms):
@@ -216,7 +227,7 @@ def _bundle_result(structure, sidecar):
 @attach_scientific_warnings
 def inspect_bundle(_inputs: Inputs, params: BundleParameters) -> Product:
     try:
-        sidecar_data = params.sidecar_text.encode("utf-8")
+        sidecar_data = base64.b64decode(params.sidecar_base64, validate=True)
         if len(sidecar_data) > MAX_MEMBER_BYTES:
             raise ValueError("sidecar exceeds the 12 MiB member limit")
         metadata = json.loads(sidecar_data)

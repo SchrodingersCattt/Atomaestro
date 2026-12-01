@@ -107,13 +107,16 @@ def test_sidecar_loss_and_checksum_mismatch_are_explicit(tmp_path):
     report = board.run("build_periodic_chains", parameters=recipe())
     structure, sidecar = native_pair(board, report, tmp_path)
     pair = uploaded_pair(structure, sidecar)
-    missing = board.run("inspect_periodic_bundle", parameters={**pair, "sidecar_text": "{}"})
+    text_pair = {"structure_base64": pair["structure_base64"], "sidecar_text": sidecar.read_bytes().decode("utf-8")}
+    assert board.run("inspect_periodic_bundle", parameters=pair)["artifact_id"] == board.run(
+        "inspect_periodic_bundle", parameters=text_pair)["artifact_id"]
+    missing = board.run("inspect_periodic_bundle", parameters={**text_pair, "sidecar_text": "{}"})
     assert missing["status"] == "rejected"
     bad = dict(pair, structure_base64=base64.b64encode(structure.read_bytes() + b"\n").decode())
     assert "checksum" in board.run("inspect_periodic_bundle", parameters=bad)["data"]["refusal"]["message"]
-    doc = json.loads(pair["sidecar_text"])
+    doc = json.loads(text_pair["sidecar_text"])
     doc["periodic_graph"]["edges"][-1]["right_image_shift"] = [-1, 0, 0]
-    result = board.run("inspect_periodic_bundle", parameters={**pair, "sidecar_text": json.dumps(doc)})
+    result = board.run("inspect_periodic_bundle", parameters={**text_pair, "sidecar_text": json.dumps(doc)})
     assert result["status"] == "rejected" and not result["files"]
     assert "winding" in result["data"]["refusal"]["message"]
     with pytest.raises(ValidationError):

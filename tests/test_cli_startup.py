@@ -41,12 +41,14 @@ raise SystemExit(code)
 """
 
 ROOT_HELP = """\
-usage: mat-vis [-h] {render,inspect,capabilities,skills,serve,tui,operate} ...
+usage: mat-vis [-h]
+               {render,inspect,capabilities,skills,serve,tui,operate,science}
+               ...
 
 MatterVis: publication-quality crystal structure visualization.
 
 positional arguments:
-  {render,inspect,capabilities,skills,serve,tui,operate}
+  {render,inspect,capabilities,skills,serve,tui,operate,science}
     render              Render an atomistic structure or trajectory.
     inspect             Inspect a structure without rendering it.
     capabilities        Report installed rendering capabilities and exact
@@ -55,6 +57,7 @@ positional arguments:
     serve               Launch the interactive Dash browser viewer.
     tui                 Terminal-based crystal structure viewer.
     operate             Commit a structural operation.
+    science             Run a scientific workflow and export its evidence.
 
 options:
   -h, --help            show this help message and exit
@@ -71,9 +74,11 @@ def _without_choice_quotes(text: str) -> str:
 
 
 UNKNOWN_ERROR = (
-    "usage: mat-vis [-h] {render,inspect,capabilities,skills,serve,tui,operate} ...\n"
+    "usage: mat-vis [-h]\n"
+    "               {render,inspect,capabilities,skills,serve,tui,operate,science}\n"
+    "               ...\n"
     "mat-vis: error: argument command: invalid choice: nope "
-    "(choose from render, inspect, capabilities, skills, serve, tui, operate)\n"
+    "(choose from render, inspect, capabilities, skills, serve, tui, operate, science)\n"
 )
 
 _COMMANDS = (
@@ -84,6 +89,7 @@ _COMMANDS = (
     "serve",
     "tui",
     "operate",
+    "science",
 )
 
 _ORACLE = r"""
@@ -123,6 +129,7 @@ def _capture(func) -> tuple[int, str, str]:
 
 
 def _full_parser() -> argparse.ArgumentParser:
+    from mat_viewer.workbench.cli import build_parser as build_science_parser
     parser = argparse.ArgumentParser(
         prog="mat-vis",
         description="MatterVis: publication-quality crystal structure visualization.",
@@ -138,6 +145,7 @@ def _full_parser() -> argparse.ArgumentParser:
     _build_serve_parser(subparsers)
     _build_tui_parser(subparsers)
     _build_operate_parser(subparsers)
+    build_science_parser(subparsers)
     return parser
 
 
@@ -215,6 +223,7 @@ def test_lightweight_help_does_not_import_the_scientific_stack() -> None:
         ["serve", "--help"],
         ["tui", "--help"],
         ["operate", "--help"],
+        ["science", "--help"],
         ["skills", "--help"],
     )
     for args in cases:

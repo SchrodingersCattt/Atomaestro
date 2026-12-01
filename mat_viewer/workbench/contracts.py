@@ -1,0 +1,138 @@
+"""Versioned capability descriptors and the in-process MolCrysKit adapter boundary.
+
+An adapter reads private crystal copies. Only EffectSession can publish a
+scientific revision. Binary companions are explicit members of the export.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from importlib import import_module
+from typing import Any, Callable, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..effects.operations import Outcome
+from ..effects.snapshot import ScientificSnapshot
+
+
+class Parameters(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+
+class InputRecord(BaseModel):
+    ref: dict[str, str | int]
+    fingerprint: str
+    source_sha256: str | None
+    input_kind: Literal["revision", "candidate"]
+    member: str | None = None
+    source_artifact: dict[str, str | int] | None = None
+
+
+class StructureMember(BaseModel):
+    label: str
+    member: str
+    cif: str
+    representation: Literal["p1"]
+    export_notes: list[str]
+
+
+class Companion(BaseModel):
+    sha256: str
+    bytes: int
+
+
+ArtifactKind = Literal["AnalysisReport", "Structure", "StructureSet", "Path", "PeriodicBundle"]
+
+
+class ArtifactRecord(BaseModel):
+    """Common portable envelope. Adapters publish their scientific data fields separately."""
+
+    schema_version: Literal["atomaestro.scientific-artifact/v1"] = Field(alias="schema")
+    artifact_id: str
+    capability: str
+    capability_version: int = 1
+    atomaestro_version: str | None = None
+    atomaestro_commit: str | None = None
+    kind: ArtifactKind
+    status: Literal["reported", "constructed", "rejected", "indeterminate"]
+    molcryskit_version: str
+    parameters: dict[str, Any]
+    inputs: list[InputRecord]
+    data: dict[str, Any]
+    structures: list[StructureMember]
+    files: dict[str, Companion]
+    warnings: list[Any]
+
+
+@dataclass(frozen=True)
+class Inputs:
+    crystal: Any
+    snapshot: ScientificSnapshot
+    target: Any = None
+    target_snapshot: ScientificSnapshot | None = None
+
+
+@dataclass
+class Product:
+    """Report data, explicitly selectable outputs, and named companion files.
+
+    Only supply structures for selectable scientific outputs. Paths and
+    bundles keep their ordered frames, mappings and graph sidecars in files.
+    An adapter may return a qualified scientific refusal with its evidence.
+    """
+
+    data: dict[str, Any]
+    structures: list[tuple[str, Outcome]] = field(default_factory=list)
+    files: dict[str, bytes] = field(default_factory=dict)
+    warnings: list[Any] = field(default_factory=list)
+    status: Literal["reported", "constructed", "rejected", "indeterminate"] = "reported"
+
+
+def structure_outcome(crystal, snapshot, *, source_ids: list[str | None], provenance=None) -> Outcome:
+    """Bridge an adapter's declared output→parent mapping to the commit boundary.
+
+    A newly constructed or unmappable site is explicitly represented by None.
+    The caller determines lineage from its MCK operation, never by proximity.
+    """
+    sites = list(crystal.get_site_records())
+    if len(sites) != len(source_ids):
+        raise ValueError("one source ID or null is required per output site")
+    by_id = {site.site_id: site.global_index for site in snapshot.sites}
+    index_map = [by_id[src] if src is not None else None for src in source_ids]
+    mappings = [{"source_site_id": src, "output_site_id": str(site.site_id)}
+                for src, site in zip(source_ids, sites)]
+    return Outcome(crystal=crystal, index_map=index_map, mappings=mappings,
+                   provenance={} if provenance is None else provenance)
+
+
+@dataclass(frozen=True)
+class Capability:
+    name: str
+    title: str
+    kind: ArtifactKind
+    parameters: type[Parameters]
+    run: Callable[[Inputs, Any], Product]
+    requires: tuple[str, ...] = ()
+    target_required: bool = False
+    data_model: type[BaseModel] | None = None
+
+    def missing(self) -> list[str]:
+        missing = []
+        for path in self.requires:
+            module, name = path.rsplit(".", 1)
+            try:
+                getattr(import_module(module), name)
+            except (AttributeError, ImportError):
+                missing.append(path)
+        return missing
+
+    def describe(self) -> dict:
+        missing = self.missing()
+        return {
+            "name": self.name, "title": self.title, "version": 1,
+            "input_kind": "Structure", "target_required": self.target_required,
+            "output_kind": self.kind, "parameters": self.parameters.model_json_schema(),
+            "data_schema": self.data_model.model_json_schema() if self.data_model else {"type": "object"},
+            "available": not missing, "missing": missing, "requires": list(self.requires),
+        }

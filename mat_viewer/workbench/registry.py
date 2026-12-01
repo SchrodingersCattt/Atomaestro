@@ -1,0 +1,63 @@
+"""Discover the same executable descriptors for Python, CLI, TUI and Dash."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from importlib.metadata import version
+from pathlib import Path
+import subprocess
+
+from .contracts import ArtifactRecord, Capability, Inputs, Parameters, Product
+
+
+@lru_cache(maxsize=1)
+def implementation() -> tuple[str, str | None]:
+    """Identify the running build even in a worktree without a generated version."""
+    from .. import __version__
+    root = Path(__file__).resolve().parents[2]
+    commit = None
+    if (root / ".git").exists():
+        try:
+            result = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True,
+                check=True, timeout=3,
+            )
+            commit = result.stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+    else:
+        try:
+            from .. import _version
+            commit = getattr(_version, "__commit_id__", None)
+        except ImportError:
+            pass
+    return __version__, commit
+
+
+class Composition(Parameters):
+    species_counts: dict[str, int]
+    n_sites: int
+    lattice: dict[str, float]
+
+
+def composition(inputs: Inputs, _params: Parameters) -> Product:
+    return Product({"species_counts": inputs.snapshot.species_counts,
+                    "n_sites": inputs.snapshot.n_sites,
+                    "lattice": inputs.snapshot.lattice_parameters()})
+
+
+@lru_cache(maxsize=1)
+def capabilities() -> dict[str, Capability]:
+    from .structural_edits import SPECS as structural_edits
+
+    specs = [Capability("composition", "Composition and cell", "AnalysisReport", Parameters,
+                        composition, data_model=Composition)]
+    specs.extend(structural_edits)
+    return {spec.name: spec for spec in specs}
+
+
+def describe() -> dict:
+    return {"schema": "atomaestro.scientific-capabilities/v1",
+            "molcryskit_version": version("molcrys-kit"),
+            "artifact_schema": ArtifactRecord.model_json_schema(),
+            "capabilities": [spec.describe() for spec in capabilities().values()]}

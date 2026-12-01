@@ -1007,6 +1007,7 @@ _COMMAND_HELP = (
     ("serve", "Launch the interactive Dash browser viewer."),
     ("tui", "Terminal-based crystal structure viewer."),
     ("operate", "Commit a structural operation."),
+    ("science", "Run a scientific workflow and export its evidence."),
 )
 
 
@@ -1017,6 +1018,8 @@ def _build_operate_parser(subparsers: argparse._SubParsersAction) -> None:
 
 
 def _parser_builders() -> dict[str, object]:
+    from .workbench.cli import build_parser as build_science_parser
+
     return {
         "render": _build_render_parser,
         "inspect": _build_inspect_parser,
@@ -1024,6 +1027,7 @@ def _parser_builders() -> dict[str, object]:
         "serve": _build_serve_parser,
         "tui": _build_tui_parser,
         "operate": _build_operate_parser,
+        "science": build_science_parser,
     }
 
 
@@ -1107,11 +1111,14 @@ def main(argv: Optional[list[str]] = None) -> None:
             _fail(str(exc), json_output=False)
         from .app.serve_cli import serve_main
         serve_main(args)
-    elif args.command == "operate":
-        from .effects.cli import operate_main
+    elif args.command in {"operate", "science"}:
+        if args.command == "science":
+            from .workbench.cli import main as run_scientific_command
+        else:
+            from .effects.cli import operate_main as run_scientific_command
 
         try:
-            operate_main(args)
+            run_scientific_command(args)
         except Exception as exc:
             _fail(str(exc), json_output=getattr(args, "json_output", False))
     elif args.command == "tui":

@@ -63,7 +63,9 @@ atom whose position stays put. The fixed side keeps its original tensor.
 
 ## Persistence
 
-Internal sessions use schema `mattervis.effects/v1` and rebuild the
+Internal sessions use schema `mattervis.effects/v2`. The reader verifies v1
+fingerprints before migrating saved revisions and request IDs. V2 includes
+the signed lattice image of each bond endpoint. Both versions rebuild the
 crystal from stored molecules, occupancies, and site ids. Legacy scene
 files migrate to view configuration, copy a `.bak` once, and commit
 zero structures. Unknown schemas and unknown structure names fail.

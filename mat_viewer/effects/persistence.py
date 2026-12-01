@@ -34,7 +34,8 @@ from .refs import StructureRef
 from .session import EffectSession
 from .snapshot import _stored_or_live, canonical_metadata, snapshot_from_crystal, to_jsonable
 
-SCHEMA = "mattervis.effects/v1"
+SCHEMA = "mattervis.effects/v2"
+PREVIOUS_SCHEMA = "mattervis.effects/v1"
 LEGACY_SCENE_VERSION = 1
 # flock is per open-file description. A second descriptor in the thread
 # that already holds the lock waits on itself, so re-entry is counted here.
@@ -191,9 +192,10 @@ def load_session(path: str) -> EffectSession:
         raise PersistenceError(f"corrupt session file: {path}") from exc
     except OSError as exc:
         raise PersistenceError(f"cannot read session file: {path}") from exc
-    if not isinstance(payload, dict) or payload.get("schema") != SCHEMA:
+    if not isinstance(payload, dict) or payload.get("schema") not in (PREVIOUS_SCHEMA, SCHEMA):
         raise PersistenceError(f"unknown effect-session schema in {path}")
     session = EffectSession()
+    migrated = {}
     for frame in payload.get("structures", {}).values():
         structure_id = str(frame["structure_id"])
         frame_ref = str(frame["frame_ref"])
@@ -204,7 +206,12 @@ def load_session(path: str) -> EffectSession:
             properties = normalize_properties(item.get("properties"))
             provenance = dict(item.get("provenance") or {})
             snapshot = snapshot_from_crystal(crystal, ref=ref, properties=properties, provenance=provenance)
-            if snapshot.fingerprint != item["fingerprint"]:
+            stored = snapshot.fingerprint
+            if payload["schema"] == PREVIOUS_SCHEMA:
+                stored = snapshot_from_crystal(crystal, ref=ref, properties=properties,
+                                               provenance=provenance, _legacy_bonds=True).fingerprint
+                migrated[(ref, stored)] = snapshot.fingerprint
+            if stored != item["fingerprint"]:
                 raise PersistenceError(
                     f"revision {structure_id}@{item['revision']} does not reload to its stored fingerprint"
                 )
@@ -248,6 +255,7 @@ def load_session(path: str) -> EffectSession:
             viewer_name=body.get("viewer_name"),
         )
         stored = session._frames.get((result.output_ref.id, result.output_ref.frame_ref), [])
+        result.fingerprint = migrated.get((result.output_ref, result.fingerprint), result.fingerprint)
         match = next((item for item in stored if item.ref.revision == result.output_ref.revision), None)
         if match is None or match.fingerprint != result.fingerprint:
             continue

@@ -257,6 +257,8 @@ def _load_bundle(
         blobs = _extract_density_blobs(cube)
         if blobs:
             ir.metadata["density_blobs"] = blobs
+    ir.scientific_source = source_crystal
+    ir.metadata["source_sha256"] = getattr(bundle, "source_sha256", None)
     return ir
 
 

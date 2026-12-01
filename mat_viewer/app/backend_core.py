@@ -391,6 +391,7 @@ class _CoreBackendMixin:
             "transforms": [],
             "disorder_resolve": {"method": "enumerate", "count": 5, "seed": None},
             "disorder_replicas": [],
+            "scientific_artifact": None,
             # Manual 2D overlay placement overrides. Paper-anchored
             # entries move viewport components such as the compass; world-
             # anchored entries store a target plus pixel offset so labels
@@ -450,6 +451,7 @@ class _CoreBackendMixin:
                 "transforms",
                 "disorder_resolve",
                 "disorder_replicas",
+                "scientific_artifact",
                 "vector_overlays",
                 "cell_overlays",
                 "overlay_overrides",

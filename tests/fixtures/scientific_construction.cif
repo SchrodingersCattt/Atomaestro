@@ -1,0 +1,25 @@
+# Synthetic P1 cell with separate water, nitrogen and water layers. Coordinates
+# in the first water molecule cross the a face. All coordinates are synthetic.
+data_layered_molecules
+_symmetry_space_group_name_H-M 'P 1'
+_cell_length_a 12
+_cell_length_b 12
+_cell_length_c 16
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+O1  O 0.9700 0.2000 0.1500 1
+H11 H 0.0500 0.2000 0.1500 1
+H12 H 0.9493 0.2773 0.1500 1
+N1  N 0.4500 0.4500 0.3900 1
+N2  N 0.5417 0.4500 0.3900 1
+O2  O 0.3000 0.7000 0.7600 1
+H21 H 0.3800 0.7000 0.7600 1
+H22 H 0.2793 0.7773 0.7600 1

@@ -84,6 +84,12 @@ Scientific reports include `chemistry`, `validate`, `validate_against`,
 `interactions` and `polyhedron_network`. See the [scientific analysis
 examples and parameter guide](agents/scientific_analysis.md).
 
+The `science` command also runs revision-preserving construction. Use
+`mat-vis science surface_terminations structure.cif --params-file surfaces.json -o slabs.zip`
+to export a set of Miller terminations with their integrity reports.
+Shape, vacancy, cell, molecule and replica-supercell recipes use the same
+command. See the [construction reference](agents/scientific_construction.md).
+
 ### operate — structural commits
 
 ```bash

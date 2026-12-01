@@ -361,3 +361,32 @@ def test_native_checksum_is_stable_across_multiple_missing_adp_arrays(tmp_path):
         content, expected_fingerprint=manifest["inputs"][0]["fingerprint"]
     )
     assert len(crystal.get_site_records()) == 8
+
+
+def test_renumbered_ids_and_redundant_nonperiodic_cell_are_distinguished(tmp_path):
+    from ase import Atoms
+    from ase.io import write
+    from mat_viewer.workbench.contracts import Inputs
+    from mat_viewer.workbench.io_fidelity import fidelity
+
+    path = tmp_path / "plane.extxyz"
+    atoms = Atoms(
+        "CO",
+        positions=[[0.3, 0.4, 1.1], [1.55, 0.4, 1.1]],
+        cell=[[5.0, 0.0, 0.0], [0.0, 4.0, 0.0], [5.0, 4.0, 0.0]],
+        pbc=[True, True, False],
+    )
+    atoms.new_array("mck_atom_id", np.array(["s0", "s1"]))
+    write(path, atoms)
+    session = EffectSession()
+    ref = import_file(session, path)
+    src = session.checkout(ref)
+    np.testing.assert_array_equal(src.lattice, atoms.cell)
+    assert tuple(src.pbc) == (True, True, False)
+    restored = src.copy()
+    restored.molecules[0].arrays["mck_atom_id"][:] = ["s1", "s0"]
+    fields = {
+        r.field: r.status
+        for r in fidelity(Inputs(src, session.snapshot(ref)), restored, "extxyz")
+    }
+    assert fields["positions"] == "preserved" and fields["site_ids"] == "changed"

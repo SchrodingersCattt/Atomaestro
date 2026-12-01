@@ -40,6 +40,9 @@ def build_operate_parser(subparsers: argparse._SubParsersAction) -> argparse.Arg
     disorder.add_argument("--method", choices=("optimal", "enumerate", "random"))
     disorder.add_argument("--count", type=int)
     disorder.add_argument("--seed", type=int)
+    disorder.add_argument("--coupled", action="store_true", help="Couple symmetry-related choices.")
+    disorder.add_argument("--independent-assemblies", action="store_true",
+                          help="Treat distinct named assemblies as independent.")
     disorder.add_argument("--select-realization", metavar="ID",
                           help="Commit this listed scientific realization; omit to list candidates.")
     parser.add_argument("--preview", action="store_true")
@@ -63,8 +66,10 @@ def operate_main(args: argparse.Namespace) -> None:
     if operation == "disorder-candidates":
         _disorder_candidates(args, session, ref)
         return
-    if any(value is not None for value in (args.method, args.count, args.seed, args.select_realization)):
-        raise ValueError("--method, --count, --seed and --select-realization belong to disorder-candidates")
+    if args.coupled or args.independent_assemblies or any(
+        value is not None for value in (args.method, args.count, args.seed, args.select_realization)
+    ):
+        raise ValueError("disorder generation options belong to disorder-candidates")
     from .persistence import export_structure
     command = operation.replace("-", "_")
     params = {}
@@ -127,10 +132,11 @@ def _disorder_candidates(args, session, ref):
         raise ValueError("to export, pass --select-realization ID and -o result.zip")
     if args.select_realization and args.preview:
         raise ValueError("omit --select-realization to preview the candidate set")
-    if args.method == "random" and args.seed is None:
-        raise ValueError("offline random sampling requires --seed to reproduce a selection")
+    if args.method == "random" and args.seed is None and args.select_realization:
+        raise ValueError("to replay a random realization, pass the seed recorded by the preview")
     result = session.preview_disorder_candidates(
-        ref, method=args.method or "enumerate", count=5 if args.count is None else args.count, seed=args.seed,
+        ref, method=args.method or "enumerate", count=5 if args.count is None else args.count,
+        seed=args.seed, coupled=args.coupled, independent_assemblies=args.independent_assemblies,
     )
     if args.select_realization:
         candidate = next((c for c in result["candidates"] if c["realization_id"] == args.select_realization), None)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from functools import partial
+import math
 from typing import Annotated, Literal
 
 from pydantic import Field
@@ -15,6 +16,7 @@ Vector = Annotated[list[float], Field(min_length=3, max_length=3)]
 Image = Annotated[list[int], Field(min_length=3, max_length=3)]
 Basis = Annotated[list[Vector], Field(min_length=3, max_length=3)]
 Positive = Annotated[int, Field(ge=1)]
+MAX_OUTPUT_SITES = 50_000
 
 
 class Supercell(Parameters):
@@ -37,8 +39,8 @@ class Slab(Parameters):
 
 
 class Insert(Parameters):
-    symbols: list[str]
-    positions: list[Vector]
+    symbols: list[str] = Field(min_length=1, max_length=MAX_OUTPUT_SITES)
+    positions: list[Vector] = Field(min_length=1, max_length=MAX_OUTPUT_SITES)
     origin: Vector = [0., 0., 0.]
     origin_system: Literal["cartesian", "fractional"] = "cartesian"
     rotation: Basis | None = None
@@ -95,7 +97,7 @@ class SiteImage(Parameters):
 
 
 class Selection(Parameters):
-    instances: list[SiteImage]
+    instances: list[SiteImage] = Field(min_length=1, max_length=MAX_OUTPUT_SITES)
     pbc: bool | list[bool] = False
     cell: Basis | None = None
     equivalences: list[list[SiteImage]] | None = None
@@ -108,8 +110,24 @@ class EditReport(Parameters):
 
 
 def _preview(command: str, sources: Inputs, params: Parameters) -> Product:
-    if isinstance(params, Supercell) and sources.snapshot.n_sites * params.a * params.b * params.c > 50_000:
-        raise ValueError("interactive supercell generation supports up to 50,000 output sites")
+    count = sources.snapshot.n_sites
+    if isinstance(params, Supercell):
+        count *= params.a * params.b * params.c
+    elif isinstance(params, Slab):
+        layers = params.layers or 1
+        if params.min_thickness is not None:
+            from molcrys_kit.operations import get_surface_basis
+            from molcrys_kit.utils.geometry import orient_lattice
+
+            lattice = sources.crystal.lattice
+            basis = get_surface_basis(*params.miller, lattice)
+            oriented, _ = orient_lattice(basis.T @ lattice, target_axis=2)
+            layers = max(layers, math.ceil(params.min_thickness / abs(oriented[2, 2])))
+        count *= layers
+    elif isinstance(params, Insert):
+        count += len(params.symbols)
+    if count > MAX_OUTPUT_SITES:
+        raise ValueError(f"interactive {command} supports up to {MAX_OUTPUT_SITES:,} sites")
     outcome = run_operation(command, sources.crystal, params.model_dump(exclude_none=True))
     return Product({"n_sites": len(outcome.index_map), "mapping": outcome.mappings,
                     "diagnostics": outcome.diagnostics}, [(command, outcome)], status="constructed")

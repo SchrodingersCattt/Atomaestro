@@ -15,6 +15,7 @@ def test_analysis_archive_is_immutable_reproducible_and_independent_of_scenes(tm
     ref = session.register(f1_ordered_nonorthogonal(), structure_id="sample")
     board = ScientificWorkbench(session, tmp_path)
     report = board.run("composition", ref)
+    assert report["atomaestro_version"] and report["capability_version"] == 1
     assert report["data"]["n_sites"] == session.snapshot(ref).n_sites
     assert report == board.run("composition", ref)
     assert report == Artifacts(tmp_path).read(report["artifact_id"])
@@ -60,6 +61,15 @@ def test_archived_supercell_stages_one_output_and_keeps_source_until_commit(tmp_
     assert result.output_ref.revision == 2
     assert session.snapshot(result.output_ref).n_sites == artifact["data"]["n_sites"]
     assert dict(session.snapshot(result.output_ref).provenance)["artifact_id"] == artifact["artifact_id"]
+
+
+@pytest.mark.parametrize("parameters", [{"layers": 50_001}, {"min_thickness": 1.e7}])
+def test_slab_budget_is_checked_on_the_requested_miller_plane(tmp_path, parameters):
+    session = EffectSession()
+    parent = session.register(f1_ordered_nonorthogonal(), structure_id="source")
+    with pytest.raises(ValueError, match="50,000"):
+        ScientificWorkbench(session, tmp_path).run("build_slab", parent, {"miller": [1, 1, 0], **parameters})
+    assert session.current_ref("source") == parent
 
 
 def test_previous_effect_session_verifies_bonds_and_replays_request(tmp_path):

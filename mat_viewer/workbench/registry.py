@@ -22,11 +22,15 @@ def composition(inputs: Inputs, _params: Parameters) -> Product:
 
 @lru_cache(maxsize=1)
 def capabilities() -> dict[str, Capability]:
+    from .forward_crystals import SPECS as forward_crystals
+    from .periodic_bundles import SPECS as periodic_bundles
     from .structural_edits import SPECS as structural_edits
 
     specs = [Capability("composition", "Composition and cell", "AnalysisReport", Parameters,
                         composition, data_model=Composition)]
     specs.extend(structural_edits)
+    specs.extend(periodic_bundles)
+    specs.extend(forward_crystals)
     return {spec.name: spec for spec in specs}
 
 

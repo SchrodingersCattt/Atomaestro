@@ -7,7 +7,7 @@ from pathlib import Path
 from flask import Response, jsonify, request, send_file
 
 from ..effects.errors import ValidationError
-from ..workbench.registry import describe
+from ..workbench.registry import capabilities, describe
 from ..workbench.service import ScientificWorkbench
 
 
@@ -27,9 +27,13 @@ def required_ref(backend, payload, prefix=""):
 
 def submit(backend, payload):
     board = workbench(backend)
-    ref = required_ref(backend, payload)
-    target = required_ref(backend, payload, "target_") if payload.get("target_scene_id") else None
     name = payload.get("capability")
+    spec = capabilities().get(name) if isinstance(name, str) else None
+    standalone = spec and spec.source_optional and not any(
+        key in payload for key in ("scene_id", "structure_id", "expected_revision", "frame_ref")
+    )
+    ref = None if standalone else required_ref(backend, payload)
+    target = required_ref(backend, payload, "target_") if payload.get("target_scene_id") else None
     if not isinstance(name, str):
         raise ValidationError("capability is required")
     heads = [board.session.current_ref(r.id, r.frame_ref) for r in (ref, target) if r is not None]
@@ -90,7 +94,8 @@ def register_science_routes(v2, backend) -> dict:
         if type(visible) is not bool:
             raise ValidationError("visible must be a boolean")
         artifact = workbench(backend).artifacts.read(artifact_id)
-        return jsonify(bind(backend, artifact, body["scene_id"], required_ref(backend, body),
+        ref = required_ref(backend, body)
+        return jsonify(bind(backend, artifact, body["scene_id"], ref,
                             visible=visible, selected=body.get("contact_id")))
 
     @v2.post("/science/artifacts/<artifact_id>/preview")

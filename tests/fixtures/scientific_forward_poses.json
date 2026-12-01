@@ -1,0 +1,11 @@
+{
+  "cell": [[12, 0, 0], [0, 12, 0], [0, 0, 12]],
+  "operations_xyz": ["x,y,z", "-x,-y,-z"],
+  "space_group_number": 2,
+  "templates": [{
+    "identifier": "carbonyl", "symbols": ["C", "O"],
+    "positions_A": [[0, 0, 0], [1.2, 0, 0]],
+    "bonds": [{"left": 0, "right": 1, "order": 2}]
+  }],
+  "poses": [{"template": "carbonyl", "anchor": 0, "anchor_fractional": [0.14, 0.2, 0.3]}]
+}

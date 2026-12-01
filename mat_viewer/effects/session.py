@@ -8,7 +8,8 @@ that boundary succeeds.
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from threading import RLock
 from types import MappingProxyType
@@ -22,7 +23,7 @@ from .errors import (
     RevisionConflict,
     ValidationError,
 )
-from .operations import IMPLEMENTED_COMMANDS, run_operation
+from .operations import IMPLEMENTED_COMMANDS, Outcome, run_operation
 from .properties import apply_property_policy, normalize_properties
 from .refs import StructureRef
 from .snapshot import ScientificSnapshot, snapshot_from_crystal
@@ -209,6 +210,37 @@ class EffectSession:
         with self._lock:
             return self._resolve(ref).crystal.copy()
 
+    def preview_disorder_candidates(
+        self, ref: StructureRef, *, method="enumerate", count=5, seed=None,
+        coupled=False, independent_assemblies=False, property_policy=None, cancelled=None,
+    ) -> dict:
+        """Generate retained sibling previews of one pinned scientific revision."""
+        from .disorder_candidates import preview_disorder_candidates
+
+        return preview_disorder_candidates(
+            self, ref, method=method, count=count, seed=seed, coupled=coupled,
+            independent_assemblies=independent_assemblies, property_policy=property_policy,
+            cancelled=cancelled,
+        )
+
+    def export_scientific_revision(self, ref: StructureRef) -> dict:
+        """Return the P1 CIF and its JSON provenance from the same explicit revision."""
+        from .revision_export import export_scientific_revision
+
+        return export_scientific_revision(self, ref)
+
+    def candidate_parent(self, candidate_id: str) -> StructureRef:
+        with self._lock:
+            return self._candidates[candidate_id].input_ref
+
+    def release_previews(self, candidate_ids: Iterable[str]) -> None:
+        """Release discarded set members. Published revisions retain their history."""
+        with self._lock:
+            for candidate_id in candidate_ids:
+                candidate = self._candidates.get(candidate_id)
+                if candidate is not None and candidate.status != "committed":
+                    del self._candidates[candidate_id]
+
     def fingerprint(self, ref: StructureRef | None = None, *, structure_id: str | None = None, frame_ref: str | int | None = None) -> str:
         return self.snapshot(ref, structure_id=structure_id, frame_ref=frame_ref).fingerprint
 
@@ -286,40 +318,10 @@ class EffectSession:
                 self.counters.rejected_commits += 1
                 raise InjectedFailure("injected construction failure")
             outcome = run_operation(command, current.crystal.copy(), params or {})
-            transformed, warnings = apply_property_policy(
-                current.properties,
-                property_policy,
-                command=command,
-                index_map=outcome.index_map,
-                invalid_structure_fields=set(outcome.invalid_structure_fields),
-                site_orientations=outcome.site_orientations,
-            )
-            candidate = Candidate(
-                candidate_id=f"cand-{uuid4().hex[:12]}",
-                command=command,
-                input_ref=current.ref,
-                request_id=request_id,
+            candidate, warnings = self._stage_outcome(
+                current, command, outcome, property_policy, request_id, incoming_request,
                 status="preview" if preview else "ready",
-                mappings=outcome.mappings,
-                diagnostics=list(outcome.diagnostics),
-                provenance=dict(outcome.provenance),
-                fingerprint="",
-                crystal=outcome.crystal,
-                properties=transformed,
-                index_map=list(outcome.index_map),
-                invalid_structure_fields=set(outcome.invalid_structure_fields),
-                property_policy=dict(property_policy or {}),
-                request_fingerprint=incoming_request,
             )
-            probe = snapshot_from_crystal(
-                candidate.crystal,
-                ref=StructureRef(current.ref.id, current.ref.revision, current.ref.frame_ref),
-                properties=transformed,
-                provenance=candidate.provenance,
-            )
-            candidate.fingerprint = probe.fingerprint
-            candidate.sealed_mappings = tuple(_mapping_token(item) for item in candidate.mappings)
-            self._candidates[candidate.candidate_id] = candidate
             if preview or inject_failure == "cancel":
                 if inject_failure == "cancel":
                     candidate.status = "cancelled"
@@ -327,6 +329,41 @@ class EffectSession:
             if candidate.status == "cancelled":
                 raise OperationRejected("cancelled candidates cannot be committed")
             return self._commit_locked(candidate, warnings=list(warnings), inject_failure=inject_failure, viewer_name=viewer_name)
+
+    def preview_outcome(self, ref: StructureRef, command: str, outcome: Outcome, *,
+                        parameters: Mapping[str, Any], property_policy=None) -> CandidateView:
+        """Seal an upstream result computed on a private copy of the named revision."""
+        with self._lock:
+            current = self._current(ref.id, ref.frame_ref)
+            if current.ref != ref:
+                raise RevisionConflict("the source revision changed during computation")
+            fingerprint = _request_fingerprint(command, parameters, property_policy)
+            candidate, _ = self._stage_outcome(
+                current, command, outcome, property_policy, None, fingerprint, status="preview",
+            )
+            return _public_candidate(candidate)
+
+    def _stage_outcome(self, current, command, outcome, property_policy,
+                       request_id, request_fingerprint, *, status):
+        properties, warnings = apply_property_policy(
+            current.properties, property_policy, command=command, index_map=outcome.index_map,
+            invalid_structure_fields=set(outcome.invalid_structure_fields),
+            site_orientations=outcome.site_orientations,
+        )
+        candidate = Candidate(
+            candidate_id=f"cand-{uuid4().hex[:12]}", command=command, input_ref=current.ref,
+            request_id=request_id, status=status, mappings=outcome.mappings,
+            diagnostics=list(outcome.diagnostics), provenance=dict(outcome.provenance),
+            fingerprint="", crystal=outcome.crystal, properties=properties,
+            index_map=list(outcome.index_map), invalid_structure_fields=set(outcome.invalid_structure_fields),
+            property_policy=dict(property_policy or {}), request_fingerprint=request_fingerprint,
+        )
+        candidate.fingerprint = snapshot_from_crystal(
+            candidate.crystal, ref=current.ref, properties=properties, provenance=candidate.provenance,
+        ).fingerprint
+        candidate.sealed_mappings = tuple(_mapping_token(item) for item in candidate.mappings)
+        self._candidates[candidate.candidate_id] = candidate
+        return candidate, warnings
 
     def commit_candidate(
         self,
@@ -366,6 +403,8 @@ class EffectSession:
                         candidate.request_fingerprint,
                         request_id=request_id,
                     )
+            if candidate.status == "committed":
+                raise RevisionConflict(f"candidate {candidate_id} has already been committed")
             current = self._current(candidate.input_ref.id, candidate.input_ref.frame_ref)
             if current.ref.revision != candidate.input_ref.revision or int(expected_revision) != current.ref.revision:
                 self.counters.rejected_commits += 1
@@ -380,6 +419,8 @@ class EffectSession:
     def cancel(self, candidate_id: str) -> CandidateView:
         with self._lock:
             candidate = self._candidates[candidate_id]
+            if candidate.status == "committed":
+                raise RevisionConflict(f"candidate {candidate_id} has already been committed")
             candidate.status = "cancelled"
             return _public_candidate(candidate)
 
@@ -515,7 +556,16 @@ class EffectSession:
                     "implemented": True,
                     "steps": ["build_supercell", "delete_sites"],
                     "commits": 1,
-                }
+                },
+                {
+                    "name": "disorder_candidates",
+                    "implemented": True,
+                    "input": "StructureRef",
+                    "output": "atomaestro.disorder-set/v1",
+                    "endpoint": "/api/v2/operate/disorder-candidates",
+                    "effect": "preview",
+                    "commits": 0,
+                },
             ],
             "aliases_rejected": ["operate supercell", "supercell"],
         }
@@ -680,7 +730,7 @@ def _public_candidate(candidate: Candidate) -> CandidateView:
         status=candidate.status,
         mappings=tuple(MappingProxyType(dict(item)) for item in candidate.mappings),
         diagnostics=tuple(candidate.diagnostics),
-        provenance=MappingProxyType(dict(candidate.provenance)),
+        provenance=MappingProxyType(deepcopy(candidate.provenance)),
         fingerprint=candidate.fingerprint,
         n_sites=int(sum(len(molecule) for molecule in candidate.crystal.molecules)),
     )

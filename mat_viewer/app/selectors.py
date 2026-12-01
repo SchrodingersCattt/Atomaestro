@@ -81,6 +81,7 @@ STORED_STATE_KEYS = frozenset(
         "transforms",
         "disorder_resolve",
         "disorder_replicas",
+        "scientific_artifact",
         # The per-scene overlay editors and vector layer are persisted in the
         # scene store.  Keep them in this contract so a selector partition (or
         # a REST round-trip through it) does not silently drop user content.

@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, fields, is_dataclass
 from enum import Enum
 from typing import Any
@@ -61,6 +62,7 @@ class BondView:
     distance_A: float
     role: str
     vector_A: tuple[float, float, float]
+    right_image_shift: tuple[int, int, int]
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -71,6 +73,7 @@ class BondView:
             "distance_A": self.distance_A,
             "role": self.role,
             "vector_A": list(self.vector_A),
+            "right_image_shift": list(self.right_image_shift),
         }
 
 
@@ -132,7 +135,7 @@ class ScientificSnapshot:
             "sites": [site.to_dict() for site in self.sites],
             "bonds": [bond.to_dict() for bond in self.bonds],
             "properties": properties_from_fingerprint(self.properties),
-            "provenance": dict(self.provenance),
+            "provenance": deepcopy(dict(self.provenance)),
             "fingerprint": self.fingerprint,
             "n_sites": self.n_sites,
             "species_counts": self.species_counts,
@@ -151,6 +154,7 @@ def snapshot_from_crystal(
     ref: StructureRef,
     properties: Mapping[str, Any] | None = None,
     provenance: Mapping[str, Any] | None = None,
+    _legacy_bonds: bool = False,
 ) -> ScientificSnapshot:
     """Project MolCrysKit site and bond records into an immutable snapshot."""
 
@@ -168,6 +172,7 @@ def snapshot_from_crystal(
             distance_A=float(record.distance_A),
             role=str(record.role),
             vector_A=_vector(record.vector_A),
+            right_image_shift=tuple(int(value) for value in record.right_image_shift),
         )
         for record in crystal.get_bond_records()
     )
@@ -177,7 +182,7 @@ def snapshot_from_crystal(
         "lattice": lattice,
         "pbc": pbc,
         "sites": [_site_fingerprint(site) for site in sites],
-        "bonds": [_bond_fingerprint(bond) for bond in bonds],
+        "bonds": [_bond_fingerprint(bond, legacy=_legacy_bonds) for bond in bonds],
         "properties": property_payload,
         "frame_ref": ref.frame_ref,
         "metadata": canonical_metadata(getattr(crystal, "metadata", None)),
@@ -305,9 +310,13 @@ def _site_fingerprint(site: SiteView) -> list:
     ]
 
 
-def _bond_fingerprint(bond: BondView) -> list:
+def _bond_fingerprint(bond: BondView, *, legacy: bool) -> list:
     pair = tuple(sorted((bond.left_site_id, bond.right_site_id)))
-    return [pair[0], pair[1], round(bond.distance_A, 6), bond.role]
+    fields = [pair[0], pair[1], round(bond.distance_A, 6), bond.role]
+    if not legacy:
+        sign = 1 if pair[0] == bond.left_site_id else -1
+        fields.append([sign * v for v in bond.right_image_shift])
+    return fields
 
 
 def _matrix(value) -> tuple[tuple[float, float, float], ...]:

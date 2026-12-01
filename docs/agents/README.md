@@ -47,6 +47,7 @@ The same routing as a quick table:
 | If you want to… | Read |
 |---|---|
 | Drive the running Dash viewer over HTTP/WebSocket | [`dash_service.md`](dash_service.md) |
+| Inspect scientific capabilities, run jobs on explicit revisions, and export their structures and evidence | [`scientific_workbench.md`](scientific_workbench.md) |
 | Fit the camera to unit-cell corners or atom extents in either projection | [`dash_service.md`](dash_service.md) |
 | Update an already-open viewer from an external script without reloading the page | [`dash_service.md`](dash_service.md) |
 | Download the active loaded source structure as CIF | [`dash_service.md#rest-endpoints`](dash_service.md) |
@@ -90,6 +91,7 @@ The same routing as a quick table:
 | Generate a bounded, ordered set of disorder candidates (enumerate or seeded random), each with a transport snapshot and P1 CIF, for Android preview/export | [`../architecture/display-operate-analysis.md#multiple-ordered-disorder-candidates`](../architecture/display-operate-analysis.md#multiple-ordered-disorder-candidates) |
 | Preview and commit atom/molecule coordinate edits or revision-local bond perception | [`effects_api.md`](effects_api.md) |
 | Inspect a preview candidate's coordinates, bonds, and molecule grouping before commit | [`effects_api.md`](effects_api.md) |
+| Review a set of disorder candidates, commit one realization and export its P1 CIF and provenance | [`effects_api.md#disorder-candidate-sets`](effects_api.md#disorder-candidate-sets) |
 | Wrap displayed unit-cell atoms into the home cell, including bond-context images that stay aligned across lattice translations, without changing source coordinates | [`scene_api.md`](scene_api.md) |
 | Keep each finite molecule in one piece in the default unit-cell and formula-unit packing of an extended or mixed crystal | [`scene_api.md`](scene_api.md) |
 | Draw unit-cell ball-and-stick sticks from MolCrysKit bond role and connectivity regime | [`scene_api.md`](scene_api.md) |

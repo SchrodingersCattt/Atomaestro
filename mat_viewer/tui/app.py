@@ -581,11 +581,15 @@ class CrystalTUI(App):
         await self.mount(command, before=self.query_one(Footer))
         command.focus()
 
-    def on_input_submitted(self, event: Input.Submitted) -> None:
+    async def on_input_submitted(self, event: Input.Submitted) -> None:
         if event.input.id != "command":
             return
         try:
-            result, observation = self.execute_command(event.value)
+            if event.value.strip().lstrip(":").split(maxsplit=1)[:1] == ["science"]:
+                import asyncio
+                result, observation = await asyncio.to_thread(self.execute_command, event.value)
+            else:
+                result, observation = self.execute_command(event.value)
         except (TypeError, ValueError) as exc:
             result, observation = f"error: {exc}", None
         event.input.remove()
@@ -608,9 +612,12 @@ class CrystalTUI(App):
                 "focus A [depth] | distance A B [direct|mic] | "
                 "angle A B C [direct|mic] | dihedral A B C D [direct|mic_chain] | "
                 "slice off|depth|a|b|c [index] [width] | parallax on|off | clear | "
-                "operate build-supercell A B C",
+                "operate build-supercell A B C | science list",
                 None,
             )
+        if name == "science":
+            from .science_command import science_command
+            return science_command(self.controller, args), None
         if name == "operate":
             from .operate_command import execute_operate_command
 

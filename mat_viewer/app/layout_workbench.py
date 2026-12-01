@@ -6,6 +6,8 @@ remains a nested tool container, not an independently sized root column.
 
 from dash import html
 
+from .science_panel import science_controls, science_panel
+
 
 def _detach_by_id(node, target):
     """Remove and return the descendant whose ``id`` is ``target``."""
@@ -65,6 +67,7 @@ def assemble_workbench(root):
     sidebar.children = [
         html.Div(children[:common_end], className="workbench-common"),
         tabs,
+        science_controls(),
         html.Div(
             display_children, id="display-panel-content",
             className="analysis-tab-content", role="tabpanel",
@@ -73,6 +76,7 @@ def assemble_workbench(root):
         tools,
     ]
     viewer.children.append(log)
+    viewer.children.append(science_panel())
     root.children = [
         child for child in root.children if child is not tools and child is not log
     ]

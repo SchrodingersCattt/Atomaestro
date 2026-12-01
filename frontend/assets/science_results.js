@@ -1,0 +1,195 @@
+/* Render scientific evidence as accessible controls and records. Source IDs
+ * and producer-supplied units stay visible when contact filters change. */
+(() => {
+  "use strict";
+  const {el, button, option, caption} = window.AtomaestroScienceForms;
+  function rows(object) { return Object.entries(object || {}); }
+  function text(value) {
+    if (value == null) return "—";
+    if (Array.isArray(value) && value.every(v => v == null || typeof v !== "object")) return value.join(", ");
+    if (typeof value === "number") return String(Number(value.toPrecision(7)));
+    return String(value);
+  }
+  function record(key, value) {
+    if (!value || typeof value !== "object" || (Array.isArray(value) && value.length < 8 && value.every(v => typeof v !== "object"))) {
+      const line = el("div", null, {class:"science-report-record"});
+      line.append(el("strong", caption(key) + " · "), document.createTextNode(text(value)));
+      return line;
+    }
+    const details = el("details", null, {class:"science-report-record"});
+    const entries = rows(value);
+    details.append(el("summary", caption(key) + " (" + entries.length + ")"));
+    details.addEventListener("toggle", () => {
+      if (!details.open || details.children.length > 1) return;
+      const body = el("div");
+      let count = 0;
+      function next() {
+        body.lastElementChild?.matches(".science-more") && body.lastElementChild.remove();
+        for (const [k, v] of entries.slice(count, count + 30)) body.append(record(k, v));
+        count += 30;
+        if (count < entries.length) {
+          const more = button("Show more", next);
+          more.className = "science-more";
+          body.append(more);
+        }
+      }
+      next(); details.append(body);
+    });
+    return details;
+  }
+  function link(label, href, filename) {
+    const a = el("a", label, {href, class:"science-link"});
+    if (filename) a.download = filename;
+    return a;
+  }
+  function filterContacts(box, manifest, api) {
+    const data = manifest.data;
+    const networks = data.networks || [];
+    const contacts = data.contacts || [];
+    let which = 0, filter = "", selected = null, visible = true;
+    const controls = el("div", null, {class:"science-actions"});
+    const table = el("div", null, {"aria-label":"Scientific contacts"});
+    const evidence = el("div"), dimensions = el("div");
+    let chooseNetwork, chooseKind;
+    const overlay = button("Hide layer", () => {
+      visible = !visible;
+      overlay.textContent = visible ? "Hide layer" : "Show layer";
+      overlay.setAttribute("aria-pressed", String(visible));
+      api.bind({visible, contact_id:selected, network_index:which, kinds:filter ? [filter] : null});
+    });
+    overlay.id = "science-layer"; overlay.setAttribute("aria-pressed","true");
+    controls.append(overlay);
+    if (networks.length) {
+      chooseNetwork = el("select", null, {"aria-label":"Conditional network"});
+      networks.forEach((_, i) => chooseNetwork.append(option(i, "Network " + (i+1))));
+      chooseNetwork.onchange = () => { which=Number(chooseNetwork.value); filter=""; changed(); };
+      controls.append(chooseNetwork);
+    }
+    chooseKind = el("select", null, {"aria-label":"Contact kind"});
+    chooseKind.onchange = () => { filter = chooseKind.value; changed(); };
+    controls.append(chooseKind);
+    function ofNetwork() { return contacts.filter(c => c.network_index == null || c.network_index === which); }
+    function changed() {
+      selected = null; visible = true; overlay.textContent = "Hide layer"; overlay.setAttribute("aria-pressed","true");
+      evidence.replaceChildren();
+      render();
+      api.bind({visible:true, network_index:which, kinds:filter ? [filter] : null});
+    }
+    function render() {
+      const available = ofNetwork();
+      chooseKind.replaceChildren(option("", "All contact kinds"));
+      const kinds = [...new Set(available.map(c => c.subtype || c.kind))];
+      kinds.forEach(k => chooseKind.append(option(k, caption(k))));
+      chooseKind.value = filter;
+      const network = networks[which];
+      dimensions.replaceChildren();
+      if (network) {
+        const ranks = (network.components || []).map(c => c.rank);
+        dimensions.append(el("p", "Translation rank " + (ranks.join(", ") || "—") + " · " +
+          (data.configuration_status || "") + " · " + (data.centre_disorder || "")));
+        if (network.boundary) dimensions.append(record("Boundary classification", network.boundary));
+      }
+      const list = filter ? available.filter(c => c.subtype === filter || c.kind === filter) : available;
+      table.replaceChildren(el("h3", list.length + " contacts"));
+      let count = 0;
+      function next() {
+        table.querySelector(".science-more")?.remove();
+        for (const item of list.slice(count, count+24)) {
+          const row = el("div", null, {class:"science-row"});
+          const btn = button(caption(item.subtype || item.kind), () => {
+            selected = item.id;
+            visible = true;
+            overlay.textContent = "Hide layer"; overlay.setAttribute("aria-pressed","true");
+            table.querySelectorAll("button[data-contact]").forEach(b => b.setAttribute("aria-pressed", String(b === btn)));
+            evidence.replaceChildren(el("h3", "Contact evidence"));
+            for (const [k, v] of rows(item)) evidence.append(record(k,v));
+            api.bind({visible:true, contact_id:selected, network_index:which});
+          });
+          btn.dataset.contact = item.id; btn.setAttribute("aria-pressed", String(item.id===selected));
+          const metric = rows(item.metrics).find(([k,v]) => k.toLowerCase().includes("distance") && typeof v==="number");
+          const sites = Object.values(item.participants || {}).map(p => (p.site_ids || []).join(", ")).join(" → ");
+          const image = item.right_image_shift || item.image;
+          row.append(btn, el("span", [metric && text(metric[1])+" Å", sites, image && "image ["+image.join(", ")+"]"].filter(Boolean).join(" · ")));
+          table.append(row);
+        }
+        count += 24;
+        if (count < list.length) {const more=button("Show more contacts", next); more.className="science-more"; table.append(more);}
+      }
+      next();
+    }
+    render(); box.append(controls, dimensions, table, evidence);
+  }
+
+  function renderResult(box, m, api) {
+    const url = "/api/v2/science/artifacts/" + encodeURIComponent(m.artifact_id);
+    const title = api.title(m.capability);
+    box.replaceChildren(el("h3", title + " · " + m.status));
+    box.dataset.artifact = m.artifact_id;
+    box.dataset.capability = m.capability;
+    const refs=m.inputs.map(s=>s.ref.id+" @"+s.ref.revision).join(" → ");
+    box.append(el("p", refs + " · MolCrysKit " + m.molcryskit_version, {class:"science-meta"}));
+    if (m.warnings?.length) box.append(record("Warnings",m.warnings));
+    const actions = el("div",null,{class:"science-actions"});
+    actions.append(link("Archive ZIP", url+"/export", title + ".zip"),
+                   link("Report JSON", url, m.capability + ".json"));
+    if (api.canCapture(m)) actions.append(button("Figure + evidence", () => api.capture()));
+    box.append(actions);
+    const contactReport = Array.isArray(m.data.contacts) && Array.isArray(m.data.segments);
+    if (contactReport) filterContacts(box, m, api);
+    if (m.data.checks) {
+      const checks=el("div",null,{"aria-label":"Validation checks"});
+      for (const item of m.data.checks) checks.append(record(item.name + " · " + item.status, item));
+      box.append(checks);
+    }
+    const frames=m.data.frames || [];
+    if (m.kind==="Path" && m.status==="constructed" && frames.length) {
+      const pane=el("div",null,{class:"science-panels"}), value=el("output");
+      const slider=el("input",null,{id:"science-path-frame",type:"range",min:0,max:frames.length-1,value:0,
+        "aria-label":"Path image"});
+      let timer;
+      function scrub() {
+        const i=Number(slider.value), row=frames[i];
+        value.textContent="Image "+(i+1)+" / "+frames.length+" · λ "+row.lambda;
+        clearTimeout(timer);
+        timer=setTimeout(()=>api.view(i,"source",pane),120);
+      }
+      slider.oninput=scrub;
+      box.append(value,slider,pane,button("Download path animation",api.movie)); scrub();
+    } else if (m.structures.length || (m.inputs.length===2 && m.status==="reported")) {
+      const pane=el("div",null,{class:"science-panels"}), controls=el("div",null,{class:"science-actions"});
+      const left=el("select",null,{id:"science-reference","aria-label":"Comparison reference"});
+      left.append(option("source","Source · "+m.inputs[0].ref.id));
+      const right=el("select",null,{id:"science-output","aria-label":"Scientific output"});
+      m.structures.forEach((row,i)=>{left.append(option(i,row.label));right.append(option(i,row.label));});
+      if (!m.structures.length) right.append(option(0,m.inputs[1].ref.id+" · revision "+m.inputs[1].ref.revision));
+      const policy=el("textarea",null,{rows:2,"aria-label":"Property policies",placeholder:"{}"});
+      const policyDetails=el("details"); policyDetails.append(el("summary","Property policies"),policy);
+      const select=()=> {api.outputChanged(); return api.view(Number(right.value),left.value==="source"?"source":Number(left.value),pane);};
+      left.onchange=right.onchange=select;
+      controls.append(left,right);
+      box.append(controls,pane);
+      if (m.structures.length && m.status==="constructed") {
+        box.append(policyDetails);
+        const ops=el("div",null,{class:"science-actions"});
+        if (api.has("validate")) ops.append(button("Validate output",()=>api.validate(Number(right.value),policy.value)));
+        const commit=button("Commit selected output",()=>api.commit(Number(right.value),policy.value));
+        commit.id="science-commit"; ops.append(commit); box.append(ops);
+      }
+      select();
+    }
+    for (const [key,value] of rows(m.data)) {
+      if (!["segments","checks","frames"].includes(key) && (key!=="contacts" || !contactReport)) box.append(record(key,value));
+    }
+    if (rows(m.files).length) {
+      const docs=el("details"); docs.append(el("summary","Companion files"));
+      for (const [name,desc] of rows(m.files)) {
+        const row=el("div",null,{class:"science-row"});
+        row.append(link(name,url+"/members/"+name.split("/").map(encodeURIComponent).join("/"),name.split("/").pop()),el("small",desc.bytes+" bytes"));
+        docs.append(row);
+      }
+      box.append(docs);
+    }
+    box.append(record("Parameters",m.parameters),record("Source evidence",m.inputs));
+  }
+  window.AtomaestroScienceResults = {renderResult, link};
+})();

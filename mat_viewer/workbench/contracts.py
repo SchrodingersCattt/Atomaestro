@@ -20,7 +20,40 @@ class Parameters(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
 
+class InputRecord(BaseModel):
+    ref: dict[str, str | int]
+    fingerprint: str
+    source_sha256: str | None
+
+
+class StructureMember(BaseModel):
+    label: str
+    member: str
+    cif: str
+
+
+class Companion(BaseModel):
+    sha256: str
+    bytes: int
+
+
 ArtifactKind = Literal["AnalysisReport", "Structure", "StructureSet", "Path", "PeriodicBundle"]
+
+
+class ArtifactRecord(BaseModel):
+    """Common portable envelope. Adapters publish their scientific data fields separately."""
+
+    artifact_id: str
+    capability: str
+    kind: ArtifactKind
+    status: Literal["reported", "constructed", "rejected", "indeterminate"]
+    molcryskit_version: str
+    parameters: dict[str, Any]
+    inputs: list[InputRecord]
+    data: dict[str, Any]
+    structures: list[StructureMember]
+    files: dict[str, Companion]
+    warnings: list[Any]
 
 
 @dataclass(frozen=True)
@@ -47,6 +80,23 @@ class Product:
     status: Literal["reported", "constructed", "rejected", "indeterminate"] = "reported"
 
 
+def structure_outcome(crystal, snapshot, *, source_ids: list[str | None], provenance=None) -> Outcome:
+    """Bridge an adapter's declared output→parent mapping to the commit boundary.
+
+    A newly constructed or unmappable site is explicitly represented by None.
+    The caller determines lineage from its MCK operation, never by proximity.
+    """
+    sites = list(crystal.get_site_records())
+    if len(sites) != len(source_ids):
+        raise ValueError("one source ID or null is required per output site")
+    by_id = {site.site_id: site.global_index for site in snapshot.sites}
+    index_map = [by_id[src] if src is not None else None for src in source_ids]
+    mappings = [{"source_site_id": src, "output_site_id": str(site.site_id)}
+                for src, site in zip(source_ids, sites)]
+    return Outcome(crystal=crystal, index_map=index_map, mappings=mappings,
+                   provenance={} if provenance is None else provenance)
+
+
 @dataclass(frozen=True)
 class Capability:
     name: str
@@ -56,6 +106,7 @@ class Capability:
     run: Callable[[Inputs, Any], Product]
     requires: tuple[str, ...] = ()
     target_required: bool = False
+    data_model: type[BaseModel] | None = None
 
     def missing(self) -> list[str]:
         missing = []
@@ -73,5 +124,6 @@ class Capability:
             "name": self.name, "title": self.title, "version": 1,
             "input_kind": "Structure", "target_required": self.target_required,
             "output_kind": self.kind, "parameters": self.parameters.model_json_schema(),
+            "data_schema": self.data_model.model_json_schema() if self.data_model else {"type": "object"},
             "available": not missing, "missing": missing, "requires": list(self.requires),
         }

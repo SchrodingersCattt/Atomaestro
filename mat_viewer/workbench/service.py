@@ -4,18 +4,18 @@ from __future__ import annotations
 
 import json
 from importlib.metadata import version
+from pathlib import Path
 
 from ..effects.errors import OperationRejected, RevisionConflict, UnsupportedOperation, ValidationError
 from ..effects.operations import Outcome
 from ..effects.refs import StructureRef
 from ..effects.snapshot import to_jsonable
-from .artifacts import Artifacts, encoded
+from .artifacts import Artifacts, digest, encoded
 from .contracts import Inputs
 from .registry import capabilities
 
 
 def import_file(session, path, *, structure_id=None, frame_index=0):
-    from pathlib import Path
     from ..agent import load_structure
     from ..structure.inspect import file_sha256
 
@@ -47,11 +47,22 @@ class ScientificWorkbench:
         args = spec.parameters.model_validate({} if parameters is None else parameters)
         refs = [ref] + ([target_ref] if target_ref else [])
         snapshots = [self.session.snapshot(r) for r in refs]
+        inputs = [{"ref": snap.ref.to_dict(), "fingerprint": snap.fingerprint,
+                   "source_sha256": dict(snap.provenance).get("source_sha256")} for snap in snapshots]
+        recipe = {"capability": capability, "molcryskit_version": version("molcrys-kit"),
+                  "parameters": args.model_dump(mode="json"), "inputs": inputs}
+        self._check(refs, cancelled)
+        cache = self.artifacts.directory / "reports" / digest(encoded(recipe))
+        if spec.kind == "AnalysisReport" and cache.is_file():
+            return self.artifacts.read(cache.read_text(encoding="ascii"))
         context = Inputs(self.session.checkout(ref), snapshots[0],
                          self.session.checkout(target_ref) if target_ref else None,
                          snapshots[1] if target_ref else None)
         self._check(refs, cancelled)
         product = spec.run(context, args)
+        data = to_jsonable(product.data)
+        if spec.data_model and product.status in {"reported", "constructed"}:
+            data = spec.data_model.model_validate(data).model_dump(mode="json")
         files = dict(product.files)
         structures = []
         if product.structures:
@@ -70,13 +81,20 @@ class ScientificWorkbench:
                 files[member + ".cif"] = crystal_to_cif(outcome.crystal).encode("utf-8")
                 structures.append({"label": label, "member": member + ".json", "cif": member + ".cif"})
         self._check(refs, cancelled)
-        return self.artifacts.put({
-            "capability": capability, "kind": spec.kind, "status": product.status,
-            "molcryskit_version": version("molcrys-kit"), "parameters": args.model_dump(mode="json"),
-            "inputs": [{"ref": snap.ref.to_dict(), "fingerprint": snap.fingerprint,
-                        "source_sha256": dict(snap.provenance).get("source_sha256")} for snap in snapshots],
-            "data": to_jsonable(product.data), "structures": structures, "warnings": to_jsonable(product.warnings),
+        manifest = self.artifacts.put({
+            **recipe, "kind": spec.kind, "status": product.status,
+            "data": data, "structures": structures, "warnings": to_jsonable(product.warnings),
         }, files)
+        if spec.kind == "AnalysisReport" and product.status == "reported":
+            from tempfile import NamedTemporaryFile
+            cache.parent.mkdir(exist_ok=True)
+            with NamedTemporaryFile(dir=cache.parent, delete=False) as temporary:
+                temporary.write(manifest["artifact_id"].encode("ascii"))
+            try:
+                Path(temporary.name).replace(cache)
+            finally:
+                Path(temporary.name).unlink(missing_ok=True)
+        return manifest
 
     def _check(self, refs, cancelled):
         if cancelled():

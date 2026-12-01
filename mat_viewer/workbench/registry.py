@@ -5,7 +5,13 @@ from __future__ import annotations
 from functools import lru_cache
 from importlib.metadata import version
 
-from .contracts import Capability, Inputs, Parameters, Product
+from .contracts import ArtifactRecord, Capability, Inputs, Parameters, Product
+
+
+class Composition(Parameters):
+    species_counts: dict[str, int]
+    n_sites: int
+    lattice: dict[str, float]
 
 
 def composition(inputs: Inputs, _params: Parameters) -> Product:
@@ -16,11 +22,13 @@ def composition(inputs: Inputs, _params: Parameters) -> Product:
 
 @lru_cache(maxsize=1)
 def capabilities() -> dict[str, Capability]:
-    specs = [Capability("composition", "Composition and cell", "AnalysisReport", Parameters, composition)]
+    specs = [Capability("composition", "Composition and cell", "AnalysisReport", Parameters,
+                        composition, data_model=Composition)]
     return {spec.name: spec for spec in specs}
 
 
 def describe() -> dict:
     return {"schema": "atomaestro.scientific-capabilities/v1",
             "molcryskit_version": version("molcrys-kit"),
+            "artifact_schema": ArtifactRecord.model_json_schema(),
             "capabilities": [spec.describe() for spec in capabilities().values()]}

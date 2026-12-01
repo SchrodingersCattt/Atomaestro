@@ -107,6 +107,10 @@ structure.json -o checked.zip`. See the [symmetry and periodic construction
 examples](agents/scientific_construction_models.md) for true-ASU and P1 exports,
 statistical companions and explicit realization selection.
 
+Use `mat-vis science scientific_io input.cif --params-json '{"format":"extxyz"}'`
+to preflight an actual round trip. Add `"mode":"export"` to produce a projection
+with a native input companion. See the [scientific I/O matrix](agents/scientific_io.md).
+
 ### operate — structural commits
 
 ```bash

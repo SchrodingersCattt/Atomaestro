@@ -93,6 +93,12 @@ def _normalise_format(path: Path, input_format: str | None) -> str | None:
         return _FORMAT_ALIASES.get(value, value)
     if path.name.upper() in {"POSCAR", "CONTCAR"}:
         return "vasp"
+    if path.name.lower().endswith(".native.json"):
+        return "native"
+    if path.suffix.lower() == ".json":
+        from ..workbench.native_io import native_file
+        if native_file(path, required=False) is not None:
+            return "native"
     if path.suffix.lower() == ".cif":
         return "cif"
     if path.suffix.lower() == ".cube":
@@ -218,7 +224,7 @@ def count_structure_frames(
     source_path, resolved_format, symbols = _prepare_source(
         path, input_format, type_map
     )
-    if resolved_format in {"cif", "cube"}:
+    if resolved_format in {"cif", "cube", "native"}:
         return 1
     return sum(1 for _ in _ase_frames(source_path, resolved_format, symbols))
 
@@ -232,34 +238,24 @@ def _cell_from_matrix(matrix: np.ndarray):
 def _ase_atoms_to_pipeline(
     atoms,
 ) -> tuple[list[dict[str, Any]], Any, np.ndarray, dict[str, Any]]:
-    positions = np.asarray(atoms.get_positions(), dtype=float)
-    matrix = np.asarray(atoms.cell.array, dtype=float)
-    has_lattice = bool(abs(np.linalg.det(matrix)) > 1e-8)
+    from ..structure.ase_source import display_embedding
 
-    origin_shift = np.zeros(3, dtype=float)
-    if not has_lattice:
-        if len(positions):
-            mins = positions.min(axis=0)
-            spans = np.maximum(positions.max(axis=0) - mins, 1.0)
-        else:
-            mins = np.zeros(3, dtype=float)
-            spans = np.ones(3, dtype=float)
-        padding = 5.0
-        origin_shift = mins - padding
-        positions = positions - origin_shift
-        matrix = np.diag(spans + 2.0 * padding)
+    positions, matrix, origin_shift, has_lattice = display_embedding(atoms)
 
     inverse = np.linalg.inv(matrix)
     fractional = positions @ inverse
     symbols = atoms.get_chemical_symbols()
     arrays = _atom_arrays(atoms)
-    site_ids = _optional_scalar_array(arrays, "site_id", len(atoms))
+    id_key = "site_id" if "site_id" in arrays else "mck_atom_id"
+    site_ids = _optional_scalar_array(arrays, id_key, len(atoms))
     source_labels = _optional_scalar_array(arrays, "label", len(atoms))
     occupancies = _optional_scalar_array(arrays, "occupancy", len(atoms))
     disorder = _optional_scalar_array(arrays, "disorder", len(atoms))
+    groups = _optional_scalar_array(arrays, "disorder_group", len(atoms))
+    assemblies = _optional_scalar_array(arrays, "assembly", len(atoms))
     if site_ids is not None:
         normalized_ids = [str(value) for value in site_ids]
-        if any(not value or not value.isascii() for value in normalized_ids):
+        if any(not value or (id_key == "site_id" and not value.isascii()) for value in normalized_ids):
             raise ValueError("site_id values must be non-empty ASCII text")
         if len(set(normalized_ids)) != len(normalized_ids):
             raise ValueError("site_id values must be unique within a frame")
@@ -279,8 +275,8 @@ def _ase_atoms_to_pipeline(
                 "label": label,
                 "_asym_label": label,
                 "occ": occupancy,
-                "dg": ".",
-                "da": ".",
+                "dg": "." if groups is None else str(groups[index]),
+                "da": "." if assemblies is None else str(assemblies[index]),
                 "_source_site_id": "" if site_ids is None else str(site_ids[index]),
                 "_disorder_token": disorder_token,
                 "_symop_index": 0,
@@ -343,7 +339,11 @@ def build_loaded_crystal_from_ase(
         bond_thresholds=bond_thresholds,
         scene_metadata_extra=metadata,
         molecule_indices=atoms.arrays.get("molecule_index"),
+        ase_source=atoms,
     )
+    if metadata["synthetic_cell"]:
+        from ..structure.ase_source import undo_display_embedding
+        bundle.crystal = undo_display_embedding(bundle.crystal, atoms, metadata["origin_shift"])
     bundle.frame_info = {"frame_index": int(frame_index), **dict(atoms.info)}
     bundle.atom_arrays = _atom_arrays(atoms)
     return bundle
@@ -459,9 +459,9 @@ def load_atomistic_input(
     source_path, resolved_format, symbols = _prepare_source(
         path, input_format, type_map
     )
-    if resolved_format in {"cif", "cube"}:
+    if resolved_format in {"cif", "cube", "native"}:
         raise ValueError(
-            "load_atomistic_input supports ASE-backed inputs, not CIF or Cube"
+            "load_atomistic_input requires an ASE-backed file"
         )
     selected_atoms, total_frames = _selected_ase_atoms(
         source_path,
@@ -498,7 +498,7 @@ def iter_atomistic_frames(
     source_path, resolved_format, symbols = _prepare_source(
         path, input_format, type_map
     )
-    if resolved_format in {"cif", "cube"}:
+    if resolved_format in {"cif", "cube", "native"}:
         raise ValueError(
             "iter_atomistic_frames supports ASE-backed inputs, not CIF or Cube"
         )
@@ -573,7 +573,7 @@ def load_structure_input(
         None if frame_indices is None else [int(value) for value in frame_indices]
     )
 
-    if resolved_format in {"cif", "cube"}:
+    if resolved_format in {"cif", "cube", "native"}:
         selected = (
             [0] if requested is None else _normalise_requested_indices(requested, 1)
         )
@@ -586,6 +586,9 @@ def load_structure_input(
                 bond_scale=bond_scale,
                 bond_thresholds=bond_thresholds,
             )
+        elif resolved_format == "native":
+            from ..workbench.native_io import native_bundle
+            bundle = native_bundle(source_path, name=source_path.stem)
         else:
             from .cube_adapter import load_cube_file
 

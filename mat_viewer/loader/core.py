@@ -868,6 +868,9 @@ def build_loaded_crystal(
 ) -> LoadedCrystal:
     """Parse CIF (or the first stored MRYX structure) into the shared pipeline."""
     from ..structure.cif_parse import load_cif
+    if str(cif_path).lower().endswith(".native.json"):
+        from ..workbench.native_io import native_bundle
+        return native_bundle(cif_path, name=name, title=title, source=source)
     if str(cif_path).lower().endswith(".mryx"):
         from .mryx_adapter import build_mryx_bundle
 

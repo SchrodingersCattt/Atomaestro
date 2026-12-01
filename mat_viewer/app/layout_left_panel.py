@@ -157,7 +157,7 @@ def build_left_panel(
                     "color": "#444444",
                 },
             ),
-            html.Label("Upload CIF / MRYX", className="panel-section-label"),
+            html.Label("Upload structure", className="panel-section-label"),
             html.Div(
                 [
                     dcc.Input(
@@ -167,11 +167,11 @@ def build_left_panel(
                         style={"display": "none"},
                     ),
                     html.Div(
-                        "Drag and drop CIF or MRYX, or click to upload",
+                        "Drop CIF, MRYX or .native.json, or click to upload",
                         id="scene-cif-upload",
                         role="button",
                         tabIndex=0,
-                        **{"aria-label": "Upload CIF / MRYX"},
+                        **{"aria-label": "Upload CIF, MRYX or native scientific structure"},
                         className="upload-dropzone",
                     ),
                 ],

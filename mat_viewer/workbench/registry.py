@@ -37,7 +37,7 @@ def implementation() -> tuple[str, str | None]:
 class Composition(Parameters):
     species_counts: dict[str, int]
     n_sites: int
-    lattice: dict[str, float]
+    lattice: dict[str, float | None]
 
 
 def composition(inputs: Inputs, _params: Parameters) -> Product:
@@ -55,6 +55,7 @@ def capabilities() -> dict[str, Capability]:
     from .paths import specs as path_specs
     from .forward_crystals import SPECS as forward_crystals
     from .periodic_bundles import SPECS as periodic_bundles
+    from .scientific_io import SCIENTIFIC_IO
     from .structural_edits import SPECS as structural_edits
 
     specs = [Capability("composition", "Composition and cell", "AnalysisReport", Parameters,
@@ -67,6 +68,7 @@ def capabilities() -> dict[str, Capability]:
     specs.extend(path_specs())
     specs.extend(periodic_bundles)
     specs.extend(forward_crystals)
+    specs.append(SCIENTIFIC_IO)
     return {spec.name: spec for spec in specs}
 
 

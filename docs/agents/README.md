@@ -54,6 +54,7 @@ The same routing as a quick table:
 | Open the scientific workbench drawer, inspect source-linked contacts or path frames, compare outputs and download a figure with its evidence | [`scientific_workbench_gui.md`](scientific_workbench_gui.md) |
 | Carve complete molecules, compare Miller terminations, edit the cell, or assemble chosen disorder realizations | [`scientific_construction.md`](scientific_construction.md) |
 | Construct symmetry mates or a statistical disorder model, choose an ordered realization, or open a periodic fragment graph with its sidecar | [`scientific_construction_models.md`](scientific_construction_models.md) |
+| Preflight CIF, ExtXYZ, POSCAR or XYZ exports and recover the original native scientific operand | [`scientific_io.md`](scientific_io.md) |
 | Fit the camera to unit-cell corners or atom extents in either projection | [`dash_service.md`](dash_service.md) |
 | Update an already-open viewer from an external script without reloading the page | [`dash_service.md`](dash_service.md) |
 | Download the active loaded source structure as CIF | [`dash_service.md#rest-endpoints`](dash_service.md) |

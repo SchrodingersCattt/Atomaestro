@@ -19,13 +19,17 @@ def import_file(session, path, *, structure_id=None, frame_index=0, input_format
     from ..structure.inspect import file_sha256
 
     source = Path(path)
-    frame = load_structure(source, frame=frame_index, input_format=input_format).frames[0]
+    loaded = load_structure(source, frame=frame_index, input_format=input_format)
+    frame = loaded.frames[0]
     crystal = frame.bundle.crystal
     if crystal is None:
         raise ValidationError("the selected frame has no scientific crystal")
     checksum = getattr(frame.bundle, "source_sha256", None) or file_sha256(source)
-    return session.register(crystal, structure_id=structure_id or source.stem, frame_ref=frame.index,
-                            provenance={"path": str(source), "source_sha256": checksum})
+    return session.register(crystal, structure_id=structure_id or source.stem,
+                            frame_ref=getattr(frame.bundle, "scientific_frame", frame.index),
+                            properties=frame.bundle.frame_info.get("scientific_properties"),
+                            provenance={"path": str(source), "source_sha256": checksum,
+                                        "source_format": frame.bundle.scene.get("input_format") or loaded.input_format})
 
 
 class ScientificWorkbench:
@@ -67,9 +71,8 @@ class ScientificWorkbench:
             imported = self.session.snapshot(StructureRef(r.id, 1, r.frame_ref))
             inputs.append({"ref": r.to_dict(), "fingerprint": snap.fingerprint,
                            "source_sha256": dict(imported.provenance).get("source_sha256"),
-                           "input_kind": "candidate" if handle else "revision"})
+                           "input_kind": "candidate" if handle else "revision", "member": f"inputs/{i}.json"})
             if handle:
-                inputs[-1]["member"] = f"inputs/{i}.json"
                 provenance = dict(snap.provenance)
                 if "artifact_id" in provenance and "member_index" in provenance:
                     inputs[-1]["source_artifact"] = {"id": provenance["artifact_id"], "index": provenance["member_index"]}
@@ -94,19 +97,22 @@ class ScientificWorkbench:
         if spec.data_model and product.status in {"reported", "constructed"}:
             data = spec.data_model.model_validate(data).model_dump(mode="json")
         files = dict(product.files)
-        for (crystal, snap), descriptor in zip(operands, inputs):
-            if "member" in descriptor:
-                from ..effects.persistence import _crystal_payload
+        for (crystal, snap), descriptor, handle in zip(operands, inputs, (source_candidate_id, target_candidate_id)):
+            if product.status not in {"reported", "constructed"}:
+                descriptor.pop("member", None)
+                continue
+            from .native_io import native_bytes
 
-                name = descriptor["member"]
-                if name in files:
-                    raise ValidationError("duplicate input companion name")
-                files[name] = encode_structure_record({
-                    "crystal": _crystal_payload(crystal), "fingerprint": snap.fingerprint,
-                    "properties": snap.to_dict()["properties"], "provenance": dict(snap.provenance),
-                })
+            name = descriptor["member"]
+            if name in files:
+                raise ValidationError("duplicate input companion name")
+            # Decode the scientific revision again. An adapter may have edited
+            # the private copy in its Inputs while constructing an output.
+            immutable = self.session.checkout(snap.ref) if handle is None else self.session.candidate_input(handle, snap.ref)[0]
+            files[name] = native_bytes(immutable, snap)
         structures = []
         if product.structures:
+            import numpy as np
             from ..effects.persistence import _crystal_payload
             from ..loader.cif_export import crystal_to_cif
 
@@ -119,12 +125,17 @@ class ScientificWorkbench:
                 if member + ".json" in files or member + ".cif" in files:
                     raise ValidationError("duplicate structure companion name")
                 files[member + ".json"] = encode_structure_record(to_jsonable(record))
-                files[member + ".cif"] = crystal_to_cif(outcome.crystal, representation="p1").encode("utf-8")
                 losses = ["The native JSON retains site identities, graph edges, site arrays and metadata."]
-                if not all(outcome.crystal.pbc):
+                cif = None
+                if np.linalg.matrix_rank(outcome.crystal.lattice) == 3:
+                    cif = member + ".cif"
+                    files[cif] = crystal_to_cif(outcome.crystal, representation="p1").encode("utf-8")
+                else:
+                    losses.append("CIF requires three independent cell vectors; this output has a native member only.")
+                if cif and not all(outcome.crystal.pbc):
                     losses.append("CIF consumers may assume three-dimensional periodicity.")
-                structures.append({"label": label, "member": member + ".json", "cif": member + ".cif",
-                                   "representation": "p1", "export_notes": losses})
+                structures.append({"label": label, "member": member + ".json", "cif": cif,
+                                   "representation": "p1" if cif else None, "export_notes": losses})
         self._check(heads, cancelled)
         manifest = self.artifacts.put({
             **recipe, "kind": spec.kind, "status": product.status,

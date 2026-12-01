@@ -204,22 +204,6 @@ def _ase_atoms_from_raw(raw_atoms, M, mk):
         ],
         dtype=int,
     ).reshape(n, 3)
-    uiso = np.asarray(
-        [
-            np.nan if atom.get("uiso") is None else float(atom["uiso"])
-            for atom in raw_atoms
-        ],
-        dtype=float,
-    )
-    u_cart = np.full((n, 9), np.nan, dtype=float)
-    for i, atom in enumerate(raw_atoms):
-        value = atom.get("U")
-        if value is None:
-            continue
-        matrix = np.asarray(value, dtype=float)
-        if matrix.shape == (3, 3) and np.all(np.isfinite(matrix)):
-            u_cart[i] = matrix.reshape(9)
-
     site_ids = [atom.get("_mck_atom_id") for atom in raw_atoms]
     if site_ids and all(site_ids):
         atoms.set_array(mk["KEY_ATOM_ID"], np.asarray(site_ids, dtype=str))
@@ -231,8 +215,8 @@ def _ase_atoms_from_raw(raw_atoms, M, mk):
     atoms.set_array(mk["KEY_ASYM_ID"], asym_index)
     atoms.set_array(mk["KEY_SITE_SYMMETRY_ORDER"], site_symmetry_order)
     atoms.set_array(mk["KEY_IMAGE_SHIFT"], image_shift)
-    atoms.set_array(mk["KEY_UISO"], uiso)
-    atoms.set_array(mk["KEY_U_CART"], u_cart)
+    from .ase_source import copy_site_annotations
+    copy_site_annotations(atoms, raw_atoms)
     return atoms
 
 
@@ -863,6 +847,7 @@ def analyze(
     bond_thresholds=None,
     include_chemistry: bool = False,
     molecule_indices=None,
+    ase_source=None,
 ):
     """Run MolCrysKit on ``raw_atoms`` (full unit cell) and return a
     :class:`CrystalAnalysis` summarising species + per-FU counts.
@@ -882,6 +867,13 @@ def analyze(
         return analyze_crystal(crystal, include_chemistry=include_chemistry)
 
     ase_atoms = _ase_atoms_from_raw(raw_atoms, M, mk)
+    if ase_source is not None:
+        from .ase_source import apply_source_fields, mck_frame
+        apply_source_fields(ase_atoms, ase_source)
+        if bond_scale == 1.0 and not bond_thresholds:
+            crystal = mck_frame(ase_source, ase_atoms)
+            if crystal is not None:
+                return analyze_crystal(crystal, include_chemistry=include_chemistry, source_atoms=raw_atoms)
     identify = mk["identify_molecules"]
     identify_kwargs = {
         "max_atoms": max_atoms,
@@ -906,7 +898,9 @@ def analyze(
     )
 
     crystal = mk["MolecularCrystal"](
-        ase_atoms.get_cell(), identified, pbc=tuple(ase_atoms.get_pbc())
+        ase_atoms.get_cell(), identified, pbc=tuple(ase_atoms.get_pbc()),
+        metadata=dict(ase_atoms.info),
+        calc_results=copy.deepcopy(getattr(getattr(ase_source, "calc", None), "results", None)),
     )
     return analyze_crystal(crystal, include_chemistry=include_chemistry, source_atoms=raw_atoms)
 

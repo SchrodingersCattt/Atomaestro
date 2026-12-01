@@ -423,6 +423,8 @@ def _crystal_payload(crystal) -> dict[str, Any]:
         body["formula_moiety"] = moiety
     if getattr(crystal, "extra_arrays", None):
         body["extra_arrays"] = to_jsonable(crystal.extra_arrays)
+    if getattr(crystal, "_calc_results", None):
+        body["calculator_results"] = to_jsonable(crystal._calc_results)
     return body
 
 
@@ -462,7 +464,8 @@ def _crystal_from_payload(payload: Mapping[str, Any]):
         lattice,
         molecules,
         pbc=pbc,
-        metadata=canonical_metadata(payload.get("metadata")),
+        metadata=_restore_symmetry_records(canonical_metadata(payload.get("metadata"))),
+        calc_results=payload.get("calculator_results"),
     )
     if payload.get("formula_moiety") is not None:
         crystal.formula_moiety = str(payload["formula_moiety"])
@@ -473,9 +476,39 @@ def _crystal_from_payload(payload: Mapping[str, Any]):
     return crystal
 
 
+def _restore_symmetry_records(value):
+    """Rebuild known MCK symmetry evidence using a fixed set of value types."""
+    from molcrys_kit.operations.forward import ForwardConstructionContext
+    from molcrys_kit.structures.symmetry import CrystalSymmetry, FractionalAffineOperation
+
+    types = {f"{kind.__module__}.{kind.__qualname__}": kind for kind in
+             (FractionalAffineOperation, CrystalSymmetry, ForwardConstructionContext)}
+
+    def restore(item):
+        if isinstance(item, list):
+            return [restore(member) for member in item]
+        if not isinstance(item, dict):
+            return item
+        fields = {key: restore(member) for key, member in item.items()}
+        kind = types.get(fields.get("__type__"))
+        if kind is not None:
+            fields.pop("__type__")
+            return kind(**fields)
+        return fields
+
+    return restore(value)
+
+
 def _restore_json_field(crystal, name: str, value) -> None:
     if value is None:
         return
+    if name == "chemistry" and isinstance(value, dict):
+        from molcrys_kit.chemistry.models import CrystalChemistry
+        from pydantic import TypeAdapter
+
+        if value.get("__type__") == f"{CrystalChemistry.__module__}.{CrystalChemistry.__qualname__}":
+            crystal._set_chemistry(TypeAdapter(CrystalChemistry).validate_python(value))
+            return
     try:
         setattr(crystal, name, value)
     except AttributeError:
@@ -496,6 +529,9 @@ def _graph_edges_payload(molecule) -> list[dict[str, Any]]:
     edges = []
     for left, right, data in graph.edges(data=True):
         item: dict[str, Any] = {"left": int(left), "right": int(right)}
+        annotation = {k: v for k, v in data.items() if k not in {"vector", "image_shift", "distance"}}
+        if annotation:
+            item["attributes"] = to_jsonable(annotation)
         if data and "vector" in data:
             item["vector"] = [float(value) for value in np.asarray(data["vector"], dtype=float).tolist()]
         if data and "image_shift" in data:
@@ -511,7 +547,7 @@ def _restore_graph_edges(molecule, edges) -> None:
     graph = molecule.graph
     graph.remove_edges_from(list(graph.edges()))
     for item in edges:
-        attrs = {}
+        attrs = dict(item.get("attributes") or {})
         if "vector" in item:
             attrs["vector"] = np.asarray(item["vector"], dtype=float)
         if "image_shift" in item:

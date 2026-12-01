@@ -46,6 +46,20 @@ def loaded_crystal_from_crystal(
     from ..structure.molcrys_bridge import analyze_crystal
 
     matrix = np.asarray(crystal.lattice, dtype=float).copy()
+    scientific_source = crystal
+    embedding = {}
+    if np.linalg.matrix_rank(matrix) < 3:
+        from ..structure.ase_source import display_embedding
+
+        _, matrix, origin, _ = display_embedding(crystal.to_ase())
+        crystal = crystal.copy()
+        crystal.lattice = matrix
+        for molecule in crystal.molecules:
+            molecule.positions -= origin
+            molecule.set_cell(matrix, scale_atoms=False)
+            for key in ("frac_x", "frac_y", "frac_z"):
+                molecule.set_array(key, None)
+        embedding = {"has_lattice": False, "synthetic_cell": True, "origin_shift": origin.tolist()}
     raw_atoms = crystal_disorder_atoms(raw_atoms_from_crystal(crystal), crystal)
     analysis = analyze_crystal(crystal, source_atoms=raw_atoms)
     bundle = build_loaded_crystal_from_atoms(
@@ -60,6 +74,8 @@ def loaded_crystal_from_crystal(
     )
     pbc = [bool(value) for value in crystal.pbc]
     bundle.scene = dict(bundle.scene)
+    bundle.scene.update(embedding)
+    bundle.crystal = scientific_source
     bundle.scene["pbc"] = list(pbc)
     bundle.scene["scientific_source"] = "molecular-crystal"
     return bundle
@@ -71,6 +87,7 @@ def crystal_from_molecules(
     *,
     pbc: tuple[bool, bool, bool],
     metadata: dict | None = None,
+    calc_results: dict | None = None,
 ) -> MolecularCrystal:
     """Construct a crystal from caller-owned molecule copies."""
 
@@ -79,6 +96,7 @@ def crystal_from_molecules(
         molecules,
         pbc=tuple(bool(value) for value in pbc),
         metadata=dict(metadata or {}),
+        calc_results=calc_results,
     )
 
 

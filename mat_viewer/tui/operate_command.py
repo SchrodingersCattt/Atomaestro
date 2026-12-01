@@ -16,13 +16,15 @@ def terminal_source(crystal, session=None, structure_id=None):
     session = session or getattr(crystal, "_effect_session", None) or EffectSession()
     structure_id = structure_id or getattr(crystal, "_effect_structure_id", None) or getattr(crystal, "title", None) or "structure"
     metadata = getattr(crystal, "metadata", {})
-    frame = str(metadata.get("frame_index", 0))
+    frame = str(metadata.get("scientific_frame", metadata.get("frame_index", 0)))
     if session.has(structure_id, frame):
         return session, session.current_ref(structure_id, frame)
     source = getattr(crystal, "scientific_source", None)
     if source is not None:
         ref = session.register(source, structure_id=structure_id, frame_ref=frame, viewer_name=structure_id,
-                               provenance={"path": crystal.source_path, "source_sha256": metadata.get("source_sha256")})
+                               properties=metadata.get("scientific_properties"),
+                               provenance={"path": crystal.source_path, "source_sha256": metadata.get("source_sha256"),
+                                           "source_format": metadata.get("input_format")})
     elif crystal.source_path:
         ref = import_file(session, crystal.source_path, structure_id=structure_id, frame_index=int(frame))
     else:
@@ -57,11 +59,12 @@ def execute_operate_command(crystal, args: list[str], *, session=None, structure
         path=source,
         input_format="cif",
         display_mode="unit_cell",
-        frame_index=int(ref.frame_ref),
+        frame_index=int(getattr(crystal, "metadata", {}).get("frame_index", 0)),
         transforms=None,
     )
     updated._effect_session = session
     updated._effect_structure_id = ref.id
+    updated.metadata["scientific_frame"] = ref.frame_ref
     message = (
         f"committed build_supercell {counts[0]}x{counts[1]}x{counts[2]} "
         f"revision {result.output_ref.revision} sites {updated.n_atoms}"

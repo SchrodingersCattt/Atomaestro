@@ -26,8 +26,9 @@ def test_analysis_archive_is_immutable_reproducible_and_independent_of_scenes(tm
     with pytest.raises(ValidationError):
         board.preview(report["artifact_id"], 0)
     session.operate("build_supercell", {"a": 2, "b": 1, "c": 1}, structure_id="sample", expected_revision=1)
+    assert board.run("composition", ref) == report
     with pytest.raises(RevisionConflict):
-        board.run("composition", ref)
+        board.run("composition", ref, expected_heads=[ref])
     assert board.artifacts.read(report["artifact_id"]) == report
 
 
@@ -37,3 +38,48 @@ def test_invalid_companion_is_refused_before_publication(tmp_path, name):
     with pytest.raises(ValidationError):
         Artifacts(output).put({}, {name: b"x"})
     assert not output.exists()
+
+
+def test_archived_supercell_stages_one_output_and_keeps_source_until_commit(tmp_path):
+    from mat_viewer.workbench.service import import_file
+    from pathlib import Path
+
+    session = EffectSession()
+    source = Path(__file__).resolve().parents[1] / "fixtures" / "structures" / "synthetic_nacl.cif"
+    ref = import_file(session, source)
+    board = ScientificWorkbench(session, tmp_path)
+    artifact = board.run("build_supercell", ref, {"a": 2})
+    assert artifact["kind"] == "Structure"
+    assert artifact["data"]["n_sites"] == 2 * session.snapshot(ref).n_sites
+    preview = board.preview(artifact["artifact_id"], 0)
+    assert session.current_ref(ref.id) == ref
+    result = session.commit_candidate(preview.candidate_id, expected_revision=ref.revision)
+    assert result.output_ref.revision == 2
+    assert session.snapshot(result.output_ref).n_sites == artifact["data"]["n_sites"]
+    assert dict(session.snapshot(result.output_ref).provenance)["artifact_id"] == artifact["artifact_id"]
+
+
+def test_previous_effect_session_verifies_bonds_and_replays_request(tmp_path):
+    from mat_viewer.effects.persistence import load_session, session_to_payload
+    from mat_viewer.effects.refs import StructureRef
+    from mat_viewer.effects.snapshot import snapshot_from_crystal
+
+    session = EffectSession()
+    parent = session.register(f1_ordered_nonorthogonal(), structure_id="previous")
+    committed = session.operate("build_supercell", {"a": 2, "b": 1, "c": 1}, structure_id=parent.id,
+                                expected_revision=1, request_id="repeatable")
+    legacy = session_to_payload(session)
+    legacy["schema"] = "mattervis.effects/v1"
+    for revision in next(iter(legacy["structures"].values()))["revisions"]:
+        ref = StructureRef(parent.id, revision["revision"])
+        old = snapshot_from_crystal(session.checkout(ref), ref=ref, _legacy_bonds=True)
+        revision["fingerprint"] = old.fingerprint
+        if ref == committed.output_ref:
+            next(iter(legacy["requests"].values()))["fingerprint"] = old.fingerprint
+    path = tmp_path / "previous.json"
+    path.write_text(json.dumps(legacy), encoding="utf-8")
+    restored = load_session(str(path))
+    replay = restored.operate("build_supercell", {"a": 2, "b": 1, "c": 1}, structure_id=parent.id,
+                              expected_revision=1, request_id="repeatable")
+    assert replay.idempotent_replay
+    assert replay.fingerprint == committed.fingerprint

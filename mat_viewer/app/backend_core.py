@@ -451,6 +451,7 @@ class _CoreBackendMixin:
                 "transforms",
                 "disorder_resolve",
                 "disorder_replicas",
+                "scientific_artifact",
                 "vector_overlays",
                 "cell_overlays",
                 "overlay_overrides",

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from importlib import import_module
 from typing import Any, Callable, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..effects.operations import Outcome
 from ..effects.snapshot import ScientificSnapshot
@@ -30,6 +30,8 @@ class StructureMember(BaseModel):
     label: str
     member: str
     cif: str
+    representation: Literal["p1"]
+    export_notes: list[str]
 
 
 class Companion(BaseModel):
@@ -43,6 +45,7 @@ ArtifactKind = Literal["AnalysisReport", "Structure", "StructureSet", "Path", "P
 class ArtifactRecord(BaseModel):
     """Common portable envelope. Adapters publish their scientific data fields separately."""
 
+    schema_version: Literal["atomaestro.scientific-artifact/v1"] = Field(alias="schema")
     artifact_id: str
     capability: str
     kind: ArtifactKind

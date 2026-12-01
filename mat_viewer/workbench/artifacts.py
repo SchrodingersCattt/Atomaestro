@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import tempfile
@@ -24,6 +25,39 @@ def encoded(value) -> bytes:
 
 def digest(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
+
+
+def encode_structure_record(record: dict) -> bytes:
+    """Keep MCK's missing-ADP NaNs and infinities in standards-compliant JSON."""
+    special = []
+
+    def walk(value, path):
+        if isinstance(value, dict):
+            return {k: walk(v, [*path, k]) for k, v in value.items()}
+        if isinstance(value, list):
+            return [walk(v, [*path, i]) for i, v in enumerate(value)]
+        if isinstance(value, float) and not math.isfinite(value):
+            special.append([path, str(value)])
+            return None
+        return value
+
+    content = walk(record, [])
+    return encoded({"schema": "atomaestro.structure-member/v1", "record": content, "nonfinite": special})
+
+
+def decode_structure_record(content: bytes) -> dict:
+    native = json.loads(content)
+    if native.get("schema") != "atomaestro.structure-member/v1":
+        raise ValidationError("unsupported native structure member schema")
+    record = native["record"]
+    for path, token in native["nonfinite"]:
+        if not path or token not in {"inf", "-inf", "nan"}:
+            raise ValidationError("invalid nonfinite value in scientific structure")
+        owner = record
+        for key in path[:-1]:
+            owner = owner[key]
+        owner[path[-1]] = float(token)
+    return record
 
 
 class Artifacts:

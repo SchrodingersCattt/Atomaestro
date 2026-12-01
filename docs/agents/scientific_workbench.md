@@ -29,6 +29,15 @@ native crystal records for site identity, PBC, connectivity and metadata.
 The JSON manifest identifies both. Paths and periodic graphs can include
 additional companions. Use the whole archive to transfer a scientific result.
 
+Scientific edits such as `build_supercell`, `build_slab`, `replace_species`
+and `rotate_fragment` produce selectable structure artifacts. The native
+member preserves missing values in refinements and records their locations
+in `nonfinite`. Its CIF companion records the P1 geometry. Access the archive
+member by name or pass its index to preview. Analysis can compare explicit
+historical revisions. A running job checks whether either input's history
+advanced while it was queued or executing, and a commit requires its
+original parent to remain current.
+
 From Python, construct `ScientificWorkbench(session, directory)` from
 `mat_viewer.workbench.service`. Call `run(name, source_ref, parameters,
 target_ref=...)` for an artifact, then optionally `preview(artifact_id, index)`

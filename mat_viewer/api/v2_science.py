@@ -32,8 +32,10 @@ def submit(backend, payload):
     name = payload.get("capability")
     if not isinstance(name, str):
         raise ValidationError("capability is required")
+    heads = [board.session.current_ref(r.id, r.frame_ref) for r in (ref, target) if r is not None]
     return backend.scientific_jobs().submit(
-        lambda cancelled: board.run(name, ref, payload.get("parameters"), target_ref=target, cancelled=cancelled)
+        lambda cancelled: board.run(name, ref, payload.get("parameters"), target_ref=target,
+                                    cancelled=cancelled, expected_heads=heads)
     )
 
 

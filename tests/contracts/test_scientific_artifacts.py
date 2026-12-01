@@ -1,5 +1,4 @@
 import json
-from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
@@ -34,6 +33,7 @@ def test_analysis_archive_is_immutable_reproducible_and_independent_of_scenes(tm
 
 @pytest.mark.parametrize("name", ["../escape", "/external", "manifest.json", "C:/external"])
 def test_invalid_companion_is_refused_before_publication(tmp_path, name):
+    output = tmp_path / "artifacts"
     with pytest.raises(ValidationError):
-        Artifacts(tmp_path).put({}, {name: b"x"})
-    assert not list(Path(tmp_path).iterdir())
+        Artifacts(output).put({}, {name: b"x"})
+    assert not output.exists()

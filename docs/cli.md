@@ -71,7 +71,7 @@ See [MRYX entry points, dependency and limitations](mryx.md).
 | tui | Open a supported structure or trajectory frame in the terminal |
 | operate | Commit a structural operation. `operate build-supercell` builds a new lattice. There is no `operate supercell` alias. Display repeats stay on `tui --repeat` and `POST /api/v2/state` `supercell`. |
 
-### operate — structural commits
+### science — scientific reports and artifacts
 
 `mat-vis science list --json` lists scientific capabilities and their parameter
 schemas. For example, `mat-vis science composition sample.cif -o composition.zip`
@@ -79,6 +79,8 @@ writes a manifest with the source fingerprint, cell and species counts. Pass
 `--target other.cif` for a two-input capability and `--params-file params.json`
 for structured parameters. A terminal viewer accepts `:science list` and
 `:science composition -o composition.zip` against its active structure.
+
+### operate — structural commits
 
 ```bash
 mat-vis operate build-supercell structure.cif --a 2 --b 3 --c 1 -o supercell.cif --json

@@ -87,11 +87,10 @@ class ScientificWorkbench:
 
     def preview(self, artifact_id: str, index: int, *, property_policy=None):
         """Stage exactly one archived structure at the existing commit boundary."""
-        from ..effects.persistence import _crystal_from_payload
-
         artifact = self.artifacts.read(artifact_id)
         if artifact["status"] != "constructed" or not 0 <= index < len(artifact["structures"]):
             raise ValidationError("select a constructed output by its zero-based index")
+        from ..effects.persistence import _crystal_from_payload
         parent = artifact["inputs"][0]
         ref = StructureRef(**parent["ref"])
         self._check([ref], lambda: False)

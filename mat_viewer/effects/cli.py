@@ -49,8 +49,7 @@ def build_operate_parser(subparsers: argparse._SubParsersAction) -> argparse.Arg
 
 
 def operate_main(args: argparse.Namespace) -> None:
-    from ..agent import load_structure
-    from ..structure.inspect import file_sha256
+    from ..workbench.service import import_file
     from .session import EffectSession
 
     operation = str(args.operation).strip().lower().replace("_", "-")
@@ -59,10 +58,8 @@ def operate_main(args: argparse.Namespace) -> None:
     if not args.structure:
         raise SystemExit("operate requires a structure file")
     source_path = Path(args.structure)
-    bundle = load_structure(source_path, input_format="cif").frames[0].bundle
     session = EffectSession()
-    ref = session.register(bundle.crystal, structure_id=source_path.stem,
-                           provenance={"path": str(source_path), "source_sha256": file_sha256(source_path)})
+    ref = import_file(session, source_path, input_format="cif")
     if operation == "disorder-candidates":
         _disorder_candidates(args, session, ref)
         return

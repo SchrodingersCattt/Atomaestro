@@ -80,6 +80,10 @@ writes a manifest with the source fingerprint, cell and species counts. Pass
 for structured parameters. A terminal viewer accepts `:science list` and
 `:science composition -o composition.zip` against its active structure.
 
+Scientific reports include `chemistry`, `validate`, `validate_against`,
+`interactions` and `polyhedron_network`. See the [scientific analysis
+examples and parameter guide](agents/scientific_analysis.md).
+
 ### operate — structural commits
 
 ```bash

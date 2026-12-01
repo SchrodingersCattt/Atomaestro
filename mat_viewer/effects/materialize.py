@@ -41,15 +41,17 @@ def loaded_crystal_from_crystal(
     """Build a render bundle from an existing crystal without a CIF round-trip."""
 
     from ..loader.bundle_builder import build_loaded_crystal_from_atoms
+    from ..loader.disorder import crystal_disorder_atoms
     from ..structure.cif_parse import cell_from_matrix
     from ..structure.molcrys_bridge import analyze_crystal
 
     matrix = np.asarray(crystal.lattice, dtype=float).copy()
-    analysis = analyze_crystal(crystal)
+    raw_atoms = crystal_disorder_atoms(raw_atoms_from_crystal(crystal), crystal)
+    analysis = analyze_crystal(crystal, source_atoms=raw_atoms)
     bundle = build_loaded_crystal_from_atoms(
         name=name,
         source_path="",
-        raw_atoms=raw_atoms_from_crystal(crystal),
+        raw_atoms=raw_atoms,
         cell=cell_from_matrix(matrix),
         M=matrix,
         title=title or name,

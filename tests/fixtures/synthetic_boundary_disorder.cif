@@ -1,0 +1,25 @@
+# Synthetic P1 example. Both refined C-O alternatives cross the a face.
+data_boundary_disorder
+_cell_length_a 10
+_cell_length_b 10
+_cell_length_c 10
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+_space_group_name_H-M_alt 'P 1'
+loop_
+_space_group_symop_operation_xyz
+'x,y,z'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+_atom_site_disorder_assembly
+_atom_site_disorder_group
+C1 C .020 .500 .500 1.00 . .
+O1 O .880 .500 .500 0.65 A 1
+O2 O .882 .535 .500 0.35 A 2
+H1 H .126 .500 .500 1.00 . .

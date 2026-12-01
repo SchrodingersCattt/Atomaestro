@@ -115,6 +115,7 @@ def prepare_render(
     )
     primitives: list[Primitive] = []
 
+    disorder_style = render_spec.disorder or (scene.get("style") or {}).get("disorder", "opacity")
     visible_indices: set[int] = set()
     disordered_source_indices: set[int] = set()
     atom_colors: dict[int, Any] = {}
@@ -192,7 +193,7 @@ def prepare_render(
             np.clip(
                 opacity_scale
                 if explicit_opacity
-                else occupancy if is_disordered else 1.0,
+                else occupancy if is_disordered and disorder_style != "none" else 1.0,
                 0.0,
                 1.0,
             )
@@ -213,6 +214,7 @@ def prepare_render(
             "element": element,
             "label": label,
             "source_index": source_index,
+            "site_id": _value(atom, "_mck_atom_id", "site_id", default=None),
             "occupancy": occupancy,
             "is_disordered": is_disordered,
             "disorder_resolved": bool(
@@ -361,7 +363,7 @@ def prepare_render(
                 )
             )
 
-    if disordered_source_indices:
+    if disordered_source_indices and disorder_style != "none":
         warnings.append(
             "scene contains disorder at "
             f"{len(disordered_source_indices)} source sites; occupancies are "
@@ -447,7 +449,7 @@ def prepare_render(
                         bond, "_render_opacity_group_id", default=None
                     ),
                 },
-                {"disorder": "opacity"},
+                {"disorder": disorder_style},
                 atom_i=atoms[first_index],
                 atom_j=atoms[second_index],
             )
@@ -461,6 +463,14 @@ def prepare_render(
             bond_metadata = {
                 "kind": "bond",
                 "atom_indices": [first_index, second_index],
+                "source_atom_indices": [
+                    _source_atom_index(atoms[first_index], first_index),
+                    _source_atom_index(atoms[second_index], second_index),
+                ],
+                "site_ids": [
+                    _value(atoms[i], "_mck_atom_id", "site_id", default=None)
+                    for i in (first_index, second_index)
+                ],
                 "right_image_shift": _integer_triplet(
                     _value(bond, "right_image_shift", default=(0, 0, 0))
                 ),
@@ -760,6 +770,26 @@ def _normalise_source(
                 scene.setdefault(key, source.scene[key])
         return scene
     if hasattr(source, "get_site_records"):
+        from molcrys_kit.structures import MolecularCrystal
+
+        if isinstance(source, MolecularCrystal):
+            if display_mode == "cluster":
+                raise ValueError(
+                    "display='cluster' is undefined for direct MolecularCrystal input; "
+                    "pass a preselected scene or LoadedCrystal"
+                )
+            from ..effects.materialize import loaded_crystal_from_crystal
+
+            bundle = loaded_crystal_from_crystal(source, name="structure")
+            return _normalise_source(
+                bundle,
+                display_mode=display_mode,
+                show_hydrogen=show_hydrogen,
+                include_boundary_replicas=include_boundary_replicas,
+                include_cross_boundary_bond_endpoints=include_cross_boundary_bond_endpoints,
+            )
+        # Preserve the lightweight public records protocol for callers that
+        # provide only site and bond records rather than a complete crystal.
         site_getter = getattr(source, "get_site_records")
         bond_getter = getattr(source, "get_bond_records", None)
         if not callable(site_getter):
@@ -871,6 +901,8 @@ def _site_mapping(
     )
     return {
         "symbol": symbol,
+        "site_id": _value(site, "site_id", default=None),
+        "is_disordered": bool(_value(site, "is_disordered", default=False)),
         "label": str(_value(site, "label", default="")),
         "cartesian_position_A": np.asarray(position, dtype=float),
         "atom_radius": configured_atom_radius(symbol),

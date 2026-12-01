@@ -76,6 +76,23 @@ bond-record field that still holds a slice-local index is rejected.
 If the identifier grows an explicit `molecule_indices` or
 `source_partitions` parameter, the loader forwards the array once.
 
+CIF bundles retain `source_sha256` from the original bytes. A renamed upload
+has the same checksum. In a render plan each atom primitive carries its
+MolCrysKit `site_id` and each chemical bond carries endpoint `site_ids`,
+`source_atom_indices` and the signed `right_image_shift` from the first
+endpoint to the second. Draw-list indices identify visible copies.
+
+A complete `MolecularCrystal` uses the same scene builder in formula-unit,
+asymmetric-unit and unit-cell modes. To render a cluster, pass a loaded
+bundle or a scene that includes the caller's selection. Existing scene
+mappings keep their selected display mode.
+
+`RenderSpec(disorder="opacity")` weights loader-confirmed disordered sites
+by occupancy. A bond takes the lower endpoint occupancy. A lone group-zero
+partial site stays opaque. `disorder="none"` draws both atoms and bonds
+opaque while retaining the classification. Explicit atom and bond group
+opacity takes precedence. An omitted policy inherits the scene style.
+
 ### Auxiliary cells
 
 `agent.prepare_render` and `agent.render` accept `cell_overlays=[...]`.
@@ -113,7 +130,8 @@ statistics. The caller owns any temporal continuity rule that selects entries.
 
 ### `mat_viewer.scene.build_scene_from_cif(...)`
 
-Parses a CIF and returns a scene dict consumable by
+Builds a scene from the CIF loader used by Dash uploads, the catalog,
+`mat-vis render` and `agent.load_structure`. The resulting dict is consumable by
 `mat_viewer.renderer.build_figure`. When the preset does not supply a
 camera or `view_direction`, `mat_viewer.viewpoint.auto_view_dir` chooses
 the initial direction. A scored coordinate set with fewer than three

@@ -35,6 +35,7 @@ def test_backend_neutral_spec_fields_have_cli_destinations() -> None:
         RenderSpec: {
             "representation": "style",
             "shading": "shading",
+            "disorder": "disorder",
             "backend": "backend",
             "width": "width",
             "height": "height",

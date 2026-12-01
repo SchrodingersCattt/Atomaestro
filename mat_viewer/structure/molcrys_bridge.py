@@ -58,6 +58,7 @@ def _require_molcryskit():
         from molcrys_kit.analysis.interactions import LocalGeometryCache
         from molcrys_kit.analysis.stoichiometry import StoichiometryAnalyzer
         from molcrys_kit.constants.config import (
+            KEY_ATOM_ID,
             KEY_OCCUPANCY,
             KEY_DISORDER_GROUP,
             KEY_ASSEMBLY,
@@ -102,6 +103,7 @@ def _require_molcryskit():
         "identify_molecules": identify_molecules,
         "StoichiometryAnalyzer": StoichiometryAnalyzer,
         "LocalGeometryCache": LocalGeometryCache,
+        "KEY_ATOM_ID": KEY_ATOM_ID,
         "KEY_OCCUPANCY": KEY_OCCUPANCY,
         "KEY_DISORDER_GROUP": KEY_DISORDER_GROUP,
         "KEY_ASSEMBLY": KEY_ASSEMBLY,
@@ -218,6 +220,9 @@ def _ase_atoms_from_raw(raw_atoms, M, mk):
         if matrix.shape == (3, 3) and np.all(np.isfinite(matrix)):
             u_cart[i] = matrix.reshape(9)
 
+    site_ids = [atom.get("_mck_atom_id") for atom in raw_atoms]
+    if site_ids and all(site_ids):
+        atoms.set_array(mk["KEY_ATOM_ID"], np.asarray(site_ids, dtype=str))
     atoms.set_array(mk["KEY_OCCUPANCY"], occ)
     atoms.set_array(mk["KEY_DISORDER_GROUP"], dg)
     atoms.set_array(mk["KEY_ASSEMBLY"], da)
@@ -338,6 +343,7 @@ class CrystalAnalysis:
         chemistry=None,
         connectivity_regime=None,
         connectivity_rank=None,
+        bond_images_from_stored_sites=False,
     ):
         self.crystal = crystal
         self.mol_indices = mol_indices
@@ -372,6 +378,7 @@ class CrystalAnalysis:
         # double, or a MolCrysKit build from before that API).
         self.connectivity_regime = connectivity_regime
         self.connectivity_rank = connectivity_rank
+        self.bond_images_from_stored_sites = bond_images_from_stored_sites
 
 
 def require_structure_contract(
@@ -746,7 +753,7 @@ def _evidence_text(values) -> tuple[str, ...]:
     return tuple(records)
 
 
-def analyze_crystal(crystal, *, include_chemistry: bool = False) -> CrystalAnalysis:
+def analyze_crystal(crystal, *, include_chemistry: bool = False, source_atoms=None) -> CrystalAnalysis:
     """Build geometry lookup tables, optionally projecting MCK chemistry."""
     mk = _require_molcryskit()
     site_records = tuple(crystal.get_site_records())
@@ -778,6 +785,22 @@ def analyze_crystal(crystal, *, include_chemistry: bool = False) -> CrystalAnaly
         int(record.global_index): np.asarray(record.image_shift, dtype=int)
         for record in site_records
     }
+    inverse_lattice = np.linalg.inv(crystal.lattice) if source_atoms is not None else None
+
+    def image_shift(record):
+        left, right = int(record.left_global_index), int(record.right_global_index)
+        if source_atoms is None:
+            return (
+                np.asarray(record.right_image_shift)
+                + site_image_shifts[right] - site_image_shifts[left]
+            ).tolist()
+        # A CIF crystal may already contain an unwrapped molecule. Express
+        # the authoritative bond vector in this loader's stored-site frame.
+        # This changes the image origin only; no neighbours are inferred.
+        displacement = np.asarray(record.vector_A) @ inverse_lattice
+        delta = source_atoms[right]["frac"] - np.asarray(source_atoms[left]["frac"])
+        return np.rint(displacement - delta).astype(int).tolist()
+
     bond_records = [
         {
             "left": int(record.left_global_index),
@@ -787,11 +810,8 @@ def analyze_crystal(crystal, *, include_chemistry: bool = False) -> CrystalAnaly
             "molecule_index": int(record.molecule_index),
             "left_asym_index": record.left_asym_index,
             "right_asym_index": record.right_asym_index,
-            "right_image_shift": list(
-                np.asarray(record.right_image_shift, dtype=int)
-                + site_image_shifts[int(record.right_global_index)]
-                - site_image_shifts[int(record.left_global_index)]
-            ),
+            "right_image_shift": image_shift(record),
+            "source_right_image_shift": list(record.right_image_shift),
             "vector": list(record.vector_A),
             "distance": float(record.distance_A),
             "role": _bond_role(record),
@@ -866,6 +886,7 @@ def analyze_crystal(crystal, *, include_chemistry: bool = False) -> CrystalAnaly
         chemistry=_chemistry_records(crystal, mk) if include_chemistry else None,
         connectivity_regime=connectivity_regime,
         connectivity_rank=connectivity_rank,
+        bond_images_from_stored_sites=source_atoms is not None,
     )
 
 
@@ -923,7 +944,7 @@ def analyze(
     crystal = mk["MolecularCrystal"](
         ase_atoms.get_cell(), identified, pbc=tuple(ase_atoms.get_pbc())
     )
-    return analyze_crystal(crystal, include_chemistry=include_chemistry)
+    return analyze_crystal(crystal, include_chemistry=include_chemistry, source_atoms=raw_atoms)
 
 
 def _translate_cluster(raw_atoms, indices, shift_frac, M, cart_positions=None):

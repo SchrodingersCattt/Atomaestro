@@ -3209,8 +3209,10 @@
       if (!row) return;
       document.querySelectorAll(".disorder-row.is-selected").forEach(function (el) {
         el.classList.remove("is-selected");
+        el.setAttribute("aria-pressed", "false");
       });
       row.classList.add("is-selected");
+      row.setAttribute("aria-pressed", "true");
       setDashStore("disorder-selected-id", row.dataset.replicaId || null);
       setDashStore("disorder-hover-id", row.dataset.replicaId || null);
     });

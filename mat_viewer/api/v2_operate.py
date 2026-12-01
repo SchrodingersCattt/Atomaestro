@@ -97,6 +97,7 @@ def register_operate_routes(v2, backend) -> dict:
             backend.undo_structure(
                 payload.get("structure_id"),
                 scene_id=_scene_id_from_request(),
+                **({"expected_revision": payload["expected_revision"]} if "expected_revision" in payload else {}),
             )
         )
 
@@ -107,6 +108,7 @@ def register_operate_routes(v2, backend) -> dict:
             backend.redo_structure(
                 payload.get("structure_id"),
                 scene_id=_scene_id_from_request(),
+                **({"expected_revision": payload["expected_revision"]} if "expected_revision" in payload else {}),
             )
         )
 

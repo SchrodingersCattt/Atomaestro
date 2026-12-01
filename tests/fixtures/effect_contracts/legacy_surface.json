@@ -348,6 +348,38 @@
       "compatibility_test": "T01"
     },
     {
+      "id": "GET /api/v2/science/scenes/<scene_id>",
+      "surface": "rest",
+      "effect": "analysis",
+      "writes_structure": false,
+      "module": "v2_science_views.py",
+      "compatibility_test": "test_scientific_result_drawer"
+    },
+    {
+      "id": "POST /api/v2/science/artifacts/<artifact_id>/views",
+      "surface": "rest",
+      "effect": "image-export",
+      "writes_structure": false,
+      "module": "v2_science_views.py",
+      "compatibility_test": "test_scientific_result_drawer"
+    },
+    {
+      "id": "GET /api/v2/science/artifacts/<artifact_id>/views/<job_id>/export",
+      "surface": "rest",
+      "effect": "image-export",
+      "writes_structure": false,
+      "module": "v2_science_views.py",
+      "compatibility_test": "test_scientific_result_drawer"
+    },
+    {
+      "id": "POST /api/v2/science/artifacts/<artifact_id>/figure",
+      "surface": "rest",
+      "effect": "image-export",
+      "writes_structure": false,
+      "module": "v2_science_views.py",
+      "compatibility_test": "test_scientific_result_drawer"
+    },
+    {
       "id": "GET /api/v2/export/cif",
       "surface": "rest",
       "effect": "structure-export",

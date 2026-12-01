@@ -154,6 +154,7 @@ class EffectSession:
     _lock: RLock = field(default_factory=RLock)
     _frames: dict[tuple[str, str], list[_Revision]] = field(default_factory=dict)
     _cursor: dict[tuple[str, str], int] = field(default_factory=dict)
+    _history_generation: dict[tuple[str, str], int] = field(default_factory=dict)
     _candidates: dict[str, Candidate] = field(default_factory=dict)
     _requests: dict[str, CommitResult] = field(default_factory=dict)
     _results: dict[str, AnalysisResult] = field(default_factory=dict)
@@ -186,6 +187,7 @@ class EffectSession:
             )
             self._frames[key] = [revision]
             self._cursor[key] = 0
+            self._history_generation[key] = 1
             # Revision numbers only increase. Undo never makes the next commit reuse one.
             self._next_revision[key] = 2
             self._viewer_names[(ref.id, ref.frame_ref, ref.revision)] = viewer_name or ref.id
@@ -501,7 +503,20 @@ class EffectSession:
                 request_id=request_id,
             )
 
-    def rollback_commit(self, result: CommitResult) -> StructureRef:
+    def publication_checkpoint(self, candidate_id: str):
+        """Keep a redo branch live only until a newly staged Scene installs."""
+        with self._lock:
+            parent = self.candidate_parent(candidate_id)
+            key = (parent.id, parent.frame_ref)
+            future = self._frames[key][self._cursor[key] + 1:]
+            if not future:
+                return None
+            refs = {revision.ref for revision in future}
+            reports = {k: v for k, v in self._results.items() if v.ref in refs}
+            cache = {k: v for k, v in self._analysis_cache.items() if v in reports}
+            return future, reports, cache
+
+    def rollback_commit(self, result: CommitResult, checkpoint=None) -> StructureRef:
         """Undo a commit that never became the published structure.
 
         The request id is released so a later retry can commit again.
@@ -515,7 +530,16 @@ class EffectSession:
                 raise RevisionConflict("cannot roll back a commit that is not current")
             if self._cursor[key] <= 0:
                 raise ValidationError("cannot roll back the imported revision")
+            self._frames[key].pop(self._cursor[key])
             self._cursor[key] -= 1
+            self._history_generation[key] -= 1
+            self._invalidate_revisions([current])
+            self._viewer_names.pop((current.ref.id, current.ref.frame_ref, current.ref.revision), None)
+            if checkpoint is not None:
+                future, reports, cache = checkpoint
+                self._frames[key].extend(future)
+                self._results.update(reports)
+                self._analysis_cache.update(cache)
             if result.request_id:
                 self._requests.pop(
                     self._request_key(result.output_ref.id, result.output_ref.frame_ref, result.request_id),
@@ -530,22 +554,43 @@ class EffectSession:
                 self.counters.structure_builds -= 1
             return self._frames[key][self._cursor[key]].ref
 
-    def undo(self, structure_id: str, frame_ref: str | int | None = "0") -> StructureRef:
+    def history_actions(self, ref: StructureRef) -> dict[str, bool]:
+        """Return the available moves for this exact displayed revision."""
+        with self._lock:
+            key = (ref.id, ref.frame_ref)
+            cursor = self._cursor[key]
+            current = self._frames[key][cursor].ref == ref
+            return {"undo": current and cursor > 0, "redo": current and cursor + 1 < len(self._frames[key])}
+
+    def _check_history_revision(self, key, expected_revision):
+        if expected_revision is None:
+            return
+        if type(expected_revision) is not int:
+            raise ValidationError("expected_revision must be an integer")
+        revision = self._frames[key][self._cursor[key]].ref.revision
+        if revision != expected_revision:
+            raise RevisionConflict(f"expected revision {expected_revision} but the current revision is {revision}")
+
+    def undo(self, structure_id: str, frame_ref: str | int | None = "0", *, expected_revision=None) -> StructureRef:
         with self._lock:
             key = (str(structure_id), str(frame_ref))
             cursor = self._cursor[key]
+            self._check_history_revision(key, expected_revision)
             if cursor <= 0:
                 raise ValidationError("no structural operation to undo")
             self._cursor[key] = cursor - 1
+            self._history_generation[key] += 1
             return self._frames[key][self._cursor[key]].ref
 
-    def redo(self, structure_id: str, frame_ref: str | int | None = "0") -> StructureRef:
+    def redo(self, structure_id: str, frame_ref: str | int | None = "0", *, expected_revision=None) -> StructureRef:
         with self._lock:
             key = (str(structure_id), str(frame_ref))
             cursor = self._cursor[key]
+            self._check_history_revision(key, expected_revision)
             if cursor + 1 >= len(self._frames[key]):
                 raise ValidationError("no structural operation to redo")
             self._cursor[key] = cursor + 1
+            self._history_generation[key] += 1
             return self._frames[key][self._cursor[key]].ref
 
     def revisions(self, structure_id: str, frame_ref: str | int | None = "0") -> list[StructureRef]:
@@ -620,6 +665,7 @@ class EffectSession:
         self._frames[key] = [*kept, revision]
         self._invalidate_revisions(discarded)
         self._cursor[key] = len(self._frames[key]) - 1
+        self._history_generation[key] += 1
         name = viewer_name or f"{ref.id}@{ref.revision}"
         self._viewer_names[(ref.id, ref.frame_ref, ref.revision)] = name
         candidate.status = "committed"

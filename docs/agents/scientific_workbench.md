@@ -25,6 +25,9 @@ companion file. Failed and cancelled jobs leave scientific revisions intact.
 For precommit validation or comparison, supply a retained `source_candidate_id`
 or `target_candidate_id` alongside its parent Scene and revision. The manifest
 records whether the input was a candidate and verifies its sealed fingerprint.
+Candidate inputs include a native `inputs/N.json` companion and, when
+applicable, the originating artifact ID and member index. The comparison
+can be reopened even after the original preview handle expires.
 
 ZIP archives use the `atomaestro.scientific-artifact/v1` manifest and have a
 64 MiB uncompressed limit. Structure outputs include a CIF projection and

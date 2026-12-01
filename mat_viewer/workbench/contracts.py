@@ -25,6 +25,8 @@ class InputRecord(BaseModel):
     fingerprint: str
     source_sha256: str | None
     input_kind: Literal["revision", "candidate"]
+    member: str | None = None
+    source_artifact: dict[str, str | int] | None = None
 
 
 class StructureMember(BaseModel):

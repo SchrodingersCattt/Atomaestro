@@ -8,6 +8,7 @@ import numpy as np
 
 from .radius import cover_axis_ranges, display_atom_radii, display_sphere_radius
 from .viewport_spec import ViewportSpec, resolve_viewport, reuse_viewport  # noqa: F401
+from .viewport_uniform import uniform_camera as uniform_camera, uniform_viewport as uniform_viewport
 
 
 def _geometry_entity_points(scene: dict) -> list[np.ndarray]:
@@ -993,7 +994,3 @@ def figure_axis_layout(
         "bgcolor": style.get("background", "#FFFFFF"),
         **aspect_kwargs,
     }
-
-
-
-from .viewport_uniform import uniform_camera, uniform_viewport  # noqa: F401

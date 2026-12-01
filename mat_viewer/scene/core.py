@@ -3,7 +3,6 @@ from __future__ import annotations
 import copy
 import os
 import time
-from types import SimpleNamespace
 from typing import Any, Dict, Optional
 
 import numpy as np
@@ -14,19 +13,19 @@ from ..structure.bonds import (
     bonds_conflict,
     inorganic_solid_profile,
 )
-from ..structure.cif_parse import parse_asu
+from ..structure.cif_parse import parse_asu as parse_asu
 from ..structure import molcrys_bridge
 from ..style.disorder import (
     atom_is_disordered,
     atom_is_minor,
     bond_is_disordered,
     bond_is_minor,
-    disorder_alpha,
-    is_minor,
+    disorder_alpha as disorder_alpha,
+    is_minor as is_minor,
 )
-from ..structure.formula_unit import select_formula_unit
-from ..structure.geometry import _nearest_pbc_cart, view_rotation
-from ..style.palette import atom_r, elem_color, elem_color_light
+from ..structure.formula_unit import select_formula_unit as select_formula_unit
+from ..structure.geometry import _nearest_pbc_cart as _nearest_pbc_cart, view_rotation as view_rotation
+from ..style.palette import atom_r as atom_r, elem_color as elem_color, elem_color_light as elem_color_light
 from ..presets import (  # noqa: F401
     DEFAULT_STYLE,
     deep_merge,
@@ -34,8 +33,8 @@ from ..presets import (  # noqa: F401
     json_safe,
     resolved_show_hydrogen,
 )
-from ..viewpoint import auto_view_dir
-from ..legacy.plot_crystal import _compute_label_positions
+from ..viewpoint import auto_view_dir as auto_view_dir
+from ..legacy.plot_crystal import _compute_label_positions as _compute_label_positions
 
 # ── New layered modules ──────────────────────────────────────────────
 from ..render.display_modes import _wrap_fractional, selected_atoms_for_mode
@@ -53,6 +52,19 @@ from .style import (
     merge_structure_style,
     rebuild_scene_with_style,
     scene_style,
+)
+from .periodic import (
+    display_bond_records as records_for_display,
+    _canonical_display_bond_pairs,
+    _manifest_spanning_bond_context,
+    _manifest_strict_bonded_images,
+    _periodic_component_ranks,
+    _prune_unconnected_spanning_replicas,
+    manifested_bond_endpoints,
+    rendered_bond_keeps_record,
+    stamp_coordination_sites,
+    scene_ops,
+    source_image_identity as source_image_identity,
 )
 
 # Legacy aliases for callers that imported the private helpers by name.
@@ -79,22 +91,6 @@ __all__ = [
     "_selected_atoms_for_mode",
     "_to_builtin",
 ]
-
-from .periodic import (
-    display_bond_records as records_for_display,
-    _canonical_display_bond_pairs,
-    _manifest_spanning_bond_context,
-    _manifest_strict_bonded_images,
-    _periodic_component_ranks,
-    _prune_unconnected_spanning_replicas,
-    manifested_bond_endpoints,
-    rendered_bond_keeps_record,
-    stamp_coordination_sites,
-    scene_ops,
-    source_image_identity,
-)
-
-
 
 def build_scene_from_atoms(
     *,

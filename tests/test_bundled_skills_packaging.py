@@ -73,3 +73,24 @@ def test_copy_bundled_skills_refuses_symlinks(tmp_path: Path) -> None:
     assert alias_result.returncode != 0
     assert "refusing to bundle skill symlink" in alias_result.stderr
     assert not (alias_dest / "alias").exists()
+
+
+def test_frontend_incremental_build_keeps_the_current_nested_assets(tmp_path, monkeypatch):
+    import runpy
+
+    import setuptools
+
+    monkeypatch.setattr(setuptools, "setup", lambda **kwargs: None)
+    copy = runpy.run_path(str(ROOT / "setup.py"))["copy_frontend_assets"]
+    source = tmp_path / "frontend" / "assets"
+    (source / "inspector").mkdir(parents=True)
+    (source / "inspector" / "old.js").write_bytes(b"old")
+    destination = tmp_path / "build" / "mat_viewer" / "_web_assets"
+    copy(source, destination)
+    (source / "inspector" / "old.js").rename(source / "scientific.js")
+    (source / "inspector").rmdir()
+    (source / "inspector").write_bytes(b"new-file")
+    copy(source, destination)
+    assert sorted(path.name for path in destination.iterdir()) == ["inspector", "scientific.js"]
+    assert (destination / "inspector").read_bytes() == b"new-file"
+    assert (destination / "scientific.js").read_bytes() == b"old"

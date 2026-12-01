@@ -35,6 +35,8 @@ def submit(backend, payload):
     heads = [board.session.current_ref(r.id, r.frame_ref) for r in (ref, target) if r is not None]
     return backend.scientific_jobs().submit(
         lambda cancelled: board.run(name, ref, payload.get("parameters"), target_ref=target,
+                                    source_candidate_id=payload.get("source_candidate_id"),
+                                    target_candidate_id=payload.get("target_candidate_id"),
                                     cancelled=cancelled, expected_heads=heads)
     )
 
@@ -48,7 +50,8 @@ def register_science_routes(v2, backend) -> dict:
     def science_submit():
         return jsonify(submit(backend, request.get_json())), 202
 
-    @v2.route("/science/jobs/<job_id>", methods=["GET", "DELETE"])
+    @v2.get("/science/jobs/<job_id>")
+    @v2.delete("/science/jobs/<job_id>")
     def science_job(job_id):
         jobs = backend.scientific_jobs()
         return jsonify(jobs.cancel(job_id) if request.method == "DELETE" else jobs.status(job_id))

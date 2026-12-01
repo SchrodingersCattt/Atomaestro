@@ -244,6 +244,78 @@
       "compatibility_test": "T01"
     },
     {
+      "id": "GET /api/v2/science/capabilities",
+      "surface": "rest",
+      "effect": "session",
+      "writes_structure": false,
+      "module": "v2_science.py",
+      "compatibility_test": "test_scientific_job_routes"
+    },
+    {
+      "id": "POST /api/v2/science/jobs",
+      "surface": "rest",
+      "effect": "session",
+      "writes_structure": false,
+      "module": "v2_science.py",
+      "compatibility_test": "test_scientific_job_routes"
+    },
+    {
+      "id": "GET /api/v2/science/jobs/<job_id>",
+      "surface": "rest",
+      "effect": "session",
+      "writes_structure": false,
+      "module": "v2_science.py",
+      "compatibility_test": "test_scientific_job_routes"
+    },
+    {
+      "id": "DELETE /api/v2/science/jobs/<job_id>",
+      "surface": "rest",
+      "effect": "session",
+      "writes_structure": false,
+      "module": "v2_science.py",
+      "compatibility_test": "test_scientific_job_routes"
+    },
+    {
+      "id": "GET /api/v2/science/artifacts/<artifact_id>",
+      "surface": "rest",
+      "effect": "analysis",
+      "writes_structure": false,
+      "module": "v2_science.py",
+      "compatibility_test": "test_scientific_job_routes"
+    },
+    {
+      "id": "GET /api/v2/science/artifacts/<artifact_id>/export",
+      "surface": "rest",
+      "effect": "structure-export",
+      "writes_structure": false,
+      "module": "v2_science.py",
+      "compatibility_test": "test_scientific_job_routes"
+    },
+    {
+      "id": "GET /api/v2/science/artifacts/<artifact_id>/members/<path:member>",
+      "surface": "rest",
+      "effect": "structure-export",
+      "writes_structure": false,
+      "module": "v2_science.py",
+      "compatibility_test": "test_scientific_job_routes"
+    },
+    {
+      "id": "POST /api/v2/science/artifacts/<artifact_id>/bind",
+      "surface": "rest",
+      "effect": "display",
+      "writes_structure": false,
+      "module": "v2_science.py",
+      "compatibility_test": "test_scientific_job_routes"
+    },
+    {
+      "id": "POST /api/v2/science/artifacts/<artifact_id>/preview",
+      "surface": "rest",
+      "effect": "operate",
+      "writes_structure": false,
+      "module": "v2_science.py",
+      "compatibility_test": "test_scientific_job_routes"
+    },
+    {
       "id": "POST /api/v2/preset/load",
       "surface": "rest",
       "effect": "session",
@@ -282,6 +354,38 @@
       "writes_structure": false,
       "module": "v2_intent.py",
       "compatibility_test": "T01"
+    },
+    {
+      "id": "POST /api/v2/operate/disorder-candidates",
+      "surface": "rest",
+      "effect": "operate",
+      "writes_structure": false,
+      "module": "v2_operate.py",
+      "compatibility_test": "test_disorder_workbench"
+    },
+    {
+      "id": "GET /api/v2/operate/disorder-candidates/<job_id>",
+      "surface": "rest",
+      "effect": "operate",
+      "writes_structure": false,
+      "module": "v2_operate.py",
+      "compatibility_test": "test_disorder_workbench"
+    },
+    {
+      "id": "DELETE /api/v2/operate/disorder-candidates/<job_id>",
+      "surface": "rest",
+      "effect": "operate",
+      "writes_structure": false,
+      "module": "v2_operate.py",
+      "compatibility_test": "test_disorder_workbench"
+    },
+    {
+      "id": "GET /api/v2/export/revision",
+      "surface": "rest",
+      "effect": "structure-export",
+      "writes_structure": false,
+      "module": "v2_export.py",
+      "compatibility_test": "test_disorder_workbench"
     },
     {
       "id": "GET /api/v2/operate/capabilities",

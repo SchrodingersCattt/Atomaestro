@@ -57,6 +57,8 @@ def _input(board, manifest, index):
     if item.get("member"):
         from ..effects.persistence import _crystal_from_payload
         native = decode_structure_record(board.artifacts.member(manifest, item["member"]))
+        if native.get("fingerprint", item["fingerprint"]) != item["fingerprint"]:
+            raise RevisionConflict("the native input differs from the scientific report fingerprint")
         name = (f"{ref.id} · candidate {item['fingerprint'][:10]}" if item.get("input_kind") == "candidate"
                 else f"{ref.id} · revision {ref.revision}")
         return _crystal_from_payload(native["crystal"]), name
@@ -156,6 +158,8 @@ def _vector_download(manifest, plans, labels, options, fmt, cancel):
 
 def artifact_views(board, artifact_id, *, index=0, reference="source", contact_id=None, fmt="png", cancel):
     manifest = board.artifacts.read(artifact_id)
+    if manifest["kind"] in {"PeriodicBundle", "StatisticalDisorderModel"}:
+        raise ValidationError("use this artifact's own preview_image_member and native companions")
     if fmt not in {"png", "svg", "pdf"}:
         raise ValidationError("a scientific panel supports PNG, SVG or PDF")
     if type(index) is not int or index < 0:

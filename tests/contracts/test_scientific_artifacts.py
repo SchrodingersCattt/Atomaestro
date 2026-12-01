@@ -15,6 +15,7 @@ def test_analysis_archive_is_immutable_reproducible_and_independent_of_scenes(tm
     ref = session.register(f1_ordered_nonorthogonal(), structure_id="sample")
     board = ScientificWorkbench(session, tmp_path)
     report = board.run("composition", ref)
+    assert report["atomaestro_version"] and report["capability_version"] == 1
     assert report["data"]["n_sites"] == session.snapshot(ref).n_sites
     assert report == board.run("composition", ref)
     assert report == Artifacts(tmp_path).read(report["artifact_id"])

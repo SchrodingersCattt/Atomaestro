@@ -24,6 +24,8 @@ For a second input provide `target_scene_id`, `target_structure_id` and
 with typed result kind, status, scientific parameters, source revisions and
 fingerprints, MolCrysKit version, evidence, warnings and SHA-256 for each
 companion file. Failed and cancelled jobs leave scientific revisions intact.
+The artifact and cache identity also include the Atomaestro build version,
+the source commit when available, and the capability version.
 For precommit validation or comparison, supply a retained `source_candidate_id`
 or `target_candidate_id` alongside its parent Scene and revision. The manifest
 records whether the input was a candidate and verifies its sealed fingerprint.

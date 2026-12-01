@@ -211,6 +211,14 @@ def test_mixed_realization_cells_replay_the_selected_upstream_replicas(tmp_path)
     siblings = session.preview_disorder_candidates(parent, method="enumerate", count=2)[
         "candidates"
     ]
+    archive = board.run("disorder_candidates", parent, {"method": "enumerate", "count": 2})
+    assert archive["data"]["actual_count"] == archive["data"]["unique_count"] == 2
+    for index, (row, live) in enumerate(zip(archive["data"]["members"], siblings)):
+        evidence = row["evidence"]
+        assert evidence["realization_id"] == live["realization_id"]
+        assert evidence["kept_site_ids"] == live["kept_site_ids"]
+        assert board.preview(archive["artifact_id"], index).fingerprint == live["fingerprint"]
+    assert session.current_ref(parent.id) == parent
     ordered = [s["realization_id"] for s in reversed(siblings)]
     params = {"scaling": [2, 1, 1], "count": 2, "realization_ids": ordered}
     result = board.run("assemble_replica_supercell", parent, params)

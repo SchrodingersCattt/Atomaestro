@@ -7,8 +7,7 @@ from ..workbench.cli import build_parser, execute
 
 
 def science_command(controller, argv):
-    from ..effects.session import EffectSession
-    from ..workbench.service import import_file
+    from .operate_command import terminal_source
 
     parser = argparse.ArgumentParser(add_help=False)
     build_parser(parser.add_subparsers(dest="command"))
@@ -21,15 +20,8 @@ def science_command(controller, argv):
     if args.capability == "list":
         return ", ".join(item["name"] for item in execute(args)["capabilities"] if item["available"])
     crystal = controller.crystal
-    session = getattr(controller, "_effect_session", None) or EffectSession()
-    structure_id = getattr(controller, "_effect_structure_id", None) or crystal.title or "structure"
-    frame = str(getattr(crystal, "frame_index", 0))
-    if session.has(structure_id, frame):
-        ref = session.current_ref(structure_id, frame)
-    else:
-        if not crystal.source_path:
-            raise ValueError("the active terminal structure has no scientific source")
-        ref = import_file(session, crystal.source_path, structure_id=structure_id, frame_index=int(frame))
+    session, ref = terminal_source(crystal, getattr(controller, "_effect_session", None),
+                                   getattr(controller, "_effect_structure_id", None))
     record = execute(args, session=session, ref=ref)
     return json.dumps({"kind": record["kind"], "status": record["status"], "data": record["data"],
                        "warnings": record["warnings"], "output": str(args.output) if args.output else None},

@@ -63,4 +63,10 @@ def test_job_report_binding_explicit_candidate_and_export(tmp_path):
         assert checked["data"]["n_sites"] == 2 * report["data"]["n_sites"]
         assert checked["inputs"][0]["fingerprint"] == selected.get_json()["fingerprint"]
         assert checked["inputs"][0]["input_kind"] == "candidate"
+        assert checked["inputs"][0]["source_artifact"] == {"id": proposed["artifact_id"], "index": 0}
+        from mat_viewer.workbench.artifacts import decode_structure_record
+        member = checked["inputs"][0]["member"]
+        url = "/api/v2/science/artifacts/" + checked["artifact_id"] + "/members/" + member
+        record = decode_structure_record(client.get(url).data)
+        assert record["fingerprint"] == selected.get_json()["fingerprint"]
         assert backend.effect_session().counters.commits == 0

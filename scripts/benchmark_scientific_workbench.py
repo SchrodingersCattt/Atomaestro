@@ -115,7 +115,7 @@ def measure_paths(root, endpoints, frame_counts, registry):
             continue
         frames = result["data"]["frames"]
         index = len(frames) // 2
-        member = frames[index]["member"]
+        member = frames[index].get("native_member", frames[index]["member"])
         case.update(frame_index=index, frame_member=member,
                     archive_bytes=board.artifacts.path(result["artifact_id"]).stat().st_size)
         _, case["read_one_frame"] = measured(lambda: board.artifacts.member(result, member))
@@ -129,8 +129,8 @@ def measure_paths(root, endpoints, frame_counts, registry):
                 board, result["artifact_id"], index=index, cancel=lambda: False,
             ))
         fetched = [call.args[1] for call in reads.call_args_list]
-        frame_members = {row["member"] for row in frames}
-        if [name for name in fetched if name in frame_members] != [member]:
+        frame_members = {row[key] for row in frames for key in ("member", "native_member") if key in row}
+        if result["data"]["trajectory"] in fetched or [name for name in fetched if name in frame_members] != [member]:
             raise ValueError(f"preview fetched unexpected path members: {fetched}")
         case["preview"].update(members_read=fetched, png_sha256=view["panels"][0]["png_sha256"])
     return cases

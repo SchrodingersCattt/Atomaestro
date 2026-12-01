@@ -30,6 +30,26 @@ from ..render.retention import (
     scene_geometry_nbytes,
     touch_plain_lru,
 )
+# Preserve the original loader.core exports used by crystal loaders and callers.
+from .disorder import (  # noqa: F401
+    _PARTIAL_SOLVENT_LABEL,
+    _blank_disorder_tags,
+    _explicit_assembly_disorder_indices,
+    _explicit_group_disorder_indices,
+    _has_explicit_assembly_disorder,
+    _has_shelx_occupancy_disorder,
+    _has_shelx_part_disorder,
+    _mixed_occupancy_site_indices,
+    _normal_disorder_tag,
+    _occupancy_disorder_label_stem,
+    _occupancy_only_disorder_indices,
+    _partial_occupancy_value,
+    _site_label,
+    _simple_explicit_assembly_major_groups,
+    _tag_simple_explicit_assembly_disorder,
+    _tag_shelx_occupancy_disorder,
+    _tag_unresolved_partial_disorder,
+)
 
 
 @dataclass
@@ -203,29 +223,6 @@ def build_empty_bundle(
 
 DEFAULT_UNWRAP_MAX_ATOMS = 500
 
-
-
-from .disorder import (
-    _PARTIAL_SOLVENT_LABEL,
-    _blank_disorder_tags,
-    _explicit_assembly_disorder_indices,
-    _explicit_group_disorder_indices,
-    _has_explicit_assembly_disorder,
-    _has_shelx_occupancy_disorder,
-    _has_shelx_part_disorder,
-    _mixed_occupancy_site_indices,
-    _normal_disorder_tag,
-    _occupancy_disorder_label_stem,
-    _occupancy_only_disorder_indices,
-    _partial_occupancy_value,
-    _site_label,
-    _simple_explicit_assembly_major_groups,
-    _tag_simple_explicit_assembly_disorder,
-    _tag_shelx_occupancy_disorder,
-    _tag_unresolved_partial_disorder,
-    # Re-export the disorder helpers from their focused module for callers
-    # that historically imported them from ``loader.core``.
-)  # noqa: F401
 
 def _unwrapped_atoms_from_atoms(
     atoms,

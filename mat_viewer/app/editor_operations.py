@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from .shared import *
+from typing import Any
+
+from dash import dcc, html
 
 
 def _operation_count(value: Any) -> int:

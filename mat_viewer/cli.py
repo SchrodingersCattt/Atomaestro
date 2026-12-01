@@ -32,7 +32,7 @@ from dataclasses import asdict, is_dataclass
 import json
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import Optional, TYPE_CHECKING
 
 from .capabilities import (
     capabilities,
@@ -48,6 +48,21 @@ from .cli_lazy import (
 )
 
 bind_deferred_cli_symbols(globals())
+
+if TYPE_CHECKING:
+    # The same names are installed lazily at runtime so root help stays import-light.
+    from .properties.cli import atom_property_spec as _atom_property_spec
+    from .render.cli_controls import (
+        _add_render_control_arguments, _animation_time_from_args, _camera_request,
+        _frame_annotation_from_args, _is_animation_output, _render_ortep_mode,
+        _render_shading, _style_groups, _validate_render_options, bond_thresholds_from_args,
+    )
+    from .render.fast_cli import add_batch_render_arguments, render_batch_if_selected
+    from .render.overlay.io import load_overlay_file as _load_overlay_file
+    from .structure.inspect import (
+        file_sha256 as _file_sha256, inspect_payload as _inspect_payload,
+        is_nonperiodic_structure as _is_nonperiodic_structure,
+    )
 
 
 def _build_render_parser(

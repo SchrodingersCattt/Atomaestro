@@ -284,7 +284,7 @@ jobs:
 
       - name: Write browser failure signatures
         if: always()
-        run: python .github/scripts/junit_failure_signatures.py pytest-browser.xml --output ci-diagnostics/failure-signatures.json
+        run: python .github/scripts/junit_failure_signatures.py pytest-browser.xml pytest-science-browser.xml --output ci-diagnostics/failure-signatures.json
 
       - name: Upload browser diagnostics
         if: always()

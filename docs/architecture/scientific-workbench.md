@@ -65,6 +65,7 @@ The supported surfaces and their examples are documented in the
 | Disorder | `synthetic_disordered_cation.cif` yields selectable orientations. GUI and REST produce the same selected structure. A 2 × 1 × 1 assembly uses the explicitly chosen realization at each translated cell. |
 | Carving and surfaces | `scientific_construction.cif` contains eight sites. Carving removes one complete three-site water across the boundary, leaving five periodic sites. The two (001) terminations each contain ten sites. Commit selects one termination and undo returns to the remainder. |
 | Counterfactuals | `scientific_cf0_parent.cif` and `scientific_cf0_replacement.cif` perform a mapped water-to-ammonia replacement. The output has one more H, one more N, one fewer O and one fewer cross-boundary hydrogen bond. The CF0 partners retain the two mapped hydrogen identities. |
+| Geometric paths | The endpoint CIFs `scientific_path_start.cif` and `scientific_path_end.cif` have different atom orders and cross the a boundary. MolCrysKit maps the three sites to target indices 1, 2 and 0. The five frames span λ = 0 to 1. Each frame retains its unwrapped coordinates, mapping and checks in a separately readable ExtXYZ member. |
 | Agent and open frontend | An independent REST client creates and binds a report while Dash is open. The displayed page receives the new result. Binding a background Scene preserves the active tab. |
 
 The scientific fixtures live under `tests/fixtures/`. Compare the direct
@@ -72,5 +73,23 @@ MolCrysKit oracle and workbench results in the
 [analysis tests](../../tests/contracts/test_scientific_reports.py),
 [construction tests](../../tests/contracts/test_scientific_construction.py)
 and [CF0 tests](../../tests/contracts/test_scientific_counterfactual.py).
+The [path tests](../../tests/contracts/test_scientific_paths.py)
+read back the P1 and ExtXYZ coordinates and verify the endpoints, including
+the target lattice image. Conformer, variable-cell, reactive and symmetry
+cases retain their separate methods and refusal diagnostics.
 The [disorder browser test](../../tests/app/test_disorder_candidates_browser.py)
 checks both SHA-256 values against the actual download.
+
+## Forward models and periodic graphs
+
+The P−1 carbonyl recipe writes two asymmetric-unit sites or four expanded
+P1 sites. Both representations regenerate the same four positions. At the
+inversion center, the statistical model retains the two half-occupancy oxygen
+orientations and its companion data. Selecting one orientation produces an
+ordered two-site structure.
+
+A periodic graph uses a paired structure and graph sidecar. The skew-cell
+fixture has two chains with winding `[1, 0, 0]`. Import and export retain
+the exact bytes, including line endings. Frame coordinates, graph edges
+and the winding are tested separately. See the [forward construction and
+periodic graph reference](../agents/scientific_construction_models.md).

@@ -63,6 +63,15 @@ def test_archived_supercell_stages_one_output_and_keeps_source_until_commit(tmp_
     assert dict(session.snapshot(result.output_ref).provenance)["artifact_id"] == artifact["artifact_id"]
 
 
+@pytest.mark.parametrize("parameters", [{"layers": 50_001}, {"min_thickness": 1.e7}])
+def test_slab_budget_is_checked_on_the_requested_miller_plane(tmp_path, parameters):
+    session = EffectSession()
+    parent = session.register(f1_ordered_nonorthogonal(), structure_id="source")
+    with pytest.raises(ValueError, match="50,000"):
+        ScientificWorkbench(session, tmp_path).run("build_slab", parent, {"miller": [1, 1, 0], **parameters})
+    assert session.current_ref("source") == parent
+
+
 def test_previous_effect_session_verifies_bonds_and_replays_request(tmp_path):
     from mat_viewer.effects.persistence import load_session, session_to_payload
     from mat_viewer.effects.refs import StructureRef

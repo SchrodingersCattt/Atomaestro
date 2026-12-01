@@ -38,6 +38,12 @@
 #science-panel figcaption {font-size:11px}
 .science-panels {display:grid;gap:7px;grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}
 .science-panels>.science-link {grid-column:1/-1;justify-self:start}
+.science-panel-downloads {grid-column:1/-1}
+#science-library {max-height:22vh;overflow:auto;padding:8px 14px;border-bottom:1px solid var(--mv-line)}
+.science-contact-view:not(:empty) {padding:.3rem .5rem;border:1px solid var(--mv-line);border-radius:6px;margin:.4rem 0}
+.science-contact-view figure img {height:170px;object-fit:contain;border:0}
+.science-contact-identities {min-width:8rem;font-size:11px;align-self:center}
+.science-contact-identities>div {margin:.35rem 0}
 .science-row {display:flex;align-items:center;flex-wrap:wrap;gap:.35rem;padding:.2rem 0}
 #science-panel .science-row button[aria-pressed=true] {background:var(--mv-accent-soft);color:var(--mv-accent)}
 #science-panel ul {padding-inline-start:1.25rem}

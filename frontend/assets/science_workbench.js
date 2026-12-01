@@ -8,7 +8,8 @@
   const histories = new Map(), jobs = new Map();
   let scene = null, context = null, specs = [], active = null, readForm = null;
   let bound = null, sourceGeneration = 0, resultGeneration = 0, viewGeneration = 0;
-  let viewJob = null, lastVersion = -1, lastServer = null, staging = null;
+  let libraryGeneration = 0;
+  let viewJob = null, contactId = null, contactJob = null, lastVersion = -1, lastServer = null, staging = null;
   const pendingSubmissions = new Set();
   let lastTrigger = null;
   function openNow() {return byId("science-panel") && !byId("science-panel").hidden;}
@@ -46,10 +47,11 @@
   }
   function markControls() {
     const job=jobs.get(scene);
-    byId("science-run").disabled=!context || Boolean(job) || pendingSubmissions.has(scene) || !readForm;
+    const selected=specs.find(s=>s.name===byId("science-capability").value);
+    byId("science-run").disabled=(!context?.ref && !selected?.source_optional) || Boolean(job) || pendingSubmissions.has(scene) || !readForm;
     byId("science-cancel").hidden=!job;
   }
-  function clearView() {++viewGeneration; if (viewJob) release(viewJob); viewJob=null;}
+  function clearView() {++viewGeneration; if (viewJob) release(viewJob); viewJob=null;contactJob=null;contactId=null;}
   function discardStage() {
     const old=staging; staging=null;
     if (old && !old.committing) {
@@ -78,11 +80,13 @@
     byId("science-fields").replaceChildren(); byId("science-target-field").hidden=true;
     byId("science-source").textContent="Loading scientific source…"; message(""); markControls();
     try {
-      const [ctx, catalog, caps]=await Promise.all([getContext(id),json(api+"scenes"),specs.length?null:json(base+"capabilities")]);
+      const [found, catalog, caps]=await Promise.all([id?getContext(id).catch(error=>({error:error.message})):null,
+        json(api+"scenes"),specs.length?null:json(base+"capabilities")]);
       if (seq!==sourceGeneration || !openNow() || current()!==id) return;
       if (caps) specs=caps.capabilities;
+      const ctx=found?.ref?found:{scene_id:id,ref:null,fingerprint:null,sites:[],selected:[],matching_sites:0};
       scene=id; context=ctx; bound=ctx.artifact_id;
-      const title=ctx.label+" · revision "+ctx.ref.revision+" · "+ctx.site_count+" sites";
+      const title=ctx.ref?ctx.label+" · revision "+ctx.ref.revision+" · "+ctx.site_count+" sites":"No source structure";
       byId("science-source").textContent=title;
       byId("science-source").title=ctx.fingerprint;
       const cap=byId("science-capability"), previous=cap.value;
@@ -91,12 +95,13 @@
         const g=el("optgroup",null,{label:group});
         for (const spec of specs.filter(pred)) {
           const o=option(spec.name,spec.title + (spec.available?"":" (unavailable)"));
-          o.disabled=!spec.available; if(!spec.available) o.title=(spec.missing||[]).join(", ");
+          o.disabled=!spec.available || (!ctx.ref && !spec.source_optional);
+          if(!spec.available) o.title=(spec.missing||[]).join(", ");
           g.append(o);
         }
         if(g.children.length) cap.append(g);
       }
-      if (specs.some(s=>s.name===previous && s.available)) cap.value=previous;
+      if (specs.some(s=>s.name===previous && s.available && (ctx.ref || s.source_optional))) cap.value=previous;
       const targets=byId("science-target");
       targets.replaceChildren(option("","Choose a second Scene…"));
       for (const item of catalog.scenes) targets.append(option(item.id,item.label || item.structure_name));
@@ -123,9 +128,10 @@
     const box=byId("science-result");
     renderResult(box,m,{
       title:friendly, has:name=>specs.some(s=>s.name===name && s.available),
-      canCapture:r=>r.inputs[0].fingerprint===context?.fingerprint,
+      canCapture:r=>Boolean(context?.ref && r.inputs[0]?.fingerprint===context.fingerprint),
       bind:opts=>bind(m,opts).catch(fail), capture:()=>capture(m).catch(fail),
       view:(index,ref,pane)=>view(m,index,ref,pane), movie:()=>movie(m).catch(fail),
+      contact:(id,pane)=>view(m,0,"source",pane,id),clearContact:clearView,
       commit:(index,policy)=>commit(m,index,policy).catch(fail),
       examine:(capability,index,policy)=>examine(m,capability,index,policy).catch(fail), outputChanged:discardStage,
     });
@@ -139,7 +145,7 @@
     }
   }
   async function bind(m, opts) {
-    if (!context || m.artifact_id!==active?.artifact_id) return;
+    if (!context?.ref || context.fingerprint!==m.inputs[0]?.fingerprint || m.artifact_id!==active?.artifact_id) return;
     const ctx=context;
     const next=Object.fromEntries(Object.entries(opts).filter(([,v])=>v!=null));
     await json(path(m.artifact_id)+"/bind","POST",{...address(ctx),...next});
@@ -156,7 +162,7 @@
       remember(id,result);
       if (id===current() && context?.scene_id===id && openNow()) {
         show(result);
-        if (context.fingerprint===result.inputs[0].fingerprint) await bind(result,{visible:true});
+        if (context.ref && context.fingerprint===result.inputs[0]?.fingerprint) await bind(result,{visible:true});
         message("");
       }
     } finally {
@@ -167,7 +173,7 @@
   async function submit() {
     if (!context || !readForm || pendingSubmissions.has(scene) || jobs.has(scene)) return;
     const ctx=context, spec=specs.find(s=>s.name===byId("science-capability").value);
-    const payload={...address(ctx),capability:spec.name,parameters:readForm()};
+    const payload={...(spec.source_optional?{}:address(ctx)),capability:spec.name,parameters:readForm()};
     pendingSubmissions.add(ctx.scene_id);markControls();
     try {
       if (spec.target_required) {
@@ -183,12 +189,14 @@
     const job=jobs.get(scene); if (!job) return;
     jobs.delete(scene); await release(job); message("Job cancelled.");markControls();
   }
-  async function view(m,index,reference,pane) {
+  async function view(m,index,reference,pane,selectedContact=null) {
     clearView();
+    contactId=selectedContact;
     const tick=viewGeneration, still=()=>active===m && tick===viewGeneration && openNow();
-    pane.replaceChildren(el("p","Rendering with a shared camera…"));
+    pane.replaceChildren(el("p",selectedContact?"Rendering the selected sites and their periodic images…":"Rendering with a shared camera…"));
     try {
-      const j=await json(path(m.artifact_id)+"/views","POST",{index,reference});
+      const request={index,reference,contact_id:selectedContact};
+      const j=await json(path(m.artifact_id)+"/views","POST",request);
       if (!still()) {release(j.job_id); return;}
       viewJob=j.job_id;
       const result=await poll(j.job_id,still);
@@ -198,8 +206,30 @@
         const f=el("figure"); f.dataset.camera=JSON.stringify(item.camera); f.dataset.fingerprint=item.png_sha256;
         f.append(el("img",null,{src:item.src,alt:item.label}),el("figcaption",item.label));pane.append(f);
       }
-      pane.append(link("Images + evidence",path(m.artifact_id)+"/views/"+j.job_id+"/export","comparison.zip"));
+      if(result.contact) {
+        contactJob=j.job_id;
+        const caption=el("div",null,{class:"science-contact-identities"});
+        for(const row of [...result.contact.endpoints,...result.contact.shared]) {
+          const item=el("div");
+          item.append(el("strong",row.role+" · "+row.label),el("div","image ["+row.image.join(", ")+"]"),
+            el("small",row.site_ids.join(", ")));
+          caption.append(item);
+        }
+        pane.append(caption);pane.dataset.endpointPixels=JSON.stringify(result.contact.endpoint_pixels);
+      }
+      const exports=el("div",null,{class:"science-actions science-panel-downloads"});
+      exports.append(link("Images + evidence",path(m.artifact_id)+"/views/"+j.job_id+"/export","comparison.zip"));
+      for(const fmt of ["svg","pdf"]) exports.append(button(fmt.toUpperCase()+" + evidence",()=>vector(m,request,fmt).catch(fail)));
+      pane.append(exports);
     } catch (e) {if(still()) pane.replaceChildren(el("p",e.message));}
+  }
+  async function vector(m,options,fmt) {
+    message("Rendering "+fmt.toUpperCase()+" geometry…");
+    const j=await json(path(m.artifact_id)+"/views","POST",{...options,format:fmt});
+    const still=()=>active===m && openNow();
+    const result=await poll(j.job_id,still);
+    if(!still() || !result) {release(j.job_id);return;}
+    downloadLink(path(m.artifact_id)+"/views/"+j.job_id+"/export","scientific-vector.zip");message("");
   }
   async function movie(m) {
     message("Encoding the path animation…");
@@ -212,6 +242,57 @@
   }
   function downloadLink(url,name) {
     const a=el("a",null,{href:url,download:name});document.body.append(a);a.click();a.remove();
+  }
+  async function library(append=false,before=null) {
+    const box=byId("science-library"), toggle=byId("science-library-open");
+    const ticket=++libraryGeneration;
+    if (!append && !box.hidden) {
+      box.hidden=true;toggle.setAttribute("aria-expanded","false");return;
+    }
+    box.hidden=false;toggle.setAttribute("aria-expanded","true");
+    if (!append) box.replaceChildren(el("p","Loading saved results and jobs…"));
+    try {
+      const [items,jobList]=await Promise.all([
+        json(base+"artifacts?limit=10"+(before?"&before="+encodeURIComponent(before):"")),
+        append?null:json(base+"jobs"),
+      ]);
+      if(ticket!==libraryGeneration || box.hidden) return;
+      if(!append) {
+        box.replaceChildren();
+        const jobsNow=jobList.jobs.filter(j=>j.status==="running" || j.status==="failed");
+        if(jobsNow.length) {
+          box.append(el("h3","Jobs"));
+          for(const job of jobsNow) {
+            const row=el("div",null,{class:"science-row"});
+            row.append(el("span",(friendly(job.capability)||"Job")+" · "+job.phase));
+            if(job.error) row.append(el("small",job.error));
+            if(job.status==="running") row.append(button("Cancel",async()=>{
+              try {await release(job.job_id); row.replaceChildren(el("span","Cancelled"));} catch(e){fail(e);}
+            }));
+            box.append(row);
+          }
+        }
+        box.append(el("h3","Saved results"));
+      }
+      box.querySelector(".science-older")?.remove();
+      if(!items.artifacts.length && !append) box.append(el("p","No saved results."));
+      for(const item of items.artifacts) {
+        const row=el("div",null,{class:"science-row"});
+        const a=button(friendly(item.capability)+" · "+item.status,async()=>{
+          box.hidden=true;toggle.setAttribute("aria-expanded","false");await showById(item.artifact_id);
+        });
+        a.dataset.artifact=item.artifact_id;
+        const input=(item.inputs||[]).map(i=>i.ref.id+" @"+i.ref.revision).join(" → ");
+        a.title=item.artifact_id;
+        row.append(a,el("small",input+" · "+item.artifact_id.slice(0,12)),
+          link("ZIP",path(item.artifact_id)+"/export",item.capability+".zip"));
+        box.append(row);
+      }
+      if(items.next_cursor) {
+        const more=button("Older results",()=>library(true,items.next_cursor));
+        more.className="science-older";box.append(more);
+      }
+    } catch(e) {if(ticket===libraryGeneration) box.replaceChildren(el("p",e.message));}
   }
   function staged(m,index,rawPolicy) {
     const policy=rawPolicy.trim()?JSON.parse(rawPolicy):null;
@@ -255,6 +336,10 @@
     await runRequest(ctx.scene_id,{...address(ctx),capability,parameters:{},...target});
   }
   async function capture(m) {
+    if(contactId && contactJob) {
+      downloadLink(path(m.artifact_id)+"/views/"+contactJob+"/export","contact-figure.zip");
+      return;
+    }
     const ctx=context, graph=document.querySelector("#crystal-graph .js-plotly-plot");
     if(!ctx || !graph || !window.Plotly) throw new Error("Wait for the source structure to finish drawing.");
     const meta=graph.layout?.meta?.mattervis_render;
@@ -273,7 +358,7 @@
     byId("science-open").setAttribute("aria-expanded",String(value));
     if (value) {
       lastTrigger=document.activeElement;
-      const id=current();if (id) {scene=id;loadSource(id);}
+      const id=current();scene=id;loadSource(id);
       byId("science-capability").focus();
     } else {
       ++sourceGeneration;++resultGeneration;clearView();discardStage();lastTrigger?.focus();
@@ -301,6 +386,7 @@
     if(id==="science-open") setOpen(!openNow());
     if(id==="science-close") setOpen(false);
     if(id==="science-cancel") cancel().catch(fail);
+    if(id==="science-library-open") library();
   });
   document.addEventListener("submit",event=>{
     if(event.target.id==="science-form"){event.preventDefault();submit().catch(fail);}

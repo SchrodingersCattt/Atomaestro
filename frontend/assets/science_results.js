@@ -49,12 +49,13 @@
     let which = 0, filter = "", selected = null, visible = true;
     const controls = el("div", null, {class:"science-actions"});
     const table = el("div", null, {"aria-label":"Scientific contacts"});
-    const evidence = el("div"), dimensions = el("div");
+    const evidence = el("div"), dimensions = el("div"), preview = el("div",null,{class:"science-panels science-contact-view"});
     let chooseNetwork, chooseKind;
     const overlay = button("Hide layer", () => {
       visible = !visible;
       overlay.textContent = visible ? "Hide layer" : "Show layer";
       overlay.setAttribute("aria-pressed", String(visible));
+      preview.hidden = !visible;
       api.bind({visible, contact_id:selected, network_index:networks.length ? which : null, kinds:filter ? [filter] : null});
     });
     overlay.id = "science-layer"; overlay.setAttribute("aria-pressed","true");
@@ -72,6 +73,8 @@
     function changed() {
       selected = null; visible = true; overlay.textContent = "Hide layer"; overlay.setAttribute("aria-pressed","true");
       evidence.replaceChildren();
+      preview.replaceChildren(); preview.hidden=false;
+      api.clearContact();
       render();
       api.bind({visible:true, network_index:networks.length ? which : null, kinds:filter ? [filter] : null});
     }
@@ -104,6 +107,8 @@
             evidence.replaceChildren(el("h3", "Contact evidence"));
             for (const [k, v] of rows(item)) evidence.append(record(k,v));
             api.bind({visible:true, contact_id:selected, network_index:networks.length ? which : null});
+            preview.hidden=false;
+            api.contact(selected,preview);
           });
           btn.dataset.contact = item.id; btn.setAttribute("aria-pressed", String(item.id===selected));
           const metric = rows(item.metrics).find(([k,v]) => k.toLowerCase().includes("distance") && typeof v==="number");
@@ -117,7 +122,7 @@
       }
       next();
     }
-    render(); box.append(controls, dimensions, table, evidence);
+    render(); box.append(controls, dimensions, preview, table, evidence);
   }
 
   function renderResult(box, m, api) {
@@ -146,15 +151,33 @@
       const pane=el("div",null,{class:"science-panels"}), value=el("output");
       const slider=el("input",null,{id:"science-path-frame",type:"range",min:0,max:frames.length-1,value:0,
         "aria-label":"Path image"});
-      let timer;
-      function scrub() {
+      const notes=el("div"), play=button("Play path",()=>togglePlay());
+      play.id="science-path-play";
+      let timer, playing=false;
+      function label() {
         const i=Number(slider.value), row=frames[i];
         value.textContent="Image "+(i+1)+" / "+frames.length+" · λ "+row.lambda;
+        notes.replaceChildren();
+        if (row.warnings?.length) notes.append(record("Frame warnings",row.warnings));
+      }
+      function scrub() {
+        playing=false; play.textContent="Play path"; label();
         clearTimeout(timer);
-        timer=setTimeout(()=>api.view(i,"source",pane),120);
+        timer=setTimeout(()=>api.view(Number(slider.value),"source",pane),120);
+      }
+      async function togglePlay() {
+        playing=!playing;
+        play.textContent=playing?"Pause path":"Play path";
+        if(!playing) return;
+        clearTimeout(timer);
+        while(playing && pane.isConnected && !document.getElementById("science-panel").hidden) {
+          slider.value=(Number(slider.value)+1)%frames.length; label();
+          await api.view(Number(slider.value),"source",pane);
+          await new Promise(resolve=>setTimeout(resolve,200));
+        }
       }
       slider.oninput=scrub;
-      box.append(value,slider,pane,button("Download path animation",api.movie)); scrub();
+      box.append(value,slider,play,notes,pane,button("Download path animation",api.movie)); scrub();
     } else if (m.structures.length || (m.inputs.length===2 && m.status==="reported")) {
       const pane=el("div",null,{class:"science-panels"}), controls=el("div",null,{class:"science-actions"});
       const left=el("select",null,{id:"science-reference","aria-label":"Comparison reference"});
@@ -168,7 +191,7 @@
       left.onchange=right.onchange=select;
       controls.append(left,right);
       box.append(controls,pane);
-      if (m.structures.length && m.status==="constructed") {
+      if (m.structures.length && m.status==="constructed" && api.canCapture(m)) {
         box.append(policyDetails);
         const ops=el("div",null,{class:"science-actions"});
         if (api.has("validate")) ops.append(button("Validate output",()=>api.examine("validate",Number(right.value),policy.value)));
@@ -191,6 +214,7 @@
       box.append(docs);
     }
     box.append(record("Parameters",m.parameters),record("Source evidence",m.inputs));
+    window.AtomaestroConstruction?.result(m,box,url);
   }
   window.AtomaestroScienceResults = {renderResult, link};
 })();

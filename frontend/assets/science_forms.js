@@ -59,7 +59,8 @@
           write: v => { control.value = v ?? ""; },
         });
       } else if (schema.type === "string") {
-        control = el("input", null, {type: "text"});
+        control = schema.format==="multiline" ? el("textarea", null, {rows:"3",spellcheck:"false"}) :
+          el("input", null, {type: "text"});
         inputs.set(key, {read: () => control.value || undefined, write: v => {control.value = v ?? "";}});
       } else {
         control = el("textarea", null, {rows: "1", spellcheck: "false"});
@@ -145,6 +146,7 @@
       } catch (error) { byId("science-status").textContent = error.message; }
     };
     box.hidden = false;
+    window.AtomaestroConstruction?.form(spec, box);
     return () => details.open ? JSON.parse(raw.value) : values();
   }
   window.AtomaestroScienceForms = {byId, el, button, option, caption, makeEditor};

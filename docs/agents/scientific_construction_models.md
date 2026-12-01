@@ -90,7 +90,9 @@ Both periodic capabilities accept standalone requests. POST
 `{"capability":"build_periodic_chains","parameters":{...}}` to
 `/api/v2/science/jobs` without a Scene for a fully explicit construction.
 For `inspect_periodic_bundle`, pass the exact structure bytes as
-`structure_base64` and the matching JSON as `sidecar_text`. Uploading file
+`structure_base64` and the matching JSON bytes as `sidecar_base64`, or
+pass its exact UTF-8 text in `sidecar_text`. File choosers keep original line
+endings through base64 transport. Uploading file
 contents works across machines. The server chooses its own temporary paths.
 When building with a bound source, omitted `cell` and `pbc` use that
 revision's cell and periodicity.

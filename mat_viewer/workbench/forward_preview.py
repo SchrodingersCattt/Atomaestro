@@ -33,7 +33,7 @@ def average_preview(model):
     from ase.geometry import find_mic
     import numpy as np
 
-    if len(model.average_sites) > MAX_PREVIEW_SITES:
+    if not model.average_sites or len(model.average_sites) > MAX_PREVIEW_SITES:
         return None
     cell = model.context.lattice
     centers = {alt.orbit_id: alt.center_fractional for alt in (*model.alternatives, *model.vacancies)}

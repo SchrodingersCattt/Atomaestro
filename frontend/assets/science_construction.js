@@ -53,7 +53,11 @@
             const sideText = await b.text();
             JSON.parse(sideText);
             setParam(statistical ? "average_cif" : "structure_base64", statistical ? await a.text() : await fileBase64(a));
-            setParam(statistical ? "companion_text" : "sidecar_text", sideText);
+            if (statistical) setParam("companion_text", sideText);
+            else {
+                setParam("sidecar_text", "");
+                setParam("sidecar_base64", await fileBase64(b));
+            }
             notice(a.name + " + " + b.name);
         }));
     }

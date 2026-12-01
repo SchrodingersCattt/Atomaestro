@@ -22,7 +22,7 @@ from .panel_status import canvas_status_bar, render_atom_list, status_bar_parts
 from .rightclick import _closed_rightclick_items
 from ..extensions import _ExtensionHost
 from .extension_structures import create_extension_context
-from .build_info import asset_url_token, install_index_identity
+from .build_info import asset_url_token, frontend_asset_dir, install_index_identity
 
 
 def create_app(
@@ -142,7 +142,7 @@ def _create_app(
         )
     app = Dash(
         __name__,
-        assets_folder=os.path.join(WORKSPACE_DIR, "frontend", "assets"),
+        assets_folder=frontend_asset_dir(),
         assets_url_path=f"assets/{asset_url_token()}",
         # Background polls are not page navigations or user-visible loading.
         update_title=None,

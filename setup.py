@@ -1,4 +1,4 @@
-"""Setuptools hook that copies the canonical skills tree into the wheel.
+"""Package the canonical skills and Dash frontend assets inside the wheel.
 
 The copy lands in the build directory after the normal package build. It does
 not write into the source tree, so an interrupted build cannot leave a partial
@@ -15,17 +15,17 @@ from setuptools import setup
 from setuptools.command.build_py import build_py
 
 
-def _reject_skill_symlinks(source: Path) -> None:
-    """Fail the build when a skill contains a symlink.
+def _reject_symlinks(source: Path, kind: str) -> None:
+    """Fail the build when a bundled resource contains a symlink.
 
     ``bdist_wheel`` stores the target's bytes, so an outside link would become
     a normal file that ``show --file`` could serve.
     """
     if source.is_symlink():
-        raise RuntimeError(f"refusing to bundle skill symlink: {source}")
+        raise RuntimeError(f"refusing to bundle {kind} symlink: {source}")
     for path in source.rglob("*"):
         if path.is_symlink():
-            raise RuntimeError(f"refusing to bundle skill symlink: {path}")
+            raise RuntimeError(f"refusing to bundle {kind} symlink: {path}")
 
 
 def copy_bundled_skills(source_root: Path, destination: Path) -> list[Path]:
@@ -43,7 +43,7 @@ def copy_bundled_skills(source_root: Path, destination: Path) -> list[Path]:
         if source.is_dir() and (source / "SKILL.md").is_file()
     ]
     for source in skills:
-        _reject_skill_symlinks(source)
+        _reject_symlinks(source, "skill")
     destination.mkdir(parents=True, exist_ok=True)
     for source in skills:
         target = destination / source.name
@@ -67,29 +67,29 @@ def _prune_bytecode(root: Path) -> None:
                 path.unlink()
 
 
-class BuildBundledSkills(build_py):
+class BuildResources(build_py):
     def run(self):
         super().run()
-        source_root = Path(__file__).resolve().parent / "skills"
-        destination = Path(self.build_lib) / "mat_viewer" / "_bundled_skills"
-        copy_bundled_skills(source_root, destination)
+        source_root = Path(__file__).resolve().parent
+        package = Path(self.build_lib) / "mat_viewer"
+        copy_bundled_skills(source_root / "skills", package / "_bundled_skills")
+        assets = source_root / "frontend" / "assets"
+        _reject_symlinks(assets, "frontend asset")
+        self.copy_tree(str(assets), str(package / "_web_assets"))
 
     def get_outputs(self, include_bytecode=1):
         outputs = super().get_outputs(include_bytecode)
-        root = Path(self.build_lib) / "mat_viewer" / "_bundled_skills"
-        if not root.is_dir():
-            return outputs
         seen = set(outputs)
-        for path in sorted(root.rglob("*")):
-            if "__pycache__" in path.parts or path.suffix in {".pyc", ".pyo"}:
-                continue
-            if not (path.is_symlink() or path.is_file()):
-                continue
-            text = str(path)
-            if text not in seen:
-                outputs.append(text)
-                seen.add(text)
+        package = Path(self.build_lib) / "mat_viewer"
+        for root in (package / "_bundled_skills", package / "_web_assets"):
+            for path in sorted(root.rglob("*")):
+                if "__pycache__" in path.parts or path.suffix in {".pyc", ".pyo"}:
+                    continue
+                text = str(path)
+                if path.is_file() and text not in seen:
+                    outputs.append(text)
+                    seen.add(text)
         return outputs
 
 
-setup(cmdclass={"build_py": BuildBundledSkills})
+setup(cmdclass={"build_py": BuildResources})

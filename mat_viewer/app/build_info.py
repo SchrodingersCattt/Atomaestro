@@ -26,7 +26,11 @@ def _repo_root() -> str:
     return os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
-def _asset_dir() -> str:
+def frontend_asset_dir() -> str:
+    """Return the installed or source-tree directory used by Dash and its fingerprint."""
+    bundled = os.path.join(os.path.dirname(os.path.dirname(__file__)), "_web_assets")
+    if os.path.isdir(bundled):
+        return bundled
     return os.path.join(_repo_root(), "frontend", "assets")
 
 
@@ -70,7 +74,7 @@ def _asset_stat_token(asset_dir: str) -> str:
 
 def compute_fingerprint(asset_dir: str | None = None) -> str:
     """Hash git HEAD plus each asset path, size, and mtime."""
-    directory = asset_dir or _asset_dir()
+    directory = asset_dir or frontend_asset_dir()
     hasher = hashlib.sha256()
     hasher.update(_git_head().encode())
     hasher.update(_asset_stat_token(directory).encode())

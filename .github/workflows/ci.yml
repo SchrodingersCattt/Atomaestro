@@ -405,6 +405,12 @@ jobs:
       - name: Validate wheel and sdist for PyPI
         run: python .github/scripts/reject_direct_dependencies.py --project atomaestro --tag v9.9.9 dist/*
 
+      - name: Serve the installed wheel's Dash assets
+        run: |
+          wheel=(dist/*.whl)
+          python -m pip install -c requirements/ci-constraints.txt "${wheel[0]}[web]"
+          python -I .github/scripts/check_web_wheel.py dist frontend/assets
+
       - name: Upload package-build environment
         if: always()
         uses: actions/upload-artifact@v4

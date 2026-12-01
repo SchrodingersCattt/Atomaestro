@@ -9,6 +9,11 @@ preset save/load.
 
 `/api/v1` is a deprecated active-scene shim for one transition release.
 
+The `web` extra serves the frontend from the installed wheel. Dash uses
+the same versioned asset URLs and build fingerprint in a source checkout.
+The browser application reads its JavaScript and CSS from the package
+independently of the directory used for uploads and scene state.
+
 ## Surface map
 
 All caller traffic lands on the Flask blueprint at `/api/v2`, which

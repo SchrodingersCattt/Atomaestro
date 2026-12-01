@@ -83,7 +83,7 @@ class ScientificWorkbench:
         target, target_snapshot = operands[1] if target_ref else (None, None)
         if target is None and target_ref:
             target = self.session.checkout(target_ref)
-        context = Inputs(source, source_snapshot, target, target_snapshot)
+        context = Inputs(source, source_snapshot, target, target_snapshot, cancelled=cancelled)
         self._check(heads, cancelled)
         product = spec.run(context, args)
         data = to_jsonable(product.data)

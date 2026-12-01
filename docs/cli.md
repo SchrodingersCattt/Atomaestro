@@ -95,6 +95,11 @@ to export a set of Miller terminations with their integrity reports.
 Shape, vacancy, cell, molecule and replica-supercell recipes use the same
 command. See the [construction reference](agents/scientific_construction.md).
 
+`mat-vis science interpolate_crystal start.cif --target end.cif -o path.zip`
+exports a mapped sequence of P1 frames and a multi-frame ExtXYZ trajectory.
+For variable cells, internal coordinates, symmetry operations and explicit
+reaction groups, see [geometric paths](agents/scientific_paths.md).
+
 ### operate — structural commits
 
 ```bash

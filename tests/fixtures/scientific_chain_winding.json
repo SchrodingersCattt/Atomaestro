@@ -1,0 +1,21 @@
+{
+  "cell": [[10.0, 0.0, 0.0], [1.5, 10.0, 0.0], [0.0, 0.0, 10.0]],
+  "pbc": [true, true, true],
+  "templates": [{
+    "template_id": "point",
+    "symbols": ["C"],
+    "positions": [[0.0, 0.0, 0.0]],
+    "ports": [{"port_id": "p", "position": [0.0, 0.0, 0.0], "faces": ["x0", "x1"]}]
+  }],
+  "rules": [{
+    "rule_id": "translate", "left_template": "point", "left_port": "p",
+    "right_template": "point", "right_port": "p",
+    "allowed_image_shifts": [[0, 0, 0], [1, 0, 0]], "distance_range": [4.9, 5.1]
+  }],
+  "spec": {
+    "sequence": ["point", "point"], "chain_count": 2,
+    "chain_centers": [[0, 0, 0], [0, 0.4, 0]],
+    "instance_centers": [[0.05, 0.1, 0.5], [0.55, 0.1, 0.5]],
+    "target_winding": [1, 0, 0], "min_distance": 0.8
+  }
+}

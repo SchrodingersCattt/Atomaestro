@@ -80,6 +80,13 @@ writes a manifest with the source fingerprint, cell and species counts. Pass
 for structured parameters. A terminal viewer accepts `:science list` and
 `:science composition -o composition.zip` against its active structure.
 
+Build a native periodic chain with `mat-vis science build_periodic_chains
+--params-file request.json -o chain.zip`. Read a matching structure/graph
+pair with `mat-vis science inspect_periodic_bundle structure.cif --sidecar
+structure.json -o checked.zip`. See the [symmetry and periodic construction
+examples](agents/scientific_construction_models.md) for true-ASU and P1 exports,
+statistical companions and explicit realization selection.
+
 ### operate — structural commits
 
 ```bash

@@ -56,6 +56,15 @@ The supported surfaces and their examples are documented in the
 [analysis reports](../agents/scientific_analysis.md), and the
 [CLI reference](../cli.md).
 
+`scientific_io` runs the requested writer and reader before export. The
+P−1 test structure contains eight sites, isotopically labelled carbon,
+known neutral and unknown formal charges, anisotropic displacement
+parameters, disorder groups and a cross-boundary C–O bond. Its native
+archive restores the scientific fingerprint in an empty session. True-ASU,
+P1, ExtXYZ, POSCAR and XYZ exports report the fields each projection
+preserves or loses. Strict export refuses a requested projection when the
+readback loses required evidence. See the [file fidelity reference](../agents/scientific_io.md).
+
 ## Reference workflows
 
 | Workflow | Reproducible fixture and observation |

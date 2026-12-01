@@ -722,6 +722,7 @@ def _render_check_payload(args: argparse.Namespace) -> dict:
         "render": {
             "representation": args.style,
             "shading": args.shading,
+            "disorder": args.disorder,
             "lighting": args.lighting,
             "surface_material": args.surface_material,
             "sphere_detail": list(args.sphere_detail),
@@ -800,7 +801,8 @@ def _render_result_payload(result, structure, args: argparse.Namespace, camera) 
         },
         "source": {
             "path": str(structure.path),
-            "sha256": _file_sha256(Path(structure.path)),
+            "sha256": getattr(getattr(structure.frames[0], "bundle", None), "source_sha256", None)
+            or _file_sha256(Path(structure.path)),
             "input_format": structure.input_format,
             "frame": structure.frames[0].index,
             "selected_frames": [frame.index for frame in structure.frames],
@@ -936,6 +938,7 @@ def _agent_render_main(args: argparse.Namespace) -> None:
             spec = RenderSpec(
                 representation=args.style,
                 shading=_render_shading(args),
+                disorder=args.disorder,
                 ortep_mode=_render_ortep_mode(args),
                 backend=args.backend,
                 width=args.width,

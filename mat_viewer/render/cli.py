@@ -231,6 +231,11 @@ def _build_render_parser(
         help="Preferred Cartesian screen-up direction.",
     )
 
+    p.add_argument(
+        "--disorder", choices=("opacity", "none"),
+        help="Use loader-confirmed occupancies as opacity, or draw those sites opaque.",
+    )
+
     # Boolean display options
     p.add_argument(
         "--show-hydrogen",

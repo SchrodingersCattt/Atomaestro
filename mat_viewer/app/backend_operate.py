@@ -337,6 +337,7 @@ class _OperateBackendMixin:
         except Exception:
             session.cancel(view.candidate_id)
             raise
+        checkpoint = session.publication_checkpoint(view.candidate_id)
         outcome = session.commit_candidate(
             view.candidate_id,
             expected_revision=pinned_revision,
@@ -346,8 +347,9 @@ class _OperateBackendMixin:
         try:
             scene = self._install_published_bundle(staged, outcome, source_label=source_label)
         except Exception:
-            self._discard_unpublished_bundle(str(outcome.viewer_name or ""))
-            session.rollback_commit(outcome)
+            if not outcome.idempotent_replay:
+                self._discard_unpublished_bundle(str(outcome.viewer_name or ""))
+                session.rollback_commit(outcome, checkpoint)
             raise
         payload = outcome.to_dict()
         payload["source_scene_id"] = pinned_scene
@@ -397,6 +399,7 @@ class _OperateBackendMixin:
         except Exception:
             session.cancel(candidate_id)
             raise
+        checkpoint = session.publication_checkpoint(candidate_id)
         outcome = session.commit_candidate(
             candidate_id,
             expected_revision=int(expected_revision),
@@ -405,8 +408,9 @@ class _OperateBackendMixin:
         try:
             scene = self._install_published_bundle(staged, outcome, source_label=source_label)
         except Exception:
-            self._discard_unpublished_bundle(str(outcome.viewer_name or ""))
-            session.rollback_commit(outcome)
+            if not outcome.idempotent_replay:
+                self._discard_unpublished_bundle(str(outcome.viewer_name or ""))
+                session.rollback_commit(outcome, checkpoint)
             raise
         payload = outcome.to_dict()
         payload["source_scene_id"] = pinned_scene

@@ -503,7 +503,20 @@ class EffectSession:
                 request_id=request_id,
             )
 
-    def rollback_commit(self, result: CommitResult) -> StructureRef:
+    def publication_checkpoint(self, candidate_id: str):
+        """Keep a redo branch live only until a newly staged Scene installs."""
+        with self._lock:
+            parent = self.candidate_parent(candidate_id)
+            key = (parent.id, parent.frame_ref)
+            future = self._frames[key][self._cursor[key] + 1:]
+            if not future:
+                return None
+            refs = {revision.ref for revision in future}
+            reports = {k: v for k, v in self._results.items() if v.ref in refs}
+            cache = {k: v for k, v in self._analysis_cache.items() if v in reports}
+            return future, reports, cache
+
+    def rollback_commit(self, result: CommitResult, checkpoint=None) -> StructureRef:
         """Undo a commit that never became the published structure.
 
         The request id is released so a later retry can commit again.
@@ -521,6 +534,12 @@ class EffectSession:
             self._cursor[key] -= 1
             self._history_generation[key] -= 1
             self._invalidate_revisions([current])
+            self._viewer_names.pop((current.ref.id, current.ref.frame_ref, current.ref.revision), None)
+            if checkpoint is not None:
+                future, reports, cache = checkpoint
+                self._frames[key].extend(future)
+                self._results.update(reports)
+                self._analysis_cache.update(cache)
             if result.request_id:
                 self._requests.pop(
                     self._request_key(result.output_ref.id, result.output_ref.frame_ref, result.request_id),

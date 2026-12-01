@@ -35,6 +35,13 @@ class SiteView:
     disorder_group: int
     disorder_assembly: str
     image_shift: tuple[int, int, int]
+    isotope: int | None = None
+    formal_charge: int | None = None
+    uiso_A2: float | None = None
+    u_cart_A2: tuple | None = None
+    asym_index: int | None = None
+    sym_op_index: int | None = None
+    site_symmetry_order: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -50,6 +57,14 @@ class SiteView:
             "disorder_group": self.disorder_group,
             "disorder_assembly": self.disorder_assembly,
             "image_shift": list(self.image_shift),
+            "isotope": self.isotope,
+            "formal_charge": self.formal_charge,
+            "formal_charge_known": self.formal_charge is not None,
+            "uiso_A2": self.uiso_A2,
+            "u_cart_A2": None if self.u_cart_A2 is None else [list(row) for row in self.u_cart_A2],
+            "asym_index": self.asym_index,
+            "sym_op_index": self.sym_op_index,
+            "site_symmetry_order": self.site_symmetry_order,
         }
 
 
@@ -103,11 +118,13 @@ class ScientificSnapshot:
     def volume(self) -> float:
         return float(abs(np.linalg.det(np.asarray(self.lattice, dtype=float))))
 
-    def lattice_parameters(self) -> dict[str, float]:
+    def lattice_parameters(self) -> dict[str, float | None]:
         matrix = np.asarray(self.lattice, dtype=float)
         lengths = np.linalg.norm(matrix, axis=1)
 
-        def angle(first: int, second: int) -> float:
+        def angle(first: int, second: int) -> float | None:
+            if lengths[first] == 0 or lengths[second] == 0:
+                return None
             cosine = float(np.dot(matrix[first], matrix[second]) / (lengths[first] * lengths[second]))
             return float(np.degrees(np.arccos(float(np.clip(cosine, -1.0, 1.0)))))
 
@@ -214,6 +231,7 @@ def content_equal(left: ScientificSnapshot, right: ScientificSnapshot) -> bool:
 
 def _site_view(record) -> SiteView:
     image = getattr(record, "image_shift", (0, 0, 0)) or (0, 0, 0)
+    u_cart = getattr(record, "u_cart_A2", None)
     return SiteView(
         site_id=str(record.site_id),
         symbol=str(record.symbol),
@@ -227,6 +245,13 @@ def _site_view(record) -> SiteView:
         disorder_group=int(record.disorder_group or 0),
         disorder_assembly="" if record.disorder_assembly in (None, ".") else str(record.disorder_assembly),
         image_shift=tuple(int(value) for value in image),
+        isotope=getattr(record, "isotope", None),
+        formal_charge=getattr(record, "formal_charge", None),
+        uiso_A2=getattr(record, "uiso_A2", None),
+        u_cart_A2=None if u_cart is None else tuple(tuple(float(x) for x in row) for row in u_cart),
+        asym_index=getattr(record, "asym_index", None),
+        sym_op_index=getattr(record, "sym_op_index", None),
+        site_symmetry_order=getattr(record, "site_symmetry_order", None),
     )
 
 

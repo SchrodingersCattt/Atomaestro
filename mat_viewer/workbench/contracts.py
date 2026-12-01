@@ -32,8 +32,8 @@ class InputRecord(BaseModel):
 class StructureMember(BaseModel):
     label: str
     member: str
-    cif: str
-    representation: Literal["p1"]
+    cif: str | None
+    representation: Literal["p1"] | None
     export_notes: list[str]
 
 

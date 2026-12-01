@@ -80,6 +80,10 @@ writes a manifest with the source fingerprint, cell and species counts. Pass
 for structured parameters. A terminal viewer accepts `:science list` and
 `:science composition -o composition.zip` against its active structure.
 
+Use `mat-vis science scientific_io input.cif --params-json '{"format":"extxyz"}'`
+to preflight an actual round trip. Add `"mode":"export"` to produce a projection
+with a native input companion. See the [scientific I/O matrix](agents/scientific_io.md).
+
 ### operate — structural commits
 
 ```bash

@@ -11,7 +11,7 @@ from .contracts import ArtifactRecord, Capability, Inputs, Parameters, Product
 class Composition(Parameters):
     species_counts: dict[str, int]
     n_sites: int
-    lattice: dict[str, float]
+    lattice: dict[str, float | None]
 
 
 def composition(inputs: Inputs, _params: Parameters) -> Product:
@@ -22,11 +22,13 @@ def composition(inputs: Inputs, _params: Parameters) -> Product:
 
 @lru_cache(maxsize=1)
 def capabilities() -> dict[str, Capability]:
+    from .scientific_io import SCIENTIFIC_IO
     from .structural_edits import SPECS as structural_edits
 
     specs = [Capability("composition", "Composition and cell", "AnalysisReport", Parameters,
                         composition, data_model=Composition)]
     specs.extend(structural_edits)
+    specs.append(SCIENTIFIC_IO)
     return {spec.name: spec for spec in specs}
 
 

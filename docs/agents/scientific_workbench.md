@@ -27,12 +27,13 @@ companion file. Failed and cancelled jobs leave scientific revisions intact.
 For precommit validation or comparison, supply a retained `source_candidate_id`
 or `target_candidate_id` alongside its parent Scene and revision. The manifest
 records whether the input was a candidate and verifies its sealed fingerprint.
-Candidate inputs include a native `inputs/N.json` companion and, when
-applicable, the originating artifact ID and member index. The comparison
-can be reopened even after the original preview handle expires.
+Successful results include a native `inputs/N.json` companion for each
+scientific operand. Candidate descriptors also retain an originating artifact
+ID and member index where applicable. A client can restore these inputs after
+the original Scene closes. See the [scientific I/O and fidelity guide](scientific_io.md).
 
 ZIP archives use the `atomaestro.scientific-artifact/v1` manifest and have a
-64 MiB uncompressed limit. Structure outputs include a CIF projection and
+64 MiB uncompressed limit. Structure outputs with a full-rank cell include a CIF projection and
 native crystal records for site identity, PBC, connectivity and metadata.
 The JSON manifest identifies both. Paths and periodic graphs can include
 additional companions. Use the whole archive to transfer a scientific result.

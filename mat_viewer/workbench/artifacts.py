@@ -38,7 +38,9 @@ def encode_structure_record(record: dict) -> bytes:
 
     def walk(value, path):
         if isinstance(value, dict):
-            return {k: walk(v, [*path, k]) for k, v in value.items()}
+            # JSON object ordering is immaterial. The ordered list of NaN
+            # locations must be identical before and after a JSON round trip.
+            return {k: walk(value[k], [*path, k]) for k in sorted(value, key=str)}
         if isinstance(value, (tuple, list)):
             return [walk(v, [*path, i]) for i, v in enumerate(value)]
         if isinstance(value, float) and not math.isfinite(value):

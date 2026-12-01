@@ -66,9 +66,11 @@ class _OperateBackendMixin:
                 ), None)
         ref = session.register(
             crystal, structure_id=structure_id, frame_ref=frame, viewer_name=bundle.name,
+            properties=getattr(bundle, "frame_info", {}).get("scientific_properties"),
             provenance={
                 "viewer_bundle": bundle.name,
                 "cif_path": getattr(bundle, "cif_path", ""),
+                "source_format": getattr(bundle, "scene", {}).get("input_format"),
                 "source_sha256": source_sha,
             },
         )

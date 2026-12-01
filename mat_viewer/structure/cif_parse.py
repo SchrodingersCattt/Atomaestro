@@ -195,6 +195,8 @@ def _raw_atoms_from_crystal(crystal) -> tuple[dict[str, Any], ...]:
             "cart": np.asarray(record.cartesian_position_A, dtype=float),
             "occ": float(record.occupancy),
             "uiso": record.uiso_A2,
+            "_mck_isotope": getattr(record, "isotope", None),
+            "_mck_formal_charge": getattr(record, "formal_charge", None),
             "dg": str(record.disorder_group),
             "da": record.disorder_assembly or ".",
             "U": (

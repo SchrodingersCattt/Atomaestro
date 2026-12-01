@@ -25,6 +25,7 @@ def capabilities() -> dict[str, Capability]:
     from .analysis import SPECS as analysis_specs
     from .comparison import COMPARE
     from .counterfactual import SPECS as counterfactual_specs
+    from .paths import specs as path_specs
     from .structural_edits import SPECS as structural_edits
 
     specs = [Capability("composition", "Composition and cell", "AnalysisReport", Parameters,
@@ -33,6 +34,7 @@ def capabilities() -> dict[str, Capability]:
     specs.extend(analysis_specs)
     specs.extend(counterfactual_specs)
     specs.append(COMPARE)
+    specs.extend(path_specs())
     return {spec.name: spec for spec in specs}
 
 

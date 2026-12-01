@@ -76,7 +76,7 @@
         let literal=null;
         control.addEventListener("input",()=>{literal=null;});
         inputs.set(key, {read: () => literal ?? (control.value || undefined),
-          write: v => {literal=schema.format==="multiline" && typeof v==="string" ? v : null;control.value=v ?? "";}});
+          write: v => {literal=schema.format==="multiline" && typeof v==="string" && v.length ? v : null;control.value=v ?? "";}});
       } else {
         control = el("textarea", null, {rows: "1", spellcheck: "false"});
         control.placeholder = schema.type === "array" ? "[]" : "{}";

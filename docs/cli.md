@@ -544,11 +544,18 @@ integer lattice translation of the stored coordinates.
 
 `--include-boundary-replicas` places each finite molecule so its anchor site
 lies in the home cell, then copies the whole fragment when any member lies
-near a face, edge, or corner. `--no-boundary-replicas` wraps every site into
-the half-open home cell and does not add those near-face copies. Ball-and-stick,
-stick, wireframe, and ORTEP still draw the periodic images required for a
-MolCrysKit bond that crosses a cell face, and every such stick ends on a
-displayed atom. `--style ball`, `--style space_filling`, and `--style vdw`
+near a face, edge, or corner. In a cell that also contains an extended
+framework, that default still completes each finite molecule (periodic-component
+rank 0, at least two atoms). Atoms of that molecule may sit outside the box.
+Framework sites stay on wrapped crystallographic positions, with the symmetric
+0/1 images when replicas are on. `--no-boundary-replicas` is the explicit cut:
+every site, including that molecule, is wrapped into the half-open home cell,
+and the near-face copies are not added. The viewer Display token
+`wrap_into_cell` (Unit cell scope) selects this strict wrap. Outside an
+extended lattice, ball-and-stick, stick, wireframe, and ORTEP still draw
+the periodic images required for a MolCrysKit bond that crosses a cell face,
+and every such stick ends on a displayed atom. An extended component does
+not grow that bonded-image shell. `--style ball`, `--style space_filling`, and `--style vdw`
 do not add those bond-context images. `vdw` is its own representation. Its
 sphere radii come from MolCrysKit's van der Waals table, whose usual organic
 values are Bondi radii (A. Bondi, J. Phys. Chem. 1964, 68, 441; carbon is

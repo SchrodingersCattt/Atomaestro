@@ -58,10 +58,17 @@ draw. Override auto only for a stated scientific reason.
 - `asymmetric_unit` deduplicates by label, element, disorder group, and disorder
   assembly. It is useful for diagnosis but is not raw `_atom_site` or major-only.
 - `unit_cell` gives crystal context and normally adds complete boundary-fragment
-  replicas. Use `--no-boundary-replicas --style ball` for a strict home-cell
-  atoms-only view. Bonded styles still draw the periodic images needed to
-  finish a boundary-crossing bond. Those images match for coordinates that
-  differ by an integer lattice vector, and each stick ends on a displayed atom.
+  replicas. A finite molecule in an extended or mixed cell stays in one piece
+  under that default; its atoms may protrude through a face. Use
+  `--no-boundary-replicas` (viewer token `wrap_into_cell`) when the figure
+  must cut that molecule and wrap every site into the home cell.
+  `--no-boundary-replicas --style ball` is the strict home-cell atoms-only
+  view. Bonded styles still draw the periodic images needed to finish a
+  boundary-crossing bond outside an extended lattice. Those images match for
+  coordinates that differ by an integer lattice vector, and each stick ends
+  on a displayed atom. Do not switch the view to `formula_unit` to avoid
+  fragments: that selection also keeps finite molecules whole and drops the
+  rest of the packing.
 - `cluster` disables PBC for an already finite input. It does not select a centre,
   radius, molecule, or connected component.
 

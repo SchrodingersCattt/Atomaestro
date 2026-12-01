@@ -269,7 +269,11 @@ def _build_render_parser(
         "--no-boundary-replicas",
         dest="include_boundary_replicas",
         action="store_false",
-        help="Omit near-face fragment replicas; stick styles keep bond-context images.",
+        help=(
+            "Wrap every site into the home cell, cutting a face-crossing "
+            "molecule, and omit near-face fragment replicas. Outside an "
+            "extended lattice, stick styles keep bond-context images."
+        ),
     )
     p.set_defaults(include_boundary_replicas=None)
     p.add_argument(

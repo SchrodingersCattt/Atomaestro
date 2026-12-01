@@ -145,6 +145,20 @@ If \(\vec d\notin S_\mathrm{mol}\), the current MCK home image is not one of
 the canonical boundary mirror images.  Replicating would create a duplicate
 for a merely wrapped molecule, so no canonical boundary replica is added.
 
+### Extended cells that also contain a finite molecule
+
+An extended connectivity regime used to treat every site as a lattice site.
+That folds a face-crossing molecule into the home cell one atom at a time.
+The lattice contract now applies only to sites that are not a finite molecule.
+A finite molecule is a MolCrysKit molecule with at least two atoms whose
+periodic-component rank is 0. Those atoms keep the unwrap and the
+whole-fragment replica above, in both `unit_cell` and `formula_unit`.
+Extended-component sites keep independent wrapped coordinates and, in
+`unit_cell` with replicas on, the symmetric 0/1 images. Rank 1–3 components
+are not copied as one fragment. `include_boundary_replicas=False` is the
+explicit strict wrap: every site, including a finite molecule, is folded
+into the home cell.
+
 Disorder/PART fragments have an additional display-space face pass: if a
 disordered fragment's displayed centroid sits near a face, add those face
 shifts directly.  This keeps alternate disorder orientations adjacent near the
@@ -298,7 +312,11 @@ wireframe is still drawn.
 - `cluster` connectivity remains the MCK BondRecord graph; no periodic atom
   images are added by the mode.
 - `unit_cell` boundary replicas are whole-fragment replicas whenever a
-  MolCrysKit molecule index is present.
+  MolCrysKit molecule index is present and the component is finite
+  (at least two atoms, periodic-component rank 0). An extended component
+  keeps one wrapped site per crystallographic position.
+- A finite molecule inside an extended cell uses that same whole-fragment
+  placement. Cutting it on a face requires `include_boundary_replicas=False`.
 - A finite fragment is translated into the anchor site's home cell before
   those replicas are chosen, so the displayed images do not depend on which
   integer cell the input used.

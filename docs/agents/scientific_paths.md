@@ -10,6 +10,8 @@ simulation times require a separate calculation or measurement.
 Each frame's `native_member` holds its exact ExtXYZ slice, including
 unwrapped positions and site identity columns. A viewer can fetch one
 selected image without reading or parsing the complete trajectory.
+The per-frame `bounds_A` values are Cartesian minima and maxima of the
+unwrapped atom centers. They support a single camera fit across the path.
 
 | Capability | Inputs | Model |
 | --- | --- | --- |

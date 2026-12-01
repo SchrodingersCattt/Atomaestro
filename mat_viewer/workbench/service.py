@@ -14,17 +14,18 @@ from .contracts import Inputs
 from .registry import capabilities
 
 
-def import_file(session, path, *, structure_id=None, frame_index=0):
+def import_file(session, path, *, structure_id=None, frame_index=0, input_format=None):
     from ..agent import load_structure
     from ..structure.inspect import file_sha256
 
     source = Path(path)
-    frame = load_structure(source, frame=frame_index).frames[0]
+    frame = load_structure(source, frame=frame_index, input_format=input_format).frames[0]
     crystal = frame.bundle.crystal
     if crystal is None:
         raise ValidationError("the selected frame has no scientific crystal")
+    checksum = getattr(frame.bundle, "source_sha256", None) or file_sha256(source)
     return session.register(crystal, structure_id=structure_id or source.stem, frame_ref=frame.index,
-                            provenance={"path": str(source), "source_sha256": file_sha256(source)})
+                            provenance={"path": str(source), "source_sha256": checksum})
 
 
 class ScientificWorkbench:
@@ -33,7 +34,7 @@ class ScientificWorkbench:
         self.artifacts = Artifacts(directory)
 
     def run(self, capability: str, ref: StructureRef, parameters=None, *, target_ref=None,
-            cancelled=lambda: False, expected_heads=None) -> dict:
+            source_candidate_id=None, target_candidate_id=None, cancelled=lambda: False, expected_heads=None) -> dict:
         try:
             spec = capabilities()[capability]
         except KeyError:
@@ -43,29 +44,63 @@ class ScientificWorkbench:
             raise UnsupportedOperation("installed MolCrysKit lacks " + ", ".join(missing))
         if spec.target_required != (target_ref is not None):
             raise ValidationError(f"{capability} requires {2 if spec.target_required else 1} input revision(s)")
+        if target_candidate_id and target_ref is None:
+            raise ValidationError("a target candidate requires its parent revision")
+        if source_candidate_id and spec.kind in {"Structure", "StructureSet", "PeriodicBundle"}:
+            raise ValidationError("commit the parent candidate before building another structure from it")
         args = spec.parameters.model_validate({} if parameters is None else parameters)
         refs = [ref] + ([target_ref] if target_ref else [])
         heads = expected_heads if expected_heads is not None else [
             self.session.current_ref(r.id, r.frame_ref) for r in refs
         ]
-        snapshots = [self.session.snapshot(r) for r in refs]
-        inputs = [{"ref": snap.ref.to_dict(), "fingerprint": snap.fingerprint,
-                   "source_sha256": dict(snap.provenance).get("source_sha256")} for snap in snapshots]
+        self._check(heads, cancelled)
+        operands = []
+        inputs = []
+        for i, (r, handle) in enumerate(zip(refs, (source_candidate_id, target_candidate_id))):
+            if handle:
+                crystal, snap = self.session.candidate_input(handle, r)
+            else:
+                crystal, snap = None, self.session.snapshot(r)
+            operands.append((crystal, snap))
+            imported = self.session.snapshot(StructureRef(r.id, 1, r.frame_ref))
+            inputs.append({"ref": r.to_dict(), "fingerprint": snap.fingerprint,
+                           "source_sha256": dict(imported.provenance).get("source_sha256"),
+                           "input_kind": "candidate" if handle else "revision"})
+            if handle:
+                inputs[-1]["member"] = f"inputs/{i}.json"
+                provenance = dict(snap.provenance)
+                if "artifact_id" in provenance and "member_index" in provenance:
+                    inputs[-1]["source_artifact"] = {"id": provenance["artifact_id"], "index": provenance["member_index"]}
         recipe = {"capability": capability, "molcryskit_version": version("molcrys-kit"),
                   "parameters": args.model_dump(mode="json"), "inputs": inputs}
         self._check(heads, cancelled)
         cache = self.artifacts.directory / "reports" / digest(encoded(recipe))
         if spec.kind == "AnalysisReport" and cache.is_file():
             return self.artifacts.read(cache.read_text(encoding="ascii"))
-        context = Inputs(self.session.checkout(ref), snapshots[0],
-                         self.session.checkout(target_ref) if target_ref else None,
-                         snapshots[1] if target_ref else None)
+        source, source_snapshot = operands[0]
+        if source is None:
+            source = self.session.checkout(ref)
+        target, target_snapshot = operands[1] if target_ref else (None, None)
+        if target is None and target_ref:
+            target = self.session.checkout(target_ref)
+        context = Inputs(source, source_snapshot, target, target_snapshot)
         self._check(heads, cancelled)
         product = spec.run(context, args)
         data = to_jsonable(product.data)
         if spec.data_model and product.status in {"reported", "constructed"}:
             data = spec.data_model.model_validate(data).model_dump(mode="json")
         files = dict(product.files)
+        for (crystal, snap), descriptor in zip(operands, inputs):
+            if "member" in descriptor:
+                from ..effects.persistence import _crystal_payload
+
+                name = descriptor["member"]
+                if name in files:
+                    raise ValidationError("duplicate input companion name")
+                files[name] = encode_structure_record({
+                    "crystal": _crystal_payload(crystal), "fingerprint": snap.fingerprint,
+                    "properties": snap.to_dict()["properties"], "provenance": dict(snap.provenance),
+                })
         structures = []
         if product.structures:
             from ..effects.persistence import _crystal_payload

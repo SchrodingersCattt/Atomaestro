@@ -30,7 +30,8 @@ def register_science_view_routes(v2, backend):
             render = partial(path_movie, board, artifact_id)
         elif mode == "panels":
             render = partial(artifact_views, board, artifact_id, index=body.get("index", 0),
-                             reference=body.get("reference", "source"))
+                             reference=body.get("reference", "source"), contact_id=body.get("contact_id"),
+                             fmt=body.get("format", "png"))
         else:
             raise ValidationError("view mode must be panels or gif")
         return jsonify(backend.scientific_jobs().submit(lambda cancel: render(cancel=cancel))), 202
@@ -42,15 +43,17 @@ def register_science_view_routes(v2, backend):
         if job["status"] != "ready" or result.get("artifact_id") != artifact_id:
             raise ValidationError("the view is unavailable for this artifact")
         if "download" in result:
-            return _download(b64decode(result["download"]), "path-animation.zip")
+            return _download(b64decode(result["download"]), result["filename"])
         manifest = workbench(backend).artifacts.read(artifact_id)
         files, descriptions = {}, []
         for i, panel in enumerate(result["panels"]):
             name = f"panel-{i + 1}.png"
             files[name] = b64decode(panel["src"].split(",", 1)[1])
-            descriptions.append({"member": name, "label": panel["label"], "camera": panel["camera"]})
+            descriptions.append({"member": name, "label": panel["label"], "camera": panel["camera"],
+                                 "plan_sha256": panel["plan_sha256"]})
         return _download(figure_package(manifest, {"index": result["index"], "reference": result["reference"],
-                                                   "renderer": "cpu", "panels": descriptions}, files),
+                                                   "contact": result.get("contact"), "renderer": "cpu",
+                                                   "panels": descriptions}, files),
                          "scientific-comparison.zip")
 
     @v2.post("/science/artifacts/<artifact_id>/figure")

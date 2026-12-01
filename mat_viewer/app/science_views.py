@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from base64 import b64encode
-from dataclasses import replace
+from dataclasses import asdict, replace
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -52,12 +52,14 @@ def scene_context(backend, scene_id, query="", offset=0, limit=80):
 def _input(board, manifest, index):
     item = manifest["inputs"][index]
     ref = StructureRef(**item["ref"])
-    if item.get("input_kind") == "candidate":
-        if not item.get("member"):
-            raise ValidationError("this older artifact did not archive its candidate input geometry")
+    if item.get("member"):
         from ..effects.persistence import _crystal_from_payload
         native = decode_structure_record(board.artifacts.member(manifest, item["member"]))
-        return _crystal_from_payload(native["crystal"]), f"{ref.id} · candidate {item['fingerprint'][:10]}"
+        name = (f"{ref.id} · candidate {item['fingerprint'][:10]}" if item.get("input_kind") == "candidate"
+                else f"{ref.id} · revision {ref.revision}")
+        return _crystal_from_payload(native["crystal"]), name
+    if item.get("input_kind") == "candidate":
+        raise ValidationError("this older artifact did not archive its candidate input geometry")
     if board.session.fingerprint(ref) != item["fingerprint"]:
         raise RevisionConflict("the displayed input differs from the artifact input")
     return board.session.checkout(ref), f"{ref.id} · revision {ref.revision}"
@@ -70,15 +72,30 @@ def _member(board, manifest, item):
     return _crystal_from_payload(record["crystal"]), item["label"]
 
 
-def _frame(board, manifest, index):
+def _trajectory(board, manifest, index):
+    from molcrys_kit.io import read_extxyz
+
+    name = manifest["data"].get("trajectory")
+    if not name:
+        return None
+    with TemporaryDirectory() as directory:
+        source = Path(directory) / "path.extxyz"
+        source.write_bytes(board.artifacts.member(manifest, name))
+        return read_extxyz(str(source), index=index)
+
+
+def _frame(board, manifest, index, trajectory=None):
     from molcrys_kit.io import read_mol_crystal
 
     frames = manifest["data"].get("frames", [])
     if not 0 <= index < len(frames):
         raise ValidationError("path frame index is outside the artifact")
     row = frames[index]
-    cif = board.artifacts.member(manifest, row["member"])
-    return read_mol_crystal(cif_text=cif.decode("utf-8")), f"Image {index + 1} · λ {row['lambda']:.4g}"
+    crystal = trajectory[index] if trajectory is not None else _trajectory(board, manifest, index)
+    if crystal is None:
+        cif = board.artifacts.member(manifest, row["member"])
+        crystal = read_mol_crystal(cif_text=cif.decode("utf-8"))
+    return crystal, f"Image {index + 1} · λ {row['lambda']:.4g}"
 
 
 def _plan(crystal):
@@ -97,20 +114,48 @@ def _shared_camera(plans):
                           width=TILE_PIXELS, height=TILE_PIXELS)
 
 
-def _panel(plan, camera, label):
+def _panel(plan, label):
     from ..render.preview import encode_preview_raster
     from ..render.preview_request import camera_payload
 
-    plan = replace(plan, viewports=(replace(plan.viewports[0], camera=camera),))
     png = encode_preview_raster(plan, backend="cpu", image_format="png")
-    return {"label": label, "camera": camera_payload(plan), "png_sha256": digest(png),
+    return {"label": label, "camera": camera_payload(plan), "png_sha256": digest(png), "plan_sha256": plan.fingerprint(),
             "src": "data:image/png;base64," + b64encode(png).decode("ascii")}
 
 
-def artifact_views(board, artifact_id, *, index=0, reference="source", cancel):
+def _vector_download(manifest, plans, labels, options, fmt, cancel):
+    from ..render.cpu import render_vector
+
+    files, panels = {}, []
+    for index, (plan, label) in enumerate(zip(plans, labels)):
+        if cancel():
+            raise OperationRejected("vector export cancelled")
+        name = f"panel-{index + 1}.{fmt}"
+        output = render_vector(plan, format=fmt)
+        files[name] = output.data
+        panels.append({"member": name, "label": label, "camera": asdict(plan.camera),
+                       "viewport_pixels": [plan.width, plan.height], "plan_sha256": plan.fingerprint()})
+    recipe = {**options, "renderer": "cpu-vector", "format": fmt, "panels": panels}
+    package = figure_package(manifest, recipe, files)
+    return {"artifact_id": manifest["artifact_id"], "filename": "scientific-vector.zip",
+            "download": b64encode(package).decode("ascii")}
+
+
+def artifact_views(board, artifact_id, *, index=0, reference="source", contact_id=None, fmt="png", cancel):
     manifest = board.artifacts.read(artifact_id)
+    if fmt not in {"png", "svg", "pdf"}:
+        raise ValidationError("a scientific panel supports PNG, SVG or PDF")
     if type(index) is not int or index < 0:
         raise ValidationError("select a nonnegative output or frame index")
+    if contact_id is not None:
+        from .scientific_contact_view import contact_plan
+        crystal, _ = _input(board, manifest, 0)
+        plan, details = contact_plan(crystal, manifest, contact_id, TILE_PIXELS, TILE_PIXELS)
+        label = f"{details['kind'].replace('_', ' ')} · {details['distance_A']:.3g} Å"
+        if fmt != "png":
+            return _vector_download(manifest, [plan], [label], {"contact": details}, fmt, cancel)
+        return {"artifact_id": artifact_id, "index": index, "reference": reference,
+                "contact": details, "panels": [_panel(plan, label)]}
     if manifest["kind"] == "Path":
         # Two immutable endpoint plans own the camera for every scrubbed frame.
         endpoints = [_plan(_input(board, manifest, i)[0]) for i in range(len(manifest["inputs"]))]
@@ -137,11 +182,15 @@ def artifact_views(board, artifact_id, *, index=0, reference="source", cancel):
         raise OperationRejected("artifact view cancelled")
     plans = [_plan(crystal) for crystal, _ in choices]
     camera = camera or _shared_camera(plans)
+    plans = [replace(plan, viewports=(replace(plan.viewports[0], camera=camera),)) for plan in plans]
+    if fmt != "png":
+        return _vector_download(manifest, plans, [label for _, label in choices],
+                                {"index": index, "reference": reference}, fmt, cancel)
     panels = []
     for plan, (_, label) in zip(plans, choices):
         if cancel():
             raise OperationRejected("artifact view cancelled")
-        panels.append(_panel(plan, camera, label))
+        panels.append(_panel(plan, label))
     return {"artifact_id": artifact_id, "index": index, "reference": reference, "panels": panels}
 
 
@@ -154,13 +203,13 @@ def path_movie(board, artifact_id, *, cancel):
     if manifest["kind"] != "Path" or not 1 <= len(frames) <= MAX_ANIMATION_FRAMES:
         raise ValidationError(f"GIF export requires a path with 1 to {MAX_ANIMATION_FRAMES} frames")
     camera = _shared_camera([_plan(_input(board, manifest, i)[0]) for i in range(len(manifest["inputs"]))])
-    from dataclasses import asdict
+    trajectory = _trajectory(board, manifest, ":")
     with TemporaryDirectory() as directory:
         paths = []
         for i in range(len(frames)):
             if cancel():
                 raise OperationRejected("animation export cancelled")
-            plan = _plan(_frame(board, manifest, i)[0])
+            plan = _plan(_frame(board, manifest, i, trajectory)[0])
             plan = replace(plan, viewports=(replace(plan.viewports[0], camera=camera),))
             file = Path(directory) / f"{i}.png"
             file.write_bytes(encode_preview_raster(plan, backend="cpu", image_format="png"))
@@ -170,7 +219,7 @@ def path_movie(board, artifact_id, *, cancel):
         content = movie.read_bytes()
     package = figure_package(manifest, {"camera": asdict(camera), "display_fps": 6,
                                         "frames": frames, "renderer": "cpu"}, {"path.gif": content})
-    return {"artifact_id": artifact_id, "download": b64encode(package).decode("ascii")}
+    return {"artifact_id": artifact_id, "filename": "path-animation.zip", "download": b64encode(package).decode("ascii")}
 
 
 def figure_package(manifest, recipe, files):

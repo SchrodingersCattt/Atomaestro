@@ -463,6 +463,20 @@ class EffectSession:
                 "snapshot": snapshot.to_dict(),
             }
 
+    def candidate_input(self, candidate_id: str, parent: StructureRef):
+        """Read a live candidate and its frozen scientific metadata in one operation."""
+        with self._lock:
+            candidate = self._candidates[candidate_id]
+            if candidate.input_ref != parent:
+                raise RevisionConflict("candidate does not belong to this parent revision")
+            if candidate.status == "cancelled":
+                raise OperationRejected("candidate was cancelled")
+            snapshot = snapshot_from_crystal(candidate.crystal, ref=parent,
+                                             properties=candidate.properties, provenance=candidate.provenance)
+            if snapshot.fingerprint != candidate.fingerprint:
+                raise OperationRejected("candidate fingerprint changed")
+            return candidate.crystal.copy(), snapshot
+
     def find_request_replay(
         self,
         *,

@@ -8,7 +8,6 @@ commit a structure.
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import shutil
@@ -42,6 +41,18 @@ LEGACY_SCENE_VERSION = 1
 _SESSION_LOCKS = threading.local()
 
 
+def _lock_session_file(descriptor: int, *, release: bool) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        msvcrt.locking(descriptor, msvcrt.LK_UNLCK if release else msvcrt.LK_LOCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(descriptor, fcntl.LOCK_UN if release else fcntl.LOCK_EX)
+
+
 @contextmanager
 def session_file_lock(path: str) -> Iterator[None]:
     """Exclusive lock for one effect-session file.
@@ -69,18 +80,15 @@ def session_file_lock(path: str) -> Iterator[None]:
         os.makedirs(directory, exist_ok=True)
     descriptor = os.open(key + ".lock", os.O_CREAT | os.O_RDWR, 0o644)
     try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        _lock_session_file(descriptor, release=False)
         held[key] = 1
         try:
             yield
         finally:
-            held[key] = 0
+            _lock_session_file(descriptor, release=True)
     finally:
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_UN)
-        finally:
-            os.close(descriptor)
-            held.pop(key, None)
+        os.close(descriptor)
+        held.pop(key, None)
 
 
 def adopt_committed(memory: EffectSession, disk: EffectSession) -> bool:
@@ -322,7 +330,9 @@ def migrate_legacy_session(
     return {"status": "migrated", "structural_commits": 0, "path": destination, "backup": backup, "scenes": len(migrated_scenes)}
 
 
-def export_structure(snapshot: Mapping[str, Any] | Any, crystal, *, fmt: str) -> dict[str, Any]:
+def export_structure(
+    snapshot: Mapping[str, Any] | Any, crystal, *, fmt: str, representation: str | None = None,
+) -> dict[str, Any]:
     """Export one explicit structure revision.
 
     ``internal`` is lossless. CIF warns when site properties or a
@@ -344,7 +354,7 @@ def export_structure(snapshot: Mapping[str, Any] | Any, crystal, *, fmt: str) ->
     pbc = tuple(snapshot.pbc) if hasattr(snapshot, "pbc") else tuple(bool(value) for value in crystal.pbc)
     if pbc != (True, True, True):
         warnings.append(f"CIF export may not preserve PBC {list(pbc)}; the internal snapshot keeps the flags")
-    text = crystal_to_cif(crystal)
+    text = crystal_to_cif(crystal, representation=representation)
     return {"format": "cif", "text": text, "warnings": warnings}
 
 

@@ -539,6 +539,11 @@ def commit_disorder_candidate(crystal, params: Mapping[str, Any]) -> Outcome:
             "method": params.get("method"),
             "seed": params.get("seed"),
             "candidate_index": params.get("candidate_index", 0),
+            **{key: params[key] for key in (
+                "count", "coupled", "independent_assemblies", "realization_id",
+                "kept_site_ids", "input_fingerprint", "source_sha256",
+                "molcryskit_version", "generation_warnings",
+            ) if key in params},
         },
         diagnostics=["committed the scientific disorder candidate, not highlight indices"],
     )

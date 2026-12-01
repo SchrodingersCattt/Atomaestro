@@ -6,6 +6,15 @@ from ..capabilities import resolve_requirements
 
 
 def register_export_routes(v2, backend) -> dict:
+    @v2.get("/export/revision")
+    def export_scientific_revision():
+        structure_id = request.args.get("structure_id")
+        if not structure_id or not request.args.get("revision"):
+            return _error_response(ValueError("structure_id and revision are required"), 400)
+        return jsonify(backend.export_scientific_revision(
+            structure_id, int(request.args["revision"]), frame_ref=request.args.get("frame_ref", "0"),
+        ))
+
     @v2.get("/screenshot")
     def screenshot():
         wants_json_errors = "application/json" in (request.headers.get("Accept") or "")

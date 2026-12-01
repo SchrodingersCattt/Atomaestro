@@ -51,6 +51,9 @@ class ArtifactRecord(BaseModel):
     schema_version: Literal["atomaestro.scientific-artifact/v1"] = Field(alias="schema")
     artifact_id: str
     capability: str
+    capability_version: int = 1
+    atomaestro_version: str | None = None
+    atomaestro_commit: str | None = None
     kind: ArtifactKind
     status: Literal["reported", "constructed", "rejected", "indeterminate"]
     molcryskit_version: str

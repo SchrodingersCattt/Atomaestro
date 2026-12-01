@@ -11,7 +11,7 @@ from ..effects.refs import StructureRef
 from ..effects.snapshot import to_jsonable
 from .artifacts import Artifacts, decode_structure_record, digest, encoded, encode_structure_record
 from .contracts import Inputs
-from .registry import capabilities
+from .registry import capabilities, implementation
 
 
 def import_file(session, path, *, structure_id=None, frame_index=0, input_format=None):
@@ -73,7 +73,9 @@ class ScientificWorkbench:
                 provenance = dict(snap.provenance)
                 if "artifact_id" in provenance and "member_index" in provenance:
                     inputs[-1]["source_artifact"] = {"id": provenance["artifact_id"], "index": provenance["member_index"]}
-        recipe = {"capability": capability, "molcryskit_version": version("molcrys-kit"),
+        app_version, revision = implementation()
+        recipe = {"capability": capability, "capability_version": 1, "atomaestro_version": app_version,
+                  "atomaestro_commit": revision, "molcryskit_version": version("molcrys-kit"),
                   "parameters": args.model_dump(mode="json"), "inputs": inputs}
         self._check(heads, cancelled)
         cache = self.artifacts.directory / "reports" / digest(encoded(recipe))

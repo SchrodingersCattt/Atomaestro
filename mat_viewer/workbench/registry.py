@@ -4,8 +4,34 @@ from __future__ import annotations
 
 from functools import lru_cache
 from importlib.metadata import version
+from pathlib import Path
+import subprocess
 
 from .contracts import ArtifactRecord, Capability, Inputs, Parameters, Product
+
+
+@lru_cache(maxsize=1)
+def implementation() -> tuple[str, str | None]:
+    """Identify the running build even in a worktree without a generated version."""
+    from .. import __version__
+    root = Path(__file__).resolve().parents[2]
+    commit = None
+    if (root / ".git").exists():
+        try:
+            result = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True,
+                check=True, timeout=3,
+            )
+            commit = result.stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+    else:
+        try:
+            from .. import _version
+            commit = getattr(_version, "__commit_id__", None)
+        except ImportError:
+            pass
+    return __version__, commit
 
 
 class Composition(Parameters):

@@ -89,6 +89,13 @@ cases retain their separate methods and refusal diagnostics.
 The [disorder browser test](../../tests/app/test_disorder_candidates_browser.py)
 checks both SHA-256 values against the actual download.
 
+The contact view below shows the two water molecules on opposite sides of
+the a boundary. Selecting the report row draws the 1.84 Å contact from HW1
+to the `[1, 0, 0]` image of OW2. The instance labels and the camera are
+part of the figure evidence. The same view exports as PNG, SVG or PDF.
+
+![Labelled donor HW1 and acceptor OW2 connected by their cross-boundary hydrogen bond](../images/scientific-periodic-hbond.png)
+
 ## Forward models and periodic graphs
 
 The P−1 carbonyl recipe writes two asymmetric-unit sites or four expanded
@@ -102,3 +109,27 @@ fixture has two chains with winding `[1, 0, 0]`. Import and export retain
 the exact bytes, including line endings. Frame coordinates, graph edges
 and the winding are tested separately. See the [forward construction and
 periodic graph reference](../agents/scientific_construction_models.md).
+
+## Reproduce the performance measurements
+
+The [recorded run](scientific-workbench-benchmark.json) used Python 3.12.8,
+MolCrysKit 0.9.0 and one BLAS thread on Windows. Replicating the same contact
+fixture increased the scientific input from 30 to 810 sites.
+
+| Sites | First interaction report (s) | Reuse of saved report (s) | First-run peak traced Python allocations (MiB) |
+|---:|---:|---:|---:|
+| 30 | 0.216 | 0.006 | 1.20 |
+| 240 | 7.147 | 0.013 | 5.60 |
+| 810 | 57.094 | 0.037 | 16.03 |
+
+The repeated requests returned the original artifact and file. For the
+9-frame and 65-frame paths, selecting the midpoint read only
+`frames/0004.extxyz` or `frames/0032.extxyz`, respectively. The record
+includes the source and output checksums, peak allocations and exact build.
+
+```sh
+python scripts/benchmark_scientific_workbench.py \
+  --source tests/fixtures/scientific_contacts.cif --scales 1 2 3 \
+  --path tests/fixtures/scientific_path_start.cif tests/fixtures/scientific_path_end.cif \
+  --frame-counts 9 65 -o benchmark.json
+```

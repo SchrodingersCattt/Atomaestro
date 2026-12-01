@@ -1,8 +1,15 @@
 from __future__ import annotations
 
+import re
+
 import plotly.graph_objects as go
 
 from mat_viewer.render.html_export import write_interactive_html
+
+_SCRIPT_SRC = re.compile(
+    r"<script\b[^>]*\bsrc\s*=\s*['\"]([^'\"]+)['\"]",
+    re.IGNORECASE,
+)
 
 
 def test_standalone_html_embeds_live_lattice_compass(tmp_path):
@@ -38,6 +45,8 @@ def test_standalone_html_embeds_live_lattice_compass(tmp_path):
 
     html = output.read_text(encoding="utf-8")
     assert "{plot_id}" not in html
+    assert _SCRIPT_SRC.findall(html) == []
+    assert "<html" in html.lower()
     assert "data-mattervis-compass" in html
     assert "__mvStandaloneCompass" in html
     assert "internal.getCamera()" in html

@@ -1,7 +1,12 @@
 # Server-rendered structure previews
 
-A host can show a structure immediately as a cached PNG or WebP, then
-open one Plotly viewer for that same scene. The raster is not a 3D
+This API is an explicit opt-in for thumbnails and catalog pages. The
+default way to show a structure is an interactive Plotly document or
+fragment. See [interactive_html.md](interactive_html.md).
+
+`POST /api/v2/preview` returns a cached PNG or WebP. A host that wants
+one live viewer for that same plan then calls
+`GET /api/v2/preview/activate/<ticket>`. The raster is not a 3D
 session. It does not create a WebGL context, and it is not
 pixel-identical to Plotly shading.
 
@@ -9,13 +14,11 @@ Matplotlib stays the projected 2D PNG/PDF/SVG exporter. It is not this
 preview, and it cannot write interactive HTML. The native GPU backend
 is an explicit PNG path. It does not silently fall back to the CPU.
 
-Embedding several live viewers, a fragment API (`setCamera`,
-`setStructure`, `setStyle`), and shared-script multi-instance isolation
-remain [issue 331](https://github.com/SchrodingersCattt/Atomaestro/issues/331).
-This preview activates one complete Plotly document for a plan that was
-already previewed. The public `mat-vis render --backend plotly` document
-still inlines Plotly.js. The legacy `write_interactive_html` helper still
-writes a CDN script and is not the preview activator.
+Activation returns one complete Plotly document for a plan that was
+already previewed. That document inlines Plotly.js unless the caller
+asks for a sibling `plotly.min.js`. The preview host page shows the
+cached images and opens at most one of those documents. It is not the
+multi-model embed path.
 
 ## Request
 

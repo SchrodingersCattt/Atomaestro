@@ -110,7 +110,11 @@ def _plan_html(plan: RenderPlan, *, include_plotlyjs: bool | str) -> bytes:
             hint=f"Install with: {install}",
         ) from exc
     figure = build_figure(plan, interactive=True)
-    return interactive_document(figure, include_plotlyjs=include_plotlyjs)
+    return interactive_document(
+        figure,
+        include_plotlyjs=include_plotlyjs,
+        plan=plan,
+    )
 
 
 def write_shared_plotlyjs(directory: Path) -> Path:

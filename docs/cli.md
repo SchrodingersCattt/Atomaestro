@@ -317,12 +317,17 @@ Base Atomaestro provides CPU 3D and Matplotlib projected 2D PNG/PDF/SVG, ORTEP, 
 ordinary structure inputs. Run `mat-vis capabilities --require FEATURE --json`
 for an exact install command before using an optional frontend.
 
-Server-rendered review previews are not a `mat-vis render` flag.
-`POST /api/v2/preview` returns a cached CPU PNG/WebP or an explicit GPU
-PNG for a host that supplies the structure, style, camera, and pixel
-size. Matplotlib remains the projected 2D exporter and is not that
-preview. Opening one interactive viewer is a separate activation of the
-same render plan. See [agents/preview_api.md](agents/preview_api.md).
+`.html` from `mat-vis render --backend plotly` is a complete interactive
+document with Plotly.js inlined. Matplotlib remains the projected 2D
+PNG/PDF/SVG exporter and cannot write that document. A host page that
+should stay interactive uses an embeddable fragment instead of a
+thumbnail. See [Interactive HTML](#interactive-html).
+
+`POST /api/v2/preview` is a separate, opt-in thumbnail API. It returns a
+cached CPU PNG/WebP or an explicit GPU PNG for a catalog page that
+supplies the structure, style, camera, and pixel size. Opening one
+interactive viewer is a separate activation of the same render plan.
+See [agents/preview_api.md](agents/preview_api.md).
 
 ### Frames and animations
 
@@ -828,12 +833,48 @@ mat-vis render crystal.cif -o ortho.png \
   --orthogonal --atom-scale 1.0 --camera-distance 2.5
 ```
 
-### Interactive HTML for SI / supplementary info
+### Interactive HTML
+
+`mat-vis render … -o figure.html --backend plotly` writes one complete
+HTML document. Plotly.js is inlined, so opening the file or placing it
+in an iframe does not request a CDN script. The lattice compass script
+and the MatterVis host API travel with that document.
 
 ```bash
 mat-vis render crystal.cif -o si_figure.html \
   --backend plotly --view unit_cell --show-hydrogen --show-labels
 ```
+
+An embeddable fragment is the piece to insert into a host page. It has
+no second `<html>` document. The fragment does not include Plotly.js;
+the host loads Plotly.js and `mattervis-interactive.js` once, then
+mounts any number of fragments. `include_plotlyjs="cdn"` and
+`include_plotlyjs="directory"` are explicit script modes. A CDN script
+does not replace an offline complete document.
+
+```python
+from mat_viewer.render.html_export import (
+    compose_host_page,
+    interactive_fragment,
+    write_shared_interactive_assets,
+)
+from mat_viewer.render.plotly import build_figure
+
+fragment = interactive_fragment(build_figure(plan, interactive=True), plan=plan)
+write_shared_interactive_assets("site")
+page = compose_host_page(
+    [fragment, other_fragment],
+    include_plotlyjs="directory",
+)
+```
+
+`viewer.setCamera` takes the camera record already written into the
+figure (`eye`, `center`, `up`, `projection`, and axis ranges).
+`viewer.setStructure` and `viewer.setStyle` take a prepared export
+payload (`mattervis.interactive-export/v1`), not a hand-built trace
+list. `viewer.resize` fits the plot to its container. Several fragments
+on one page keep separate scenes and separate compasses. The contract
+is [agents/interactive_html.md](agents/interactive_html.md).
 
 ---
 

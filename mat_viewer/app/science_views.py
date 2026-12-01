@@ -15,6 +15,7 @@ from ..workbench.artifacts import decode_structure_record, digest, encoded
 
 
 TILE_PIXELS = 420
+CONTACT_WIDTH, CONTACT_HEIGHT = 540, 260
 MAX_ANIMATION_FRAMES = 128
 
 
@@ -42,6 +43,7 @@ def scene_context(backend, scene_id, query="", offset=0, limit=80):
         raise ValidationError("site options require a nonnegative offset and a limit from 1 to 200")
     return {
         "scene_id": scene_id, "label": state.get("scene_label") or ref.id, "ref": ref.to_dict(),
+        "history": session.history_actions(ref),
         "fingerprint": snap.fingerprint, "artifact_id": state.get("scientific_artifact"),
         "selected": selected, "site_count": snap.n_sites, "matching_sites": len(hits),
         "sites": [{"site_id": s.site_id, "label": s.label, "symbol": s.symbol,
@@ -161,7 +163,7 @@ def artifact_views(board, artifact_id, *, index=0, reference="source", contact_i
     if contact_id is not None:
         from .scientific_contact_view import contact_plan
         crystal, _ = _input(board, manifest, 0)
-        plan, details = contact_plan(crystal, manifest, contact_id, TILE_PIXELS, TILE_PIXELS)
+        plan, details = contact_plan(crystal, manifest, contact_id, CONTACT_WIDTH, CONTACT_HEIGHT)
         label = f"{details['kind'].replace('_', ' ')} · {details['distance_A']:.3g} Å"
         if fmt != "png":
             return _vector_download(manifest, [plan], [label], {"contact": details}, fmt, cancel)

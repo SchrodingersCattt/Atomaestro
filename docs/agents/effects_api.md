@@ -138,6 +138,13 @@ Cancel with `/operate/cancel`. Undo and redo are `/operate/undo` and
 
 `GET /api/v2/operate/capabilities` lists the implemented commands.
 
+Undo and redo accept an optional integer `expected_revision`. When it is
+supplied, the displayed Scene and current saved cursor must both match the
+requested revision. A stale request returns HTTP 409. Commits, undo and redo
+advance a per-frame history generation, so a later flush from another viewer
+preserves an undo even though it moved the cursor backwards. Existing session
+files acquire this counter from their saved revision allocation clock.
+
 A WebSocket intent `{"type": "operate", "payload": {...}}` calls the
 same adapter. The view reducer does not treat that intent as a state patch.
 

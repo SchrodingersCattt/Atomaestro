@@ -339,6 +339,7 @@ class _OperateBackendMixin:
         except Exception:
             session.cancel(view.candidate_id)
             raise
+        checkpoint = session.publication_checkpoint(view.candidate_id)
         outcome = session.commit_candidate(
             view.candidate_id,
             expected_revision=pinned_revision,
@@ -348,8 +349,9 @@ class _OperateBackendMixin:
         try:
             scene = self._install_published_bundle(staged, outcome, source_label=source_label)
         except Exception:
-            self._discard_unpublished_bundle(str(outcome.viewer_name or ""))
-            session.rollback_commit(outcome)
+            if not outcome.idempotent_replay:
+                self._discard_unpublished_bundle(str(outcome.viewer_name or ""))
+                session.rollback_commit(outcome, checkpoint)
             raise
         payload = outcome.to_dict()
         payload["source_scene_id"] = pinned_scene
@@ -399,6 +401,7 @@ class _OperateBackendMixin:
         except Exception:
             session.cancel(candidate_id)
             raise
+        checkpoint = session.publication_checkpoint(candidate_id)
         outcome = session.commit_candidate(
             candidate_id,
             expected_revision=int(expected_revision),
@@ -407,43 +410,37 @@ class _OperateBackendMixin:
         try:
             scene = self._install_published_bundle(staged, outcome, source_label=source_label)
         except Exception:
-            self._discard_unpublished_bundle(str(outcome.viewer_name or ""))
-            session.rollback_commit(outcome)
+            if not outcome.idempotent_replay:
+                self._discard_unpublished_bundle(str(outcome.viewer_name or ""))
+                session.rollback_commit(outcome, checkpoint)
             raise
         payload = outcome.to_dict()
         payload["source_scene_id"] = pinned_scene
         payload["scene_id"] = scene["id"]
         return payload
 
-    def undo_structure(self, structure_id: str | None = None, *, scene_id: str | None = None) -> dict[str, Any]:
-        return self._commit_effect(
-            lambda: self._undo_structure_unlocked(structure_id, scene_id=scene_id)
-        )
+    def undo_structure(self, structure_id: str | None = None, *, scene_id: str | None = None,
+                       expected_revision: int | None = None) -> dict[str, Any]:
+        return self._commit_effect(lambda: self._move_structure_history("undo", structure_id, scene_id, expected_revision))
 
-    def _undo_structure_unlocked(self, structure_id: str | None = None, *, scene_id: str | None = None) -> dict[str, Any]:
+    def redo_structure(self, structure_id: str | None = None, *, scene_id: str | None = None,
+                       expected_revision: int | None = None) -> dict[str, Any]:
+        return self._commit_effect(lambda: self._move_structure_history("redo", structure_id, scene_id, expected_revision))
+
+    def _move_structure_history(self, direction, structure_id, scene_id, expected_revision):
         pinned_scene = scene_id or self.active_scene_id()
         state = self.get_state(pinned_scene)
         bundle = self.get_bundle(str(state.get("structure") or ""))
-        target = structure_id or str(getattr(bundle, "scientific_structure_id", None) or bundle.name)
+        displayed = str(getattr(bundle, "scientific_structure_id", None) or bundle.name)
+        target = structure_id or displayed
         frame = str(getattr(bundle, "scientific_frame", "0"))
-        ref = self.effect_session().undo(target, frame)
+        if expected_revision is not None:
+            self.scientific_scene_ref(pinned_scene, structure_id=target, expected_revision=expected_revision, frame_ref=frame)
+        session = self.effect_session()
+        action = session.undo if direction == "undo" else session.redo
+        ref = action(target, frame, expected_revision=expected_revision)
         focused = self._focus_revision(ref, source_label=str(state.get("scene_label") or target))
-        return {"structure": ref.to_dict(), "scene_id": focused, "effect": "undo"}
-
-    def redo_structure(self, structure_id: str | None = None, *, scene_id: str | None = None) -> dict[str, Any]:
-        return self._commit_effect(
-            lambda: self._redo_structure_unlocked(structure_id, scene_id=scene_id)
-        )
-
-    def _redo_structure_unlocked(self, structure_id: str | None = None, *, scene_id: str | None = None) -> dict[str, Any]:
-        pinned_scene = scene_id or self.active_scene_id()
-        state = self.get_state(pinned_scene)
-        bundle = self.get_bundle(str(state.get("structure") or ""))
-        target = structure_id or str(getattr(bundle, "scientific_structure_id", None) or bundle.name)
-        frame = str(getattr(bundle, "scientific_frame", "0"))
-        ref = self.effect_session().redo(target, frame)
-        focused = self._focus_revision(ref, source_label=str(state.get("scene_label") or target))
-        return {"structure": ref.to_dict(), "scene_id": focused, "effect": "redo"}
+        return {"structure": ref.to_dict(), "scene_id": focused, "effect": direction}
 
     def _focus_revision(self, ref, *, source_label: str) -> str:
         """Show the scene already bound to this revision, without touching its camera."""

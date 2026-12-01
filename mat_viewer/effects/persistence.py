@@ -95,26 +95,18 @@ def session_file_lock(path: str) -> Iterator[None]:
 def adopt_committed(memory: EffectSession, disk: EffectSession) -> bool:
     """Copy committed frames from ``disk`` when that file is ahead.
 
-    Candidates stay in ``memory``. A frame is adopted only when the
-    disk cursor, or the next revision at the same cursor, is ahead of
-    memory. An older file does not replace a newer in-memory commit.
+    Candidates stay in ``memory``. Every published commit, undo or redo
+    advances the frame's generation, even when the history cursor moves
+    back. A stale process can therefore flush without reviving an undone
+    revision. The next-revision clock also retains unpublished allocations.
     """
 
     changed = False
     with memory._lock, disk._lock:
         adopted: list[tuple[str, str]] = []
         for key in set(disk._frames):
-            disk_rank = (
-                int(disk._cursor.get(key, -1)),
-                int(disk._next_revision.get(key, 0)),
-            )
-            if key not in memory._frames:
-                memory_rank = (-1, -1)
-            else:
-                memory_rank = (
-                    int(memory._cursor.get(key, -1)),
-                    int(memory._next_revision.get(key, 0)),
-                )
+            disk_rank = (disk._history_generation[key], disk._next_revision[key])
+            memory_rank = (memory._history_generation.get(key, 0), memory._next_revision.get(key, 0))
             if disk_rank <= memory_rank:
                 continue
             structure_id, frame_ref = key
@@ -123,6 +115,7 @@ def adopt_committed(memory: EffectSession, disk: EffectSession) -> bool:
                     memory._viewer_names.pop(revision_key, None)
             memory._frames[key] = list(disk._frames[key])
             memory._cursor[key] = disk._cursor[key]
+            memory._history_generation[key] = disk._history_generation[key]
             memory._next_revision[key] = disk._next_revision[key]
             for revision_key, name in disk._viewer_names.items():
                 if revision_key[0] == structure_id and revision_key[1] == frame_ref:
@@ -151,6 +144,7 @@ def session_to_payload(session: EffectSession) -> dict[str, Any]:
                 "structure_id": structure_id,
                 "frame_ref": frame_ref,
                 "cursor": session._cursor[(structure_id, frame_ref)],
+                "history_generation": session._history_generation[(structure_id, frame_ref)],
                 "next_revision": session._next_revision.get(
                     (structure_id, frame_ref),
                     max(item.ref.revision for item in revisions) + 1,
@@ -232,6 +226,9 @@ def load_session(path: str) -> EffectSession:
         session._cursor[key] = int(frame["cursor"])
         derived = max(item.ref.revision for item in built) + 1
         session._next_revision[key] = max(int(frame.get("next_revision") or derived), derived)
+        # Older session files carried only the allocation clock. Seed their
+        # generation once, then count every history move independently.
+        session._history_generation[key] = int(frame.get("history_generation", session._next_revision[key] - 1))
         for item, revision in zip(frame["revisions"], built):
             session._viewer_names[(revision.ref.id, revision.ref.frame_ref, revision.ref.revision)] = str(
                 item.get("viewer_name") or f"{structure_id}@{revision.ref.revision}"

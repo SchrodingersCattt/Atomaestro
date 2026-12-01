@@ -26,14 +26,24 @@
     "molecule_site_ids", "central_site_ids", "ligand_site_ids", "seed_site_id", "instances"]);
   const frequent = new Set(["a", "b", "c", "miller", "layers", "vacuum", "hard_cutoff", "disorder_policy",
     "site_ids", "molecule_site_ids", "profile", "n_frames", "n_images", "method", "selection", "mode"]);
+  let currentInputs = new Map();
+  function setParameter(name, value) {
+    const editor=currentInputs.get(name);
+    if (!editor) return false;
+    editor.write(value);
+    return true;
+  }
 
   function makeEditor(spec, context, getContext) {
     const box = byId("science-fields");
     const raw = byId("science-json"), details = byId("science-json-editor");
     const root = spec.parameters, inputs = new Map();
+    currentInputs=inputs;
+    let editingJson=false;
     const optional = el("details", null, {class: "science-optional"});
     optional.append(el("summary", "More parameters"));
     box.replaceChildren();
+    details.ontoggle=null;
     details.open = false;
     raw.value = "{}";
     for (const [key, original] of Object.entries(root.properties || {})) {
@@ -61,7 +71,12 @@
       } else if (schema.type === "string") {
         control = schema.format==="multiline" ? el("textarea", null, {rows:"3",spellcheck:"false"}) :
           el("input", null, {type: "text"});
-        inputs.set(key, {read: () => control.value || undefined, write: v => {control.value = v ?? "";}});
+        // Textarea.value normalizes CRLF. A native CIF/sidecar chooser must
+        // retain its exact byte-equivalent UTF-8 text until the user edits.
+        let literal=null;
+        control.addEventListener("input",()=>{literal=null;});
+        inputs.set(key, {read: () => literal ?? (control.value || undefined),
+          write: v => {literal=schema.format==="multiline" && typeof v==="string" && v.length ? v : null;control.value=v ?? "";}});
       } else {
         control = el("textarea", null, {rows: "1", spellcheck: "false"});
         control.placeholder = schema.type === "array" ? "[]" : "{}";
@@ -137,9 +152,11 @@
     }
     details.ontoggle = () => {
       try {
-        if (details.open) { raw.value = JSON.stringify(values(), null, 2); box.hidden = true; }
+        if (details.open) { raw.value = JSON.stringify(values(), null, 2); box.hidden = true;editingJson=true; }
         else {
           box.hidden = false;
+          if(!editingJson) return;
+          editingJson=false;
           const params = JSON.parse(raw.value || "{}");
           for (const [key, editor] of inputs) editor.write(params[key]);
         }
@@ -149,5 +166,5 @@
     window.AtomaestroConstruction?.form(spec, box);
     return () => details.open ? JSON.parse(raw.value) : values();
   }
-  window.AtomaestroScienceForms = {byId, el, button, option, caption, makeEditor};
+  window.AtomaestroScienceForms = {byId, el, button, option, caption, makeEditor, setParameter};
 })();

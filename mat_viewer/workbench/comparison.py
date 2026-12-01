@@ -163,7 +163,7 @@ def _coordinates(source, target, mapping, cell_policy, shared):
                 "target_image": image.tolist(),
             }
         )
-        if distance > 0:
+        if distance > CELL_MATCH_ATOL_A:
             segments.append(
                 {
                     "id": source_id,

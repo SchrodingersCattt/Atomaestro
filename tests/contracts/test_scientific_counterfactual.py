@@ -106,6 +106,14 @@ def test_cf0_matches_public_writer_and_parents_are_unchanged(example, tmp_path):
     assert board.session.revisions(parent.id) == [parent]
     assert set(data["parent_mapping"]) == set(p.values()) - {p["OW1"]}
     candidate = board.preview(result["artifact_id"], 0)
+    preview_diff = board.run(
+        "compare_structures",
+        parent,
+        target_ref=parent,
+        target_candidate_id=candidate.candidate_id,
+    )
+    assert preview_diff["inputs"][1]["input_kind"] == "candidate"
+    assert board.session.revisions(parent.id) == [parent]
     np.testing.assert_allclose(
         board.session.checkout_candidate(candidate.candidate_id).to_ase().positions,
         reference.crystal.to_ase().positions,
@@ -116,6 +124,7 @@ def test_cf0_matches_public_writer_and_parents_are_unchanged(example, tmp_path):
     diff = board.run("compare_structures", parent, target_ref=committed.output_ref)
     assert diff["status"] == "reported"
     evidence = diff["data"]
+    assert preview_diff["data"] == evidence
     assert evidence["mapping_method"] == "cf0_lineage"
     assert evidence["composition_delta"] == {"N": 1, "H": 1, "O": -1}
     assert evidence["unmatched_source"] == [p["OW1"]]
@@ -424,3 +433,24 @@ def test_extreme_clash_radius_is_typed_before_upstream_allocates(example):
     assert result["status"] == "rejected"
     assert result["data"]["outcome"] == "RESOURCE_LIMIT"
     assert not result["structures"]
+
+
+def test_periodic_translation_preserves_hbond_and_topology_under_a_changed_image(
+    example,
+):
+    board, source, _, _, _, _ = example
+    translated = board.session.checkout(source)
+    translated.molecules[1].translate(translated.lattice[0])
+    target = board.session.register(translated, structure_id="translated-image")
+    pair = {site.site_id: site.site_id for site in board.session.snapshot(source).sites}
+    report = board.run(
+        "compare_structures", source, {"site_map": pair}, target_ref=target
+    )["data"]
+    assert max(d["distance_A"] for d in report["displacements"]) < 1e-12
+    assert report["segments"] == []
+    assert report["contacts"]["removed"] == report["contacts"]["added"] == []
+    assert len(report["contacts"]["matched"]) == 1
+    hbond = report["contacts"]["matched"][0]
+    assert hbond["source"]["image"] == [1, 0, 0]
+    assert hbond["target"]["image"] == [0, 0, 0]
+    assert report["bonds"]["added"] == report["bonds"]["removed"] == []

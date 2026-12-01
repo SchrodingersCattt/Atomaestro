@@ -51,8 +51,11 @@ assert artifact["data"]["outcome"] == "CONSTRUCTED"
 archive = board.artifacts.path(artifact["artifact_id"])
 preview = board.preview(artifact["artifact_id"], 0)
 assert session.current_ref(parent.id) == parent
+preview_report = board.run("compare_structures", parent, target_ref=parent,
+                           target_candidate_id=preview.candidate_id)
 committed = session.commit_candidate(preview.candidate_id, expected_revision=parent.revision)
 diff = board.run("compare_structures", parent, {}, target_ref=committed.output_ref)
+assert diff["data"] == preview_report["data"]
 assert diff["data"]["composition_delta"] == {"H": 1, "N": 1, "O": -1}
 assert len(diff["data"]["contacts"]["removed"]) == 1
 ```

@@ -81,7 +81,7 @@ __all__ = [
 ]
 
 from .periodic import (
-    _bond_records_in_wrapped_home,
+    display_bond_records as records_for_display,
     _canonical_display_bond_pairs,
     _manifest_spanning_bond_context,
     _manifest_strict_bonded_images,
@@ -289,10 +289,8 @@ def build_scene_from_atoms(
         # a cluster site was already unwrapped by MCK before ingestion.
         for source in source_atoms:
             source["_bond_image_origin"] = _wrap_fractional(source["frac"])
-    display_bond_records = (
-        _bond_records_in_wrapped_home(source_atoms, canonical_records)
-        if strict_cell or stored_frame
-        else canonical_records
+    display_bond_records = records_for_display(
+        source_atoms, canonical_records, strict_cell=strict_cell,
     )
     bonded_image_replica_count = 0
     framework_context_replica_count = 0

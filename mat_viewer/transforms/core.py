@@ -101,7 +101,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 from molcrys_kit.utils.geometry import cart_to_frac, frac_to_cart
 
-from ..style.disorder import atom_is_minor, bond_is_minor
+from ..scene.periodic import display_bond_records
+from ..style.disorder import atom_is_minor, bond_is_disordered, bond_is_minor
 from ..structure import molcrys_bridge
 
 
@@ -413,7 +414,7 @@ def _materialize_contract_node(source_atoms, M, source_index, image_shift):
     template = source_atoms[int(source_index)]
     copied = _atom_copy(template, image_shift=image_shift)
     wrapped_frac = np.asarray(
-        template.get("_wrapped_frac", template.get("frac")),
+        template.get("_bond_image_origin", template.get("_wrapped_frac", template.get("frac"))),
         dtype=float,
     )
     if wrapped_frac.shape != (3,):
@@ -460,7 +461,7 @@ def _walk_record_graph(
             )
         seeds.add(identity)
 
-    adjacency = _record_adjacency(bonds)
+    adjacency = _record_adjacency(display_bond_records(sources, bonds))
     visited = set(seeds)
     frontier = set(seeds)
     for _ in range(int(max_hops)):
@@ -754,7 +755,7 @@ def rebuild_scene_with_atoms(
     bond_pairs, _contract_stats, pair_metadata = _canonical_display_bond_pairs(
         draw_atoms,
         contract_sources,
-        contract_bonds,
+        display_bond_records(contract_sources, contract_bonds),
     )
     bonds = []
     for i, j in bond_pairs:
@@ -772,6 +773,7 @@ def rebuild_scene_with_atoms(
                 "start": start.copy(),
                 "end": end.copy(),
                 "role": role,
+                "right_image_shift": meta["right_image_shift"],
                 "distance": record_distance,
                 "color_i": ai["color"],
                 "color_j": aj["color"],
@@ -779,6 +781,8 @@ def rebuild_scene_with_atoms(
                 "alpha_j": aj["disorder_alpha"],
                 # Derived only from loader-authored atom ``_is_minor`` flags.
                 "is_minor": bond_is_minor(ai, aj),
+                "is_disordered": bond_is_disordered(ai, aj),
+                "occ": min(float(ai.get("occ", 1.0)), float(aj.get("occ", 1.0))),
                 "depth_t": float((ai["_depth_t"] + aj["_depth_t"]) / 2.0),
             }
         )

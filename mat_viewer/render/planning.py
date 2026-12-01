@@ -1020,32 +1020,9 @@ def _formula_unit_records(
             mapped["_formula_image_shift"] = shift
             display_by_global[int(_value(site, "global_index"))] = len(atoms)
             atoms.append(mapped)
-        for bond in bonds_by_molecule.get(molecule_index, ()):
-            left_source = int(_value(bond, "left_global_index"))
-            right_source = int(_value(bond, "right_global_index"))
-            if (
-                left_source not in display_by_global
-                or right_source not in display_by_global
-            ):
-                continue
-            left = display_by_global[left_source]
-            right = display_by_global[right_source]
-            vector = np.asarray(_value(bond, "vector_A"), dtype=float)
-            start = np.asarray(atoms[left]["cartesian_position_A"], dtype=float)
-            display_bonds.append(
-                {
-                    "i": left,
-                    "j": right,
-                    "start": start,
-                    "end": start + vector,
-                    "vector_A": vector,
-                    "right_image_shift": _integer_triplet(
-                        _value(bond, "right_image_shift", default=(0, 0, 0))
-                    ),
-                    "source_left_global_index": left_source,
-                    "source_right_global_index": right_source,
-                }
-            )
+        display_bonds.extend(
+            _remap_bond_records(bonds_by_molecule.get(molecule_index, ()), atoms, display_by_global)
+        )
     selected_rings = [
         dict(ring)
         for ring in rings

@@ -56,7 +56,7 @@ class ScientificWorkbench:
         self._check(heads, cancelled)
         operands = []
         inputs = []
-        for r, handle in zip(refs, (source_candidate_id, target_candidate_id)):
+        for i, (r, handle) in enumerate(zip(refs, (source_candidate_id, target_candidate_id))):
             if handle:
                 crystal, snap = self.session.candidate_input(handle, r)
             else:
@@ -66,6 +66,11 @@ class ScientificWorkbench:
             inputs.append({"ref": r.to_dict(), "fingerprint": snap.fingerprint,
                            "source_sha256": dict(imported.provenance).get("source_sha256"),
                            "input_kind": "candidate" if handle else "revision"})
+            if handle:
+                inputs[-1]["member"] = f"inputs/{i}.json"
+                provenance = dict(snap.provenance)
+                if "artifact_id" in provenance and "member_index" in provenance:
+                    inputs[-1]["source_artifact"] = {"id": provenance["artifact_id"], "index": provenance["member_index"]}
         recipe = {"capability": capability, "molcryskit_version": version("molcrys-kit"),
                   "parameters": args.model_dump(mode="json"), "inputs": inputs}
         self._check(heads, cancelled)
@@ -85,6 +90,17 @@ class ScientificWorkbench:
         if spec.data_model and product.status in {"reported", "constructed"}:
             data = spec.data_model.model_validate(data).model_dump(mode="json")
         files = dict(product.files)
+        for (crystal, snap), descriptor in zip(operands, inputs):
+            if "member" in descriptor:
+                from ..effects.persistence import _crystal_payload
+
+                name = descriptor["member"]
+                if name in files:
+                    raise ValidationError("duplicate input companion name")
+                files[name] = encode_structure_record({
+                    "crystal": _crystal_payload(crystal), "fingerprint": snap.fingerprint,
+                    "properties": snap.to_dict()["properties"], "provenance": dict(snap.provenance),
+                })
         structures = []
         if product.structures:
             from ..effects.persistence import _crystal_payload

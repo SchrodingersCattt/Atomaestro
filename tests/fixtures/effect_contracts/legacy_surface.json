@@ -252,6 +252,14 @@
       "compatibility_test": "test_scientific_job_routes"
     },
     {
+      "id": "GET /api/v2/science/jobs",
+      "surface": "rest",
+      "effect": "session",
+      "writes_structure": false,
+      "module": "v2_science.py",
+      "compatibility_test": "test_scientific_job_routes"
+    },
+    {
       "id": "POST /api/v2/science/jobs",
       "surface": "rest",
       "effect": "session",
@@ -269,6 +277,14 @@
     },
     {
       "id": "DELETE /api/v2/science/jobs/<job_id>",
+      "surface": "rest",
+      "effect": "session",
+      "writes_structure": false,
+      "module": "v2_science.py",
+      "compatibility_test": "test_scientific_job_routes"
+    },
+    {
+      "id": "GET /api/v2/science/artifacts",
       "surface": "rest",
       "effect": "session",
       "writes_structure": false,

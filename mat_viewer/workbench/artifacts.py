@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import heapq
 import json
 import math
 import os
@@ -27,6 +28,10 @@ def digest(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
 
 
+def _summary(manifest):
+    return {key: manifest[key] for key in ("artifact_id", "kind", "status", "capability", "inputs")}
+
+
 def encode_structure_record(record: dict) -> bytes:
     """Keep MCK's missing-ADP NaNs and infinities in standards-compliant JSON."""
     special = []
@@ -34,7 +39,7 @@ def encode_structure_record(record: dict) -> bytes:
     def walk(value, path):
         if isinstance(value, dict):
             return {k: walk(v, [*path, k]) for k, v in value.items()}
-        if isinstance(value, list):
+        if isinstance(value, (tuple, list)):
             return [walk(v, [*path, i]) for i, v in enumerate(value)]
         if isinstance(value, float) and not math.isfinite(value):
             special.append([path, str(value)])
@@ -76,7 +81,7 @@ class Artifacts:
         for name in files:
             path = PurePosixPath(name)
             if (not path.parts or path.is_absolute() or ".." in path.parts or
-                    ":" in name or "\\" in name or str(path) != name or name == "manifest.json"):
+                    ":" in name or "\\" in name or str(path) != name or name in {"manifest.json", "summary.json"}):
                 raise ValidationError(f"invalid scientific companion name {name!r}")
         manifest = {
             "schema": SCHEMA, **metadata,
@@ -87,14 +92,26 @@ class Artifacts:
         if len(record) + sum(map(len, files.values())) > MAX_ARTIFACT_BYTES:
             raise ValidationError("scientific artifact exceeds the 64 MiB export limit")
         self.directory.mkdir(parents=True, exist_ok=True)
+        destination = self.directory / (manifest["artifact_id"] + ".zip")
+        if destination.exists():
+            return self.read(manifest["artifact_id"])
         with tempfile.NamedTemporaryFile(dir=self.directory, suffix=".tmp", delete=False) as handle:
             temporary = Path(handle.name)
         try:
-            with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-                archive.writestr("manifest.json", record)
-                for name, data in files.items():
-                    archive.writestr(name, data)
-            os.replace(temporary, self.directory / (manifest["artifact_id"] + ".zip"))
+            with zipfile.ZipFile(temporary, "w") as archive:
+                members = {**files, "manifest.json": record, "summary.json": encoded(_summary(manifest))}
+                for name, data in sorted(members.items()):
+                    entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+                    entry.create_system = 3
+                    archive.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED)
+            try:
+                os.replace(temporary, destination)
+            except PermissionError:
+                # A concurrent publisher can win and begin streaming the file
+                # on Windows. Its immutable manifest must name this content.
+                if not destination.is_file():
+                    raise
+                return self.read(manifest["artifact_id"])
         finally:
             temporary.unlink(missing_ok=True)
         return manifest
@@ -112,7 +129,33 @@ class Artifacts:
     def member(self, manifest: dict, name: str) -> bytes:
         descriptor = manifest["files"][name]
         with zipfile.ZipFile(self.path(manifest["artifact_id"])) as archive:
+            size = archive.getinfo(name).file_size
+            if size != descriptor["bytes"] or size > MAX_ARTIFACT_BYTES:
+                raise ValidationError(f"scientific companion size mismatch for {name}")
             content = archive.read(name)
         if digest(content) != descriptor["sha256"]:
             raise ValidationError(f"scientific companion fingerprint mismatch for {name}")
         return content
+
+    def list(self, limit: int = 20, before: str | None = None) -> dict:
+        """Return compact, newest-first results without loading their scientific arrays."""
+        if not 1 <= limit <= 50:
+            raise ValidationError("artifact page size must be between 1 and 50")
+        cursor = None
+        if before:
+            tag = re.fullmatch(r"([0-9]+)-([0-9a-f]{64})", before)
+            if not tag:
+                raise ValidationError("invalid artifact page cursor")
+            cursor = (int(tag[1]), tag[2])
+        keys = ((p.stat().st_mtime_ns, p.stem) for p in self.directory.glob("*.zip")
+                if re.fullmatch(r"[0-9a-f]{64}", p.stem))
+        page = heapq.nlargest(limit + 1, (k for k in keys if cursor is None or k < cursor))
+        rows = []
+        for _, artifact_id in page[:limit]:
+            with zipfile.ZipFile(self.path(artifact_id)) as archive:
+                if "summary.json" in archive.namelist():
+                    rows.append(json.loads(archive.read("summary.json")))
+                else:
+                    rows.append(_summary(self.read(artifact_id)))
+        next_cursor = f"{page[limit-1][0]}-{page[limit-1][1]}" if len(page) > limit else None
+        return {"artifacts": rows, "next_cursor": next_cursor}

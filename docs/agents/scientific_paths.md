@@ -7,6 +7,10 @@ contains geometry for inspection or as an initial path for a later
 calculation. Each frame carries its order and λ. Energies and elapsed
 simulation times require a separate calculation or measurement.
 
+Each frame's `native_member` holds its exact ExtXYZ slice, including
+unwrapped positions and site identity columns. A viewer can fetch one
+selected image without reading or parsing the complete trajectory.
+
 | Capability | Inputs | Model |
 | --- | --- | --- |
 | `interpolate_crystal` | Two ordered, fixed-cell crystals | Proper rigid molecular motion using `se3_screw`, `com_so3` or `slerp` |

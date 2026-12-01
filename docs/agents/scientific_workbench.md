@@ -22,6 +22,9 @@ For a second input provide `target_scene_id`, `target_structure_id` and
 with typed result kind, status, scientific parameters, source revisions and
 fingerprints, MolCrysKit version, evidence, warnings and SHA-256 for each
 companion file. Failed and cancelled jobs leave scientific revisions intact.
+For precommit validation or comparison, supply a retained `source_candidate_id`
+or `target_candidate_id` alongside its parent Scene and revision. The manifest
+records whether the input was a candidate and verifies its sealed fingerprint.
 
 ZIP archives use the `atomaestro.scientific-artifact/v1` manifest and have a
 64 MiB uncompressed limit. Structure outputs include a CIF projection and

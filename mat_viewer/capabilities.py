@@ -286,8 +286,8 @@ CAPABILITY_REGISTRY: Mapping[str, CapabilitySpec] = {
             "ORTEP, rings, and polyhedra"
         ),
         extra=None,
-        packages=("numpy", "ase", "matplotlib", "pillow", "molcrys-kit"),
-        imports=("numpy", "ase", "matplotlib", "PIL", "molcrys_kit"),
+        packages=("numpy", "ase", "matplotlib", "pillow", "molcrys-kit", "pydantic"),
+        imports=("numpy", "ase", "matplotlib", "PIL", "molcrys_kit", "pydantic"),
         note=(
             "Requires BondRecord.role and "
             "MolecularCrystal.get_connectivity_report(). "

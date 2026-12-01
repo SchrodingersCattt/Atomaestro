@@ -281,7 +281,8 @@ async function main() {
       await page.getByLabel("Structure file",{exact:true}).setInputFiles({name:"structure.cif",mimeType:"text/plain",buffer:nativeCif});
       await page.getByLabel("Matching MolCrysKit JSON",{exact:true}).setInputFiles({name:"structure.json",mimeType:"application/json",buffer:sidecar});
       await page.getByText("Use paired files",{exact:true}).click();
-      await page.waitForFunction(()=>document.getElementById("science-parameter-sidecar_text").value.includes("\n"));
+      await page.waitForFunction(()=>document.getElementById("science-parameter-sidecar_base64")?.value ||
+        document.getElementById("science-parameter-sidecar_text").value.includes("\n"));
       const loaded=await run("inspect_periodic_bundle");
       assert.deepEqual(loaded.data.winding_cycles,m.data.winding_cycles);
       assert.deepEqual(loaded.data.graph_edges,m.data.graph_edges);

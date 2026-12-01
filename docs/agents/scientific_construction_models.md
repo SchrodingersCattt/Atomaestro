@@ -49,6 +49,9 @@ occupancies 1 for C and 0.5 for each of the two O positions. The report lists
 every orbit's alternative IDs, probabilities and vacancies, with MolCrysKit's
 assessment of any supplied joint constraints. Marginal occupancies alone leave
 the joint distribution unknown.
+The occupancy preview uses each site's nearest periodic image around its
+orbit center and fits the camera to these sites. The CIFs retain both
+crystallographic representations.
 
 `average/p1.cif` is paired with `average/disorder.json`; `average/asu.cif`
 is paired with `average/asu.disorder.json`. Each companion records a digest

@@ -30,12 +30,19 @@ def ordered_preview(crystal, site_count):
 
 
 def average_preview(model):
+    from ase.geometry import find_mic
+    import numpy as np
+
     if len(model.average_sites) > MAX_PREVIEW_SITES:
         return None
     cell = model.context.lattice
-    atoms = [{"elem": site.symbol, "cart": site.fractional @ cell, "occ": site.occupancy,
+    centers = {alt.orbit_id: alt.center_fractional for alt in (*model.alternatives, *model.vacancies)}
+    anchors = np.asarray([centers[site.orbit_id] for site in model.average_sites])
+    positions = np.asarray([site.fractional for site in model.average_sites])
+    relative, _ = find_mic((positions - anchors) @ cell, cell, pbc=True)
+    atoms = [{"elem": site.symbol, "cart": (anchors[index] @ cell) + relative[index], "occ": site.occupancy,
               "is_disordered": True, "_source_index": index}
              for index, site in enumerate(model.average_sites)]
     plan = prepare_render({"M": cell, "pbc": [True] * 3, "draw_atoms": atoms, "bonds": []},
-                          view=VIEW, render_spec=SPEC)
+                          view=VIEW, render_spec=RenderSpec(width=440, height=360, scale=1, show_cell=False))
     return encode_preview_raster(plan, backend="cpu", image_format="png")

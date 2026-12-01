@@ -280,7 +280,7 @@ jobs:
       - name: Run scientific workbench browser tests
         env:
           MATTERVIS_REQUIRE_BROWSER: "1"
-        run: python -m pytest tests/app/test_science_workbench_browser.py -q --tb=short --junitxml=pytest-science-browser.xml
+        run: python -m pytest tests/app/test_science_workbench_browser.py tests/app/test_scientific_construction_browser.py -q --tb=short --junitxml=pytest-science-browser.xml
 
       - name: Write browser failure signatures
         if: always()

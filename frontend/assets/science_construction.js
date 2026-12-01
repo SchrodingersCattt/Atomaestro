@@ -183,6 +183,11 @@
                 const [cif, companion] = await Promise.all([load(data.projection_member), load(data.sidecar_member)]);
                 const cap = document.getElementById("science-capability");
                 cap.value = "select_ordered_realization"; cap.dispatchEvent(new Event("change", {bubbles: true}));
+                // Closing the previous JSON editor schedules its toggle callback.
+                // Keep that callback and the new form on the identical payload.
+                document.getElementById("science-json").value = JSON.stringify({
+                    average_cif: cif, companion_text: companion, selections,
+                });
                 setParam("average_cif", cif); setParam("companion_text", companion); setParam("selections", selections);
                 notice("Selected realization is ready to preview.");
             }));

@@ -9,6 +9,7 @@
     const field = name => document.getElementById("science-parameter-" + name);
     const notice = msg => { document.getElementById("science-status").textContent = msg; };
     function setParam(name, value) {
+        if (window.AtomaestroScienceForms?.setParameter?.(name, value)) return;
         const input = field(name);
         if (!input) throw new Error("Field unavailable: " + name);
         input.value = typeof value === "string" ? value : JSON.stringify(value);

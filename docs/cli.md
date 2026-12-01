@@ -125,7 +125,9 @@ mat-vis operate disorder-candidates input.cif --method enumerate --count 4 \
   --select-realization ID_FROM_THE_LIST -o selected.zip --json
 ```
 
-For random sampling, supply the same `--seed` on both calls. The archive
+For random sampling, reuse the preview's effective `seed` when selecting a
+realization. `--coupled` and `--independent-assemblies` use the same
+MolCrysKit policies as the live service. The archive
 contains `structure.cif` and `provenance.json`, including the parent, selected
 site identities, scientific fingerprint and SHA-256 of the CIF bytes.
 `inspect --json` reports `partial_occupancy_sites` and `confirmed_disorder_sites`

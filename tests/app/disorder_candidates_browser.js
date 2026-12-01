@@ -64,7 +64,9 @@ async function main() {
     assert.equal(await panels.nth(0).getAttribute("data-camera"), await panels.nth(1).getAttribute("data-camera"));
     const otherLabel = oracle.candidates[0].label;
     await page.locator("#disorder-reference").click();
-    await page.getByRole("option", {name: otherLabel, exact: true}).click();
+    const option = page.locator(".dash-dropdown-option, .VirtualizedSelectOption, [role='option']")
+      .filter({hasText: otherLabel}).first();
+    await option.click();
     await page.waitForFunction(fp => document.querySelector("#disorder-comparison figure")?.dataset.fingerprint === fp,
                                oracle.candidates[0].fingerprint, {timeout: 30000});
     assert.equal(await panels.nth(0).getAttribute("data-camera"), await panels.nth(1).getAttribute("data-camera"));

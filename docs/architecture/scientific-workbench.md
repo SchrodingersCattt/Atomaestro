@@ -1,0 +1,76 @@
+# Scientific workbench
+
+Atomaestro uses the same MolCrysKit site records, bond records and disorder
+classification when a scientist opens a CIF in Dash, renders it from the CLI,
+or supplies it through the Python API. A source site and one of its displayed
+periodic images have separate identities. Bond records retain the signed
+lattice displacement of the right endpoint.
+
+The workbench reads immutable scientific revisions from `EffectSession`.
+A capability declares its inputs, parameter schema, upstream dependencies and
+result kind. An external client can discover these contracts at
+`GET /api/v2/science/capabilities`. Workers run the MolCrysKit calculation
+on detached inputs. They check the scientific revisions when the job starts
+and again before publishing its output.
+
+| User action | Scientific evidence | Effect on the current revision |
+|---|---|---|
+| Inspect or validate | A report tied to its exact inputs and criteria | Retains the source |
+| Enable, filter or hide a contact layer | A Scene binding to an existing report | Retains the source and cached report |
+| Preview alternatives | Separate structures with provenance and mappings | Retains the parent |
+| Compare source and candidate | A common camera or a scientific correspondence report | Retains both inputs |
+| Commit a selected candidate | A new revision with its parent, request and fingerprint | Advances once |
+| Export | CIF and provenance, or an artifact archive with its scientific companions | Reads the selected result |
+
+## Review a disorder ensemble
+
+The synthetic cation below has two refined orientations in the same cell.
+The six green chlorine sites give a common visual reference. Both panels
+use the parent camera, projection, center and scale. Only the positions
+retained by the selected MolCrysKit realization change.
+
+![Two ordered realizations displayed side by side with the same camera](../images/scientific-disorder-comparison.png)
+
+`mat-vis operate disorder-candidates tests/fixtures/synthetic_disordered_cation.cif --count 2 --json`
+lists the realization IDs. Pass a returned ID to `--select-realization` and
+write the result with `-o selected.zip`. The ZIP contains a P1 CIF and the
+revision's provenance. The GUI and REST tests open the archive and compare
+its actual CIF bytes and source checksum.
+MolCrysKit 0.9.0 reports the missing hydrogens in both the synthetic input
+and its selected realization. Its hard-clash, intermolecular-clash,
+isolated-atom, formula-consistency and bond-distance checks pass for both.
+The candidate export retains the construction result and its provenance.
+
+## Scientific records and clients
+
+The archive manifest identifies each input revision, its scientific
+fingerprint, the installed MolCrysKit version, accepted parameters, qualified
+result status and companion checksums. A source CIF digest identifies the
+uploaded bytes. The distinct scientific fingerprint allows clients to compare
+the same scientific result after a file rename. Structural output members
+retain the native model alongside the crystallographic projection.
+
+The supported surfaces and their examples are documented in the
+[scientific API](../agents/scientific_workbench.md), the
+[Dash workbench](../agents/scientific_workbench_gui.md), the
+[analysis reports](../agents/scientific_analysis.md), and the
+[CLI reference](../cli.md).
+
+## Reference workflows
+
+| Workflow | Reproducible fixture and observation |
+|---|---|
+| Intermolecular interactions | `scientific_contacts.cif` gives a 1.84 Å H···O contact across the a boundary and parallel rings 3.4 Å apart. Selecting a participant returns its source ID and integer image. Hiding the bound layer keeps the same analysis artifact. |
+| Coordination networks | `scientific_polyhedron_network.cif` with Na centers, Cl ligands and a 5.1 Å cutoff gives a corner-sharing network with translation rank 3. Tests also cover edge, verified face, partial occupancy and conditional networks. |
+| Disorder | `synthetic_disordered_cation.cif` yields selectable orientations. GUI and REST produce the same selected structure. A 2 × 1 × 1 assembly uses the explicitly chosen realization at each translated cell. |
+| Carving and surfaces | `scientific_construction.cif` contains eight sites. Carving removes one complete three-site water across the boundary, leaving five periodic sites. The two (001) terminations each contain ten sites. Commit selects one termination and undo returns to the remainder. |
+| Counterfactuals | `scientific_cf0_parent.cif` and `scientific_cf0_replacement.cif` perform a mapped water-to-ammonia replacement. The output has one more H, one more N, one fewer O and one fewer cross-boundary hydrogen bond. The CF0 partners retain the two mapped hydrogen identities. |
+| Agent and open frontend | An independent REST client creates and binds a report while Dash is open. The displayed page receives the new result. Binding a background Scene preserves the active tab. |
+
+The scientific fixtures live under `tests/fixtures/`. Compare the direct
+MolCrysKit oracle and workbench results in the
+[analysis tests](../../tests/contracts/test_scientific_reports.py),
+[construction tests](../../tests/contracts/test_scientific_construction.py)
+and [CF0 tests](../../tests/contracts/test_scientific_counterfactual.py).
+The [disorder browser test](../../tests/app/test_disorder_candidates_browser.py)
+checks both SHA-256 values against the actual download.

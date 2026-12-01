@@ -49,3 +49,19 @@ From Python, construct `ScientificWorkbench(session, directory)` from
 target_ref=...)` for an artifact, then optionally `preview(artifact_id, index)`
 and `session.commit_candidate(...)` for a structural result. The same archived
 artifact is readable across sessions. Staging also checks the parent fingerprint.
+
+## Measure report replay and path-frame inspection
+
+Run `python scripts/benchmark_scientific_workbench.py --source sample.cif --scales 1 2 -o observations.json`
+in a checkout. Each scale starts with a fresh artifact directory. The report records
+site count, source SHA-256, scientific fingerprint, MolCrysKit version, archive
+size, wall time, and the peak number of bytes tracked by Python's allocator.
+The second call uses the same request and checks whether it reused the output
+archive. Run under the same thread settings when comparing hosts or revisions.
+
+For fixed-cell path results add `--path start.cif end.cif --frame-counts 9 65`.
+This measures generation separately from reading and rendering the middle
+frame. With the Dash scientific-view adapter installed, the measurement
+checks that the preview reads exactly one path-frame member and records the
+PNG checksum. Unavailable optional capabilities are identified in the output.
+The figures describe this run and its inputs. No timing threshold is implied.

@@ -26,7 +26,16 @@ from mat_viewer.workbench.service import ScientificWorkbench, import_file
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 START = FIXTURES / "scientific_path_start.cif"
 END = FIXTURES / "scientific_path_end.cif"
-MAP = {"m0:a0": "m0:a1", "m0:a1": "m0:a2", "m0:a2": "m0:a0"}
+
+
+def fixture_site_map(session, source, target):
+    """The three named fixture atoms explicitly keep identity between the two CIFs."""
+    source_sites = session.snapshot(source).sites
+    target_sites = session.snapshot(target).sites
+    target_by_label = {site.label: site.site_id for site in target_sites}
+    assert set(target_by_label) == {site.label for site in source_sites} == {"O1", "H1", "Cl1"}
+    assert len(source_sites) == len(target_sites) == len(target_by_label)
+    return {site.site_id: target_by_label[site.label] for site in source_sites}
 
 
 @pytest.fixture
@@ -80,6 +89,7 @@ def test_all_rigid_frames_match_mck_and_cif_extxyz_members(
     board, a, b = setup_path
     session = board.session
     before = [session.snapshot(ref).fingerprint for ref in (a, b)]
+    mapping = fixture_site_map(session, a, b)
     params = {"n_images": 5, "method": method}
     artifact = board.run("interpolate_crystal", a, params, target_ref=b)
     file, actual = read_trajectory(board, artifact, tmp_path)
@@ -104,8 +114,8 @@ def test_all_rigid_frames_match_mck_and_cif_extxyz_members(
         np.testing.assert_allclose(
             crystal.to_ase().positions, expected.to_ase().positions, atol=1.0e-8
         )
-        assert list(atoms.arrays["mck_atom_id"]) == list(MAP)
-        assert list(atoms.arrays["target_site_id"]) == list(MAP.values())
+        assert list(atoms.arrays["mck_atom_id"]) == list(mapping)
+        assert list(atoms.arrays["target_site_id"]) == list(mapping.values())
         assert record["lambda"] == atoms.info["path_lambda"] == i / 4.0
         assert "time" not in atoms.info
         preview = read(
@@ -155,7 +165,7 @@ def test_public_internal_and_symmetry_geometry_match_each_frame(
 
     board, a, b = setup_path
     start, target = (board.session.checkout(ref) for ref in (a, b))
-    opts = {"n_images": 4, "site_map": MAP}
+    opts = {"n_images": 4, "site_map": fixture_site_map(board.session, a, b)}
     if name == "symmetry_path":
         opts.update(
             rotation=[[0, -1, 0], [1, 0, 0], [0, 0, 1]], translation=[0.4, -0.36, 0.0]

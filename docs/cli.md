@@ -100,6 +100,13 @@ exports a mapped sequence of P1 frames and a multi-frame ExtXYZ trajectory.
 For variable cells, internal coordinates, symmetry operations and explicit
 reaction groups, see [geometric paths](agents/scientific_paths.md).
 
+Build a native periodic chain with `mat-vis science build_periodic_chains
+--params-file request.json -o chain.zip`. Read a matching structure/graph
+pair with `mat-vis science inspect_periodic_bundle structure.cif --sidecar
+structure.json -o checked.zip`. See the [symmetry and periodic construction
+examples](agents/scientific_construction_models.md) for true-ASU and P1 exports,
+statistical companions and explicit realization selection.
+
 ### operate — structural commits
 
 ```bash

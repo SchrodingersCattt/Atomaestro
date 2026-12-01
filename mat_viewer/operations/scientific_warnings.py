@@ -5,6 +5,7 @@ import logging
 import threading
 import warnings
 from contextlib import contextmanager
+from functools import wraps
 
 _MCK_LOGGER = "molcrys_kit"
 _NOISE_WARNINGS = (DeprecationWarning, PendingDeprecationWarning, FutureWarning)
@@ -12,6 +13,17 @@ _NOISE_WARNINGS = (DeprecationWarning, PendingDeprecationWarning, FutureWarning)
 # enter/exit pairs can leave a stale "always" filter behind. Calls are
 # serialized around that window only; commit/CIF work runs outside it.
 _CAPTURE_LOCK = threading.RLock()
+
+
+def attach_scientific_warnings(adapter):
+    """Include upstream diagnostics in a workbench adapter's result manifest."""
+    @wraps(adapter)
+    def run(*args, **kwargs):
+        with capture_scientific_warnings() as diagnostics:
+            result = adapter(*args, **kwargs)
+        result.warnings.extend(diagnostics)
+        return result
+    return run
 
 
 class _LogCapture(logging.Handler):

@@ -42,7 +42,7 @@ class Companion(BaseModel):
     bytes: int
 
 
-ArtifactKind = Literal["AnalysisReport", "Structure", "StructureSet", "Path", "PeriodicBundle"]
+ArtifactKind = Literal["AnalysisReport", "Structure", "StructureSet", "Path", "PeriodicBundle", "StatisticalDisorderModel"]
 
 
 class ArtifactRecord(BaseModel):
@@ -65,7 +65,7 @@ class ArtifactRecord(BaseModel):
 @dataclass(frozen=True)
 class Inputs:
     crystal: Any
-    snapshot: ScientificSnapshot
+    snapshot: ScientificSnapshot | None
     target: Any = None
     target_snapshot: ScientificSnapshot | None = None
     cancelled: Callable[[], bool] = field(default=lambda: False, repr=False, compare=False)
@@ -120,6 +120,8 @@ class Capability:
     requires: tuple[str, ...] = ()
     target_required: bool = False
     data_model: type[BaseModel] | None = None
+    source_optional: bool = False
+    input_kind: Literal["Structure", "PeriodicBundle", "ConstructionRequest", "StatisticalDisorderModel"] = "Structure"
 
     def missing(self) -> list[str]:
         missing = []
@@ -135,7 +137,7 @@ class Capability:
         missing = self.missing()
         return {
             "name": self.name, "title": self.title, "version": 1,
-            "input_kind": "Structure", "target_required": self.target_required,
+            "input_kind": self.input_kind, "source_optional": self.source_optional, "target_required": self.target_required,
             "output_kind": self.kind, "parameters": self.parameters.model_json_schema(),
             "data_schema": self.data_model.model_json_schema() if self.data_model else {"type": "object"},
             "available": not missing, "missing": missing, "requires": list(self.requires),

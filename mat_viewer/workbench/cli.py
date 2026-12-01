@@ -12,6 +12,7 @@ def build_parser(subparsers):
     parser.add_argument("capability", help="A capability name, or 'list' to discover parameter schemas.")
     parser.add_argument("source", nargs="?", type=Path)
     parser.add_argument("--target", type=Path, help="Second scientific input for a comparison, transfer or path.")
+    parser.add_argument("--sidecar", type=Path, help="Paired MolCrysKit JSON for inspect_periodic_bundle.")
     params = parser.add_mutually_exclusive_group()
     params.add_argument("--params-json")
     params.add_argument("--params-file", type=Path)
@@ -34,21 +35,27 @@ def execute(args: argparse.Namespace, *, session=None, ref=None):
     if args.capability == "list":
         result = describe()
     else:
-        if ref is None and args.source is None:
-            raise ValueError("a source structure is required")
         if args.output and args.output.suffix.lower() != ".zip":
             raise ValueError("the output archive must have the .zip extension")
         session = session or EffectSession()
-        if ref is None:
+        raw = args.params_file.read_text(encoding="utf-8") if args.params_file else args.params_json
+        parameters = json.loads(raw) if raw else {}
+        if args.sidecar:
+            if args.capability != "inspect_periodic_bundle" or args.source is None or parameters:
+                raise ValueError("--sidecar requires inspect_periodic_bundle STRUCTURE and a JSON sidecar")
+            from .periodic_bundles import uploaded_pair
+            parameters = uploaded_pair(args.source, args.sidecar)
+        elif args.capability == "inspect_periodic_bundle" and args.source is not None:
+            raise ValueError("a structure file needs its matching MolCrysKit JSON; pass --sidecar FILE")
+        elif ref is None and args.source is not None:
             ref = import_file(session, args.source, structure_id="source")
         target = None
         if args.target:
             from ..structure.inspect import file_sha256
             target = import_file(session, args.target, structure_id="target-" + file_sha256(args.target))
-        raw = args.params_file.read_text(encoding="utf-8") if args.params_file else args.params_json
         with TemporaryDirectory() as directory:
             board = ScientificWorkbench(session, directory)
-            result = board.run(args.capability, ref, json.loads(raw) if raw else {}, target_ref=target)
+            result = board.run(args.capability, ref, parameters, target_ref=target)
             if args.output:
                 from tempfile import NamedTemporaryFile
                 with NamedTemporaryFile(dir=args.output.parent, delete=False) as output:

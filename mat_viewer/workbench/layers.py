@@ -39,6 +39,8 @@ def overlays_for_report(manifest, *, visible=True, selected=None, network_index=
 
 
 def bind(backend, manifest, scene_id, ref, *, visible=True, selected=None, network_index=None, kinds=None):
+    if not manifest["inputs"] or manifest["kind"] in {"PeriodicBundle", "StatisticalDisorderModel"}:
+        raise ValidationError("inspect the native artifact projection in its own cell")
     parent = manifest["inputs"][0]
     if ref.to_dict() != parent["ref"] or backend.effect_session().fingerprint(ref) != parent["fingerprint"]:
         raise RevisionConflict("scientific artifact and displayed source revision differ")

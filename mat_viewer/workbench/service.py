@@ -33,7 +33,7 @@ class ScientificWorkbench:
         self.session = session
         self.artifacts = Artifacts(directory)
 
-    def run(self, capability: str, ref: StructureRef, parameters=None, *, target_ref=None,
+    def run(self, capability: str, ref: StructureRef | None = None, parameters=None, *, target_ref=None,
             source_candidate_id=None, target_candidate_id=None, cancelled=lambda: False, expected_heads=None) -> dict:
         try:
             spec = capabilities()[capability]
@@ -44,12 +44,14 @@ class ScientificWorkbench:
             raise UnsupportedOperation("installed MolCrysKit lacks " + ", ".join(missing))
         if spec.target_required != (target_ref is not None):
             raise ValidationError(f"{capability} requires {2 if spec.target_required else 1} input revision(s)")
+        if ref is None and (not spec.source_optional or source_candidate_id or target_ref):
+            raise ValidationError(f"{capability} requires a source revision")
         if target_candidate_id and target_ref is None:
             raise ValidationError("a target candidate requires its parent revision")
-        if source_candidate_id and spec.kind in {"Structure", "StructureSet", "PeriodicBundle"}:
+        if source_candidate_id and spec.kind in {"Structure", "StructureSet", "PeriodicBundle", "StatisticalDisorderModel"}:
             raise ValidationError("commit the parent candidate before building another structure from it")
         args = spec.parameters.model_validate({} if parameters is None else parameters)
-        refs = [ref] + ([target_ref] if target_ref else [])
+        refs = [r for r in (ref, target_ref) if r is not None]
         heads = expected_heads if expected_heads is not None else [
             self.session.current_ref(r.id, r.frame_ref) for r in refs
         ]
@@ -77,8 +79,8 @@ class ScientificWorkbench:
         cache = self.artifacts.directory / "reports" / digest(encoded(recipe))
         if spec.kind == "AnalysisReport" and cache.is_file():
             return self.artifacts.read(cache.read_text(encoding="ascii"))
-        source, source_snapshot = operands[0]
-        if source is None:
+        source, source_snapshot = operands[0] if operands else (None, None)
+        if source is None and ref is not None:
             source = self.session.checkout(ref)
         target, target_snapshot = operands[1] if target_ref else (None, None)
         if target is None and target_ref:

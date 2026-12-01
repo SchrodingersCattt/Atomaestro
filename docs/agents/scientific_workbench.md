@@ -9,7 +9,9 @@ after its Scene closes.
 | Discover parameter schemas, output kinds and required MolCrysKit APIs | `GET /science/capabilities` |
 | Submit work | `POST /science/jobs` |
 | Inspect or cancel a job | `GET` or `DELETE /science/jobs/<job_id>` |
+| See queued, computing, ready, failed and cancelled scientific requests | `GET /science/jobs` |
 | Read an artifact | `GET /science/artifacts/<artifact_id>` |
+| List saved evidence independently of jobs and open Scenes | `GET /science/artifacts?limit=20`; pass the returned `next_cursor` as `before` for the next page |
 | Bind a report to the source Scene and show all segments or one contact | `POST /science/artifacts/<artifact_id>/bind` with the explicit Scene, structure and revision, optional `contact_id` and `visible` |
 | Retrieve one named archive member | `GET /science/artifacts/<artifact_id>/members/<name>` |
 | Download manifest and companions | `GET /science/artifacts/<artifact_id>/export` |

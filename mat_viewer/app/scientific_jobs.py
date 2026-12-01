@@ -24,6 +24,8 @@ MAX_SCIENTIFIC_JOBS = 32
 class _Job:
     job_id: str = field(default_factory=lambda: uuid4().hex)
     status: str = "running"
+    phase: str = "queued"
+    capability: str | None = None
     cancelled: Event = field(default_factory=Event)
     result: dict | None = None
     error: str | None = None
@@ -32,7 +34,7 @@ class _Job:
     discard: Callable[[dict], None] | None = None
 
     def public(self) -> dict:
-        payload = {"job_id": self.job_id, "status": self.status}
+        payload = {"job_id": self.job_id, "status": self.status, "phase": self.phase}
         if self.result is not None:
             payload["result"] = deepcopy(self.result)
         if self.error is not None:
@@ -48,7 +50,7 @@ class ScientificJobs:
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="atomaestro-science")
         self._closed = False
 
-    def submit(self, work, *, discard=None) -> dict:
+    def submit(self, work, *, discard=None, capability=None) -> dict:
         """Queue work(cancelled) and return a handle without waiting for it."""
         with self._lock:
             if self._closed:
@@ -61,7 +63,7 @@ class ScientificJobs:
                     raise OperationRejected("scientific job queue is full", status_code=429)
                 self._discard(oldest)
                 del self._jobs[oldest.job_id]
-            job = _Job(discard=discard)
+            job = _Job(discard=discard, capability=capability)
             self._jobs[job.job_id] = job
             try:
                 job.future = self._pool.submit(self._run, job, work)
@@ -71,12 +73,17 @@ class ScientificJobs:
             return job.public()
 
     def _run(self, job, work) -> None:
+        with self._lock:
+            if job.cancelled.is_set():
+                return
+            job.phase = "computing"
         try:
             result = work(job.cancelled.is_set)
         except Exception as exc:
             with self._lock:
                 if not job.cancelled.is_set():
                     job.status = "failed"
+                    job.phase = "failed"
                     job.error = str(exc)
                     job.error_type = type(exc).__name__
             return
@@ -86,11 +93,19 @@ class ScientificJobs:
                     job.discard(result)
             else:
                 job.status = "ready"
+                job.phase = "ready"
                 job.result = result
 
     def status(self, job_id: str) -> dict:
         with self._lock:
             return self._jobs[job_id].public()
+
+    def list(self) -> list[dict]:
+        """Summarize named jobs without copying reports, images or scientific structures."""
+        with self._lock:
+            return [{"job_id": j.job_id, "capability": j.capability, "status": j.status, "phase": j.phase,
+                     "artifact_id": (j.result or {}).get("artifact_id"), "error": j.error}
+                    for j in reversed(self._jobs.values()) if j.capability is not None]
 
     def cancel(self, job_id: str) -> dict:
         with self._lock:
@@ -114,6 +129,7 @@ class ScientificJobs:
             job.discard(job.result)
         job.result = None
         job.status = "cancelled"
+        job.phase = "cancelled"
 
     def close(self, *, wait: bool = True) -> bool:
         with self._lock:

@@ -18,7 +18,7 @@ def test_local_scene_picker_geometry_occlusion_and_lifecycle():
 
 
 def test_hover_and_context_menu_have_no_server_coordinate_fallback():
-    source = (ROOT / "frontend/assets/mattervis.js").read_text()
+    source = (ROOT / "frontend/assets/mattervis.js").read_text(encoding="utf-8")
     controller = source[source.index("function bindRightClick"):source.index("// ── Keyboard shortcuts")]
     assert "fetch(" not in controller
     assert "postSelection(" not in controller

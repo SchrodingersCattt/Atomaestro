@@ -65,7 +65,6 @@ def register_state_callbacks(app, backend):
         return display_option_items(mode, selected), display_option_hint(mode), value_out
 
     def scene_control_outputs(state: dict[str, Any]) -> tuple[Any, ...]:
-        scene_id = state.get("scene_id") or backend.active_scene_id()
         property_payload = state.get("atom_property_color") or {}
         property_range = property_payload.get("value_range")
         # Auto mode intentionally keeps ``value_range`` unset in persisted

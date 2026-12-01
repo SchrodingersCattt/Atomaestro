@@ -14,9 +14,6 @@ from ..topology import (
 from ..cache_keys import topology_geometry_cache_key
 
 
-_TOPOLOGY_CACHE_LIMIT = 8
-
-
 from .topology_geometry import (
     compute_topology_geometry,
     compute_topology_geometry_payload,
@@ -28,6 +25,8 @@ from .topology_geometry import (
     _pbc_distance_for_bundle,
 )
 
+
+_TOPOLOGY_CACHE_LIMIT = 8
 
 
 class _TopologyBackendMixin:

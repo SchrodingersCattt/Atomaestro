@@ -1,6 +1,12 @@
 from __future__ import annotations
 
-from .shared import *
+import copy
+from typing import Any, Optional
+
+import numpy as np
+from dash import Patch, no_update
+
+from ..render.viewport import _scene_ranges, figure_axis_layout
 from .camera_fit import *  # noqa: F401,F403
 
 

@@ -182,13 +182,14 @@ sys.stderr.write(stderr)
 
 def _run(args: list[str]) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
     env["MAT_VIS_WATCH"] = " ".join(HEAVY)
     env["COLUMNS"] = "80"
     return subprocess.run(
         [sys.executable, "-c", _PROBE, *args],
         check=False,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         env=env,
     )
 
@@ -279,12 +280,13 @@ def test_unknown_command_and_double_dash_keep_their_errors() -> None:
 
 def _parser_outcome(mode: str, args: list[str]) -> tuple[int, str, str]:
     env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
     env["COLUMNS"] = "80"
     result = subprocess.run(
         [sys.executable, "-c", _ORACLE, mode, *args],
         check=False,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         env=env,
     )
     assert result.returncode == 0, (mode, args, result.returncode, result.stderr)

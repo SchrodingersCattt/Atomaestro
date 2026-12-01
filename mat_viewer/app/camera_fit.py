@@ -6,7 +6,10 @@ The public Fit names are re-exported from there.
 
 from __future__ import annotations
 
-from .shared import *
+import copy
+from typing import Any
+
+import numpy as np
 
 def apply_fitted_axis_layout(fig, scene: dict[str, Any], style: dict[str, Any]) -> None:
     """Write the current data-box ranges and aspect onto a cached figure.

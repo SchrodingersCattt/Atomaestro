@@ -213,7 +213,7 @@ mat_viewer = ["**/*"]
     )
     output = tmp_path / "predecessor-dist"
     completed = subprocess.run(
-        [sys.executable, "-m", "build", "--no-isolation", "--outdir", str(output)],
+        [sys.executable, "-m", "build", "--wheel", "--no-isolation", "--outdir", str(output)],
         cwd=project,
         check=False,
         capture_output=True,
@@ -230,6 +230,7 @@ def _clean_env() -> dict[str, str]:
     env = os.environ.copy()
     env.pop("PYTHONPATH", None)
     env["PYTHONNOUSERSITE"] = "1"
+    env["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
     return env
 
 
@@ -261,9 +262,23 @@ def _pip(python: Path, args: list[str], cwd: Path) -> None:
     assert completed.returncode == 0, completed.stderr or completed.stdout
 
 
+def _ci_pip(python: Path, args: list[str], cwd: Path) -> None:
+    """Use the test runner's pip to manage a fresh, unseeded target interpreter."""
+    completed = _run([sys.executable, "-m", "pip", "--python", str(python), *args], cwd)
+    assert completed.returncode == 0, completed.stderr or completed.stdout
+
+
 def _script(python: Path) -> Path:
     name = "mat-vis.exe" if os.name == "nt" else "mat-vis"
     return python.parent / name
+
+
+def _entrypoint_text(script: Path) -> str:
+    """pip embeds the generated Python entry point in its Windows console launcher."""
+    if script.suffix.lower() == ".exe":
+        with zipfile.ZipFile(script) as archive:
+            return archive.read("__main__.py").decode("utf-8")
+    return script.read_text(encoding="utf-8")
 
 
 def _purelib(python: Path, cwd: Path) -> Path:
@@ -289,9 +304,9 @@ def _wheelhouse(directory: Path, *wheels: Path) -> Path:
     return house
 
 
-def _make_venv(path: Path, cwd: Path) -> Path:
+def _make_venv(path: Path, cwd: Path, *, seed_pip: bool = True) -> Path:
     subprocess.run(
-        [sys.executable, "-m", "venv", str(path)],
+        [sys.executable, "-m", "venv", *([] if seed_pip else ["--without-pip"]), str(path)],
         check=True,
         cwd=cwd,
         env=_clean_env(),
@@ -302,7 +317,7 @@ def _make_venv(path: Path, cwd: Path) -> Path:
 def _assert_predecessor(python: Path, cwd: Path) -> None:
     script = _script(python)
     assert script.is_file()
-    text = script.read_text(encoding="utf-8")
+    text = _entrypoint_text(script)
     assert "from mat_viewer import main" in text
     assert "from mat_viewer.cli import main" not in text
     run = _run([str(script)], cwd)
@@ -326,7 +341,7 @@ def _assert_predecessor(python: Path, cwd: Path) -> None:
 
 def _assert_real_install(python: Path, cwd: Path, wheel_init: bytes) -> bytes:
     script = _script(python)
-    text = script.read_text(encoding="utf-8")
+    text = _entrypoint_text(script)
     assert "from mat_viewer.cli import main" in text
     assert "mat_viewer.marker" not in text
     help_run = _run([str(script), "--help"], cwd)
@@ -366,7 +381,9 @@ def _assert_real_install(python: Path, cwd: Path, wheel_init: bytes) -> bytes:
     return on_disk
 
 
-@pytest.mark.timeout(180)
+# Three isolated install/uninstall histories plus real wheel and sdist builds.
+# The preexisting Windows run took 163 seconds alone and exceeded 180 under xdist.
+@pytest.mark.timeout(300 if os.name == "nt" else 180)
 def test_forwarder_matches_the_wheel_and_replaces_a_local_predecessor(
     tmp_path: Path,
 ) -> None:
@@ -449,8 +466,8 @@ def test_forwarder_matches_the_wheel_and_replaces_a_local_predecessor(
     sample = _wheel_bytes(source, OVERLAP_SAMPLE)
     assert b"predecessor" not in sample
 
-    fresh = _make_venv(tmp_path / "fresh", cwd)
-    _pip(
+    fresh = _make_venv(tmp_path / "fresh", cwd, seed_pip=False)
+    _ci_pip(
         fresh,
         [
             "install",
@@ -483,17 +500,17 @@ def test_forwarder_matches_the_wheel_and_replaces_a_local_predecessor(
     )
     assert only_new.returncode == 0, only_new.stderr
     assert only_new.stdout.strip() == "absent"
-    _pip(fresh, ["uninstall", "-y", "atomaestro"], cwd)
+    _ci_pip(fresh, ["uninstall", "-y", "atomaestro"], cwd)
     assert not _script(fresh).exists()
     assert not (fresh_pure / "mat_viewer").exists()
     fresh_import = _run([str(fresh), "-c", "import mat_viewer"], cwd)
     assert fresh_import.returncode != 0
     assert "ModuleNotFoundError" in fresh_import.stderr
 
-    migrated = _make_venv(tmp_path / "migrated", cwd)
-    _pip(migrated, ["install", "--no-deps", str(predecessor)], cwd)
+    migrated = _make_venv(tmp_path / "migrated", cwd, seed_pip=False)
+    _ci_pip(migrated, ["install", "--no-deps", str(predecessor)], cwd)
     _assert_predecessor(migrated, cwd)
-    _pip(migrated, ["uninstall", "-y", "matter-vis"], cwd)
+    _ci_pip(migrated, ["uninstall", "-y", "matter-vis"], cwd)
     assert not _script(migrated).exists()
     migrated_pure = _purelib(migrated, cwd)
     assert not (migrated_pure / "mat_viewer" / "__init__.py").exists()
@@ -501,7 +518,7 @@ def test_forwarder_matches_the_wheel_and_replaces_a_local_predecessor(
     removed_import = _run([str(migrated), "-c", "import mat_viewer"], cwd)
     assert removed_import.returncode != 0
     assert "ModuleNotFoundError" in removed_import.stderr
-    _pip(
+    _ci_pip(
         migrated,
         [
             "install",
@@ -518,9 +535,9 @@ def test_forwarder_matches_the_wheel_and_replaces_a_local_predecessor(
     assert restored == sample
     assert b'OWNER = "predecessor"' not in restored
 
-    damaged = _make_venv(tmp_path / "damaged", cwd)
-    _pip(damaged, ["install", "--no-deps", str(predecessor)], cwd)
-    _pip(
+    damaged = _make_venv(tmp_path / "damaged", cwd, seed_pip=False)
+    _ci_pip(damaged, ["install", "--no-deps", str(predecessor)], cwd)
+    _ci_pip(
         damaged,
         [
             "install",
@@ -532,7 +549,7 @@ def test_forwarder_matches_the_wheel_and_replaces_a_local_predecessor(
         ],
         cwd,
     )
-    _pip(
+    _ci_pip(
         damaged,
         [
             "install",
@@ -549,8 +566,8 @@ def test_forwarder_matches_the_wheel_and_replaces_a_local_predecessor(
     assert not _script(damaged).exists()
     assert not (damaged_pure / "mat_viewer" / "__init__.py").exists()
     assert not (damaged_pure / OVERLAP_SAMPLE).exists()
-    _pip(damaged, ["uninstall", "-y", "matter-vis", "atomaestro"], cwd)
-    _pip(
+    _ci_pip(damaged, ["uninstall", "-y", "matter-vis", "atomaestro"], cwd)
+    _ci_pip(
         damaged,
         [
             "install",

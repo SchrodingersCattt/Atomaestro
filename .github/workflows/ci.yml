@@ -24,6 +24,7 @@ env:
   CI_CHROME_VERSION: "156.0.8078.47"
   CI_PLAYWRIGHT_CORE: "1.64.1"
   CI_PIP_VERSION: "26.3"
+  CI_RUFF_VERSION: "0.15.14"
 
 jobs:
   fast-tests:
@@ -92,7 +93,14 @@ jobs:
           PY
           python .github/scripts/record_ci_environment.py --output-dir ci-diagnostics --expected-runner ubuntu-24.04
 
+      - name: Check Python imports and code with Ruff
+        run: |
+          python -m pip install "ruff==${CI_RUFF_VERSION}"
+          ruff check mat_viewer/
+
       - name: Run fast tests
+        env:
+          MATTERVIS_RASTER_EVIDENCE_DIR: ci-diagnostics/raster
         run: |
           set -o pipefail
           python -m pytest tests/ -n 4 --dist loadfile \
@@ -331,6 +339,12 @@ jobs:
           python -m mat_viewer.perf.runner --smoke \
             --output benchmark-smoke.json --csv benchmark-smoke.csv
 
+      - name: Measure scientific cache replay and cell scaling
+        env:
+          OPENBLAS_NUM_THREADS: "1"
+          OMP_NUM_THREADS: "1"
+        run: python scripts/benchmark_scientific_workbench.py -o scientific-benchmark.json
+
       - name: Upload benchmark smoke results
         if: always()
         uses: actions/upload-artifact@v4
@@ -339,6 +353,7 @@ jobs:
           path: |
             benchmark-smoke.json
             benchmark-smoke.csv
+            scientific-benchmark.json
             ci-diagnostics/
           if-no-files-found: ignore
 
@@ -404,6 +419,12 @@ jobs:
 
       - name: Validate wheel and sdist for PyPI
         run: python .github/scripts/reject_direct_dependencies.py --project atomaestro --tag v9.9.9 dist/*
+
+      - name: Serve the installed wheel's Dash assets
+        run: |
+          wheel=(dist/*.whl)
+          python -m pip install -c requirements/ci-constraints.txt "${wheel[0]}[web]"
+          python -I .github/scripts/check_web_wheel.py dist frontend/assets
 
       - name: Upload package-build environment
         if: always()

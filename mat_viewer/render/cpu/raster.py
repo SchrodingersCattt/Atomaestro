@@ -28,7 +28,7 @@ from ..surface_material import (
 from .fragments import (
     _DEPTH_EPSILON,
     _Fragment,
-    _append_fragment,
+    _append_fragment as _append_fragment,
     _composite_fragments,
     _rasterize_triangle,
     _write_samples,

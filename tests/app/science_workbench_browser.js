@@ -117,6 +117,8 @@ async function main() {
       await page.waitForFunction(()=>document.querySelector("#science-source").textContent.includes("revision 2") &&
         !document.getElementById("science-undo").hidden);
       assert.equal((await get("/api/v2/science/scenes/"+next.scene_id)).fingerprint,next.fingerprint);
+      assert.ok((await request.delete(base+"/api/v2/scenes/"+scene)).ok());
+      assert.ok(!(await get("/api/v2/scenes")).scenes.some(s=>s.id===scene));
       await page.locator("#science-library-open").click();
       const reopen=page.locator("#science-library button[data-artifact='"+initial.artifact_id+"']");
       await reopen.click();

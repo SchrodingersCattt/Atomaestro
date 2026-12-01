@@ -350,7 +350,9 @@
     await runRequest(ctx.scene_id,{...address(ctx),capability,parameters:{},...target});
   }
   async function capture(m) {
-    if(contactId && contactJob) {
+    const detail=byId("science-result")?.querySelector(".science-contact-view");
+    if(contactId && detail && !detail.hidden) {
+      if(!contactJob) throw new Error("Wait for the selected contact image to finish drawing.");
       downloadLink(path(m.artifact_id)+"/views/"+contactJob+"/export","contact-figure.zip");
       return;
     }
@@ -362,7 +364,8 @@
     const png=await window.Plotly.toImage(graph,{format:"png"});
     if(current()!==ctx.scene_id || active!==m) return;
     const blob=await (await fetchOk(path(m.artifact_id)+"/figure","POST",{...address(ctx),camera,
-      render_revision:meta.render_revision,png:png.split(",",2)[1]})).blob();
+      render_revision:meta.render_revision,scene_generation:meta.scene_generation,
+      display_version:meta.display_version,png:png.split(",",2)[1]})).blob();
     const url=URL.createObjectURL(blob);
     downloadLink(url,"scientific-figure.zip");setTimeout(()=>URL.revokeObjectURL(url),3000);
   }

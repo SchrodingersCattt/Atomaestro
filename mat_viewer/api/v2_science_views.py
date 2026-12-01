@@ -68,9 +68,11 @@ def register_science_view_routes(v2, backend):
         ref = required_ref(backend, body)
         scene = backend.get_state(body["scene_id"])
         manifest = workbench(backend).artifacts.read(artifact_id)
-        if manifest["inputs"][0]["ref"] != ref.to_dict() or scene.get("scientific_artifact") != artifact_id:
+        if (not manifest["inputs"] or manifest["inputs"][0]["ref"] != ref.to_dict()
+                or scene.get("scientific_artifact") != artifact_id):
             raise RevisionConflict("the report is not bound to the displayed source")
-        if body.get("render_revision") != scene.get("render_revision"):
+        if (body.get("render_revision") != scene.get("render_revision") or
+                any(body[k] != scene.get(k) for k in ("display_version", "scene_generation") if k in body)):
             raise RevisionConflict("the scene changed while capturing its figure")
         png = b64decode(body.get("png", ""), validate=True)
         if not png.startswith(b"\x89PNG\r\n\x1a\n") or len(png) < 24 or png[12:16] != b"IHDR":

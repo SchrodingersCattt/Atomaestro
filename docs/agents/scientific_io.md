@@ -66,7 +66,7 @@ with ZipFile("model.zip") as archive:
 The CLI, terminal and Dash accept an extracted `.native.json` file.
 To run an analysis in a fresh session use
 `mat-vis science composition original.native.json --json`. To inspect it
-visually, use `mat-vis serve --file original.native.json` or the Dash upload
+visually, use `mat-vis serve --input original.native.json` or the Dash upload
 control. Older v1
 archives can lack a revision operand. They can use the matching live
 revision and stored fingerprint. A missing original and a differing

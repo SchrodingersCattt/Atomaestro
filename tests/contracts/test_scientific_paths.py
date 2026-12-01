@@ -117,6 +117,7 @@ def test_all_rigid_frames_match_mck_and_cif_extxyz_members(
             crystal.to_ase().positions, expected.to_ase().positions, atol=1.0e-8
         )
         assert list(atoms.arrays["mck_atom_id"]) == list(mapping)
+        np.testing.assert_allclose(record["bounds_A"], [atoms.positions.min(axis=0), atoms.positions.max(axis=0)], atol=1.e-8)
         assert list(atoms.arrays["target_site_id"]) == list(mapping.values())
         assert record["lambda"] == atoms.info["path_lambda"] == i / 4.0
         assert "time" not in atoms.info

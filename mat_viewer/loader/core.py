@@ -223,8 +223,8 @@ from .disorder import (
     _site_label,
     _simple_explicit_assembly_major_groups,
     _tag_simple_explicit_assembly_disorder,
-    _tag_shelx_occupancy_disorder,
-    _tag_unresolved_partial_disorder,
+    _tag_shelx_occupancy_disorder as _tag_shelx_occupancy_disorder,
+    _tag_unresolved_partial_disorder as _tag_unresolved_partial_disorder,
     # Re-export the disorder helpers from their focused module for callers
     # that historically imported them from ``loader.core``.
 )  # noqa: F401

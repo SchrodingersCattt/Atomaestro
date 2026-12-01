@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image, features
 
 
-def record_png(request, name: str, png: bytes) -> dict:
+def assert_decoded_png(request, name: str, png: bytes, *, size: tuple[int, int], sha256_rgba: str) -> None:
     with Image.open(BytesIO(png)) as image:
         rgba = image.convert("RGBA")
         result = {
@@ -25,4 +25,5 @@ def record_png(request, name: str, png: bytes) -> dict:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"{name}.png").write_bytes(png)
         (folder / f"{name}.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-    return result
+    assert result["size"] == list(size), name
+    assert result["rgba_sha256"] == sha256_rgba, name

@@ -14,10 +14,63 @@ import subprocess
 import sys
 import textwrap
 import time
+from contextlib import contextmanager
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 GUARD = ROOT / "tests"
+
+
+@contextmanager
+def _process_tree(proc):
+    """Stop the fixture's workers even when its controller deliberately exits first."""
+    if os.name != "nt":
+        try:
+            yield
+        finally:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait(timeout=5)
+        return
+
+    # A Windows process group only routes console events. A job remains
+    # addressable after the pytest controller has exited and owns its descendants.
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateJobObjectW.argtypes = (wintypes.LPVOID, wintypes.LPCWSTR)
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+    kernel.TerminateJobObject.argtypes = (wintypes.HANDLE, wintypes.UINT)
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    job = kernel.CreateJobObjectW(None, None)
+    assigned = False
+    try:
+        if not job or not kernel.AssignProcessToJobObject(job, int(proc._handle)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        assigned = True
+        # Registration precedes xdist startup, so every child joins this job.
+        proc.stdin.write(b"1")
+        proc.stdin.close()
+        yield
+    finally:
+        try:
+            if assigned:
+                if not kernel.TerminateJobObject(job, 1):
+                    raise ctypes.WinError(ctypes.get_last_error())
+            elif proc.poll() is None:
+                proc.kill()
+        finally:
+            if job:
+                kernel.CloseHandle(job)
+            if not proc.stdin.closed:
+                proc.stdin.close()
+            proc.wait(timeout=5)
 
 
 def _run(
@@ -45,45 +98,54 @@ def _run(
     )
     env = os.environ.copy()
     env["PYTHONPATH"] = str(GUARD) + os.pathsep + env.get("PYTHONPATH", "")
+    env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    env.pop("PYTEST_ADDOPTS", None)
+    env.pop("PYTEST_PLUGINS", None)
     env.update(extra_env)
+    entry = ["-m", "pytest"]
+    if os.name == "nt":
+        entry = ["-c", textwrap.dedent("""
+            import runpy
+            import sys
+            if sys.stdin.buffer.read(1) != b"1":
+                sys.exit(1)
+            runpy.run_module("pytest", run_name="__main__", alter_sys=True)
+        """)]
+    stdout = tmp_path / "pytest.stdout"
+    stderr = tmp_path / "pytest.stderr"
     started = time.monotonic()
-    proc = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            "-n",
-            "2",
-            "--dist",
-            "loadfile",
-            "-p",
-            "_pytest_worker_guard",
-            "-p",
-            "no:cacheprovider",
-            "--noconftest",
-            "-q",
-            str(suite / "test_guard_sample.py"),
-        ],
-        cwd=suite,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        start_new_session=True,
-    )
-    try:
-        out, err = proc.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
-        proc.wait(timeout=5)
-        raise
-    finally:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+    # Listen for the controller's exit directly. A stuck worker can inherit an
+    # output pipe, keeping communicate() blocked even after that exit.
+    with stdout.open("wb") as out_stream, stderr.open("wb") as err_stream:
+        proc = subprocess.Popen(
+            [sys.executable, *entry, "-p", "xdist.plugin", "-p", "pytest_timeout",
+             "-p", "_pytest_worker_guard", "-p", "no:cacheprovider",
+             "-n", "2", "--dist", "loadfile", "--noconftest", "-q", str(suite / "test_guard_sample.py")],
+            cwd=suite, env=env, stdout=out_stream, stderr=err_stream,
+            stdin=subprocess.PIPE if os.name == "nt" else None,
+            start_new_session=os.name != "nt",
+        )
+        with _process_tree(proc):
+            proc.wait(timeout=timeout)
+    out = stdout.read_text(encoding="utf-8")
+    err = stderr.read_text(encoding="utf-8")
     elapsed = time.monotonic() - started
     return subprocess.CompletedProcess(proc.args, proc.returncode, out, err + f"\nELAPSED {elapsed:.2f}\n")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows file sharing")
+def test_finished_worker_marker_remains_idle_while_controller_read_is_open(tmp_path, monkeypatch):
+    import _pytest_worker_guard as guard
+
+    monkeypatch.setenv(guard._STATE_ENV, str(tmp_path))
+    marker = guard._state_path()
+    marker.write_text('{"started": 1, "timeout": 5}', encoding="utf-8")
+    with marker.open(encoding="utf-8"):
+        guard._clear_state(marker)
+        assert guard._deadline_from_disk(2.0) is None
+    guard._clear_state(marker)
+    assert not marker.exists()
 
 
 def test_timeout_names_the_test_and_does_not_replace_the_worker(tmp_path: Path):

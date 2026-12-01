@@ -186,3 +186,9 @@ def test_failed_bind_closes_the_app_before_the_port_is_retried(tmp_path, monkeyp
         assert leaked == set()
     finally:
         running.stop()
+    restarted = start_mattervis(str(second), [], port=running.port)
+    try:
+        with urllib.request.urlopen(restarted.url + "/_test/render-status", timeout=10) as response:
+            assert response.status == 200
+    finally:
+        restarted.stop()

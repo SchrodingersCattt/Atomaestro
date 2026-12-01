@@ -7,6 +7,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,7 +59,12 @@ def test_copy_bundled_skills_refuses_symlinks(tmp_path: Path) -> None:
     (skill / "SKILL.md").write_text("---\nname: demo\ndescription: Demo\n---\n", encoding="utf-8")
     outside = tmp_path / "secret.txt"
     outside.write_text("secret", encoding="utf-8")
-    (skill / "linked.txt").symlink_to(outside)
+    try:
+        (skill / "linked.txt").symlink_to(outside)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) == 1314:
+            pytest.skip("creating symlinks requires a Windows privilege or Developer Mode")
+        raise
     destination = tmp_path / "build" / "mat_viewer" / "_bundled_skills"
 
     result = _run_copy(source_root, destination)

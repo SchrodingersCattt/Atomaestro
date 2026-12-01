@@ -46,7 +46,7 @@ def _actual_os() -> dict[str, str | None]:
         "platform": platform.platform(),
         "id": release.get("ID"),
         "version_id": release.get("VERSION_ID"),
-        "pretty_name": release.get("PRETTY_NAME"),
+        "pretty_name": release.get("PRETTY_NAME") or platform.platform(),
     }
 
 

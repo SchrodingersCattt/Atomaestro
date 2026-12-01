@@ -3,6 +3,7 @@
 from base64 import b64decode
 from functools import partial
 from io import BytesIO
+from struct import unpack
 
 from flask import jsonify, request, send_file
 
@@ -50,7 +51,8 @@ def register_science_view_routes(v2, backend):
             name = f"panel-{i + 1}.png"
             files[name] = b64decode(panel["src"].split(",", 1)[1])
             descriptions.append({"member": name, "label": panel["label"], "camera": panel["camera"],
-                                 "plan_sha256": panel["plan_sha256"]})
+                                 "plan_sha256": panel["plan_sha256"], "viewport_pixels": panel["viewport_pixels"],
+                                 "options": panel["options"]})
         return _download(figure_package(manifest, {"index": result["index"], "reference": result["reference"],
                                                    "contact": result.get("contact"), "renderer": "cpu",
                                                    "panels": descriptions}, files),
@@ -71,12 +73,13 @@ def register_science_view_routes(v2, backend):
         if body.get("render_revision") != scene.get("render_revision"):
             raise RevisionConflict("the scene changed while capturing its figure")
         png = b64decode(body.get("png", ""), validate=True)
-        if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+        if not png.startswith(b"\x89PNG\r\n\x1a\n") or len(png) < 24 or png[12:16] != b"IHDR":
             raise ValidationError("expected a PNG from the displayed figure")
-        recipe = {key: scene.get(key) for key in ("display_mode", "display_options", "atom_scale", "bond_radius",
-                                                   "material", "style", "projection", "vector_overlays")}
+        from ..app.selectors import stored_state
+        recipe = stored_state(scene)
         recipe.update(renderer="plotly", camera=body["camera"], scene_id=body["scene_id"],
-                      render_revision=scene["render_revision"], structure=ref.to_dict())
+                      render_revision=scene["render_revision"], structure=ref.to_dict(),
+                      viewport_pixels=list(unpack(">II", png[16:24])))
         return _download(figure_package(manifest, recipe, {"figure.png": png}), "scientific-figure.zip")
 
     return {}

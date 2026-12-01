@@ -142,5 +142,9 @@ def contact_plan(crystal, manifest, contact_id, width, height):
               "distance_A": distance, "endpoint_pixels": projection.xy.tolist(), "segment_color": CONTACT_COLOR,
               "viewport_pixels": [width, height], "input_fingerprint": manifest["inputs"][0]["fingerprint"]}
     plan = RenderPlan(width, height, (1., 1., 1., 1.), (ViewportPlan("contact", camera, tuple(primitives)),),
-                      metadata={"scientific_contact": contact_id})
+                      metadata={"scientific_contact": contact_id, "view_recipe": {
+                          "display": "reported_molecular_images", "show_cell": False, "show_hydrogen": True,
+                          "background": "#ffffff", "segment_color": CONTACT_COLOR, "segment_width_px": CONTACT_WIDTH_PX,
+                          "dash_px": [7, 4], "local_geometry": recipe,
+                      }})
     return plan, recipe

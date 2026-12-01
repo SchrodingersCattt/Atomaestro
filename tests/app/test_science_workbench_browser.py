@@ -32,6 +32,7 @@ HERE = Path(__file__).resolve().parent
     ("path", ["scientific_path_start.cif", "scientific_path_end.cif"], "interpolate_crystal"),
     ("replicas", ["synthetic_disordered_cation.cif"], "assemble_replica_supercell"),
     ("bundle", ["structures/synthetic_nacl.cif"], "build_periodic_chains"),
+    ("statistical", ["structures/synthetic_nacl.cif"], "construct_statistical_disorder"),
 ])
 @pytest.mark.filterwarnings("ignore:Structure contains disorder:UserWarning")
 def test_scientific_result_drawer(tmp_path, monkeypatch, mode, fixtures, capability):

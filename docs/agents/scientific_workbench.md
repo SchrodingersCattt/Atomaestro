@@ -1,0 +1,34 @@
+# Scientific workbench
+
+Each scientific request names an immutable source revision. A comparison or
+path also names a target revision. A result can be inspected and exported
+after its Scene closes.
+
+| Action | REST v2 route |
+|---|---|
+| Discover parameter schemas, output kinds and required MolCrysKit APIs | `GET /science/capabilities` |
+| Submit work | `POST /science/jobs` |
+| Inspect or cancel a job | `GET` or `DELETE /science/jobs/<job_id>` |
+| Read an artifact | `GET /science/artifacts/<artifact_id>` |
+| Download manifest and companions | `GET /science/artifacts/<artifact_id>/export` |
+| Stage one structure from a result | `POST /science/artifacts/<artifact_id>/preview` with an integer `index` |
+| Commit a staged result | `POST /operate/commit` with its `candidate_id`, `scene_id` and `expected_revision` |
+
+For example, submit `{"capability":"composition","scene_id":"scene-a","structure_id":"sample","expected_revision":1,"parameters":{}}`.
+For a second input provide `target_scene_id`, `target_structure_id` and
+`target_revision`. Poll the returned job ID. A ready job contains a manifest
+with typed result kind, status, scientific parameters, source revisions and
+fingerprints, MolCrysKit version, evidence, warnings and SHA-256 for each
+companion file. Failed and cancelled jobs leave scientific revisions intact.
+
+ZIP archives use the `atomaestro.scientific-artifact/v1` manifest and have a
+64 MiB uncompressed limit. Structure outputs include a CIF projection and
+native crystal records for site identity, PBC, connectivity and metadata.
+The JSON manifest identifies both. Paths and periodic graphs can include
+additional companions. Use the whole archive to transfer a scientific result.
+
+From Python, construct `ScientificWorkbench(session, directory)` from
+`mat_viewer.workbench.service`. Call `run(name, source_ref, parameters,
+target_ref=...)` for an artifact, then optionally `preview(artifact_id, index)`
+and `session.commit_candidate(...)` for a structural result. The same archived
+artifact is readable across sessions. Staging also checks the parent fingerprint.

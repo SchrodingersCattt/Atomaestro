@@ -22,7 +22,7 @@ from .errors import (
     RevisionConflict,
     ValidationError,
 )
-from .operations import IMPLEMENTED_COMMANDS, run_operation
+from .operations import IMPLEMENTED_COMMANDS, Outcome, run_operation
 from .properties import apply_property_policy, normalize_properties
 from .refs import StructureRef
 from .snapshot import ScientificSnapshot, snapshot_from_crystal
@@ -286,40 +286,10 @@ class EffectSession:
                 self.counters.rejected_commits += 1
                 raise InjectedFailure("injected construction failure")
             outcome = run_operation(command, current.crystal.copy(), params or {})
-            transformed, warnings = apply_property_policy(
-                current.properties,
-                property_policy,
-                command=command,
-                index_map=outcome.index_map,
-                invalid_structure_fields=set(outcome.invalid_structure_fields),
-                site_orientations=outcome.site_orientations,
-            )
-            candidate = Candidate(
-                candidate_id=f"cand-{uuid4().hex[:12]}",
-                command=command,
-                input_ref=current.ref,
-                request_id=request_id,
+            candidate, warnings = self._stage_outcome(
+                current, command, outcome, property_policy, request_id, incoming_request,
                 status="preview" if preview else "ready",
-                mappings=outcome.mappings,
-                diagnostics=list(outcome.diagnostics),
-                provenance=dict(outcome.provenance),
-                fingerprint="",
-                crystal=outcome.crystal,
-                properties=transformed,
-                index_map=list(outcome.index_map),
-                invalid_structure_fields=set(outcome.invalid_structure_fields),
-                property_policy=dict(property_policy or {}),
-                request_fingerprint=incoming_request,
             )
-            probe = snapshot_from_crystal(
-                candidate.crystal,
-                ref=StructureRef(current.ref.id, current.ref.revision, current.ref.frame_ref),
-                properties=transformed,
-                provenance=candidate.provenance,
-            )
-            candidate.fingerprint = probe.fingerprint
-            candidate.sealed_mappings = tuple(_mapping_token(item) for item in candidate.mappings)
-            self._candidates[candidate.candidate_id] = candidate
             if preview or inject_failure == "cancel":
                 if inject_failure == "cancel":
                     candidate.status = "cancelled"
@@ -327,6 +297,41 @@ class EffectSession:
             if candidate.status == "cancelled":
                 raise OperationRejected("cancelled candidates cannot be committed")
             return self._commit_locked(candidate, warnings=list(warnings), inject_failure=inject_failure, viewer_name=viewer_name)
+
+    def preview_outcome(self, ref: StructureRef, command: str, outcome: Outcome, *,
+                        parameters: Mapping[str, Any], property_policy=None) -> CandidateView:
+        """Seal an upstream result computed on a private copy of the named revision."""
+        with self._lock:
+            current = self._current(ref.id, ref.frame_ref)
+            if current.ref != ref:
+                raise RevisionConflict("the source revision changed during computation")
+            fingerprint = _request_fingerprint(command, parameters, property_policy)
+            candidate, _ = self._stage_outcome(
+                current, command, outcome, property_policy, None, fingerprint, status="preview",
+            )
+            return _public_candidate(candidate)
+
+    def _stage_outcome(self, current, command, outcome, property_policy,
+                       request_id, request_fingerprint, *, status):
+        properties, warnings = apply_property_policy(
+            current.properties, property_policy, command=command, index_map=outcome.index_map,
+            invalid_structure_fields=set(outcome.invalid_structure_fields),
+            site_orientations=outcome.site_orientations,
+        )
+        candidate = Candidate(
+            candidate_id=f"cand-{uuid4().hex[:12]}", command=command, input_ref=current.ref,
+            request_id=request_id, status=status, mappings=outcome.mappings,
+            diagnostics=list(outcome.diagnostics), provenance=dict(outcome.provenance),
+            fingerprint="", crystal=outcome.crystal, properties=properties,
+            index_map=list(outcome.index_map), invalid_structure_fields=set(outcome.invalid_structure_fields),
+            property_policy=dict(property_policy or {}), request_fingerprint=request_fingerprint,
+        )
+        candidate.fingerprint = snapshot_from_crystal(
+            candidate.crystal, ref=current.ref, properties=properties, provenance=candidate.provenance,
+        ).fingerprint
+        candidate.sealed_mappings = tuple(_mapping_token(item) for item in candidate.mappings)
+        self._candidates[candidate.candidate_id] = candidate
+        return candidate, warnings
 
     def commit_candidate(
         self,

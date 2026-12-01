@@ -73,6 +73,13 @@ See [MRYX entry points, dependency and limitations](mryx.md).
 
 ### operate — structural commits
 
+`mat-vis science list --json` lists scientific capabilities and their parameter
+schemas. For example, `mat-vis science composition sample.cif -o composition.zip`
+writes a manifest with the source fingerprint, cell and species counts. Pass
+`--target other.cif` for a two-input capability and `--params-file params.json`
+for structured parameters. A terminal viewer accepts `:science list` and
+`:science composition -o composition.zip` against its active structure.
+
 ```bash
 mat-vis operate build-supercell structure.cif --a 2 --b 3 --c 1 -o supercell.cif --json
 ```

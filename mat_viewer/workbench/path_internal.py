@@ -62,6 +62,7 @@ def conformer_path(inputs, options):
     frames = [original.copy() for _ in range(options.n_images)]
     reports = []
     for i, j, mapping in molecule_pairs(inputs, order):
+        inputs.check_cancelled()
         a = inputs.crystal.molecules[i]
         b = inputs.target.molecules[j].copy()
         if not np.array_equal(best_atom_mapping(a, b), mapping):

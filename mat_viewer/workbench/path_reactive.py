@@ -30,7 +30,7 @@ class Arc(Parameters):
 
 class ReactiveOptions(RigidOptions):
     site_map: dict[str, str]
-    rigid_groups: list[Group] = Field(default_factory=list)
+    rigid_groups: list[Group] = Field(min_length=1)
     bond_changes: list[Change] = Field(default_factory=list)
     free_atom_arcs: list[Arc] = Field(default_factory=list)
     rigid_fit_tolerance_A: float = Field(default=1.0e-5, gt=0)

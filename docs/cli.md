@@ -89,6 +89,11 @@ Scientific reports include `chemistry`, `validate`, `validate_against`,
 `interactions` and `polyhedron_network`. See the [scientific analysis
 examples and parameter guide](agents/scientific_analysis.md).
 
+`mat-vis science interpolate_crystal start.cif --target end.cif -o path.zip`
+exports a mapped sequence of P1 frames and a multi-frame ExtXYZ trajectory.
+For variable cells, internal coordinates, symmetry operations and explicit
+reaction groups, see [geometric paths](agents/scientific_paths.md).
+
 ### operate — structural commits
 
 ```bash

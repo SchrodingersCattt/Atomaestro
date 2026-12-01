@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import partial
 from typing import Annotated
 
 import numpy as np
 from pydantic import Field
 
+from ..effects.errors import OperationRejected
 from .contracts import Capability, Product
-from .path_records import PathData, PathOptions, RigidOptions, endpoint_map, export_path
+from .path_records import (
+    MAX_SITE_FRAMES,
+    PathData,
+    PathOptions,
+    RigidOptions,
+    endpoint_map,
+    export_path,
+)
+
+MAX_SYMMETRY_MOLECULE_PAIRS = 4096
 
 
 def molecule_pairs(inputs, order):
@@ -48,6 +59,7 @@ def rigid_path(inputs, options, *, variable_cell=False):
     order, policy = endpoint_map(inputs, options, variable_cell=variable_cell)
     matches, evidence = [], []
     for i, j, mapping in molecule_pairs(inputs, order):
+        inputs.check_cancelled()
         a, b = inputs.crystal.molecules[i], inputs.target.molecules[j]
         com_a, com_b = a.get_center_of_mass(), b.get_center_of_mass()
         initial, final = a.positions - com_a, b.positions[mapping] - com_b
@@ -135,7 +147,17 @@ def symmetry_path(inputs, options):
     )
     from molcrys_kit.structures import FractionalAffineOperation
 
-    order, policy = endpoint_map(inputs, options)
+    from ..effects.snapshot import snapshot_from_crystal
+
+    size = len(inputs.crystal.molecules)
+    partners = len(inputs.target.molecules) if inputs.target is not None else size
+    if (
+        size * partners > MAX_SYMMETRY_MOLECULE_PAIRS
+        or inputs.snapshot.n_sites * options.n_images > MAX_SITE_FRAMES
+    ):
+        raise ValueError(
+            "requested symmetry path exceeds the molecular assignment or image budget"
+        )
     operation = FractionalAffineOperation(
         options.rotation, options.translation, source="workbench request"
     )
@@ -148,6 +170,13 @@ def symmetry_path(inputs, options):
     plan = build_symmetry_path_plan(
         inputs.crystal, operation, target=inputs.target, config=config
     )
+    if inputs.target is None:
+        inputs = replace(
+            inputs,
+            target=plan.target,
+            target_snapshot=snapshot_from_crystal(plan.target, ref=inputs.snapshot.ref),
+        )
+    order, policy = endpoint_map(inputs, options)
     supplied = {
         i: (j, mapping.tolist()) for i, j, mapping in molecule_pairs(inputs, order)
     }
@@ -177,6 +206,8 @@ def _run(adapter, inputs, options):
     """Known scientific refusals are returned with their cause and zero frames."""
     try:
         return adapter(inputs, options)
+    except OperationRejected:
+        raise
     except (ValueError, np.linalg.LinAlgError) as exc:
         return Product(
             {"reason": str(exc), "error_type": type(exc).__name__, "frames": []},
@@ -184,15 +215,20 @@ def _run(adapter, inputs, options):
         )
 
 
-def path_capability(name, title, parameters, adapter, *requires):
+def path_capability(name, title, parameters, adapter, *requires, target_required=True):
     return Capability(
         name,
         title,
         "Path",
         parameters,
         partial(_run, adapter),
-        requires=tuple("molcrys_kit.operations." + r for r in requires),
-        target_required=True,
+        requires=(
+            "molcrys_kit.analysis.check_hard_clash",
+            "molcrys_kit.io.write_extxyz",
+            "molcrys_kit.operations.SignedVolumeCoordinate",
+            *("molcrys_kit.operations." + r for r in requires),
+        ),
+        target_required=target_required,
         data_model=PathData,
     )
 
@@ -241,5 +277,14 @@ def specs():
             reactive_path,
             "interpolate_reactive_path",
             "write_reactive_path",
+        ),
+        path_capability(
+            "generate_symmetry_path",
+            "Generate a symmetry endpoint and path",
+            SymmetryOptions,
+            symmetry_path,
+            "build_symmetry_path_plan",
+            "interpolate_symmetry_path",
+            target_required=False,
         ),
     )

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from io import BytesIO
+from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Literal
+from urllib.parse import quote
 
 import numpy as np
 from ase import Atoms
@@ -41,14 +43,26 @@ class RigidOptions(PathOptions):
 class SitePair(Parameters):
     source_site_id: str
     target_site_id: str
+    source_label: str
+    target_label: str
     source_index: int
     target_index: int
+    source_site_image: list[int]
+    target_site_image: list[int]
     target_image: list[int]
 
 
 FrameRow = TypedDict(
     "FrameRow",
-    {"index": int, "lambda": float, "member": str, "warnings": list[str]},
+    {
+        "index": int,
+        "lambda": float,
+        "member": str,
+        "warnings": list[str],
+        "hard_clash_count": int,
+        "cell_A": list[list[float]],
+        "pbc": list[bool],
+    },
 )
 
 
@@ -68,6 +82,7 @@ def endpoint_map(
     inputs: Inputs, options: PathOptions, *, reactive=False, variable_cell=False
 ):
     from .comparison import CompareOptions, correspondence
+    from molcrys_kit.constants.config import PARTIAL_OCCUPANCY_TOLERANCE
 
     a, b = inputs.snapshot, inputs.target_snapshot
     if a.pbc != b.pbc:
@@ -82,7 +97,7 @@ def endpoint_map(
     if variable_cell and not all(a.pbc):
         raise ValueError("the variable-cell model requires three periodic directions")
     if any(
-        abs(s.occupancy - 1.0) > 1.0e-6 or s.disorder_group
+        abs(s.occupancy - 1.0) > PARTIAL_OCCUPANCY_TOLERANCE or s.disorder_group
         for snap in (a, b)
         for s in snap.sites
     ):
@@ -115,6 +130,13 @@ def endpoint_map(
         partner = target_records[j]
         if record.symbol != partner.symbol or record.isotope != partner.isotope:
             raise ValueError("mapped elements and isotope identities must agree")
+        if (
+            not reactive
+            and record.formal_charge is not None
+            and partner.formal_charge is not None
+            and record.formal_charge != partner.formal_charge
+        ):
+            raise ValueError("mapped sites have different declared formal charges")
     if not reactive:
 
         def edges(snap, names):
@@ -159,11 +181,15 @@ def _projection(raw, source, target_ids, *, molecular):
         numbers=raw.numbers, positions=raw.positions, cell=raw.cell, pbc=raw.pbc
     )
     atoms.set_masses(raw.get_masses())
-    atoms.new_array(
-        "mck_atom_id", np.asarray([s.site_id for s in source.sites], dtype=str)
-    )
-    atoms.new_array("target_site_id", np.asarray(target_ids, dtype=str))
-    atoms.new_array("label", np.asarray([s.label for s in source.sites], dtype=str))
+    # ExtXYZ per-atom text uses whitespace-delimited fields. The table in path.json
+    # carries the literal CIF labels and IDs, including quotes, blanks and Unicode.
+    for key, values in (
+        ("mck_atom_id", [s.site_id for s in source.sites]),
+        ("target_site_id", target_ids),
+    ):
+        atoms.new_array(
+            key, np.asarray([quote(value, safe=":@") for value in values], dtype=str)
+        )
     key = "molecule_index" if molecular else "reactant_molecule_index"
     atoms.new_array(
         key, np.asarray([s.molecule_index for s in source.sites], dtype=int)
@@ -182,10 +208,12 @@ def export_path(
     *,
     reactive=None,
 ):
+    from molcrys_kit.analysis import check_hard_clash
     from molcrys_kit.io import write_extxyz
     from molcrys_kit.structures import MolecularCrystal
 
     source, target = inputs.snapshot, inputs.target_snapshot
+    inputs.check_cancelled()
     targets = [target.sites[i] for i in order]
     source_ids = [s.site_id for s in source.sites]
     target_ids = [s.site_id for s in targets]
@@ -228,10 +256,12 @@ def export_path(
     checked = _handedness_checks(source) if reactive is None else []
     signs = {}
     files, rows, clean_frames = {}, [], []
+    clashes = []
     metadata = diagnostics.get("images", [])
     for i, (fraction, raw) in enumerate(
         zip(np.linspace(0.0, 1.0, len(raw_frames)), raw_frames)
     ):
+        inputs.check_cancelled()
         for center, coordinate in checked:
             volume, _ = coordinate.value_and_gradient(raw.positions, raw.cell, raw.pbc)
             if i == 0:
@@ -241,7 +271,14 @@ def export_path(
                     f"mapped tetrahedral geometry at {source_ids[center]} changes handedness in frame {i}"
                 )
         atoms = _projection(raw, source, target_ids, molecular=reactive is None)
-        atoms.info.update(path_lambda=float(fraction), path_frame_index=i)
+        atoms.info.update(
+            path_lambda=float(fraction),
+            path_frame_index=i,
+            path_method=method,
+            source_fingerprint=source.fingerprint,
+            target_fingerprint=target.fingerprint,
+            site_id_encoding="percent-utf8",
+        )
         member = f"frames/{i:04d}.cif"
         cif = BytesIO()
         write(
@@ -256,17 +293,38 @@ def export_path(
         warnings = (
             [f"{len(new_contacts)} new geometric contacts"] if new_contacts else []
         )
+        # MCK's atom-level hard-clash check uses coordinates, cell and PBC.
+        clash = check_hard_clash(images[i])
+        if not clash.passed:
+            warnings.append(clash.message)
+            clashes.append(
+                {
+                    "index": i,
+                    "pairs": [
+                        {
+                            "source_site_ids": [source_ids[first], source_ids[second]],
+                            "distance_A": distance,
+                        }
+                        for first, second, distance in clash.details["pairs"][:32]
+                    ],
+                    "clash_count": clash.details["clash_count"],
+                }
+            )
         rows.append(
             {
                 "index": i,
                 "lambda": float(fraction),
                 "member": member,
                 "warnings": warnings,
+                "hard_clash_count": clash.details["clash_count"],
+                "cell_A": raw.cell.array.tolist(),
+                "pbc": list(flags),
             }
         )
         clean_frames.append(atoms)
 
     with TemporaryDirectory() as directory:
+        inputs.check_cancelled()
         path = Path(directory) / "path.extxyz"
         if reactive is None:
             projected = [
@@ -291,8 +349,12 @@ def export_path(
         {
             "source_site_id": a.site_id,
             "target_site_id": b.site_id,
+            "source_label": a.label,
+            "target_label": b.label,
             "source_index": a.global_index,
             "target_index": b.global_index,
+            "source_site_image": list(a.image_shift),
+            "target_site_image": list(b.image_shift),
             "target_image": shift.tolist(),
         }
         for a, b, shift in zip(source.sites, targets, shifts)
@@ -306,7 +368,21 @@ def export_path(
         "correspondence": pairs,
         "mapping_method": mapping_method,
         "endpoint_max_error_A": errors,
-        "diagnostics": diagnostics,
+        "diagnostics": {
+            **diagnostics,
+            "hard_clashes": clashes,
+            "hard_clash_scale": clash.details["scale_used"],
+            "hard_clash_tolerance_A": clash.details["tolerance_used"],
+        },
     }
-    files["path.json"] = encoded(data)
+    files["path.json"] = encoded(
+        {
+            "schema": "atomaestro.path/v1",
+            **data,
+            "parameters": options.model_dump(mode="json"),
+            "source_fingerprint": source.fingerprint,
+            "target_fingerprint": target.fingerprint,
+            "molcryskit_version": version("molcrys-kit"),
+        }
+    )
     return Product(data, files=files, status="constructed")

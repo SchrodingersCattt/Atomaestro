@@ -6,6 +6,7 @@ import hashlib
 import json
 import secrets
 from importlib.metadata import version
+from typing import NamedTuple
 
 from molcrys_kit.analysis.disorder import generate_ordered_replicas_from_disordered_sites
 
@@ -40,15 +41,60 @@ def _realization_id(input_fingerprint, kept_site_ids):
     return hashlib.sha256(identity.encode("utf-8")).hexdigest()
 
 
+class Realization(NamedTuple):
+    crystal: object
+    kept_indices: list[int]
+    kept_site_ids: list[str]
+    realization_id: str
+
+
+def generate_realizations(source, snapshot, request, *, check_current=lambda: None):
+    """Generate one bounded set for inspection or explicit per-cell assembly."""
+    if snapshot.n_sites > MAX_DISORDER_SITES:
+        raise ValidationError(f"disorder generation supports up to {MAX_DISORDER_SITES} expanded sites")
+    check_current()
+    with capture_scientific_warnings() as warnings:
+        confirmed = confirmed_disorder_sites(source)
+        if confirmed:
+            replicas = generate_ordered_replicas_from_disordered_sites(
+                crystal=source, generate_count=1 if request["method"] == "optimal" else request["count"],
+                method=request["method"], random_seed=request["seed"], coupled=request["coupled"],
+                independent_assemblies=request["independent_assemblies"], return_kept_indices=True,
+            )
+        else:
+            replicas = []
+    check_current()
+    if not confirmed:
+        warnings.append({"category": "NoExclusiveSites", "source": "molcrys_kit",
+                         "message": "The exclusive disorder policy found no competing refined sites."})
+        return [], warnings
+    if not replicas:
+        raise OperationRejected("MolCrysKit produced no ordered candidates for the selected policy")
+    if len(replicas) > request["count"]:
+        raise OperationRejected("MolCrysKit returned more candidates than requested")
+    inputs = {s.site_id: s for s in snapshot.sites}
+    results = []
+    for crystal, kept in replicas:
+        check_current()
+        sites = crystal.get_site_records()
+        ids = [str(s.site_id) for s in sites]
+        occupancies = {str(s.site_id): s.occupancy for s in sites}
+        if not occupancies.keys() <= inputs.keys():
+            raise OperationRejected("the replica has a site without a stable source identity")
+        # Older MCK versions can normalize unrelated partial sites to one.
+        for site_id in inputs.keys() - confirmed:
+            if occupancies.get(site_id) != inputs[site_id].occupancy:
+                raise OperationRejected(f"the resolver changed unselected refined site {site_id}")
+        results.append(Realization(crystal, [int(i) for i in kept], ids, _realization_id(snapshot.fingerprint, ids)))
+    return results, warnings
+
+
 def preview_disorder_candidates(
     session, ref, *, method, count, seed, coupled, independent_assemblies, property_policy, cancelled,
 ):
     request = disorder_request(method, count, seed, coupled, independent_assemblies)
     snapshot = session.snapshot(ref)
-    if snapshot.n_sites > MAX_DISORDER_SITES:
-        raise ValidationError(f"disorder generation supports up to {MAX_DISORDER_SITES} expanded sites")
     source = session.checkout(ref)
-    input_by_id = {site.site_id: site for site in snapshot.sites}
     imported = session.snapshot(StructureRef(ref.id, 1, ref.frame_ref))
     source_sha = dict(imported.provenance).get("source_sha256")
     result = {
@@ -64,48 +110,14 @@ def preview_disorder_candidates(
         if session.current_ref(ref.id, ref.frame_ref) != ref:
             raise RevisionConflict("the parent revision changed during disorder candidate generation")
 
-    check_current()
-    with capture_scientific_warnings() as warnings:
-        confirmed = confirmed_disorder_sites(source)
-        if confirmed:
-            replicas = generate_ordered_replicas_from_disordered_sites(
-                crystal=source, generate_count=1 if method == "optimal" else count,
-                method=method, random_seed=request["seed"], coupled=coupled,
-                independent_assemblies=independent_assemblies, return_kept_indices=True,
-            )
-        else:
-            replicas = []
-    check_current()
+    replicas, warnings = generate_realizations(source, snapshot, request, check_current=check_current)
     result["warnings"].extend(warnings)
-    if not confirmed:
-        result["warnings"].append({
-            "category": "NoExclusiveSites", "source": "molcrys_kit",
-            "message": "The exclusive disorder policy found no competing refined sites.",
-        })
-        return result
-    if not replicas:
-        raise OperationRejected("MolCrysKit produced no ordered candidates for the selected policy")
-    if len(replicas) > count:
-        raise OperationRejected("MolCrysKit returned more candidates than requested")
 
     first_handle = {}
     retained = []
     try:
-        for index, (crystal, kept) in enumerate(replicas):
+        for index, (crystal, kept_indices, kept_site_ids, identity) in enumerate(replicas):
             check_current()
-            sites = crystal.get_site_records()
-            kept_site_ids = [str(site.site_id) for site in sites]
-            kept_indices = [int(i) for i in kept]
-            occupancies = {str(site.site_id): site.occupancy for site in sites}
-            if not occupancies.keys() <= input_by_id.keys():
-                raise OperationRejected("the replica has a site without a stable source identity")
-            # Some MCK versions normalize even a lone partial site to one.
-            # Refuse that replica if the MCK exclusive policy found no choice
-            # for the affected site. A mixed source can contain both cases.
-            for site_id in input_by_id.keys() - confirmed:
-                if occupancies.get(site_id) != input_by_id[site_id].occupancy:
-                    raise OperationRejected(f"the resolver changed unselected refined site {site_id}")
-            identity = _realization_id(snapshot.fingerprint, kept_site_ids)
             preview = session.preview(
                 "commit_disorder_candidate",
                 {

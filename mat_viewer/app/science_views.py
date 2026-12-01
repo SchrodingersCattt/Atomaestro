@@ -107,16 +107,60 @@ def _frame(board, manifest, index, trajectory=None):
     return crystal, f"Image {index + 1} · λ {row['lambda']:.4g}"
 
 
-def _plan(crystal):
+def _plan(crystal, *, motion=False):
     from ..agent import prepare_render
     from ..render import RenderSpec, ViewSpec
 
-    view = ViewSpec(display="unit_cell")
-    style = RenderSpec(width=TILE_PIXELS, height=TILE_PIXELS, scale=1, show_cell=all(crystal.pbc))
-    plan = prepare_render(crystal, view=view, render_spec=style)
-    return replace(plan, metadata={**plan.metadata, "view_recipe": {
-        "view_spec": asdict(view), "render_spec": asdict(style),
-    }})
+    view = ViewSpec(display="cluster" if motion else "unit_cell", include_boundary_replicas=not motion)
+    style = RenderSpec(width=TILE_PIXELS, height=TILE_PIXELS, scale=1, show_cell=not motion and all(crystal.pbc))
+    source = crystal
+    if motion:
+        from ..effects.materialize import loaded_crystal_from_crystal
+        source = loaded_crystal_from_crystal(crystal, name="path-frame")
+    plan = prepare_render(source, view=view, render_spec=style)
+    recipe = {"view_spec": asdict(view), "render_spec": asdict(style)}
+    if motion:
+        import numpy as np
+        expected = {int(s.global_index): s.cartesian_position_A for s in crystal.get_site_records()}
+        drawn = {p.metadata["source_index"]: p.metadata["_raster_center"] for p in plan.primitives
+                 if p.metadata.get("kind") == "atom" and "_raster_center" in p.metadata}
+        if drawn.keys() != expected.keys() or any(not np.allclose(drawn[i], p, atol=1e-6, rtol=0)
+                                                  for i, p in expected.items()):
+            raise ValidationError("the molecular motion view does not preserve the recorded Cartesian sites")
+        recipe.update(source_sites=len(expected), displayed_sites=len(drawn), coordinate_basis="native Cartesian Å")
+    return replace(plan, metadata={**plan.metadata, "view_recipe": recipe})
+
+
+def _path_mode(manifest, requested):
+    has_bounds = all(row.get("bounds_A") is not None for row in manifest["data"]["frames"])
+    mode = requested or ("motion" if has_bounds else "cell")
+    if mode not in {"motion", "cell"} or (mode == "motion" and not has_bounds):
+        raise ValidationError("motion framing requires stored Cartesian bounds for every path image")
+    return mode
+
+
+def _path_camera(board, manifest, mode, frame):
+    if mode == "cell":
+        return _shared_camera([_plan(_input(board, manifest, i)[0]) for i in range(len(manifest["inputs"]))])
+    import numpy as np
+    from ..config import atom_radius
+    from ..render.contracts import LinePrimitive, RenderSpec
+    from ..render.isosurface_framing import fit_primitives
+    from ..render.radius import rendered_atom_radius
+
+    # Atom identity is pinned across path images. Both coordination choices
+    # bound the renderer's atom envelopes even along a reactive path.
+    symbols = {site.symbol for site in frame.get_site_records()}
+    bond_radius = RenderSpec().bond_radius
+    padding = max(rendered_atom_radius(element=s, stored_radius=atom_radius(s), representation="ball_stick",
+                                       bond_radius=bond_radius, coordination=coordinated)
+                  for s in symbols for coordinated in (True, False))
+    bounds = np.asarray([row["bounds_A"] for row in manifest["data"]["frames"]], dtype=float)
+    if bounds.ndim != 3 or bounds.shape[1:] != (2, 3) or not np.all(np.isfinite(bounds)):
+        raise ValidationError("invalid Cartesian path bounds")
+    lo, hi = bounds[:, 0].min(axis=0) - padding, bounds[:, 1].max(axis=0) + padding
+    envelope = LinePrimitive("path-envelope", [[lo, hi]])
+    return fit_primitives([envelope], width=TILE_PIXELS, height=TILE_PIXELS)
 
 
 def _shared_camera(plans):
@@ -156,7 +200,8 @@ def _vector_download(manifest, plans, labels, options, fmt, cancel):
             "download": b64encode(package).decode("ascii")}
 
 
-def artifact_views(board, artifact_id, *, index=0, reference="source", contact_id=None, fmt="png", cancel):
+def artifact_views(board, artifact_id, *, index=0, reference="source", contact_id=None,
+                   fmt="png", view_mode=None, cancel):
     manifest = board.artifacts.read(artifact_id)
     if manifest["kind"] in {"PeriodicBundle", "StatisticalDisorderModel"}:
         raise ValidationError("use this artifact's own preview_image_member and native companions")
@@ -174,12 +219,13 @@ def artifact_views(board, artifact_id, *, index=0, reference="source", contact_i
         return {"artifact_id": artifact_id, "index": index, "reference": reference,
                 "contact": details, "panels": [_panel(plan, label)]}
     if manifest["kind"] == "Path":
-        # Two immutable endpoint plans own the camera for every scrubbed frame.
-        endpoints = [_plan(_input(board, manifest, i)[0]) for i in range(len(manifest["inputs"]))]
         crystal, label = _frame(board, manifest, index)
+        view_mode = _path_mode(manifest, view_mode)
         choices = [(crystal, label)]
-        camera = _shared_camera(endpoints)
+        camera = _path_camera(board, manifest, view_mode, crystal)
     else:
+        if view_mode is not None:
+            raise ValidationError("view_mode applies to path frames")
         members = manifest["structures"]
         if reference == "source":
             left = _input(board, manifest, 0)
@@ -197,21 +243,21 @@ def artifact_views(board, artifact_id, *, index=0, reference="source", contact_i
         camera = None
     if cancel():
         raise OperationRejected("artifact view cancelled")
-    plans = [_plan(crystal) for crystal, _ in choices]
+    plans = [_plan(crystal, motion=view_mode == "motion") for crystal, _ in choices]
     camera = camera or _shared_camera(plans)
     plans = [replace(plan, viewports=(replace(plan.viewports[0], camera=camera),)) for plan in plans]
     if fmt != "png":
         return _vector_download(manifest, plans, [label for _, label in choices],
-                                {"index": index, "reference": reference}, fmt, cancel)
+                                {"index": index, "reference": reference, "view_mode": view_mode}, fmt, cancel)
     panels = []
     for plan, (_, label) in zip(plans, choices):
         if cancel():
             raise OperationRejected("artifact view cancelled")
         panels.append(_panel(plan, label))
-    return {"artifact_id": artifact_id, "index": index, "reference": reference, "panels": panels}
+    return {"artifact_id": artifact_id, "index": index, "reference": reference, "view_mode": view_mode, "panels": panels}
 
 
-def path_movie(board, artifact_id, *, cancel):
+def path_movie(board, artifact_id, *, view_mode=None, cancel):
     from PIL import Image
     from ..render.animation import encode_frame_paths
     from ..render.animation_time import draw_time_label
@@ -221,8 +267,10 @@ def path_movie(board, artifact_id, *, cancel):
     frames = manifest["data"].get("frames", [])
     if manifest["kind"] != "Path" or not 1 <= len(frames) <= MAX_ANIMATION_FRAMES:
         raise ValidationError(f"GIF export requires a path with 1 to {MAX_ANIMATION_FRAMES} frames")
-    camera = _shared_camera([_plan(_input(board, manifest, i)[0]) for i in range(len(manifest["inputs"]))])
+    view_mode = _path_mode(manifest, view_mode)
     trajectory = _trajectory(board, manifest, ":")
+    first = _frame(board, manifest, 0, trajectory)[0]
+    camera = _path_camera(board, manifest, view_mode, first)
     image_evidence = []
     with TemporaryDirectory() as directory:
         paths = []
@@ -230,7 +278,7 @@ def path_movie(board, artifact_id, *, cancel):
             if cancel():
                 raise OperationRejected("animation export cancelled")
             crystal, frame_label = _frame(board, manifest, i, trajectory)
-            plan = _plan(crystal)
+            plan = _plan(crystal, motion=view_mode == "motion")
             plan = replace(plan, viewports=(replace(plan.viewports[0], camera=camera),))
             file = Path(directory) / f"{i}.png"
             raw = encode_preview_raster(plan, backend="cpu", image_format="png")
@@ -242,7 +290,7 @@ def path_movie(board, artifact_id, *, cancel):
         movie = Path(directory) / "path.gif"
         encode_frame_paths(paths, movie, fps=6)
         content = movie.read_bytes()
-    package = figure_package(manifest, {"camera": asdict(camera), "display_fps": 6,
+    package = figure_package(manifest, {"camera": asdict(camera), "display_fps": 6, "view_mode": view_mode,
                                         "viewport_pixels": [TILE_PIXELS, TILE_PIXELS], "rendered_frames": image_evidence,
                                         "frames": frames, "renderer": "cpu"}, {"path.gif": content})
     return {"artifact_id": artifact_id, "filename": "path-animation.zip", "download": b64encode(package).decode("ascii")}

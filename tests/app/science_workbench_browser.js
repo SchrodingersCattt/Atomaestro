@@ -229,6 +229,8 @@ async function main() {
       assert.ok(m.files[m.data.trajectory]);
       const frames=result.locator(".science-panels");
       await frames.locator("figure img").waitFor({timeout:90000});
+      const hasBounds=m.data.frames.every(f=>Array.isArray(f.bounds_A));
+      assert.equal(await frames.getAttribute("data-view-mode"),hasBounds?"motion":"cell");
       const first=await frames.locator("figure").getAttribute("data-fingerprint");
       const camera=await frames.locator("figure").getAttribute("data-camera");
       await page.locator("#science-path-frame").focus();
@@ -237,6 +239,13 @@ async function main() {
       assert.notEqual(await frames.locator("figure").getAttribute("data-fingerprint"),first);
       assert.equal(await frames.locator("figure").getAttribute("data-camera"),camera);
       assert.match(await result.innerText(),/Image 5 \/ 5 · λ 1/);
+      if(hasBounds) {
+        await page.locator("#science-path-view").selectOption("cell");
+        await result.locator(".science-panels[data-view-mode='cell'] figure img").waitFor({timeout:90000});
+        assert.notEqual(await frames.locator("figure").getAttribute("data-camera"),camera);
+        await page.locator("#science-path-view").selectOption("motion");
+        await result.locator(".science-panels[data-view-mode='motion'] figure img").waitFor({timeout:90000});
+      }
       await page.locator("#science-path-play").click();
       await result.locator(".science-panels[data-index='1'] figure img").waitFor({timeout:90000});
       await page.locator("#science-path-play").click();

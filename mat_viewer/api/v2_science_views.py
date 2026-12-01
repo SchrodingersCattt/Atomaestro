@@ -28,11 +28,11 @@ def register_science_view_routes(v2, backend):
         body = request.get_json() or {}
         mode = body.get("mode", "panels")
         if mode == "gif":
-            render = partial(path_movie, board, artifact_id)
+            render = partial(path_movie, board, artifact_id, view_mode=body.get("view_mode"))
         elif mode == "panels":
             render = partial(artifact_views, board, artifact_id, index=body.get("index", 0),
                              reference=body.get("reference", "source"), contact_id=body.get("contact_id"),
-                             fmt=body.get("format", "png"))
+                             fmt=body.get("format", "png"), view_mode=body.get("view_mode"))
         else:
             raise ValidationError("view mode must be panels or gif")
         return jsonify(backend.scientific_jobs().submit(lambda cancel: render(cancel=cancel))), 202
@@ -54,7 +54,8 @@ def register_science_view_routes(v2, backend):
                                  "plan_sha256": panel["plan_sha256"], "viewport_pixels": panel["viewport_pixels"],
                                  "options": panel["options"]})
         return _download(figure_package(manifest, {"index": result["index"], "reference": result["reference"],
-                                                   "contact": result.get("contact"), "renderer": "cpu",
+                                                   "contact": result.get("contact"), "view_mode": result.get("view_mode"),
+                                                   "renderer": "cpu",
                                                    "panels": descriptions}, files),
                          "scientific-comparison.zip")
 

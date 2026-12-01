@@ -5,6 +5,7 @@ from __future__ import annotations
 from hashlib import sha256
 from pathlib import Path
 
+from ..operations.disorder import confirmed_disorder_sites
 from ..properties import catalog_from_arrays, catalog_from_columns, merge_catalogs
 
 
@@ -60,13 +61,17 @@ def inspect_payload(structure) -> dict:
             group = getattr(record, "disorder_group", 0)
             if occupancy < 1.0 - 1.0e-8 or group not in (None, 0, "0", ".", "?"):
                 disordered_sites.append(record)
-    if disordered_sites and not any(
-        "disorder" in warning.lower() for warning in warnings
-    ):
+    partial_sites = sum(float(getattr(s, "occupancy", 1.0)) < 1.0 for s in site_records or ())
+    confirmed = None
+    if site_records is not None and callable(getattr(crystal, "to_ase", None)):
+        confirmed = len(confirmed_disorder_sites(crystal)) if disordered_sites else 0
+    if confirmed and not any("disorder" in warning.lower() for warning in warnings):
         warnings.append(
-            f"MolCrysKit reports disorder in {len(disordered_sites)} of "
+            f"MolCrysKit confirms disorder alternatives in {confirmed} of "
             f"{len(site_records)} sites."
         )
+    elif partial_sites and not confirmed:
+        warnings.append(f"Refined partial occupancy at {partial_sites} of {len(site_records)} sites.")
     return {
         "schema": "mattervis.inspect/v1",
         "ok": True,
@@ -84,6 +89,8 @@ def inspect_payload(structure) -> dict:
             "displayed_atoms": len(scene.get("draw_atoms", ()) or ()),
             "fragments": len(getattr(bundle, "fragment_table", ()) or ()),
             "has_disorder": bool(disordered_sites),
+            "partial_occupancy_sites": partial_sites,
+            "confirmed_disorder_sites": confirmed,
             "has_lattice": has_lattice,
             "pbc": None if pbc is None else [bool(value) for value in pbc],
             "synthetic_cell": synthetic_cell,

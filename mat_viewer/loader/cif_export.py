@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 
-def crystal_to_cif(crystal: Any) -> str:
+def crystal_to_cif(crystal: Any, *, representation: str | None = None) -> str:
     """Return a CIF string using MolCrysKit's public writer.
 
     ``write_cif`` returns text when no filename is supplied.  Keeping this
@@ -33,7 +33,8 @@ def crystal_to_cif(crystal: Any) -> str:
         raise RuntimeError(
             "CIF export requires MolCrysKit; install MatterVis's base dependencies"
         ) from exc
-    text = write_cif(crystal)
+    options = {"representation": representation} if representation is not None else {}
+    text = write_cif(crystal, **options)
     if not isinstance(text, str):
         raise TypeError("MolCrysKit CIF writer returned non-text output")
     return text if text.endswith("\n") else text + "\n"

@@ -331,7 +331,9 @@ def test_inspect_reports_disorder_from_mck_site_records(tmp_path: Path) -> None:
     assert payload["structure"]["has_lattice"] is False
     assert payload["structure"]["synthetic_cell"] is True
     assert payload["structure"]["pbc"] == [False, False, False]
-    assert payload["warnings"] == ["MolCrysKit reports disorder in 1 of 2 sites."]
+    assert payload["structure"]["partial_occupancy_sites"] == 1
+    assert payload["structure"]["confirmed_disorder_sites"] is None
+    assert payload["warnings"] == ["Refined partial occupancy at 1 of 2 sites."]
 
 
 def test_explicit_camera_position_is_absolute_cartesian() -> None:

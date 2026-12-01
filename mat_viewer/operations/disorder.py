@@ -6,6 +6,22 @@ from functools import lru_cache
 from typing import Any
 
 _VALID_METHODS = {"optimal", "enumerate", "random"}
+# Both desktop and phone preview sets use these MCK request limits.
+MAX_CANDIDATES_PER_SET = 64
+MAX_DISORDER_SEED = 2**32 - 1
+
+
+def confirmed_disorder_sites(crystal) -> set[str]:
+    """Site IDs omitted by at least one public MolCrysKit exclusive realization."""
+    from molcrys_kit.analysis.disorder import DisorderInfo, disorder_realizations
+
+    if not DisorderInfo.from_crystal(crystal).has_disorder:
+        return set()
+    variants = disorder_realizations(crystal.to_ase(), policy="exclusive", minimum_image=True)
+    return {
+        str(site.site_id) for site in crystal.get_site_records()
+        if any(not variant.mask[site.global_index] for variant in variants)
+    }
 
 
 def _coerce_method(method: Any) -> str:
@@ -249,6 +265,22 @@ def resolve_disorder_with_crystals(
     # MolCrysKit.
     if raw_atoms and not _disorder_raw_indices(raw_atoms):
         return [], {}
+
+    from .scientific_warnings import capture_scientific_warnings
+
+    source_crystal = getattr(bundle, "crystal", None)
+    if source_crystal is None:
+        from pathlib import Path
+
+        if Path(cif_path).is_file():
+            from ..structure.cif_parse import load_cif
+
+            with capture_scientific_warnings():
+                source_crystal = load_cif(cif_path).crystal
+    if source_crystal is not None:
+        with capture_scientific_warnings():
+            if not confirmed_disorder_sites(source_crystal):
+                return [], {}
 
     method = _coerce_method(method)
     count = _coerce_count(count, method=method)

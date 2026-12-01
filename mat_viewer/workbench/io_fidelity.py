@@ -57,7 +57,7 @@ def _coords(crystal, sites, *, wrap):
     for axis, periodic in enumerate(crystal.pbc):
         if periodic:
             frac[:, axis] %= 1.0
-            frac[np.isclose(frac[:, axis], 1, rtol=0, atol=1e-6), axis] = 0.0
+            frac[frac[:, axis] >= 1, axis] = 0.0
     return frac
 
 
@@ -71,39 +71,54 @@ def _alignment(source, restored, sites, other, fmt):
         rtol=1e-6,
         atol=1e-6,
     )
-    fraction = fmt == "cif" and same_metric and all(source.pbc) and all(restored.pbc)
+    fraction = (
+        same_metric
+        and any(source.pbc)
+        and tuple(source.pbc) == tuple(restored.pbc)
+        and np.linalg.matrix_rank(source.lattice) == 3
+        and np.linalg.matrix_rank(restored.lattice) == 3
+    )
     left = _coords(source, sites, wrap=fraction)
     right = _coords(restored, other, wrap=fraction)
+    tolerance = 2e-6 if fraction else 2e-5
+    periodic = np.asarray(source.pbc) if fraction else np.zeros(3, dtype=bool)
     by_id = {s.site_id: i for i, s in enumerate(other)}
     if (
         fmt in {"native", "extxyz", "cif"}
         and len(by_id) == len(sites)
         and all(s.site_id in by_id for s in sites)
     ):
-        pairs = [(i, by_id[s.site_id]) for i, s in enumerate(sites)]
-        unique = True
-    else:
+        order = [by_id[s.site_id] for s in sites]
+        delta = left - right[order]
+        delta[:, periodic] -= np.rint(delta[:, periodic])
+        if np.all(np.abs(delta) <= tolerance) and all(
+            s.symbol == other[j].symbol for s, j in zip(sites, order)
+        ):
+            return [other[j] for j in order], True
 
-        def keys(items, points):
-            return [(s.symbol, *np.round(p, 6)) for s, p in zip(items, points)]
+    # A writer may reissue an existing token to a different atom. Audit its
+    # coordinates separately from identity; each equal-species match must
+    # be unique in both directions. No chemical correspondence is inferred.
+    from scipy.spatial import cKDTree
 
-        a, b = keys(sites, left), keys(other, right)
-        pairs = list(
-            zip(
-                sorted(range(len(a)), key=a.__getitem__),
-                sorted(range(len(b)), key=b.__getitem__),
-            )
-        )
-        unique = len(set(a)) == len(a) and len(set(b)) == len(b)
-    geometric = all(
-        sites[i].symbol == other[j].symbol
-        and np.allclose(left[i], right[j], rtol=0, atol=2e-5)
-        for i, j in pairs
-    )
-    order = dict(pairs) if unique and geometric else None
-    return (
-        [other[order[i]] for i in range(len(sites))] if order is not None else None
-    ), geometric
+    aligned = [None] * len(sites)
+    for symbol in sorted({s.symbol for s in sites}):
+        a = [i for i, s in enumerate(sites) if s.symbol == symbol]
+        b = [j for j, s in enumerate(other) if s.symbol == symbol]
+        if len(a) != len(b):
+            return None, False
+        tree = cKDTree(right[b], boxsize=periodic.astype(float) if fraction else None)
+        counts = tree.query_ball_point(left[a], tolerance, p=np.inf, return_length=True)
+        if np.any(counts == 0):
+            return None, False
+        if np.any(counts > 1):
+            return None, None
+        _, indices = tree.query(left[a], p=np.inf)
+        if len(set(indices)) != len(a):
+            return None, None
+        for i, j in zip(a, indices):
+            aligned[i] = other[b[j]]
+    return aligned, True
 
 
 def _bond_signatures(crystal, mapped):

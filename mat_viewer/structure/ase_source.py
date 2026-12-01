@@ -109,7 +109,18 @@ def display_embedding(atoms):
                 raise ValueError(
                     "periodic directions require independent source cell vectors"
                 )
-            matrix = np.asarray(atoms.cell.complete())
+            from ase.cell import Cell
+
+            # ASE completes a zero row. An otherwise valid slab can instead
+            # contain a redundant nonperiodic row in the periodic plane.
+            view = matrix.copy()
+            basis = list(periodic)
+            for axis in np.flatnonzero(~np.asarray(atoms.pbc)):
+                if np.linalg.matrix_rank([*basis, view[axis]]) > len(basis):
+                    basis.append(view[axis])
+                else:
+                    view[axis] = 0
+            matrix = np.asarray(Cell(view).complete())
         elif len(positions):
             padding_A = 5.0
             origin = positions.min(axis=0) - padding_A

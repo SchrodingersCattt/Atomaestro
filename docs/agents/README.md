@@ -47,6 +47,7 @@ The same routing as a quick table:
 | If you want to… | Read |
 |---|---|
 | Drive the running Dash viewer over HTTP/WebSocket | [`dash_service.md`](dash_service.md) |
+| Build a mapped CF0 geometry, transfer molecules to a packing template, or compare two scientific revisions | [`scientific_counterfactual.md`](scientific_counterfactual.md) |
 | Inspect scientific capabilities, run jobs on explicit revisions, and export their structures and evidence | [`scientific_workbench.md`](scientific_workbench.md) |
 | Inspect chemistry, validate structure revisions, link interactions and periodic coordination networks to source sites | [`scientific_analysis.md`](scientific_analysis.md) |
 | Fit the camera to unit-cell corners or atom extents in either projection | [`dash_service.md`](dash_service.md) |

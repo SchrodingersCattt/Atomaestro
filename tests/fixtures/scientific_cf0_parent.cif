@@ -1,0 +1,26 @@
+# Synthetic ordered P1 water dimer. The two waters have different declared roles.
+data_cf0_parent
+_symmetry_space_group_name_H-M 'P 1'
+_symmetry_Int_Tables_number 1
+_cell_length_a 20
+_cell_length_b 20
+_cell_length_c 20
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+loop_
+_symmetry_equiv_pos_as_xyz
+'x,y,z'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+OW1 O 0.930 0.1000 0.100 1
+HW1 H 0.978 0.1000 0.100 1
+HW2 H 0.918 0.1465 0.100 1
+OW2 O 0.070 0.1000 0.100 1
+HW3 H 0.118 0.1000 0.100 1
+HW4 H 0.058 0.1465 0.100 1

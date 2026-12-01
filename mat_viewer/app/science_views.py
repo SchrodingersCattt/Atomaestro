@@ -1,0 +1,190 @@
+"""Read-only artifact images from the existing CPU renderer and publication exports."""
+
+from __future__ import annotations
+
+from base64 import b64encode
+from dataclasses import replace
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from ..effects.errors import OperationRejected, RevisionConflict, ValidationError
+from ..effects.refs import StructureRef
+from ..workbench.artifacts import decode_structure_record, digest, encoded
+
+
+TILE_PIXELS = 420
+MAX_ANIMATION_FRAMES = 128
+
+
+def scene_context(backend, scene_id, query="", offset=0, limit=80):
+    """Expose revision-local pick identities, with paged options for large cells."""
+    if scene_id not in backend.scene_store.scenes:
+        raise KeyError(scene_id)
+    ref = backend.scientific_scene_ref(scene_id)
+    session = backend.effect_session()
+    snap = session.snapshot(ref)
+    state = backend.get_state(scene_id)
+    selected = []
+    by_index = {s.global_index: s for s in snap.sites}
+    for target in (state.get("selection") or {}).get("targets", []):
+        index = target.get("source_index")
+        if target.get("kind") != "atom" or not isinstance(index, int) or index not in by_index:
+            continue
+        site = by_index[index]
+        selected.append({"site_id": site.site_id, "molecule_index": site.molecule_index,
+                         "image": target.get("image_shift") or [0, 0, 0]})
+    term = query.casefold()
+    hits = [s for s in snap.sites if not term or term in
+            f"{s.label} {s.site_id} {s.symbol} {s.molecule_index}".casefold()]
+    if offset < 0 or not 1 <= limit <= 200:
+        raise ValidationError("site options require a nonnegative offset and a limit from 1 to 200")
+    return {
+        "scene_id": scene_id, "label": state.get("scene_label") or ref.id, "ref": ref.to_dict(),
+        "fingerprint": snap.fingerprint, "artifact_id": state.get("scientific_artifact"),
+        "selected": selected, "site_count": snap.n_sites, "matching_sites": len(hits),
+        "sites": [{"site_id": s.site_id, "label": s.label, "symbol": s.symbol,
+                   "molecule_index": s.molecule_index} for s in hits[offset:offset + limit]],
+    }
+
+
+def _input(board, manifest, index):
+    item = manifest["inputs"][index]
+    ref = StructureRef(**item["ref"])
+    if item.get("input_kind") == "candidate":
+        if not item.get("member"):
+            raise ValidationError("this older artifact did not archive its candidate input geometry")
+        from ..effects.persistence import _crystal_from_payload
+        native = decode_structure_record(board.artifacts.member(manifest, item["member"]))
+        return _crystal_from_payload(native["crystal"]), f"{ref.id} · candidate {item['fingerprint'][:10]}"
+    if board.session.fingerprint(ref) != item["fingerprint"]:
+        raise RevisionConflict("the displayed input differs from the artifact input")
+    return board.session.checkout(ref), f"{ref.id} · revision {ref.revision}"
+
+
+def _member(board, manifest, item):
+    record = decode_structure_record(board.artifacts.member(manifest, item["member"]))
+    from ..effects.persistence import _crystal_from_payload
+
+    return _crystal_from_payload(record["crystal"]), item["label"]
+
+
+def _frame(board, manifest, index):
+    from molcrys_kit.io import read_mol_crystal
+
+    frames = manifest["data"].get("frames", [])
+    if not 0 <= index < len(frames):
+        raise ValidationError("path frame index is outside the artifact")
+    row = frames[index]
+    cif = board.artifacts.member(manifest, row["member"])
+    return read_mol_crystal(cif_text=cif.decode("utf-8")), f"Image {index + 1} · λ {row['lambda']:.4g}"
+
+
+def _plan(crystal):
+    from ..agent import prepare_render
+    from ..render import RenderSpec, ViewSpec
+
+    return prepare_render(crystal, view=ViewSpec(display="unit_cell"), render_spec=RenderSpec(
+        width=TILE_PIXELS, height=TILE_PIXELS, scale=1, show_cell=all(crystal.pbc)))
+
+
+def _shared_camera(plans):
+    from itertools import chain
+    from ..render.isosurface_framing import fit_primitives
+
+    return fit_primitives(tuple(chain.from_iterable(plan.primitives for plan in plans)),
+                          width=TILE_PIXELS, height=TILE_PIXELS)
+
+
+def _panel(plan, camera, label):
+    from ..render.preview import encode_preview_raster
+    from ..render.preview_request import camera_payload
+
+    plan = replace(plan, viewports=(replace(plan.viewports[0], camera=camera),))
+    png = encode_preview_raster(plan, backend="cpu", image_format="png")
+    return {"label": label, "camera": camera_payload(plan), "png_sha256": digest(png),
+            "src": "data:image/png;base64," + b64encode(png).decode("ascii")}
+
+
+def artifact_views(board, artifact_id, *, index=0, reference="source", cancel):
+    manifest = board.artifacts.read(artifact_id)
+    if type(index) is not int or index < 0:
+        raise ValidationError("select a nonnegative output or frame index")
+    if manifest["kind"] == "Path":
+        # Two immutable endpoint plans own the camera for every scrubbed frame.
+        endpoints = [_plan(_input(board, manifest, i)[0]) for i in range(len(manifest["inputs"]))]
+        crystal, label = _frame(board, manifest, index)
+        choices = [(crystal, label)]
+        camera = _shared_camera(endpoints)
+    else:
+        members = manifest["structures"]
+        if reference == "source":
+            left = _input(board, manifest, 0)
+        elif type(reference) is int and 0 <= reference < len(members):
+            left = _member(board, manifest, members[reference])
+        else:
+            raise ValidationError("select an explicit comparison reference")
+        if members and index < len(members):
+            right = _member(board, manifest, members[index])
+        elif not members and index == 0 and len(manifest["inputs"]) == 2:
+            right = _input(board, manifest, 1)
+        else:
+            raise ValidationError("this artifact has no such comparison output")
+        choices = [left, right]
+        camera = None
+    if cancel():
+        raise OperationRejected("artifact view cancelled")
+    plans = [_plan(crystal) for crystal, _ in choices]
+    camera = camera or _shared_camera(plans)
+    panels = []
+    for plan, (_, label) in zip(plans, choices):
+        if cancel():
+            raise OperationRejected("artifact view cancelled")
+        panels.append(_panel(plan, camera, label))
+    return {"artifact_id": artifact_id, "index": index, "reference": reference, "panels": panels}
+
+
+def path_movie(board, artifact_id, *, cancel):
+    from ..render.animation import encode_frame_paths
+    from ..render.preview import encode_preview_raster
+
+    manifest = board.artifacts.read(artifact_id)
+    frames = manifest["data"].get("frames", [])
+    if manifest["kind"] != "Path" or not 1 <= len(frames) <= MAX_ANIMATION_FRAMES:
+        raise ValidationError(f"GIF export requires a path with 1 to {MAX_ANIMATION_FRAMES} frames")
+    camera = _shared_camera([_plan(_input(board, manifest, i)[0]) for i in range(len(manifest["inputs"]))])
+    from dataclasses import asdict
+    with TemporaryDirectory() as directory:
+        paths = []
+        for i in range(len(frames)):
+            if cancel():
+                raise OperationRejected("animation export cancelled")
+            plan = _plan(_frame(board, manifest, i)[0])
+            plan = replace(plan, viewports=(replace(plan.viewports[0], camera=camera),))
+            file = Path(directory) / f"{i}.png"
+            file.write_bytes(encode_preview_raster(plan, backend="cpu", image_format="png"))
+            paths.append(file)
+        movie = Path(directory) / "path.gif"
+        encode_frame_paths(paths, movie, fps=6)
+        content = movie.read_bytes()
+    package = figure_package(manifest, {"camera": asdict(camera), "display_fps": 6,
+                                        "frames": frames, "renderer": "cpu"}, {"path.gif": content})
+    return {"artifact_id": artifact_id, "download": b64encode(package).decode("ascii")}
+
+
+def figure_package(manifest, recipe, files):
+    from importlib.metadata import PackageNotFoundError, version
+    try:
+        viewer_version = version("atomaestro")
+    except PackageNotFoundError:
+        from .. import __version__ as viewer_version
+    evidence = {"schema": "atomaestro.scientific-figure/v1", "artifact_id": manifest["artifact_id"],
+                "atomaestro_version": viewer_version, **recipe, "sha256": {k: digest(v) for k,v in files.items()}}
+    buffer = BytesIO()
+    with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
+        archive.writestr("manifest.json", encoded(manifest))
+        archive.writestr("view.json", encoded(evidence))
+        for name, data in files.items():
+            archive.writestr(name, data)
+    return buffer.getvalue()

@@ -49,6 +49,7 @@ The same routing as a quick table:
 | Drive the running Dash viewer over HTTP/WebSocket | [`dash_service.md`](dash_service.md) |
 | Inspect scientific capabilities, run jobs on explicit revisions, and export their structures and evidence | [`scientific_workbench.md`](scientific_workbench.md) |
 | Inspect chemistry, validate structure revisions, link interactions and periodic coordination networks to source sites | [`scientific_analysis.md`](scientific_analysis.md) |
+| Open the scientific workbench drawer, inspect source-linked contacts or path frames, compare outputs and download a figure with its evidence | [`scientific_workbench_gui.md`](scientific_workbench_gui.md) |
 | Fit the camera to unit-cell corners or atom extents in either projection | [`dash_service.md`](dash_service.md) |
 | Update an already-open viewer from an external script without reloading the page | [`dash_service.md`](dash_service.md) |
 | Download the active loaded source structure as CIF | [`dash_service.md#rest-endpoints`](dash_service.md) |

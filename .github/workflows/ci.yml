@@ -271,6 +271,11 @@ jobs:
           MATTERVIS_REQUIRE_BROWSER: "1"
         run: python -m pytest tests/app/test_camera_browser_regression.py tests/app/test_real_app_browser_regression.py tests/app/test_layout_responsive.py tests/app/test_status_bar_browser.py tests/app/test_flat_ortep_camera_browser.py tests/app/test_fit_projection_browser.py tests/app/test_supercell_commit_browser.py tests/app/test_disorder_candidates_browser.py tests/app/test_single_point_view_browser.py tests/app/test_selector_browser.py -q --tb=short --junitxml=pytest-browser.xml
 
+      - name: Run scientific workbench browser tests
+        env:
+          MATTERVIS_REQUIRE_BROWSER: "1"
+        run: python -m pytest tests/app/test_science_workbench_browser.py -q --tb=short --junitxml=pytest-science-browser.xml
+
       - name: Write browser failure signatures
         if: always()
         run: python .github/scripts/junit_failure_signatures.py pytest-browser.xml --output ci-diagnostics/failure-signatures.json
@@ -283,6 +288,7 @@ jobs:
           path: |
             ci-diagnostics/
             pytest-browser.xml
+            pytest-science-browser.xml
           if-no-files-found: ignore
 
       - name: Upload browser failure artifacts

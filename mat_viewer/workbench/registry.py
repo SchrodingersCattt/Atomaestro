@@ -22,11 +22,13 @@ def composition(inputs: Inputs, _params: Parameters) -> Product:
 
 @lru_cache(maxsize=1)
 def capabilities() -> dict[str, Capability]:
+    from .construction import construction_specs
     from .structural_edits import SPECS as structural_edits
 
     specs = [Capability("composition", "Composition and cell", "AnalysisReport", Parameters,
                         composition, data_model=Composition)]
     specs.extend(structural_edits)
+    specs.extend(construction_specs())
     return {spec.name: spec for spec in specs}
 
 

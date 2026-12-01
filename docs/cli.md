@@ -80,6 +80,12 @@ writes a manifest with the source fingerprint, cell and species counts. Pass
 for structured parameters. A terminal viewer accepts `:science list` and
 `:science composition -o composition.zip` against its active structure.
 
+The `science` command also runs revision-preserving construction. Use
+`mat-vis science surface_terminations structure.cif --params-file surfaces.json -o slabs.zip`
+to export a set of Miller terminations with their integrity reports.
+Shape, vacancy, cell, molecule and replica-supercell recipes use the same
+command. See the [construction reference](agents/scientific_construction.md).
+
 ### operate — structural commits
 
 ```bash

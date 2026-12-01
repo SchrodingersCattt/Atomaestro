@@ -91,6 +91,7 @@ def test_scientific_result_drawer(tmp_path, monkeypatch, mode, fixtures, capabil
                 assert image.n_frames == 5
                 recipe = json.loads(package.read("view.json"))
                 assert [f["lambda"] for f in recipe["frames"]] == [0, .25, .5, .75, 1]
+                assert recipe["view_mode"] == ("motion" if all(f.get("bounds_A") for f in recipe["frames"]) else "cell")
                 assert recipe["sha256"]["path.gif"] == hashlib.sha256(package.read("path.gif")).hexdigest()
             with ZipFile(tmp_path / "path.zip") as package:
                 assert "path.extxyz" in package.namelist()

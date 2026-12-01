@@ -199,6 +199,9 @@
         "aria-label":"Path image"});
       const notes=el("div"), play=button("Play path",()=>togglePlay());
       play.id="science-path-play";
+      const framing=el("select",null,{id:"science-path-view","aria-label":"Path framing"});
+      if(frames.every(f=>Array.isArray(f.bounds_A))) framing.append(option("motion","Molecular motion"));
+      framing.append(option("cell","Unit cell"));
       let timer, playing=false;
       function label() {
         const i=Number(slider.value), row=frames[i];
@@ -209,7 +212,7 @@
       function scrub() {
         playing=false; play.textContent="Play path"; label();
         clearTimeout(timer);
-        timer=setTimeout(()=>api.view(Number(slider.value),"source",pane),120);
+        timer=setTimeout(()=>api.view(Number(slider.value),"source",pane,framing.value),120);
       }
       async function togglePlay() {
         playing=!playing;
@@ -218,12 +221,12 @@
         clearTimeout(timer);
         while(playing && pane.isConnected && !document.getElementById("science-panel").hidden) {
           slider.value=(Number(slider.value)+1)%frames.length; label();
-          await api.view(Number(slider.value),"source",pane);
+          await api.view(Number(slider.value),"source",pane,framing.value);
           await new Promise(resolve=>setTimeout(resolve,200));
         }
       }
-      slider.oninput=scrub;
-      box.append(value,slider,play,notes,pane,button("Download path animation",api.movie)); scrub();
+      slider.oninput=framing.onchange=scrub;
+      box.append(framing,value,slider,play,notes,pane,button("Download path animation",()=>api.movie(framing.value))); scrub();
     } else if (m.structures.length || (m.inputs.length===2 && m.status==="reported")) {
       const pane=el("div",null,{class:"science-panels"}), controls=el("div",null,{class:"science-actions"});
       const left=el("select",null,{id:"science-reference","aria-label":"Comparison reference"});

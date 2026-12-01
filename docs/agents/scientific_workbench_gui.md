@@ -51,10 +51,16 @@ control lists the choices for every cell and requires an explicit realization
 at each position.
 
 Path results show a slider labelled with the producer's image index and λ.
-Frames share an endpoint-fitted camera. Use **Play path** or scrub to a single
+**Molecular motion** fits a single camera to the stored Cartesian bounds of all
+images with room for their rendered atoms. Each site is shown once in its
+recorded, unwrapped position. **Unit cell** retains the packing view and cell
+outline. Older paths with no stored Cartesian bounds open in the cell view.
+Use **Play path** or scrub to a single
 image to review its warnings and mappings. **Download path animation** writes a
 GIF at six images per second, the frame table and camera evidence. The frame
-rate controls playback. The source trajectory and scientific companion files
+rate controls playback. The GIF and vector export record the selected framing
+mode. A scrub reads one indexed native frame from a current path archive.
+The source trajectory and scientific companion files
 are available from **Companion files** or **Archive ZIP**.
 
 | Download | Contents |
@@ -72,7 +78,7 @@ Routes below use the `/api/v2` prefix.
 | Route | Request and result |
 |---|---|
 | `GET /science/scenes/<scene_id>` | Scientific ref, fingerprint, current artifact ID, viewport-selected scientific site IDs/images and paged source-site options. Supply `q`, `offset` and `limit` (1–200) to search them. |
-| `POST /science/artifacts/<id>/views` | `{"index":0,"reference":"source"}` draws a source/output pair. An integer reference compares two generated members. Two-input reports can compare their inputs. For paths, the index selects one archived frame. Pass `contact_id` for a source-linked contact view and `format` of `png`, `svg` or `pdf` for its output. `{"mode":"gif"}` schedules a labelled GIF for up to 128 path images. Poll the returned scientific job ID. |
+| `POST /science/artifacts/<id>/views` | `{"index":0,"reference":"source"}` draws a source/output pair. An integer reference compares two generated members. Two-input reports can compare their inputs. For paths, the index selects one archived frame, and `view_mode` selects `motion` or `cell`. Pass `contact_id` for a source-linked contact view and `format` of `png`, `svg` or `pdf` for its output. `{"mode":"gif"}` schedules a labelled GIF for up to 128 path images. Poll the returned scientific job ID. |
 | `GET /science/artifacts/<id>/views/<job_id>/export` | A ZIP for the completed view job, including the scientific manifest and view recipe |
 | `POST /science/artifacts/<id>/figure` | Bind the result first. Supply its Scene ID, structure ID, expected revision, render revision, actual page camera and a base64-encoded PNG. The server checks the displayed binding and packages the evidence with the image. |
 

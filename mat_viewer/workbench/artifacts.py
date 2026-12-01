@@ -34,7 +34,7 @@ def encode_structure_record(record: dict) -> bytes:
     def walk(value, path):
         if isinstance(value, dict):
             return {k: walk(v, [*path, k]) for k, v in value.items()}
-        if isinstance(value, list):
+        if isinstance(value, (tuple, list)):
             return [walk(v, [*path, i]) for i, v in enumerate(value)]
         if isinstance(value, float) and not math.isfinite(value):
             special.append([path, str(value)])

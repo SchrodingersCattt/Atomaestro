@@ -13,7 +13,6 @@ from typing import Any, Dict
 from .cli_controls import (
     add_isosurface_arguments,
     add_disorder_arguments,
-    add_ortep_arguments,
     bond_thresholds_from_args,
 )
 from .frame_selection import parse_frame_indices as _parse_frame_indices
@@ -367,6 +366,8 @@ def _build_render_parser(
         default=2,
         help="Image scale factor / supersampling (default: 2).",
     )
+
+    from .cli_controls import add_ortep_arguments
 
     add_ortep_arguments(p)
 

@@ -351,6 +351,7 @@ class EffectSession:
             current.properties, property_policy, command=command, index_map=outcome.index_map,
             invalid_structure_fields=set(outcome.invalid_structure_fields),
             site_orientations=outcome.site_orientations,
+            lineage=outcome.lineage,
         )
         candidate = Candidate(
             candidate_id=f"cand-{uuid4().hex[:12]}", command=command, input_ref=current.ref,

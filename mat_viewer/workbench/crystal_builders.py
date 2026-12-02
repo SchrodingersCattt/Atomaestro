@@ -11,6 +11,7 @@ import numpy as np
 from pydantic import Field, model_validator
 
 from ..effects.errors import ValidationError
+from ..effects.lineage import attach_uniform_transform
 from ..effects.site_geometry import _rotate_laboratory_arrays
 from .carving import partition
 from .construction import (
@@ -171,9 +172,7 @@ def surfaces(inputs, params):
             evidence,
             whole_molecules=True,
         )
-        candidate[1].site_orientations = {
-            int(i): rotated for i in candidate[1].index_map
-        }
+        attach_uniform_transform(candidate[1], inputs.snapshot, rotated)
         members.append((candidate, report))
     return product(members)
 
@@ -191,7 +190,7 @@ def reorient(inputs, params):
     candidate, report = member(
         inputs, "Reoriented cell", crystal, preserved_ids(crystal), asdict(info)
     )
-    candidate[1].site_orientations = {int(i): rotated for i in candidate[1].index_map}
+    attach_uniform_transform(candidate[1], inputs.snapshot, rotated)
     return product([(candidate, report)])
 
 
@@ -203,6 +202,8 @@ def _reorient_bond_records(inputs, crystal, rotation):
     with the sites. Use its original directed vector and identities.
     """
     from molcrys_kit.constants.config import KEY_IMAGE_SHIFT
+
+    from ..structure.connectivity import BOND_IMAGE_RESIDUAL
 
     by_id = {s.site_id: s for s in crystal.get_site_records()}
     inverse = np.linalg.inv(crystal.lattice)
@@ -226,7 +227,7 @@ def _reorient_bond_records(inputs, crystal, rotation):
             - cells[left.local_index]
         )
         image = np.rint(shift).astype(int)
-        if not np.allclose(image, shift, atol=1e-7, rtol=0):
+        if not np.allclose(image, shift, atol=BOND_IMAGE_RESIDUAL, rtol=0):
             raise ValidationError(
                 "the rotated source bond does not reach an integer image of its endpoint"
             )

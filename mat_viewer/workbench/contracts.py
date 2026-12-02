@@ -55,7 +55,8 @@ class ArtifactRecord(BaseModel):
     atomaestro_version: str | None = None
     atomaestro_commit: str | None = None
     kind: ArtifactKind
-    status: Literal["reported", "constructed", "rejected", "indeterminate"]
+    input_kind: Literal["Structure", "PeriodicBundle", "ConstructionRequest", "StatisticalDisorderModel"]
+    status: Literal["reported", "constructed", "rejected", "indeterminate", "failure"]
     molcryskit_version: str
     parameters: dict[str, Any]
     inputs: list[InputRecord]
@@ -93,7 +94,7 @@ class Product:
     structures: list[tuple[str, Outcome]] = field(default_factory=list)
     files: dict[str, bytes] = field(default_factory=dict)
     warnings: list[Any] = field(default_factory=list)
-    status: Literal["reported", "constructed", "rejected", "indeterminate"] = "reported"
+    status: Literal["reported", "constructed", "rejected", "indeterminate", "failure"] = "reported"
 
 
 def structure_outcome(crystal, snapshot, *, source_ids: list[str | None], provenance=None) -> Outcome:

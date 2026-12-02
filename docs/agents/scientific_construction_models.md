@@ -32,6 +32,8 @@ Prescribed templates can carry explicit isotope, known or unknown formal
 charge, stereochemistry, and typed bonds with lattice images. A source
 molecule's original indices and coordinate caches stay with the input.
 Measured Cartesian tensors and vectors rotate with each generated pose.
+Each generated site keeps its own lineage edge, so one template site can
+carry a different Cartesian transform on each symmetry mate.
 
 Omit `cell` to use the source lattice. Supply fractional operation strings,
 a space-group number/symbol, or use the explicit symmetry from the loaded

@@ -12,6 +12,7 @@ from ..effects.snapshot import to_jsonable
 from .artifacts import Artifacts, decode_structure_record, digest, encoded, encode_structure_record
 from .contracts import Inputs
 from .registry import capabilities, implementation
+from .results import assert_runtime_kinds, validate_product
 
 
 def import_file(session, path, *, structure_id=None, frame_index=0, input_format=None):
@@ -48,6 +49,9 @@ class ScientificWorkbench:
             raise UnsupportedOperation("installed MolCrysKit lacks " + ", ".join(missing))
         if spec.target_required != (target_ref is not None):
             raise ValidationError(f"{capability} requires {2 if spec.target_required else 1} input revision(s)")
+        assert_runtime_kinds(
+            spec, ref=ref, source_candidate_id=source_candidate_id, target_ref=target_ref,
+        )
         if ref is None and (not spec.source_optional or source_candidate_id or target_ref):
             raise ValidationError(f"{capability} requires a source revision")
         if target_candidate_id and target_ref is None:
@@ -79,6 +83,7 @@ class ScientificWorkbench:
         app_version, revision = implementation()
         recipe = {"capability": capability, "capability_version": 1, "atomaestro_version": app_version,
                   "atomaestro_commit": revision, "molcryskit_version": version("molcrys-kit"),
+                  "input_kind": spec.input_kind,
                   "parameters": args.model_dump(mode="json"), "inputs": inputs}
         self._check(heads, cancelled)
         cache = self.artifacts.directory / "reports" / digest(encoded(recipe))
@@ -93,9 +98,7 @@ class ScientificWorkbench:
         context = Inputs(source, source_snapshot, target, target_snapshot, cancelled=cancelled)
         self._check(heads, cancelled)
         product = spec.run(context, args)
-        data = to_jsonable(product.data)
-        if spec.data_model and product.status in {"reported", "constructed"}:
-            data = spec.data_model.model_validate(data).model_dump(mode="json")
+        data = validate_product(spec, product, to_jsonable(product.data))
         files = dict(product.files)
         for (crystal, snap), descriptor, handle in zip(operands, inputs, (source_candidate_id, target_candidate_id)):
             if product.status not in {"reported", "constructed"}:
@@ -121,7 +124,9 @@ class ScientificWorkbench:
                 record = {"crystal": _crystal_payload(outcome.crystal), "index_map": outcome.index_map,
                           "mappings": outcome.mappings, "diagnostics": outcome.diagnostics,
                           "invalid_structure_fields": sorted(outcome.invalid_structure_fields),
-                          "site_orientations": outcome.site_orientations, "provenance": outcome.provenance}
+                          "site_orientations": outcome.site_orientations,
+                          "lineage": [edge.as_dict() for edge in outcome.lineage],
+                          "provenance": outcome.provenance}
                 if member + ".json" in files or member + ".cif" in files:
                     raise ValidationError("duplicate structure companion name")
                 files[member + ".json"] = encode_structure_record(to_jsonable(record))
@@ -172,7 +177,10 @@ class ScientificWorkbench:
             raise RevisionConflict("artifact source fingerprint differs from this revision")
         record = decode_structure_record(self.artifacts.member(artifact, artifact["structures"][index]["member"]))
         crystal = _crystal_from_payload(record.pop("crystal"))
-        record["site_orientations"] = {int(k): v for k, v in record["site_orientations"].items()}
+        from ..effects.lineage import SiteLineage
+
+        record["site_orientations"] = {int(k): v for k, v in record.get("site_orientations", {}).items()}
+        record["lineage"] = tuple(SiteLineage.from_dict(item) for item in record.get("lineage") or ())
         record["provenance"].update({"artifact_id": artifact_id, "member_index": index,
                                      "parameters": artifact["parameters"], "molcryskit_version": artifact["molcryskit_version"]})
         return self.session.preview_outcome(

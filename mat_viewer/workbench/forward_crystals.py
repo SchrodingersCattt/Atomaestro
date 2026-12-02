@@ -251,17 +251,22 @@ def _refused(exc, analyses=()):
                    status="rejected")
 
 
+def _pose_rotation(molecule, context, poses):
+    pose = poses[molecule.info["forward_pose_index"]]
+    operation = context.operations[molecule.info["forward_operation_index"]]
+    return np.asarray(operation.cartesian_linear(context.lattice), dtype=float) @ np.asarray(
+        pose.orientation, dtype=float
+    )
+
+
 def _orient_observables(molecules, context, poses):
     from ..effects.site_geometry import _rotate_laboratory_arrays
 
     for molecule in molecules:
-        pose = poses[molecule.info["forward_pose_index"]]
-        op = context.operations[molecule.info["forward_operation_index"]]
-        rotation = op.cartesian_linear(context.lattice) @ pose.orientation
-        _rotate_laboratory_arrays(molecule, range(len(molecule)), rotation)
+        _rotate_laboratory_arrays(molecule, range(len(molecule)), _pose_rotation(molecule, context, poses))
 
 
-def _ordered_product(inputs, crystal, origins, analyses, *, asu):
+def _ordered_product(inputs, crystal, origins, analyses, *, asu, context=None, poses=()):
     from molcrys_kit.io import write_forward_cif
     from .forward_preview import ordered_preview
 
@@ -308,6 +313,15 @@ def _ordered_product(inputs, crystal, origins, analyses, *, asu):
             "preview_image_member": "ordered/mates.png" if png else None}
     outcome = structure_outcome(crystal, inputs.snapshot, source_ids=source_ids,
                                 provenance={"representation": representation, "selected_alternatives": selected})
+    if context is not None and poses:
+        from ..effects.lineage import attach_transforms
+
+        sites = list(crystal.get_site_records())
+        attach_transforms(
+            outcome,
+            inputs.snapshot,
+            [_pose_rotation(crystal.molecules[site.molecule_index], context, poses) for site in sites],
+        )
     return Product(data, [(representation.replace("_", " ").capitalize(), outcome)], files, warnings, status="constructed")
 
 
@@ -322,7 +336,7 @@ def construct_ordered(inputs: Inputs, params: Ordered) -> Product:
                                     exclude_none=True)
         crystal = construct_molecular_crystal(context, poses, **options)
         _orient_observables(crystal.molecules, context, poses)
-        return _ordered_product(inputs, crystal, origins, analyses, asu=True)
+        return _ordered_product(inputs, crystal, origins, analyses, asu=True, context=context, poses=poses)
     except (ValueError, KeyError, TypeError, IndexError) as exc:
         return _refused(exc, analyses)
 

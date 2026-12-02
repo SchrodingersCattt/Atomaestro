@@ -33,7 +33,10 @@ class Outcome:
     invalid_structure_fields: set[str] = field(default_factory=lambda: {"energy", "stress"})
     status: str = "ok"
     provenance: dict[str, Any] = field(default_factory=dict)
-    # Source global index -> active Cartesian rotation applied to that site.
+    # One edge per output site. This is the record that can keep two different
+    # Cartesian transforms for one template. ``site_orientations`` is only the
+    # cache of sources that appear exactly once.
+    lineage: tuple = field(default_factory=tuple)
     site_orientations: dict[int, tuple[tuple[float, float, float], ...]] = field(default_factory=dict)
 
 

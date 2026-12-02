@@ -35,7 +35,16 @@ ID and member index where applicable. A client can restore these inputs after
 the original Scene closes. See the [scientific I/O and fidelity guide](scientific_io.md).
 
 ZIP archives use the `atomaestro.scientific-artifact/v1` manifest and have a
-64 MiB uncompressed limit. Structure outputs with a full-rank cell include a CIF projection and
+64 MiB uncompressed limit. The manifest status is one of `reported`,
+`constructed`, `rejected`, `indeterminate`, or `failure`. `reported` and
+`constructed` data must match the capability `data_model`. The other three
+statuses must match that model when the payload is one of its reports, or
+the strict schema for that status. A free-form object is not stored.
+`kind` is the capability `output_kind`, and `input_kind` is the declared
+operand (`Structure`, `PeriodicBundle`, `ConstructionRequest`, or
+`StatisticalDisorderModel`). Both are checked for every status.
+`ConstructionRequest` and `PeriodicBundle` do not take a structure revision.
+Structure outputs with a full-rank cell include a CIF projection and
 native crystal records for site identity, PBC, connectivity and metadata.
 The JSON manifest identifies both. Paths and periodic graphs can include
 additional companions. Use the whole archive to transfer a scientific result.

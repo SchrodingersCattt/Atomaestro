@@ -44,8 +44,12 @@ The candidate export retains the construction result and its provenance.
 ## Scientific records and clients
 
 The archive manifest identifies each input revision, its scientific
-fingerprint, the installed MolCrysKit version, accepted parameters, qualified
-result status and companion checksums. A source CIF digest identifies the
+fingerprint, the installed MolCrysKit version, accepted parameters, the
+capability `input_kind` and `output_kind`, a qualified result status and
+companion checksums. `reported` and `constructed` results match the
+capability data model. `rejected`, `indeterminate` and `failure` match
+that model or the strict schema for the status. A free-form refusal is
+not published. A source CIF digest identifies the
 uploaded bytes. The distinct scientific fingerprint allows clients to compare
 the same scientific result after a file rename. Structural output members
 retain the native model alongside the crystallographic projection.

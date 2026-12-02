@@ -87,10 +87,20 @@ These geometric edits preserve the input bond graph and do not relax the
 structure. On the moved atoms, per-atom `u_cart` and a `transform` policy
 for `adp` become `R U R^T`. A `transform` policy for `forces` or
 `velocities` rotates those Cartesian vectors. `copy` keeps the stored
-numbers. The fixed side of a fragment rotation keeps its tensors and
-vectors. An atom on the moving side is rotated with that fragment even
-when it lies on the bond axis and its Cartesian position does not change.
-Translations do not rotate vectors or tensors.
+numbers only when each output site `i` comes from input site `i`. A
+rearrangement that preserves the atom count is rejected, because copying
+the array in that order would assign values to the wrong sites. The fixed
+side of a fragment rotation keeps its tensors and vectors. An atom on the
+moving side is rotated with that fragment even when it lies on the bond
+axis and its Cartesian position does not change. Translations do not
+rotate vectors or tensors.
+
+One template site can produce several output sites. Each output has a
+`SiteLineage` edge: `output_site_id`, `source_ref`, `source_site_id`,
+`image_shift`, and `cartesian_transform`. `transform` applies that edge's
+matrix, so two images of one template keep distinct rotations. A map from
+source index to one matrix is only the cache for sources that appear
+once.
 
 `reperceive_bonds` builds a revision-local candidate using `bond_scale` and an
 optional list of `{ "elements": ["C", "O"], "distance_A": 1.7 }` thresholds.

@@ -11,8 +11,9 @@ import sqlite3
 import tempfile
 import time
 import zipfile
+from collections.abc import Callable
 from contextlib import closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from pydantic import ValidationError as SchemaError
@@ -143,9 +144,10 @@ def _read_archive(path: Path, artifact_id: str, *, seal=None) -> dict:
 
 @dataclass(frozen=True)
 class StagedArtifact:
-    """A validated immutable blob that has not acquired publication rights."""
+    """A validated blob and the live precondition for this request's publication."""
     manifest: dict
     report_key: str | None = None
+    check_publication: Callable[[], None] | None = field(default=None, repr=False, compare=False)
 
 
 class Artifacts:
@@ -275,6 +277,8 @@ class Artifacts:
                 manifest = self._read_path(source, identity)
             if staged.report_key is not None:
                 db.execute("INSERT OR REPLACE INTO reports VALUES (?, ?)", (staged.report_key, identity))
+            if staged.check_publication is not None:
+                staged.check_publication()
         return manifest
 
     def put(self, metadata: dict, files: dict[str, bytes]) -> dict:

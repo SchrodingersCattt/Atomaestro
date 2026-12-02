@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 
@@ -96,11 +98,12 @@ class ScientificWorkbench:
             recipe["requested_parameters"] = requested.model_dump(mode="json", exclude_unset=True)
             recipe["effective_parameters"] = args.model_dump(mode="json")
         self._check(heads, cancelled)
+        check_publication = partial(self._check, tuple(heads), cancelled)
         report_key = digest(encoded(recipe)) if spec.kind == "AnalysisReport" else None
         if report_key is not None:
             cached = self.artifacts.cached(report_key)
             if cached is not None:
-                return cached
+                return replace(cached, check_publication=check_publication)
         source, source_snapshot = snapshots[0] if snapshots else (None, None)
         if source is None and refs:
             source = self.session.checkout(refs[0])
@@ -157,10 +160,11 @@ class ScientificWorkbench:
                 structures.append({"label": label, "member": member + ".json", "cif": cif,
                                    "representation": "p1" if cif else None, "export_notes": losses})
         self._check(heads, cancelled)
-        return self.artifacts.stage({
+        staged = self.artifacts.stage({
             **recipe, "kind": spec.kind, "status": product.status,
             "data": data, "structures": structures, "warnings": to_jsonable(product.warnings),
         }, files, report_key=report_key if product.status == "reported" else None)
+        return replace(staged, check_publication=check_publication)
 
     def _check(self, refs, cancelled):
         if cancelled():

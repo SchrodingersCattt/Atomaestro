@@ -217,3 +217,32 @@ def test_sealed_archive_is_validated_against_its_result_schema_on_read_and_write
             archive.writestr(name, content)
     with pytest.raises(ValidationError):
         store.read(identity)
+
+
+def test_publication_rechecks_its_captured_revision_and_cancellation(tmp_path, monkeypatch):
+    from threading import Event
+
+    from mat_viewer.effects.errors import OperationRejected
+
+    session = EffectSession()
+    ref = session.register(f1_ordered_nonorthogonal(), structure_id="sample")
+    board = ScientificWorkbench(session, tmp_path)
+    staged = board.stage("composition", ref)
+    session.operate("build_supercell", {"a": 2, "b": 1, "c": 1}, structure_id=ref.id, expected_revision=ref.revision)
+    with pytest.raises(RevisionConflict, match="revision changed"):
+        board.artifacts.publish(staged)
+    assert board.artifacts.list()["artifacts"] == []
+    assert board.artifacts.cached(staged.report_key) is None
+
+    stopped = Event()
+    write = board.artifacts.stage
+
+    def stop_after_archive(*args, **kwargs):
+        result = write(*args, **kwargs)
+        stopped.set()
+        return result
+
+    monkeypatch.setattr(board.artifacts, "stage", stop_after_archive)
+    with pytest.raises(OperationRejected, match="cancelled"):
+        board.run("composition", session.current_ref(ref.id), cancelled=stopped.is_set)
+    assert board.artifacts.list()["artifacts"] == []

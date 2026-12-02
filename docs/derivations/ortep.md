@@ -289,7 +289,9 @@ the Gaussian changes after projection.  Reusing the 3D chi-square radius for a
 
 The visual Uiso clamp is a rendering policy, not crystallography.  It should
 remain visibly documented anywhere ORTEP size is discussed so users do not
-mistake clamped visuals for modified CIF data.
+mistake clamped visuals for modified CIF data.  Backend-neutral ORTEP plans
+apply the same per-element ceiling as the Plotly traces, before the hydrogen
+display floor.  An explicit `ortep_hydrogen_radius` bypasses the ceiling.
 
 The billboard projection uses `scene["view_x"]` / `scene["view_y"]`, not the
 live Plotly camera.  That is appropriate for static flat ORTEP traces generated

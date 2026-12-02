@@ -6,6 +6,11 @@ from typing import Iterable
 import numpy as np
 
 from ..presets import ORTEP_MODES
+from ..render.ortep_policy import (
+    DEFAULT_MAX_ORTEP_UISO,
+    MAX_ORTEP_UISO_BY_ELEMENT,
+    cap_visual_displacement,
+)
 from ..render.radius import clamp_displacement_radius, hydrogen_radius_floor
 
 
@@ -25,28 +30,6 @@ CHI2_3D_50 = 2.3659738843753377
 CHI2_2D_50 = 1.3862943611198906
 DEFAULT_ORTEP_UISO = 0.04
 DEFAULT_HYDROGEN_ORTEP_UISO = 0.012
-
-# Visualization-only Uiso ceilings. Some CIFs (Materials Studio,
-# legacy SHELX exports, etc.) approximate disordered or split-site
-# atoms by inflating Uiso to 0.20-0.25 instead of writing proper
-# PART/disorder records; rendering those as honest-to-physics ORTEP
-# ellipsoids produces gigantic white blobs that swallow the whole
-# scene. Mercury and OLEX2 deal with this by clamping the visible
-# ellipsoid size for atoms whose Uiso clearly exceeds physical room-
-# temperature thermal motion. We adopt the same convention. The cap
-# only affects rendering; the underlying scene/CIF data is untouched.
-MAX_ORTEP_UISO_BY_ELEMENT = {
-    # Hydrogen cap is intentionally tight: a typical "well-behaved"
-    # X-ray hydrogen sits at Uiso ~ 0.02-0.03; anything larger is
-    # almost always a disorder placeholder. Capping at 0.025 makes
-    # disordered ammonium / water hydrogens render at the same size
-    # as ordered C-H atoms in the same scene -- which is what users
-    # expect. The "this site is disordered" cue belongs on a
-    # separate axis (outline rings, opacity), not on ellipsoid size.
-    "H": 0.025,
-    "D": 0.025,
-}
-DEFAULT_MAX_ORTEP_UISO = 0.08
 
 
 def _probability_scale(probability: float, *, dimensions: int) -> float:
@@ -277,7 +260,9 @@ def _default_uiso_for_atom(atom: dict) -> float:
 
 
 def _max_visual_uiso_for_atom(atom: dict) -> float:
-    return MAX_ORTEP_UISO_BY_ELEMENT.get(_atom_element(atom), DEFAULT_MAX_ORTEP_UISO)
+    return MAX_ORTEP_UISO_BY_ELEMENT.get(
+        _atom_element(atom), DEFAULT_MAX_ORTEP_UISO
+    )
 
 
 def _clamp_u_for_visualisation(U, uiso: float, atom: dict) -> tuple:
@@ -289,19 +274,15 @@ def _clamp_u_for_visualisation(U, uiso: float, atom: dict) -> tuple:
     anisotropic U we scale the whole matrix down so its largest
     eigenvalue stops exceeding the ceiling, preserving the principal
     directions and the *shape* of the ellipsoid; only its overall
-    magnitude is clamped. This is what Mercury/OLEX2 do for rogue
-    "exploded" ellipsoids that come from disorder-as-Uiso hacks.
+    magnitude is clamped. The numeric policy is
+    :func:`mat_viewer.render.ortep_policy.cap_visual_displacement`, shared
+    with backend-neutral ORTEP plans.
     """
 
     cap = _max_visual_uiso_for_atom(atom)
     if U is None:
         return None, min(float(uiso), cap)
-    mat = np.asarray(U, dtype=float)
-    eigvals = np.linalg.eigvalsh((mat + mat.T) / 2.0)
-    max_eig = float(eigvals.max(initial=0.0))
-    if max_eig > cap and max_eig > 0.0:
-        mat = mat * (cap / max_eig)
-    return mat, min(float(uiso), cap)
+    return cap_visual_displacement(U, _atom_element(atom)), min(float(uiso), cap)
 
 
 def _atom_u(atom: dict):

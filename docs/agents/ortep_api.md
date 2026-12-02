@@ -35,6 +35,20 @@ Atomaestro supports two ORTEP-style paths:
 The CIF parser reads `_atom_site_aniso_U_*` into `atom["U"]`; missing
 anisotropic data falls back to `_atom_site_U_iso_or_equiv`.
 
+Backend-neutral plans and the Plotly ellipsoid traces share one
+visualization ceiling. It does not rewrite stored ADPs, and it does not
+change the 50% probability scale.
+
+- Hydrogen and deuterium: the largest eigenvalue is capped at `0.025` Å².
+  Riding-model and disorder-placeholder Uiso values near `0.05–0.25` Å²
+  otherwise draw spheres larger than the carbon and nitrogen ellipsoids
+  in the same figure.
+- Every other element: the largest eigenvalue is capped at `0.08` Å².
+  The whole tensor is scaled, so a flattened ellipsoid keeps its axis
+  ratios. A normal non-hydrogen Uiso near `0.03–0.05` Å² is unchanged.
+- `ortep_hydrogen_radius` still replaces the hydrogen ADP with that
+  explicit sphere. The ceiling is not applied to that override.
+
 ## Layers
 
 - Pure math:

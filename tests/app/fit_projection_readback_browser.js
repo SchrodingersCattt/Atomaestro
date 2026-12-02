@@ -55,7 +55,8 @@ async function showScene(page, sceneId) {
       || (gd && gd._fullLayout && gd._fullLayout.meta && gd._fullLayout.meta.mattervis_render);
     const live = gd && gd._fullLayout && gd._fullLayout.scene && gd._fullLayout.scene._scene;
     const selected = document.getElementById("scene-tab-" + id);
-    return !!(selected?.matches(".tab--selected, [aria-selected=true]") &&
+    const controls = JSON.parse(document.querySelector("#scene-controls-scene")?.textContent || "{}");
+    return !!(controls.scene_id === id && selected?.matches(".tab--selected, [aria-selected=true]") &&
       window.MatterVisCurrentScene?.() === id && render?.scene_id === id &&
       live && live.glplot && gd.data && gd.data.length);
   }, sceneId, { timeout: 20000 });
@@ -144,6 +145,57 @@ async function fit(page, projection, boundary) {
   return readLayout(page);
 }
 
+async function fitWhileSidebarEchoIsInFlight(page, sceneId) {
+  const url = base + "/api/v2/state?scene_id=" + encodeURIComponent(sceneId);
+  const before = await (await page.request.get(url)).json();
+  const axisScale = before.axis_scale === 0.3 ? 0.4 : 0.3;
+  const callbacks = "**/_dash-update-component*";
+  function isEcho(request) {
+    if (request.method() !== "POST" || !request.url().includes("/_dash-update-component")) return false;
+    const body = request.postDataJSON();
+    return body.output.includes("agent-state-store.data")
+      && body.inputs.some(input => input.id === "scene-tabs" && input.value === sceneId)
+      && body.changedPropIds.includes("display-options.value")
+      && !body.changedPropIds.includes("scene-tabs.value")
+      && body.inputs.some(input => input.id === "axis-scale-slider" && input.value === axisScale)
+      && body.inputs.some(input => input.id === "display-options" && input.value.includes("axes"));
+  }
+
+  // A REST edit causes Dash to fill the sidebar and then echo those values.
+  // Deliver that actual capture request after the next REST edit has committed.
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const hold = async route => {
+    if (isEcho(route.request())) await gate;
+    await route.continue();
+  };
+  await page.route(callbacks, hold);
+  try {
+    const pending = page.waitForRequest(isEcho, {timeout: 20000});
+    const refreshed = await page.request.post(base + "/api/v2/state", {
+      data: {scene_id: sceneId, axis_scale: axisScale, display_options: ["axes", "hydrogens", "unit_cell_box"]},
+    });
+    if (!refreshed.ok()) fail("Could not prepare the sidebar echo: " + await refreshed.text());
+    const echo = await pending;
+    const committed = page.waitForResponse(response => response.url().endsWith("/api/v2/state")
+      && response.request().method() === "POST", {timeout: 20000});
+    const delivered = page.waitForResponse(response => response.request() === echo, {timeout: 20000});
+    const fitted = fit(page, "orthographic", true);
+    await committed;
+    release();
+    const [shot, receipt] = await Promise.all([fitted, delivered]);
+    if (!receipt?.ok()) fail("Dash did not acknowledge its sidebar echo");
+    const state = await (await page.request.get(url)).json();
+    if (state.display_options.length !== 1 || state.display_options[0] !== "unit_cell_box") {
+      fail("Late sidebar echo changed the Fit controls: " + JSON.stringify(state.display_options));
+    }
+    return shot;
+  } finally {
+    release();
+    await page.unroute(callbacks, hold);
+  }
+}
+
 async function toggleLabels(page) {
   const before = await page.evaluate(async () => {
     const gd = document.querySelector("#crystal-graph .js-plotly-plot");
@@ -191,7 +243,7 @@ async function main() {
     if (!source || !alternate) fail("Fit readback requires two independent scene tabs");
     const sceneId = source.id;
     await showScene(page, sceneId);
-    const fitted = await fit(page, "orthographic", true);
+    const fitted = await fitWhileSidebarEchoIsInFlight(page, sceneId);
     const boundaryOn = await page.evaluate(() => {
       const box = document.querySelector("#display-options input[value='unit_cell_box']");
       return !!(box && box.checked);

@@ -35,7 +35,9 @@ def register_science_view_routes(v2, backend):
                              fmt=body.get("format", "png"), view_mode=body.get("view_mode"))
         else:
             raise ValidationError("view mode must be panels or gif")
-        return jsonify(backend.scientific_jobs().submit(lambda cancel: render(cancel=cancel))), 202
+        return jsonify(backend.scientific_jobs().submit(
+            lambda cancel: render(cancel=cancel), pool="display",
+        )), 202
 
     @v2.get("/science/artifacts/<artifact_id>/views/<job_id>/export")
     def scientific_view_export(artifact_id, job_id):

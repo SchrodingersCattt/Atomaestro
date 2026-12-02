@@ -267,7 +267,8 @@ def register_candidate_callbacks(app, backend):
                         no_update,
                     )
                 draw = backend.scientific_jobs().submit(
-                    lambda cancelled: _hover_rows(backend, scene_id, result, cancelled)
+                    lambda cancelled: _hover_rows(backend, scene_id, result, cancelled),
+                    pool="display",
                 )
                 next_job = {
                     **job,
@@ -383,7 +384,8 @@ def register_candidate_callbacks(app, backend):
                 draw = jobs.submit(
                     lambda cancelled: candidate_pair(
                         backend.effect_session(), result, reference, selected, cancelled
-                    )
+                    ),
+                    pool="display",
                 )
                 return (
                     {"job_id": draw["job_id"], "key": key},

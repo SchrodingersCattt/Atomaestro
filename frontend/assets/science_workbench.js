@@ -41,8 +41,8 @@
   async function poll(id, keep = () => true) {
     while (keep()) {
       const j=await json(base+"jobs/"+id);
-      if (j.status==="ready") return j.result;
-      if (j.status!=="running") throw new Error(j.error || "Job "+j.status);
+      if (j.status==="ready" || j.status==="published") return j.result;
+      if (j.status!=="running" && j.status!=="queued" && j.status!=="staged") throw new Error(j.error || "Job "+j.status);
       await delay(300);
     }
     return null;
@@ -273,14 +273,14 @@
       if(ticket!==libraryGeneration || box.hidden) return;
       if(!append) {
         box.replaceChildren();
-        const jobsNow=jobList.jobs.filter(j=>j.status==="running" || j.status==="failed");
+        const jobsNow=jobList.jobs.filter(j=>j.status==="queued" || j.status==="running" || j.status==="staged" || j.status==="failed");
         if(jobsNow.length) {
           box.append(el("h3","Jobs"));
           for(const job of jobsNow) {
             const row=el("div",null,{class:"science-row"});
             row.append(el("span",(friendly(job.capability)||"Job")+" · "+job.phase));
             if(job.error) row.append(el("small",job.error));
-            if(job.status==="running") row.append(button("Cancel",async()=>{
+            if(job.status==="queued" || job.status==="running" || job.status==="staged") row.append(button("Cancel",async()=>{
               try {await release(job.job_id); row.replaceChildren(el("span","Cancelled"));} catch(e){fail(e);}
             }));
             box.append(row);

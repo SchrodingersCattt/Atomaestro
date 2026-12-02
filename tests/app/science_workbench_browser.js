@@ -32,8 +32,8 @@ async function main() {
     const start=Date.now();
     while(Date.now()-start<40000) {
       const result=await get("/api/v2/science/jobs/"+initial.job_id);
-      if(result.status==="ready") return result.result;
-      if(result.status!=="running") throw new Error(JSON.stringify(result));
+      if(result.status==="ready" || result.status==="published") return result.result;
+      if(result.status!=="running" && result.status!=="queued" && result.status!=="staged") throw new Error(JSON.stringify(result));
       await new Promise(resolve=>setTimeout(resolve,150));
     }
     throw new Error("scientific job did not finish");

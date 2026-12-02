@@ -43,6 +43,13 @@ The candidate export retains the construction result and its provenance.
 
 ## Scientific records and clients
 
+Session revisions, native members, and artifact structure records share
+`CrystalCodec` (`atomaestro.crystal/v1`). The loader reads native files
+through that codec and does not import the workbench. A scientific job is
+queued, run, staged, then published. Cancel does not unlink a
+content-addressed archive. Comparison images and path movies do not share
+the science calculation worker.
+
 The archive manifest identifies each input revision, its scientific
 fingerprint, the installed MolCrysKit version, accepted parameters, the
 capability `input_kind` and `output_kind`, a qualified result status and

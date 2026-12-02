@@ -170,7 +170,7 @@ def test_new_session_restores_native_ids_chemistry_adps_and_periodic_bonds(
             assert (site["isotope"], site["formal_charge"]) == (13, 0)
             np.testing.assert_allclose(site["u_cart_A2"], a.u_cart_A2)
     changed = decode_structure_record(content)
-    changed["crystal"]["molecules"][0]["positions"][0][0] += 0.2
+    changed["crystal"]["crystal"]["molecules"][0]["positions"][0][0] += 0.2
     with pytest.raises(ValidationError, match="sealed fingerprint"):
         read_native(encode_structure_record(changed))
 

@@ -9,7 +9,7 @@ from ..effects.errors import OperationRejected, RevisionConflict, UnsupportedOpe
 from ..effects.operations import Outcome
 from ..effects.refs import StructureRef
 from ..effects.snapshot import to_jsonable
-from .artifacts import Artifacts, decode_structure_record, digest, encoded, encode_structure_record
+from .artifacts import Artifacts, digest, encoded, encode_structure_record
 from .contracts import Inputs
 from .registry import capabilities, implementation
 from .results import assert_runtime_kinds, validate_product
@@ -104,7 +104,7 @@ class ScientificWorkbench:
             if product.status not in {"reported", "constructed"}:
                 descriptor.pop("member", None)
                 continue
-            from .native_io import native_bytes
+            from ..effects.native_io import native_bytes
 
             name = descriptor["member"]
             if name in files:
@@ -116,12 +116,12 @@ class ScientificWorkbench:
         structures = []
         if product.structures:
             import numpy as np
-            from ..effects.persistence import _crystal_payload
+            from ..effects.crystal_codec import CrystalCodec
             from ..loader.cif_export import crystal_to_cif
 
             for i, (label, outcome) in enumerate(product.structures):
                 member = f"structures/{i + 1}"
-                record = {"crystal": _crystal_payload(outcome.crystal), "index_map": outcome.index_map,
+                record = {"crystal": CrystalCodec().dump(outcome.crystal), "index_map": outcome.index_map,
                           "mappings": outcome.mappings, "diagnostics": outcome.diagnostics,
                           "invalid_structure_fields": sorted(outcome.invalid_structure_fields),
                           "site_orientations": outcome.site_orientations,
@@ -169,15 +169,17 @@ class ScientificWorkbench:
         artifact = self.artifacts.read(artifact_id)
         if artifact["status"] != "constructed" or not 0 <= index < len(artifact["structures"]):
             raise ValidationError("select a constructed output by its zero-based index")
-        from ..effects.persistence import _crystal_from_payload
+        from ..effects.lineage import SiteLineage
+        from ..effects.native_io import read_structure_member
+
         parent = artifact["inputs"][0]
         ref = StructureRef(**parent["ref"])
         self._check([ref], lambda: False)
         if self.session.snapshot(ref).fingerprint != parent["fingerprint"]:
             raise RevisionConflict("artifact source fingerprint differs from this revision")
-        record = decode_structure_record(self.artifacts.member(artifact, artifact["structures"][index]["member"]))
-        crystal = _crystal_from_payload(record.pop("crystal"))
-        from ..effects.lineage import SiteLineage
+        crystal, record = read_structure_member(
+            self.artifacts.member(artifact, artifact["structures"][index]["member"])
+        )
 
         record["site_orientations"] = {int(k): v for k, v in record.get("site_orientations", {}).items()}
         record["lineage"] = tuple(SiteLineage.from_dict(item) for item in record.get("lineage") or ())

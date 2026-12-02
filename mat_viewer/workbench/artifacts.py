@@ -5,18 +5,20 @@ from __future__ import annotations
 import hashlib
 import heapq
 import json
-import math
 import os
 import re
 import tempfile
 import zipfile
 from pathlib import Path, PurePosixPath
 
+from ..effects.crystal_codec import MAX_MEMBER_BYTES
+from ..effects.crystal_codec import decode_structure_record as decode_structure_record
+from ..effects.crystal_codec import encode_structure_record as encode_structure_record
 from ..effects.errors import ValidationError
 
 
 SCHEMA = "atomaestro.scientific-artifact/v1"
-MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
+MAX_ARTIFACT_BYTES = MAX_MEMBER_BYTES
 
 
 def encoded(value) -> bytes:
@@ -30,41 +32,6 @@ def digest(content: bytes) -> str:
 
 def _summary(manifest):
     return {key: manifest[key] for key in ("artifact_id", "kind", "status", "capability", "inputs")}
-
-
-def encode_structure_record(record: dict) -> bytes:
-    """Keep MCK's missing-ADP NaNs and infinities in standards-compliant JSON."""
-    special = []
-
-    def walk(value, path):
-        if isinstance(value, dict):
-            # JSON object ordering is immaterial. The ordered list of NaN
-            # locations must be identical before and after a JSON round trip.
-            return {k: walk(value[k], [*path, k]) for k in sorted(value, key=str)}
-        if isinstance(value, (tuple, list)):
-            return [walk(v, [*path, i]) for i, v in enumerate(value)]
-        if isinstance(value, float) and not math.isfinite(value):
-            special.append([path, str(value)])
-            return None
-        return value
-
-    content = walk(record, [])
-    return encoded({"schema": "atomaestro.structure-member/v1", "record": content, "nonfinite": special})
-
-
-def decode_structure_record(content: bytes) -> dict:
-    native = json.loads(content)
-    if native.get("schema") != "atomaestro.structure-member/v1":
-        raise ValidationError("unsupported native structure member schema")
-    record = native["record"]
-    for path, token in native["nonfinite"]:
-        if not path or token not in {"inf", "-inf", "nan"}:
-            raise ValidationError("invalid nonfinite value in scientific structure")
-        owner = record
-        for key in path[:-1]:
-            owner = owner[key]
-        owner[path[-1]] = float(token)
-    return record
 
 
 class Artifacts:

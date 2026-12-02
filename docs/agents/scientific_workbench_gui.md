@@ -8,7 +8,9 @@ and arrays or nested specifications as JSON. **Parameter JSON** shows the
 complete request for editing. A source-site field can use stable IDs from the
 selector or the current viewport selection. Use the search field on large inputs.
 
-**Run** returns a background job. **Cancel job** discards a pending result.
+**Run** returns a background job. **Cancel job** drops a result that has not
+been published. A content-addressed archive that already exists is left on
+disk. View and movie jobs use a separate worker from the science calculation.
 Reports show inputs, parameters, warnings and producer data. An agent can bind
 a report to the same Scene through the API while the drawer is open. A report
 bound to another Scene stays there until the user selects that Scene. The

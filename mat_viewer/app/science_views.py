@@ -11,7 +11,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from ..effects.errors import OperationRejected, RevisionConflict, ValidationError
 from ..effects.refs import StructureRef
-from ..workbench.artifacts import decode_structure_record, digest, encoded
+from ..effects.native_io import read_native, read_structure_member
+from ..workbench.artifacts import digest, encoded
 
 
 TILE_PIXELS = 420
@@ -55,13 +56,13 @@ def _input(board, manifest, index):
     item = manifest["inputs"][index]
     ref = StructureRef(**item["ref"])
     if item.get("member"):
-        from ..effects.persistence import _crystal_from_payload
-        native = decode_structure_record(board.artifacts.member(manifest, item["member"]))
-        if native.get("fingerprint", item["fingerprint"]) != item["fingerprint"]:
-            raise RevisionConflict("the native input differs from the scientific report fingerprint")
+        crystal, _properties, _evidence = read_native(
+            board.artifacts.member(manifest, item["member"]),
+            expected_fingerprint=item["fingerprint"],
+        )
         name = (f"{ref.id} · candidate {item['fingerprint'][:10]}" if item.get("input_kind") == "candidate"
                 else f"{ref.id} · revision {ref.revision}")
-        return _crystal_from_payload(native["crystal"]), name
+        return crystal, name
     if item.get("input_kind") == "candidate":
         raise ValidationError("this older artifact did not archive its candidate input geometry")
     if board.session.fingerprint(ref) != item["fingerprint"]:
@@ -70,10 +71,8 @@ def _input(board, manifest, index):
 
 
 def _member(board, manifest, item):
-    record = decode_structure_record(board.artifacts.member(manifest, item["member"]))
-    from ..effects.persistence import _crystal_from_payload
-
-    return _crystal_from_payload(record["crystal"]), item["label"]
+    crystal, _record = read_structure_member(board.artifacts.member(manifest, item["member"]))
+    return crystal, item["label"]
 
 
 def _trajectory(board, manifest, index, member=None):

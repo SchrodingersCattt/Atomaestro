@@ -13,7 +13,7 @@ from pydantic import Field
 from ..operations.scientific_warnings import capture_scientific_warnings
 from .contracts import Capability, Inputs, Parameters, Product
 from .io_fidelity import FieldFidelity, fidelity, operation_set, symmetry
-from .native_io import native_bytes, read_native
+from ..effects.native_io import native_bytes, read_native
 
 
 class ExportOptions(Parameters):

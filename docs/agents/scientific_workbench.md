@@ -9,7 +9,7 @@ after its Scene closes.
 | Discover parameter schemas, output kinds and required MolCrysKit APIs | `GET /science/capabilities` |
 | Submit work | `POST /science/jobs` |
 | Inspect or cancel a job | `GET` or `DELETE /science/jobs/<job_id>` |
-| See queued, computing, ready, failed and cancelled scientific requests | `GET /science/jobs` |
+| See queued, running, published, failed and cancelled scientific requests | `GET /science/jobs` |
 | Read an artifact | `GET /science/artifacts/<artifact_id>` |
 | List saved evidence independently of jobs and open Scenes | `GET /science/artifacts?limit=20`; pass the returned `next_cursor` as `before` for the next page |
 | Bind a report to the source Scene and show all segments or one contact | `POST /science/artifacts/<artifact_id>/bind` with the explicit Scene, structure and revision, optional `contact_id` and `visible` |
@@ -20,10 +20,15 @@ after its Scene closes.
 
 For example, submit `{"capability":"composition","scene_id":"scene-a","structure_id":"sample","expected_revision":1,"parameters":{}}`.
 For a second input provide `target_scene_id`, `target_structure_id` and
-`target_revision`. Poll the returned job ID. A ready job contains a manifest
+`target_revision`. Poll the returned job ID. Its phase moves `queued → running → staged →
+published`. A published job reports `status: ready` and contains a manifest
 with typed result kind, status, scientific parameters, source revisions and
 fingerprints, MolCrysKit version, evidence, warnings and SHA-256 for each
-companion file. Failed and cancelled jobs leave scientific revisions intact.
+companion file. Cancel after the archive has been content-addressed does not
+publish the job and does not delete that archive. Science calculations and
+GUI views or movies use separate single-worker pools, so a long calculation
+does not block a comparison image. Failed and cancelled jobs leave scientific
+revisions intact.
 The artifact and cache identity also include the Atomaestro build version,
 the source commit when available, and the capability version.
 For precommit validation or comparison, supply a retained `source_candidate_id`

@@ -10,6 +10,7 @@ from .editor_transforms import *
 from .rightclick import *
 from .status_helpers import status_banner_payload
 from ..cache_keys import fragment_options_cache_key
+from ..render.ortep_policy import resolve_adp_mode
 from .backend import ViewerBackend
 from .display_controls import (
     display_option_hint,
@@ -908,7 +909,12 @@ def register_state_callbacks(app, backend):
             radius = ortep_hydrogen_radius if ortep_adp_mode == "fixed_hydrogen_radius" else None
             if ortep_adp_mode == "fixed_hydrogen_radius" and (radius is None or radius <= 0):
                 return no_update, checklist_out, no_update
-            patch.update(ortep_adp_mode=ortep_adp_mode, ortep_hydrogen_radius=radius)
+            # Hydrating the sidebar exposes the inferred mode in older and default
+            # scenes. Only a change to the effective policy needs a new figure.
+            saved_radius = prev.get("ortep_hydrogen_radius")
+            saved_mode = resolve_adp_mode(prev.get("ortep_adp_mode"), saved_radius)
+            if (ortep_adp_mode, radius) != (saved_mode, saved_radius):
+                patch.update(ortep_adp_mode=ortep_adp_mode, ortep_hydrogen_radius=radius)
         # Skip the write -- and the cascade through ``update_view`` --
         # if every captured field already matches the persisted state.
         # The chain ``Labels click -> capture_state -> agent-state-store

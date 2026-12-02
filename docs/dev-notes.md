@@ -4,6 +4,30 @@ This file holds implementation-level details that were previously in
 AGENTS.md. They are important for developers working on specific
 modules but are too granular for the top-level developer contract.
 
+## Scientific layer imports
+
+`tests/architecture/test_import_boundaries.py` walks import statements.
+`structure` must not import `app` or `workbench`. `loader` must not import
+`workbench`. `render` must not import `effects` or `app`. `workbench` must
+not import `app` or `api`. A direct crystal render goes through
+`structure.crystal_bundle.loaded_crystal_from_crystal`. The effect module
+re-exports that function for existing callers. Do not point `render` back
+at `effects.materialize`.
+
+Disorder realizations are generated only by
+`operations.disorder_ensemble`. `effects.disorder_candidates` registers
+previews. `workbench.replica_assembly` either calls the generator or loads
+a frozen `disorder_candidates` archive. The Dash resolve and candidate
+panels share `app.disorder_presenter` and do not import each other at
+module level. `callbacks_disorder.register_disorder_callbacks` still
+imports the candidate registration function inside that function so one
+panel can install the other.
+
+Artifact panels, path movies, and figure packages live in
+`workbench.artifact_projection`. `app.science_views` keeps scene context
+and passes `build_sha()` into those downloads. Benchmarks import the
+workbench module.
+
 ## TUI renderer dispatch
 
 `render_picture` is the only production path from `compose_static_frame` and

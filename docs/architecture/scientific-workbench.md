@@ -11,6 +11,20 @@ condition that deletes each helper. Comparison and geometric paths share
 `structure.correspondence` for explicit maps, fingerprint or CF0 lineage, and
 a unique element-labelled graph match.
 
+Disorder generation has one implementation, `operations.disorder_ensemble`.
+The effect session registers sibling previews from that generator. Replica
+assembly uses the same generator, or reloads a constructed
+`disorder_candidates` archive when `ensemble_artifact_id` is set. The Dash
+resolve panel and the scientific drawer can both stay on screen. They do
+not keep separate generators, and the drawer assignment replays the open
+archive.
+
+CPU panels, path movies, and figure packages are
+`workbench.artifact_projection`. The Dash module supplies scene context
+and the process fingerprint. The benchmark imports the projection module.
+The page script keeps form state; job HTTP, revision addresses, and the
+in-flight job map are separate client modules.
+
 The workbench reads immutable scientific revisions from `EffectSession`.
 A capability declares its inputs, parameter schema, upstream dependencies and
 result kind. An external client can discover these contracts at

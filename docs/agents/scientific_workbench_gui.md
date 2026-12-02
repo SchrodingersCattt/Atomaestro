@@ -50,7 +50,10 @@ structure's history. Other tabs keep their selected Scene.
 **Compare changes** runs the structured comparison on the source and staged
 output. The disorder ensemble's **Assign realizations to supercell positions**
 control lists the choices for every cell and requires an explicit realization
-at each position.
+at each position. That assignment replays the open disorder archive. The
+page controller does not project the images: job requests, revision
+addresses, and the in-flight job map are separate scripts, and the CPU
+panels come from the artifact projection service.
 
 Path results show a slider labelled with the producer's image index and λ.
 **Molecular motion** fits a single camera to the stored Cartesian bounds of all

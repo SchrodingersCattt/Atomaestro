@@ -69,6 +69,10 @@ def capabilities() -> dict[str, Capability]:
     specs.extend(periodic_bundles)
     specs.extend(forward_crystals)
     specs.append(SCIENTIFIC_IO)
+    names = [spec.name for spec in specs]
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        raise ValueError("duplicate scientific capability: " + ", ".join(repeated))
     return {spec.name: spec for spec in specs}
 
 

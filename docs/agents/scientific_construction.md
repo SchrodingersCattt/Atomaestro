@@ -17,7 +17,7 @@ and scientific warnings in the result archive.
 | `transform_cell` | Supply either `new_lattice` in Å or a row-basis `matrix` with `new_lattice = matrix @ old_lattice`. `rigid_molecule` translates molecules with their internal Cartesian geometry preserved. `affine` applies homogeneous strain. The integrity report compares the result to its parent. |
 | `generate_vacancy` | Supply a species/count map and a site identifying the seed molecule, or a reproducible random seed. Both sides of the partition retain source IDs. |
 | `replace_molecule` | `site_id` selects a host molecule, `target_site_id` selects a donor in the other revision. MCK aligns their COMs or centroids. A clash in this declared pose returns a refusal. New site IDs are linked to the donor in `replacement_mapping`. |
-| `assemble_replica_supercell` | Supply a three-integer `scaling`, the disorder generation recipe, and exactly one `realization_id` per cell. The list varies fastest along c, then b, then a. The result records the chosen IDs, integer cell translations, kept sites and MCK provenance. |
+| `assemble_replica_supercell` | Supply a three-integer `scaling`, the disorder generation recipe, and exactly one `realization_id` per cell. The list varies fastest along c, then b, then a. The result records the chosen IDs, integer cell translations, kept sites and MCK provenance. Set `ensemble_artifact_id` to a constructed `disorder_candidates` archive from the same source fingerprint and recipe to replay those realizations instead of generating them again. |
 
 Shapes include spheres, boxes, ellipsoids, arbitrarily oriented cylinders,
 through-cell cylinders and BFDH shapes. Use `mat-vis science list --json`

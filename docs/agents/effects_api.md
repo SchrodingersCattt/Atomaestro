@@ -171,7 +171,7 @@ request without them is rejected and does not return a finite cluster.
 
 ## Disorder candidate sets
 
-`EffectSession.preview_disorder_candidates(ref, *, method="enumerate", count=5, seed=None, coupled=False, independent_assemblies=False, property_policy=None)` returns `atomaestro.disorder-set/v1`. The input is a pinned scientific revision. MolCrysKit generates the ensemble once from a private crystal copy. Each result is a sibling preview that can be inspected with `session.candidate_snapshot(candidate_id)` or drawn from `session.checkout_candidate(candidate_id)`.
+`EffectSession.preview_disorder_candidates(ref, *, method="enumerate", count=5, seed=None, coupled=False, independent_assemblies=False, property_policy=None)` returns `atomaestro.disorder-set/v1`. The input is a pinned scientific revision. Generation is `operations.disorder_ensemble.generate_realizations`; this method only registers the sibling previews. MolCrysKit generates the ensemble once from a private crystal copy. Each result is a sibling preview that can be inspected with `session.candidate_snapshot(candidate_id)` or drawn from `session.checkout_candidate(candidate_id)`. The workbench `disorder_candidates` archive and `assemble_replica_supercell` use that same generator. Assembly can instead reload a constructed archive through `ensemble_artifact_id`.
 
 | Set field | Meaning |
 |---|---|

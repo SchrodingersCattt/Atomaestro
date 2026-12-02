@@ -7,9 +7,10 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
-from ..effects.disorder_candidates import disorder_request, generate_realizations
 from ..effects.errors import ValidationError
+from ..effects.native_io import read_structure_member
 from ..operations.disorder import MAX_CANDIDATES_PER_SET, MAX_DISORDER_SEED
+from ..operations.disorder_ensemble import Realization, disorder_request, generate_realizations
 from .construction import MAX_PRODUCT_SITES, Member, member, product, require_periodic, spec
 from .contracts import Capability, Parameters, Product
 from .structural_edits import Positive
@@ -28,6 +29,13 @@ class Assembly(Generation):
     realization_ids: Annotated[
         list[str], Field(min_length=1, max_length=MAX_PRODUCT_SITES)
     ] = Field(description="One selected realization ID per cell. c varies fastest, then b, then a.")
+    ensemble_artifact_id: str | None = Field(
+        default=None,
+        description=(
+            "Replay realizations from this constructed disorder_candidates archive. "
+            "Leave empty to generate the ensemble again."
+        ),
+    )
 
     @model_validator(mode="after")
     def validate_design(self):
@@ -68,6 +76,42 @@ def ensemble(inputs, params):
                    structures=outputs, warnings=list(warnings), status="constructed" if replicas else "indeterminate")
 
 
+def frozen_realizations(inputs, params):
+    """Load the archived ensemble instead of asking MolCrysKit to generate it again."""
+
+    if inputs.artifacts is None or not params.ensemble_artifact_id:
+        raise ValidationError("a frozen ensemble requires the workbench artifact store")
+    manifest = inputs.artifacts.read(params.ensemble_artifact_id)
+    if manifest.get("capability") != "disorder_candidates" or manifest.get("status") != "constructed":
+        raise ValidationError("ensemble_artifact_id must name a constructed disorder_candidates archive")
+    recorded = manifest.get("inputs") or []
+    if not recorded or recorded[0].get("fingerprint") != inputs.snapshot.fingerprint:
+        raise ValidationError("frozen ensemble does not match this source fingerprint")
+    stored = manifest.get("parameters") or {}
+    for key in ("method", "count", "seed", "coupled", "independent_assemblies"):
+        if stored.get(key) != getattr(params, key):
+            raise ValidationError("frozen ensemble recipe does not match this assembly")
+    reports = list((manifest.get("data") or {}).get("members") or [])
+    structures = list(manifest.get("structures") or [])
+    if not structures or len(structures) != len(reports):
+        raise ValidationError("frozen ensemble archive has no ordered realizations")
+    rows = []
+    for item, report in zip(structures, reports):
+        crystal, record = read_structure_member(inputs.artifacts.member(manifest, item["member"]))
+        evidence = dict((record.get("provenance") or {}).get("construction") or {})
+        identity = evidence.get("realization_id")
+        reported = (report.get("evidence") or {}).get("realization_id")
+        if not identity or identity != reported:
+            raise ValidationError("frozen ensemble member has no stable realization id")
+        rows.append(Realization(
+            crystal,
+            [int(i) for i in evidence.get("kept_indices") or []],
+            [str(site_id) for site_id in evidence.get("kept_site_ids") or []],
+            str(identity),
+        ))
+    return rows, list(manifest.get("warnings") or [])
+
+
 def assemble(inputs, params):
     from molcrys_kit.operations import assemble_replica_supercell
 
@@ -81,9 +125,12 @@ def assemble(inputs, params):
         params.coupled,
         params.independent_assemblies,
     )
-    realizations, warnings = generate_realizations(
-        inputs.crystal, inputs.snapshot, request
-    )
+    if params.ensemble_artifact_id:
+        realizations, warnings = frozen_realizations(inputs, params)
+    else:
+        realizations, warnings = generate_realizations(
+            inputs.crystal, inputs.snapshot, request
+        )
     by_id = {}
     for i, realization in enumerate(realizations):
         by_id.setdefault(realization.realization_id, i)

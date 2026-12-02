@@ -9,7 +9,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from dash import Input, Output, State, callback_context, dcc, html, no_update
 
 from ..style.disorder import atom_is_disordered
-from .callbacks_disorder import (
+from .disorder_presenter import (
     _coerce_count,
     _coerce_seed,
     _preview_mesh_for_indices,

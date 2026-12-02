@@ -73,6 +73,7 @@ class Inputs:
     target: Any = None
     target_snapshot: ScientificSnapshot | None = None
     cancelled: Callable[[], bool] = field(default=lambda: False, repr=False, compare=False)
+    artifacts: Any = None
 
     def check_cancelled(self) -> None:
         from ..effects.errors import OperationRejected

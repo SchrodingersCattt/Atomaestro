@@ -40,45 +40,9 @@ def loaded_crystal_from_crystal(
 ):
     """Build a render bundle from an existing crystal without a CIF round-trip."""
 
-    from ..loader.bundle_builder import build_loaded_crystal_from_atoms
-    from ..loader.disorder import crystal_disorder_atoms
-    from ..structure.cif_parse import cell_from_matrix
-    from ..structure.molcrys_bridge import analyze_crystal
+    from ..structure.crystal_bundle import loaded_crystal_from_crystal as project
 
-    matrix = np.asarray(crystal.lattice, dtype=float).copy()
-    scientific_source = crystal
-    embedding = {}
-    if np.linalg.matrix_rank(matrix) < 3:
-        from ..structure.ase_source import display_embedding
-
-        _, matrix, origin, _ = display_embedding(crystal.to_ase())
-        crystal = crystal.copy()
-        crystal.lattice = matrix
-        for molecule in crystal.molecules:
-            molecule.positions -= origin
-            molecule.set_cell(matrix, scale_atoms=False)
-            for key in ("frac_x", "frac_y", "frac_z"):
-                molecule.set_array(key, None)
-        embedding = {"has_lattice": False, "synthetic_cell": True, "origin_shift": origin.tolist()}
-    raw_atoms = crystal_disorder_atoms(raw_atoms_from_crystal(crystal), crystal)
-    analysis = analyze_crystal(crystal, source_atoms=raw_atoms)
-    bundle = build_loaded_crystal_from_atoms(
-        name=name,
-        source_path="",
-        raw_atoms=raw_atoms,
-        cell=cell_from_matrix(matrix),
-        M=matrix,
-        title=title or name,
-        source=source,
-        molcrys_analysis=analysis,
-    )
-    pbc = [bool(value) for value in crystal.pbc]
-    bundle.scene = dict(bundle.scene)
-    bundle.scene.update(embedding)
-    bundle.crystal = scientific_source
-    bundle.scene["pbc"] = list(pbc)
-    bundle.scene["scientific_source"] = "molecular-crystal"
-    return bundle
+    return project(crystal, name=name, title=title, source=source)
 
 
 def crystal_from_molecules(

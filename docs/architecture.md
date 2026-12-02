@@ -143,6 +143,14 @@ remains the albedo.
 dependency resolver. No skill or installer maintains a second dependency
 table.
 
+`tests/architecture` is the import and capability gate. `structure` does
+not import `app` or `workbench`. `loader` does not import `workbench`.
+`render` does not import `effects` or `app`. `workbench` does not import
+`app` or `api`. A direct `MolecularCrystal` render uses
+`structure.crystal_bundle`. The fast CI job runs this gate before the
+rest of the fast suite. Capability names are unique, and every declared
+MolCrysKit symbol must import.
+
 ## Live API session
 
 An already-open Dash page and an external script share one `SceneStore`.

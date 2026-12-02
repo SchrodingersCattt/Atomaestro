@@ -50,7 +50,8 @@
       const scaling=[...dimensions.querySelectorAll("input")].map(i=>Number(i.value));
       const ids=[...cells.querySelectorAll("select")].map(s=>s.value);
       if(ids.length && ids.every(Boolean)) api.assemble({...m.parameters,method:m.data.method,
-        count:m.data.requested_count,seed:m.data.effective_seed,scaling,realization_ids:ids});
+        count:m.data.requested_count,seed:m.data.effective_seed,scaling,realization_ids:ids,
+        ensemble_artifact_id:m.artifact_id});
     });
     function grid() {
       cells.replaceChildren();generate.disabled=true;

@@ -1,16 +1,18 @@
-/* The browser holds form and comparison state. Jobs, exact structure refs,
- * staged candidates and immutable evidence remain owned by the Python API. */
+/* Page controller for the scientific panel. Job HTTP, revision addresses,
+ * and the in-flight job store live in the sibling client modules. Artifact
+ * images are produced by the Python projection service. */
 (() => {
   "use strict";
   const {byId, el, button, option, makeEditor} = window.AtomaestroScienceForms;
   const {renderResult, link} = window.AtomaestroScienceResults;
-  const api = "/api/v2/", base = api + "science/";
-  const histories = new Map(), jobs = new Map();
+  const {base, fetchOk, json, release, poll} = window.AtomaestroScienceJobs;
+  const {historyFor, remember, address} = window.AtomaestroScienceRevision;
+  const {jobs, pendingSubmissions} = window.AtomaestroScienceStore;
+  const api = "/api/v2/";
   let scene = null, context = null, specs = [], active = null, readForm = null;
   let bound = null, sourceGeneration = 0, resultGeneration = 0, viewGeneration = 0;
   let libraryGeneration = 0;
   let viewJob = null, contactId = null, contactJob = null, lastVersion = -1, lastServer = null, staging = null;
-  const pendingSubmissions = new Set();
   let lastTrigger = null;
   function openNow() {return byId("science-panel") && !byId("science-panel").hidden;}
   function current() {return window.MatterVisCurrentScene?.() || scene;}
@@ -20,33 +22,7 @@
     Boolean(context?.ref && m.inputs[0]?.fingerprint===context.fingerprint);}
   function fail(error) {message(error.message || String(error));}
   function path(id) {return base + "artifacts/" + encodeURIComponent(id);}
-  function address(ctx, target=false) {
-    const ref=ctx.ref;
-    return target ? {target_scene_id:ctx.scene_id,target_structure_id:ref.id,target_revision:ref.revision,target_frame_ref:ref.frame_ref}
-      : {scene_id:ctx.scene_id,structure_id:ref.id,expected_revision:ref.revision,frame_ref:ref.frame_ref};
-  }
-  async function fetchOk(url, method="GET", body) {
-    const response = await fetch(url,{method,headers:body===undefined?{}:{"Content-Type":"application/json"},
-      body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
-    if (!response.ok) {
-      const payload = await response.json().catch(()=>({}));
-      throw new Error(payload.error || payload.message || response.statusText);
-    }
-    return response;
-  }
-  const json = async (...args) => (await fetchOk(...args)).json();
   const getContext = (s,q="") => json(base+"scenes/"+encodeURIComponent(s)+"?q="+encodeURIComponent(q));
-  const delay = ms => new Promise(resolve=>setTimeout(resolve,ms));
-  function release(id) {if (id) return fetchOk(base+"jobs/"+id,"DELETE").catch(()=>{});}
-  async function poll(id, keep = () => true) {
-    while (keep()) {
-      const j=await json(base+"jobs/"+id);
-      if (j.status==="ready" || j.status==="published") return j.result;
-      if (j.status!=="running" && j.status!=="queued" && j.status!=="staged") throw new Error(j.error || "Job "+j.status);
-      await delay(300);
-    }
-    return null;
-  }
   function markControls() {
     const job=jobs.get(scene);
     const selected=specs.find(s=>s.name===byId("science-capability").value);
@@ -59,12 +35,6 @@
     if (old && !old.committing) {
       old.promise.then(p=>json(api+"operate/cancel","POST",{candidate_id:p.candidate_id})).catch(()=>{});
     }
-  }
-  function historyFor(id) {if (!histories.has(id)) histories.set(id,[]); return histories.get(id);}
-  function remember(id, record) {
-    const list=historyFor(id), pos=list.indexOf(record.artifact_id);
-    if (pos>=0) list.splice(pos,1);
-    list.unshift(record.artifact_id); if (list.length>25) list.pop();
   }
   function initializeForm() {
     const spec = specs.find(s=>s.name===byId("science-capability").value);

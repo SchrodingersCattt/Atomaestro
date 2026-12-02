@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
+from ..effects.lineage import validate_lineage
 from ..effects.operations import run_operation
 from .contracts import Capability, Inputs, Parameters, Product
 
@@ -129,7 +130,8 @@ def _preview(command: str, sources: Inputs, params: Parameters) -> Product:
     if count > MAX_OUTPUT_SITES:
         raise ValueError(f"interactive {command} supports up to {MAX_OUTPUT_SITES:,} sites")
     outcome = run_operation(command, sources.crystal, params.model_dump(exclude_none=True))
-    return Product({"n_sites": len(outcome.index_map), "mapping": outcome.mappings,
+    ancestry = validate_lineage(outcome, sources.snapshot)
+    return Product({"n_sites": len(ancestry.edges), "mapping": ancestry.mappings,
                     "diagnostics": outcome.diagnostics}, [(command, outcome)], status="constructed")
 
 

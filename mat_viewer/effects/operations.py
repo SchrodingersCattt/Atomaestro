@@ -1,7 +1,7 @@
 """Scientific operation adapters.
 
 Each function consumes a private crystal copy and returns a new crystal
-plus an index map. None of them commit, touch a view, or write a CIF.
+plus an output-to-source site mapping. None of them commit or touch a view.
 Chemistry that MolCrysKit already publishes is called directly.
 """
 
@@ -21,23 +21,43 @@ from .errors import (
     UnsupportedOperation,
     ValidationError,
 )
+from .lineage import SiteLineage
 from .refs import parse_image
 
 
 @dataclass
 class Outcome:
     crystal: Any
-    index_map: list[int | None]
-    mappings: list[dict[str, Any]]
+    # Older records and MCK operation adapters supply positional mappings.
+    # The effect boundary verifies them against the input before use.
+    index_map: list[int | None] | None = None
+    mappings: list[dict[str, Any]] | None = None
     diagnostics: list[str] = field(default_factory=list)
     invalid_structure_fields: set[str] = field(default_factory=lambda: {"energy", "stress"})
     status: str = "ok"
     provenance: dict[str, Any] = field(default_factory=dict)
-    # One edge per output site. This is the record that can keep two different
-    # Cartesian transforms for one template. ``site_orientations`` is only the
-    # cache of sources that appear exactly once.
-    lineage: tuple = field(default_factory=tuple)
+    # The canonical contract binds one source and Cartesian transform per output.
+    lineage: tuple[SiteLineage, ...] | None = None
     site_orientations: dict[int, tuple[tuple[float, float, float], ...]] = field(default_factory=dict)
+
+    def __post_init__(self):
+        # Native adapters expose legacy positional results to direct callers.
+        # Their mapping rows carry the source indices that generated those views.
+        if self.index_map is None and self.mappings is not None and all(
+            isinstance(row, Mapping) and "source_global_index" in row for row in self.mappings
+        ):
+            self.index_map = [row["source_global_index"] for row in self.mappings]
+
+    @classmethod
+    def from_record(cls, crystal, record):
+        """Decode both per-output lineage and legacy positional metadata."""
+        fields = dict(record)
+        # Early v1 archives emitted an empty lineage alongside positional maps.
+        if fields.get("lineage") == [] and "mappings" in fields:
+            fields.pop("lineage")
+        if "lineage" in fields:
+            fields["lineage"] = tuple(SiteLineage.from_dict(item) for item in fields["lineage"])
+        return cls(crystal=crystal, **fields)
 
 
 def run_operation(command: str, crystal, params: Mapping[str, Any] | None) -> Outcome:
@@ -95,10 +115,9 @@ def build_supercell(crystal, params: Mapping[str, Any]) -> Outcome:
 
     scaling = _strict_scaling(params, pbc=tuple(bool(value) for value in crystal.pbc))
     result = create_supercell(crystal.copy(), scaling)
-    mappings, index_map = _supercell_mapping(crystal, result, scaling)
+    mappings = _supercell_mapping(crystal, result, scaling)
     return Outcome(
         crystal=result,
-        index_map=index_map,
         mappings=mappings,
         provenance={"command": "build_supercell", "scaling": list(scaling)},
         diagnostics=[
@@ -130,11 +149,10 @@ def build_slab(crystal, params: Mapping[str, Any]) -> Outcome:
     if min_thickness is not None:
         kwargs["min_thickness"] = float(min_thickness)
     result = generate_topological_slab(crystal.copy(), miller, **kwargs)
-    mappings, index_map = _match_ids(crystal, result, command="build_slab")
+    mappings = _match_ids(crystal, result, command="build_slab")
     parameters = result.get_lattice_parameters()
     return Outcome(
         crystal=result,
-        index_map=index_map,
         mappings=mappings,
         provenance={
             "command": "build_slab",
@@ -191,10 +209,9 @@ def insert_molecule(crystal, params: Mapping[str, Any]) -> Outcome:
         pbc=tuple(bool(value) for value in crystal.pbc),
         metadata=dict(crystal.metadata),
     )
-    mappings, index_map = _match_ids(crystal, result, command="insert_molecule")
+    mappings = _match_ids(crystal, result, command="insert_molecule")
     return Outcome(
         crystal=result,
-        index_map=index_map,
         mappings=mappings,
         provenance={
             "command": "insert_molecule",
@@ -236,10 +253,9 @@ def delete_sites(crystal, params: Mapping[str, Any]) -> Outcome:
         pbc=tuple(bool(value) for value in crystal.pbc),
         metadata=dict(crystal.metadata),
     )
-    mappings, index_map = _match_ids(crystal, result, command="delete_sites")
+    mappings = _match_ids(crystal, result, command="delete_sites")
     return Outcome(
         crystal=result,
-        index_map=index_map,
         mappings=mappings,
         provenance={"command": "delete_sites", "site_ids": sorted(targets)},
     )
@@ -273,10 +289,9 @@ def replace_species(crystal, params: Mapping[str, Any]) -> Outcome:
         pbc=tuple(bool(value) for value in crystal.pbc),
         metadata=dict(crystal.metadata),
     )
-    mappings, index_map = _match_ids(crystal, result, command="replace_species")
+    mappings = _match_ids(crystal, result, command="replace_species")
     return Outcome(
         crystal=result,
-        index_map=index_map,
         mappings=mappings,
         provenance={"command": "replace_species", "symbol": symbol, "site_ids": sorted(targets)},
     )
@@ -297,10 +312,9 @@ def transform_coordinates(command: str, crystal, params: Mapping[str, Any]) -> O
         params,
         explicit_sites=_explicit_source_sites,
     )
-    mappings, index_map = _match_ids(crystal, result, command=command)
+    mappings = _match_ids(crystal, result, command=command)
     return Outcome(
         crystal=result,
-        index_map=index_map,
         mappings=mappings,
         provenance={"command": command, **details},
         diagnostics=[
@@ -347,7 +361,8 @@ def reperceive_bonds(crystal, params: Mapping[str, Any]) -> Outcome:
     result.metadata = copy.deepcopy(crystal.metadata)
     result.formula_moiety = crystal.formula_moiety
     result.disorder_provenance = copy.deepcopy(crystal.disorder_provenance)
-    mappings, index_map = _match_ids(crystal, result, command="reperceive_bonds")
+    mappings = _match_ids(crystal, result, command="reperceive_bonds")
+    index_map = [row["source_global_index"] for row in mappings]
     if any(index is None for index in index_map) or len(index_map) != len(crystal.get_site_records()):
         raise ValidationError("bond perception could not preserve source site identities")
     result.extra_arrays = {
@@ -357,7 +372,7 @@ def reperceive_bonds(crystal, params: Mapping[str, Any]) -> Outcome:
     }
     rebase_unwrapped_image_shifts(crystal, result)
     return Outcome(
-        crystal=result, index_map=index_map, mappings=mappings,
+        crystal=result, mappings=mappings,
         provenance={"command": "reperceive_bonds", "bond_scale": scale, "bond_thresholds": list(pairs)},
         diagnostics=["Bond perception may change molecular grouping; review the candidate before committing."],
     )
@@ -379,10 +394,9 @@ def add_hydrogens_op(crystal, params: Mapping[str, Any]) -> Outcome:
     )
     if sum(len(molecule) for molecule in result.molecules) == sum(len(molecule) for molecule in crystal.molecules):
         raise ValidationError("add_hydrogens did not insert any hydrogen atoms")
-    mappings, index_map = _match_ids(crystal, result, command="add_hydrogens")
+    mappings = _match_ids(crystal, result, command="add_hydrogens")
     return Outcome(
         crystal=result,
-        index_map=index_map,
         mappings=mappings,
         provenance={"command": "add_hydrogens", "target_elements": elements},
     )
@@ -405,10 +419,9 @@ def remove_solvent(crystal, params: Mapping[str, Any]) -> Outcome:
     after = _formulas(result)
     if before == after:
         raise ValidationError("no molecule matched the explicit solvent targets: " + ", ".join(formulas))
-    mappings, index_map = _match_ids(crystal, result, command="remove_solvent")
+    mappings = _match_ids(crystal, result, command="remove_solvent")
     return Outcome(
         crystal=result,
-        index_map=index_map,
         mappings=mappings,
         provenance={"command": "remove_solvent", "targets": formulas},
     )
@@ -429,7 +442,6 @@ def materialize_selection(crystal, params: Mapping[str, Any]) -> Outcome:
     disorder_groups = []
     assemblies = []
     mappings = []
-    index_map: list[int | None] = []
     for instance in instances:
         if not isinstance(instance, Mapping):
             raise AmbiguousSelection("each instance must name a source site_id and image")
@@ -451,10 +463,10 @@ def materialize_selection(crystal, params: Mapping[str, Any]) -> Outcome:
         disorder_groups.append(int(record.disorder_group or 0))
         assembly = record.disorder_assembly
         assemblies.append("" if assembly in (None, ".", "") else str(assembly))
-        index_map.append(int(record.global_index))
         mappings.append(
             {
                 "source_site_id": site_id,
+                "source_global_index": int(record.global_index),
                 "image": list(image),
                 "output_site_id": f"cluster:{len(symbols) - 1}",
             }
@@ -469,7 +481,6 @@ def materialize_selection(crystal, params: Mapping[str, Any]) -> Outcome:
             disorder_groups=disorder_groups,
             assemblies=assemblies,
             mappings=mappings,
-            index_map=index_map,
             pbc_flags=pbc_flags,
         )
     if "cell" in params or "equivalences" in params:
@@ -487,7 +498,6 @@ def materialize_selection(crystal, params: Mapping[str, Any]) -> Outcome:
         disorder_groups,
         assemblies,
         mappings,
-        index_map,
         lattice=lattice,
         pbc_flags=(False, False, False),
         metadata={"materialized": "finite-cluster"},
@@ -531,10 +541,9 @@ def commit_disorder_candidate(crystal, params: Mapping[str, Any]) -> Outcome:
     else:
         retained = retained.copy()
         kept_indices = [int(item) for item in params.get("kept_indices") or []]
-    mappings, index_map = _match_ids(crystal, retained, command="commit_disorder_candidate")
+    mappings = _match_ids(crystal, retained, command="commit_disorder_candidate")
     return Outcome(
         crystal=retained,
-        index_map=index_map,
         mappings=mappings,
         provenance={
             "command": "commit_disorder_candidate",
@@ -577,10 +586,17 @@ def delete_periodic_copy(crystal, params: Mapping[str, Any]) -> Outcome:
     if match is None:
         raise ValidationError(f"no supercell site matches {site_id} at image {image}")
     deleted = delete_sites(staged.crystal, {"sites": [{"site_id": match["output_site_id"]}]})
+    # The deletion indexes the intermediate supercell. Compose its retained
+    # sites with the supercell mapping back to the original input revision.
+    parent_by_copy = {row["output_site_id"]: row for row in staged.mappings}
+    mappings = [
+        {**parent_by_copy[row["source_site_id"]], "output_site_id": row["output_site_id"],
+         "output_global_index": row["output_global_index"], "command": "delete_periodic_copy"}
+        for row in deleted.mappings
+    ]
     return Outcome(
         crystal=deleted.crystal,
-        index_map=deleted.index_map,
-        mappings=deleted.mappings,
+        mappings=mappings,
         provenance={
             "command": "delete_periodic_copy",
             "scaling": list(scaling),
@@ -698,26 +714,23 @@ def _source_index(crystal) -> dict[str, int]:
     return {str(record.site_id): int(record.global_index) for record in crystal.get_site_records()}
 
 
-def _match_ids(source, result, *, command: str) -> tuple[list[dict[str, Any]], list[int | None]]:
+def _match_ids(source, result, *, command: str) -> list[dict[str, Any]]:
     source_index = _source_index(source)
     mappings = []
-    index_map: list[int | None] = []
     for record in result.get_site_records():
         site_id = str(record.site_id)
         source_site = site_id if site_id in source_index else site_id.split("~", 1)[0]
         source_global = source_index.get(source_site)
-        if source_global is None and site_id in source_index:
-            source_global = source_index[site_id]
-        index_map.append(source_global)
         mappings.append(
             {
                 "source_site_id": source_site if source_global is not None else None,
+                "source_global_index": source_global,
                 "output_site_id": site_id,
                 "output_global_index": int(record.global_index),
                 "command": command,
             }
         )
-    return mappings, index_map
+    return mappings
 
 
 def _supercell_mapping(source, result, scaling: tuple[int, int, int]):
@@ -743,13 +756,11 @@ def _supercell_mapping(source, result, scaling: tuple[int, int, int]):
                     "command": "build_supercell",
                 }
     mappings = []
-    index_map = []
     for record in result.get_site_records():
         item = dict(by_output[str(record.site_id)])
         item["output_global_index"] = int(record.global_index)
         mappings.append(item)
-        index_map.append(int(item["source_global_index"]))
-    return mappings, index_map
+    return mappings
 
 
 def _materialize_pbc(value) -> tuple[bool, bool, bool]:
@@ -772,7 +783,6 @@ def _materialize_periodic_cell(
     disorder_groups,
     assemblies,
     mappings,
-    index_map,
     pbc_flags,
 ) -> Outcome:
     if "cell" not in params or "equivalences" not in params:
@@ -815,7 +825,6 @@ def _materialize_periodic_cell(
         [disorder_groups[index] for index in kept],
         [assemblies[index] for index in kept],
         selected_mappings,
-        [index_map[index] for index in kept],
         lattice=lattice,
         pbc_flags=pbc_flags,
         metadata={"materialized": "periodic-cell"},
@@ -867,7 +876,6 @@ def _materialize_cluster(
     disorder_groups,
     assemblies,
     mappings,
-    index_map,
     *,
     lattice,
     pbc_flags,
@@ -893,7 +901,6 @@ def _materialize_cluster(
         mapping["output_site_id"] = actual
     return Outcome(
         crystal=result,
-        index_map=index_map,
         mappings=mappings,
         provenance={
             "command": "materialize_selection",
@@ -937,10 +944,9 @@ def _remove_molecule_indices(crystal, indices) -> Outcome:
         pbc=tuple(bool(value) for value in crystal.pbc),
         metadata=dict(crystal.metadata),
     )
-    mappings, index_map = _match_ids(crystal, result, command="remove_solvent")
+    mappings = _match_ids(crystal, result, command="remove_solvent")
     return Outcome(
         crystal=result,
-        index_map=index_map,
         mappings=mappings,
         provenance={"command": "remove_solvent", "molecule_indices": sorted(selected)},
     )

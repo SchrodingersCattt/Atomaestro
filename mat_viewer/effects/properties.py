@@ -4,8 +4,7 @@ Silent dropping is forbidden. A field that is present and omitted from
 the request policy rejects the operation. ``drop`` requires a reason.
 ``copy`` is refused when the output length differs or when ``index_map``
 does not keep each output site in the same position as its source.
-``transform`` follows the per-edge lineage, then the one-to-one
-orientation cache, and refuses invented values.
+``transform`` follows the validated per-edge lineage, and refuses invented values.
 """
 
 from __future__ import annotations
@@ -16,7 +15,7 @@ from typing import Any
 import numpy as np
 
 from .errors import PropertyPolicyError
-from .lineage import output_transforms
+from .lineage import ValidatedLineage
 
 SITE_FIELDS = ("charges", "forces", "adp", "velocities", "scalars", "formal_charges")
 STRUCTURE_FIELDS = ("energy", "stress")
@@ -90,41 +89,30 @@ def apply_property_policy(
     policy: Mapping[str, Any] | None,
     *,
     command: str,
-    index_map: list[int | None],
+    ancestry: ValidatedLineage,
     invalid_structure_fields: set[str],
-    site_orientations: Mapping[int, Any] | None = None,
-    lineage: Sequence[Any] | None = None,
 ) -> tuple[dict[str, Any], tuple[dict[str, str], ...]]:
     """Return transformed properties and the explicit drop record.
 
-    ``index_map[output_index]`` is the source global index, or ``None``
+    ``ancestry.index_map[output_index]`` is the source global index, or ``None``
     when the output site is new. Structure-level fields listed by the
     operation as invalid cannot be copied or blindly transformed.
 
-    ``lineage`` is one edge per output site. ``transform`` reads that
+    ``ancestry`` contains one edge per output site. ``transform`` reads that
     edge's Cartesian transform, so one source site can produce several
-    outputs with different rotations. ``site_orientations`` remains a
-    one-to-one cache and is used only when no lineage is supplied.
+    outputs with different rotations.
     ``copy`` keeps the stored numbers only when output site ``i`` comes
     from input site ``i``.
     """
 
     current = normalize_properties(properties)
     requested = dict(policy or {})
+    index_map = ancestry.index_map
     output_count = len(index_map)
     site_out: dict[str, tuple] = {}
     structure_out: dict[str, Any] = {}
     dropped: list[dict[str, str]] = []
-    transforms: list | None = None
-
-    def resolved_transforms() -> list:
-        nonlocal transforms
-        if transforms is None:
-            try:
-                transforms = output_transforms(index_map, site_orientations, lineage)
-            except ValueError as exc:
-                raise PropertyPolicyError(str(exc)) from exc
-        return transforms
+    transforms = [edge.cartesian_transform for edge in ancestry.edges]
 
     for scope, bucket, destination in (
         ("site", current["site"], site_out),
@@ -181,7 +169,7 @@ def apply_property_policy(
                     value,
                     index_map,
                     spec,
-                    resolved_transforms(),
+                    transforms,
                 )
                 continue
             raise PropertyPolicyError(f"unknown property action {action!r} for {key!r}")

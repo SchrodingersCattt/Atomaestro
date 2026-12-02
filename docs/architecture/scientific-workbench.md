@@ -45,6 +45,12 @@ and again before publishing its output.
 | Commit a selected candidate | A new revision with its parent, request and fingerprint | Advances once |
 | Export | CIF and provenance, or an artifact archive with its scientific companions | Reads the selected result |
 
+Every selectable structure binds one lineage edge per output site before
+archive publication and again at candidate staging. The effect session
+derives property indices from the source revision's site IDs. A periodic
+copy or symmetry mate carries its own lattice image and Cartesian transform
+through preview, commit and session reload.
+
 ## Review a disorder ensemble
 
 The synthetic cation below has two refined orientations in the same cell.

@@ -23,6 +23,7 @@ from .errors import (
     RevisionConflict,
     ValidationError,
 )
+from .lineage import SiteLineage, validate_lineage
 from .operations import IMPLEMENTED_COMMANDS, Outcome, run_operation
 from .properties import apply_property_policy, normalize_properties
 from .refs import StructureRef
@@ -52,11 +53,12 @@ class Candidate:
     fingerprint: str
     crystal: Any
     properties: dict[str, Any]
-    index_map: list[int | None]
+    lineage: tuple[SiteLineage, ...]
     invalid_structure_fields: set[str]
     property_policy: dict[str, Any]
     request_fingerprint: str = ""
     sealed_mappings: tuple[str, ...] = ()
+    sealed_lineage: tuple[SiteLineage, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -65,7 +67,8 @@ class Candidate:
             "input": self.input_ref.to_dict(),
             "request_id": self.request_id,
             "status": self.status,
-            "mappings": self.mappings,
+            "mappings": deepcopy(self.mappings),
+            "lineage": [edge.as_dict() for edge in self.lineage],
             "diagnostics": list(self.diagnostics),
             "provenance": self.provenance,
             "fingerprint": self.fingerprint,
@@ -83,6 +86,7 @@ class CandidateView:
     request_id: str | None
     status: str
     mappings: tuple
+    lineage: tuple[SiteLineage, ...]
     diagnostics: tuple[str, ...]
     provenance: Mapping[str, Any]
     fingerprint: str
@@ -95,7 +99,8 @@ class CandidateView:
             "input": self.input_ref.to_dict(),
             "request_id": self.request_id,
             "status": self.status,
-            "mappings": [dict(item) for item in self.mappings],
+            "mappings": [deepcopy(dict(item)) for item in self.mappings],
+            "lineage": [edge.as_dict() for edge in self.lineage],
             "diagnostics": list(self.diagnostics),
             "provenance": dict(self.provenance),
             "fingerprint": self.fingerprint,
@@ -117,6 +122,7 @@ class CommitResult:
     request_fingerprint: str = ""
     idempotent_replay: bool = False
     viewer_name: str | None = None
+    lineage: tuple[SiteLineage, ...] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -126,7 +132,8 @@ class CommitResult:
             "output": self.output_ref.to_dict(),
             "request_id": self.request_id,
             "candidate_id": self.candidate_id,
-            "mappings": self.mappings,
+            "mappings": deepcopy(self.mappings),
+            **({"lineage": [edge.as_dict() for edge in self.lineage]} if self.lineage is not None else {}),
             "diagnostics": list(self.diagnostics),
             "property_warnings": list(self.warnings),
             "fingerprint": self.fingerprint,
@@ -321,8 +328,8 @@ class EffectSession:
                 raise InjectedFailure("injected construction failure")
             outcome = run_operation(command, current.crystal.copy(), params or {})
             candidate, warnings = self._stage_outcome(
-                current, command, outcome, property_policy, request_id, incoming_request,
-                status="preview" if preview else "ready",
+                command, outcome, property_policy, request_id, incoming_request,
+                destination=current, source=current, status="preview" if preview else "ready",
             )
             if preview or inject_failure == "cancel":
                 if inject_failure == "cancel":
@@ -332,38 +339,47 @@ class EffectSession:
                 raise OperationRejected("cancelled candidates cannot be committed")
             return self._commit_locked(candidate, warnings=list(warnings), inject_failure=inject_failure, viewer_name=viewer_name)
 
-    def preview_outcome(self, ref: StructureRef, command: str, outcome: Outcome, *,
-                        parameters: Mapping[str, Any], property_policy=None) -> CandidateView:
-        """Seal an upstream result computed on a private copy of the named revision."""
+    def preview_outcome(self, ref: StructureRef | None, command: str, outcome: Outcome, *,
+                        parameters: Mapping[str, Any], property_policy=None,
+                        destination_ref: StructureRef | None = None) -> CandidateView:
+        """Stage an archived output, validating its ancestry against its scientific input."""
         with self._lock:
-            current = self._current(ref.id, ref.frame_ref)
-            if current.ref != ref:
+            destination = destination_ref or ref
+            if destination is None:
+                raise ValidationError("a candidate requires a destination revision")
+            current = self._current(destination.id, destination.frame_ref)
+            if current.ref != destination:
+                raise RevisionConflict("the destination revision changed during computation")
+            source = self._resolve(ref) if ref is not None else None
+            if source is not None and self._current(ref.id, ref.frame_ref).ref != ref:
                 raise RevisionConflict("the source revision changed during computation")
             fingerprint = _request_fingerprint(command, parameters, property_policy)
             candidate, _ = self._stage_outcome(
-                current, command, outcome, property_policy, None, fingerprint, status="preview",
+                command, outcome, property_policy, None, fingerprint,
+                destination=current, source=source, status="preview",
             )
             return _public_candidate(candidate)
 
-    def _stage_outcome(self, current, command, outcome, property_policy,
-                       request_id, request_fingerprint, *, status):
+    def _stage_outcome(self, command, outcome, property_policy, request_id, request_fingerprint, *,
+                       destination: _Revision, source: _Revision | None, status):
+        ancestry = validate_lineage(outcome, source.snapshot if source is not None else None)
         properties, warnings = apply_property_policy(
-            current.properties, property_policy, command=command, index_map=outcome.index_map,
-            invalid_structure_fields=set(outcome.invalid_structure_fields),
-            site_orientations=outcome.site_orientations,
-            lineage=outcome.lineage,
+            source.properties if source is not None else {}, property_policy, command=command,
+            ancestry=ancestry, invalid_structure_fields=set(outcome.invalid_structure_fields),
         )
         candidate = Candidate(
-            candidate_id=f"cand-{uuid4().hex[:12]}", command=command, input_ref=current.ref,
-            request_id=request_id, status=status, mappings=outcome.mappings,
-            diagnostics=list(outcome.diagnostics), provenance=dict(outcome.provenance),
+            candidate_id=f"cand-{uuid4().hex[:12]}", command=command, input_ref=destination.ref,
+            request_id=request_id, status=status, mappings=ancestry.mappings, lineage=ancestry.edges,
+            diagnostics=list(outcome.diagnostics),
+            provenance={**outcome.provenance, "scientific_source": source.ref.to_dict() if source else None},
             fingerprint="", crystal=outcome.crystal, properties=properties,
-            index_map=list(outcome.index_map), invalid_structure_fields=set(outcome.invalid_structure_fields),
+            invalid_structure_fields=set(outcome.invalid_structure_fields),
             property_policy=dict(property_policy or {}), request_fingerprint=request_fingerprint,
         )
         candidate.fingerprint = snapshot_from_crystal(
-            candidate.crystal, ref=current.ref, properties=properties, provenance=candidate.provenance,
+            candidate.crystal, ref=destination.ref, properties=properties, provenance=candidate.provenance,
         ).fingerprint
+        candidate.sealed_lineage = ancestry.edges
         candidate.sealed_mappings = tuple(_mapping_token(item) for item in candidate.mappings)
         self._candidates[candidate.candidate_id] = candidate
         return candidate, warnings
@@ -463,6 +479,7 @@ class EffectSession:
                 "status": candidate.status,
                 "input": candidate.input_ref.to_dict(),
                 "preview": candidate.status != "committed",
+                "lineage": [edge.as_dict() for edge in candidate.lineage],
                 "snapshot": snapshot.to_dict(),
             }
 
@@ -651,6 +668,7 @@ class EffectSession:
             "candidate_id": candidate.candidate_id,
             "request_id": candidate.request_id,
             **candidate.provenance,
+            "lineage": [edge.as_dict() for edge in candidate.lineage],
         }
         revision = self._make_revision(
             candidate.crystal.copy(),
@@ -676,7 +694,8 @@ class EffectSession:
             command=candidate.command,
             request_id=candidate.request_id,
             candidate_id=candidate.candidate_id,
-            mappings=candidate.mappings,
+            mappings=deepcopy(candidate.mappings),
+            lineage=candidate.lineage,
             diagnostics=list(candidate.diagnostics),
             warnings=list(warnings),
             fingerprint=revision.fingerprint,
@@ -700,16 +719,9 @@ class EffectSession:
             properties=candidate.properties,
             provenance=candidate.provenance,
         )
-        output_ids = {site.site_id for site in probe.sites}
         tokens = tuple(_mapping_token(item) for item in candidate.mappings)
-        mismatch = probe.fingerprint != candidate.fingerprint or tokens != candidate.sealed_mappings
-        if not mismatch:
-            for mapping in candidate.mappings:
-                output_id = mapping.get("output_site_id")
-                if output_id and str(output_id) not in output_ids:
-                    mismatch = True
-                    break
-        if mismatch:
+        if (probe.fingerprint != candidate.fingerprint or tokens != candidate.sealed_mappings
+                or candidate.lineage != candidate.sealed_lineage):
             self.counters.rejected_commits += 1
             raise OperationRejected("candidate content no longer matches its sealed fingerprint and site mappings")
 
@@ -789,7 +801,8 @@ def _public_candidate(candidate: Candidate) -> CandidateView:
         input_ref=candidate.input_ref,
         request_id=candidate.request_id,
         status=candidate.status,
-        mappings=tuple(MappingProxyType(dict(item)) for item in candidate.mappings),
+        mappings=tuple(MappingProxyType(deepcopy(item)) for item in candidate.mappings),
+        lineage=candidate.lineage,
         diagnostics=tuple(candidate.diagnostics),
         provenance=MappingProxyType(deepcopy(candidate.provenance)),
         fingerprint=candidate.fingerprint,

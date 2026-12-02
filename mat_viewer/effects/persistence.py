@@ -18,6 +18,7 @@ from typing import Any
 
 from .crystal_codec import CrystalCodec
 from .errors import MigrationError, PersistenceError
+from .lineage import SiteLineage
 from .properties import normalize_properties
 from .refs import StructureRef
 from .session import EffectSession
@@ -234,6 +235,7 @@ def load_session(path: str) -> EffectSession:
             request_id=body.get("request_id"),
             candidate_id=str(body.get("candidate_id") or ""),
             mappings=list(body.get("mappings") or []),
+            lineage=tuple(SiteLineage.from_dict(edge) for edge in body["lineage"]) if "lineage" in body else None,
             diagnostics=list(body.get("diagnostics") or []),
             warnings=list(body.get("property_warnings") or []),
             fingerprint=str(body.get("fingerprint") or ""),

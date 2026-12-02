@@ -182,10 +182,8 @@ def assemble(inputs, params):
         **result.metadata["replica_supercell"],
     }
     candidate, report = member(
-        inputs, "Ordered replica supercell", result, ids, evidence
+        inputs, "Ordered replica supercell", result, ids, evidence, image_shifts=images,
     )
-    for mapping, image in zip(candidate[1].mappings, images):
-        mapping["image"] = image
     output = product([(candidate, report)])
     output.warnings.extend(warnings)
     return output

@@ -6,6 +6,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from ..effects.errors import OperationRejected, RevisionConflict, UnsupportedOperation, ValidationError
+from ..effects.lineage import validate_lineage
 from ..effects.operations import Outcome
 from ..effects.refs import StructureRef
 from ..effects.snapshot import to_jsonable
@@ -125,11 +126,11 @@ class ScientificWorkbench:
 
             for i, (label, outcome) in enumerate(product.structures):
                 member = f"structures/{i + 1}"
-                record = {"crystal": CrystalCodec().dump(outcome.crystal), "index_map": outcome.index_map,
-                          "mappings": outcome.mappings, "diagnostics": outcome.diagnostics,
+                ancestry = validate_lineage(outcome, source_snapshot)
+                record = {"crystal": CrystalCodec().dump(outcome.crystal),
+                          "diagnostics": outcome.diagnostics,
                           "invalid_structure_fields": sorted(outcome.invalid_structure_fields),
-                          "site_orientations": outcome.site_orientations,
-                          "lineage": [edge.as_dict() for edge in outcome.lineage],
+                          "lineage": [edge.as_dict() for edge in ancestry.edges],
                           "provenance": outcome.provenance}
                 if member + ".json" in files or member + ".cif" in files:
                     raise ValidationError("duplicate structure companion name")

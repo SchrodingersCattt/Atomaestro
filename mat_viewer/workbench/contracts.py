@@ -12,6 +12,7 @@ from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..effects.lineage import SiteLineage, source_ref_token, validate_lineage
 from ..effects.operations import Outcome
 from ..effects.snapshot import ScientificSnapshot
 from .operands import OperandKind, ScientificOperand, StructureOperand, file_fields
@@ -107,7 +108,7 @@ class Product:
     status: Literal["reported", "constructed", "rejected", "indeterminate", "failure"] = "reported"
 
 
-def structure_outcome(crystal, snapshot, *, source_ids: list[str | None], provenance=None) -> Outcome:
+def structure_outcome(crystal, snapshot, *, source_ids: list[str | None], image_shifts=None, provenance=None) -> Outcome:
     """Bridge an adapter's declared output→parent mapping to the commit boundary.
 
     A newly constructed or unmappable site is explicitly represented by None.
@@ -116,12 +117,20 @@ def structure_outcome(crystal, snapshot, *, source_ids: list[str | None], proven
     sites = list(crystal.get_site_records())
     if len(sites) != len(source_ids):
         raise ValueError("one source ID or null is required per output site")
-    by_id = {site.site_id: site.global_index for site in snapshot.sites}
-    index_map = [by_id[src] if src is not None else None for src in source_ids]
-    mappings = [{"source_site_id": src, "output_site_id": str(site.site_id)}
-                for src, site in zip(source_ids, sites)]
-    return Outcome(crystal=crystal, index_map=index_map, mappings=mappings,
-                   provenance={} if provenance is None else provenance)
+    if image_shifts is None:
+        image_shifts = [site.image_shift for site in sites]
+    if len(image_shifts) != len(sites):
+        raise ValueError("one image shift is required per output site")
+    ref = source_ref_token(snapshot)
+    edges = tuple(
+        SiteLineage(str(site.site_id), ref if source is not None else None, source,
+                    (0, 0, 0) if shift is None else shift)
+        for site, source, shift in zip(sites, source_ids, image_shifts)
+    )
+    outcome = Outcome(crystal=crystal, lineage=edges, provenance={} if provenance is None else provenance)
+    bound = validate_lineage(outcome, snapshot)
+    outcome.index_map, outcome.mappings = bound.index_map, bound.mappings
+    return outcome
 
 
 @dataclass(frozen=True)

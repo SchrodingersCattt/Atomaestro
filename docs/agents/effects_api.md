@@ -95,12 +95,26 @@ moving side is rotated with that fragment even when it lies on the bond
 axis and its Cartesian position does not change. Translations do not
 rotate vectors or tensors.
 
-One template site can produce several output sites. Each output has a
-`SiteLineage` edge: `output_site_id`, `source_ref`, `source_site_id`,
-`image_shift`, and `cartesian_transform`. `transform` applies that edge's
-matrix, so two images of one template keep distinct rotations. A map from
-source index to one matrix is only the cache for sources that appear
-once.
+Every site in a new structure member has one ordered `lineage` entry.
+Its `output_site_id` identifies the site at that position. The
+`source_ref` and `source_site_id` identify its input revision and source
+site, or are both null for a newly constructed site. `image_shift` is
+the source lattice image. `cartesian_transform` applies to this
+particular copy. Several copies can inherit the same force with
+different Cartesian rotations.
+
+Preview, candidate snapshot, commit and committed revision provenance
+retain these edges. The public `mappings` rows and the source indices used
+to propagate properties are derived from the edges. When an older member
+also supplies mappings, indices or source-keyed rotations, each must agree
+with the pinned input and output order. A legacy map-only member can be
+replayed if every source and output can be resolved unambiguously. Earlier
+committed sessions retain the provenance available when they were saved.
+
+The candidate's `input` identifies the revision to which the commit will
+apply. Its provenance records the scientific source revision separately
+under `scientific_source`. A construction with no source can be staged at
+an explicit destination without inheriting that destination's properties.
 
 `reperceive_bonds` builds a revision-local candidate using `bond_scale` and an
 optional list of `{ "elements": ["C", "O"], "distance_A": 1.7 }` thresholds.

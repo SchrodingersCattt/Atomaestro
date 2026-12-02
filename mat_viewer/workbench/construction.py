@@ -57,6 +57,7 @@ def member(
     *,
     compare_input=False,
     whole_molecules=False,
+    image_shifts=None,
 ):
     from molcrys_kit.analysis import check_cell_integrity
 
@@ -78,6 +79,7 @@ def member(
         crystal,
         inputs.snapshot,
         source_ids=source_ids,
+        image_shifts=image_shifts,
         provenance={"construction": evidence},
     )
     integrity = check_cell_integrity(

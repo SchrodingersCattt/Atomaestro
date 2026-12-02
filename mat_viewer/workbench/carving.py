@@ -189,19 +189,21 @@ def nanocluster(inputs, params):
     source_ids = consume_lineage(result, lineage)
     audit = result.metadata["nanocluster"]
     candidate, report = member(
-        inputs, "Finite nanocluster", result, source_ids, audit, whole_molecules=True
+        inputs, "Finite nanocluster", result, source_ids, audit, whole_molecules=True,
+        image_shifts=_source_images(inputs, result, source_ids, audit["output_shift_A"]),
     )
-    _source_images(inputs, candidate[1], audit["output_shift_A"])
     return product([(candidate, report)])
 
 
-def _source_images(inputs, outcome, output_shift):
+def _source_images(inputs, crystal, source_ids, output_shift):
     """Recover reported atom copies in the parent cell using explicit lineage."""
     by_id = {s.site_id: s for s in inputs.snapshot.sites}
     inverse = np.linalg.inv(inputs.snapshot.lattice)
-    for mapping, record in zip(outcome.mappings, outcome.crystal.get_site_records()):
-        origin = by_id.get(mapping["source_site_id"])
+    images = []
+    for source, record in zip(source_ids, crystal.get_site_records(), strict=True):
+        origin = by_id.get(source)
         if origin is None:
+            images.append((0, 0, 0))
             continue
         delta = (
             np.asarray(record.cartesian_position_A) - output_shift - origin.cartesian
@@ -212,7 +214,8 @@ def _source_images(inputs, outcome, output_shift):
             raise ValidationError(
                 "mapped carved site does not coincide with a parent lattice image"
             )
-        mapping["image"] = image.tolist()
+        images.append(image.tolist())
+    return images
 
 
 def partition(inputs, kept, removed, operation):
@@ -330,8 +333,10 @@ def capped_cluster(inputs, params):
             "cluster.json": sidecar.read_bytes(),
             "convention.txt": (audit["convention_reference"] + "\n").encode("utf-8"),
         }
-    candidate, report = member(inputs, "Coordination cluster", result, ids, audit)
-    _source_images(inputs, candidate[1], np.zeros(3))
+    candidate, report = member(
+        inputs, "Coordination cluster", result, ids, audit,
+        image_shifts=_source_images(inputs, result, ids, np.zeros(3)),
+    )
     return product([(candidate, report)], files=files)
 
 

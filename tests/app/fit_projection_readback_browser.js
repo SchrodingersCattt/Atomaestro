@@ -14,7 +14,9 @@ async function graphReady(page) {
   await page.waitForFunction(() => {
     const gd = document.querySelector("#crystal-graph .js-plotly-plot");
     const scene = gd && gd._fullLayout && gd._fullLayout.scene && gd._fullLayout.scene._scene;
-    return !!(scene && scene.glplot && gd.data && gd.data.length);
+    const render = gd?.layout?.meta?.mattervis_render;
+    const controls = JSON.parse(document.querySelector("#scene-controls-scene")?.textContent || "{}");
+    return !!(scene?.glplot && gd.data?.length && render?.scene_id === controls.scene_id && controls.scene_id);
   }, null, { timeout: 90000 });
 }
 
@@ -46,23 +48,16 @@ async function readLayout(page) {
 }
 
 async function showScene(page, sceneId) {
-  await page.evaluate(async (id) => {
-    await fetch("/api/v2/scenes/active", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({scene_id: id}),
-    });
-    if (typeof window.MatterVisSelectScene === "function") window.MatterVisSelectScene(id);
-    if (window.dash_clientside && window.dash_clientside.set_props) {
-      window.dash_clientside.set_props("scene-tabs", {value: id});
-    }
-  }, sceneId);
+  await page.locator("#scene-tab-" + sceneId).click({timeout: 20000});
   await page.waitForFunction((id) => {
     const gd = document.querySelector("#crystal-graph .js-plotly-plot");
     const render = (gd && gd.layout && gd.layout.meta && gd.layout.meta.mattervis_render)
       || (gd && gd._fullLayout && gd._fullLayout.meta && gd._fullLayout.meta.mattervis_render);
     const live = gd && gd._fullLayout && gd._fullLayout.scene && gd._fullLayout.scene._scene;
-    return !!(render && render.scene_id === id && live && live.glplot && gd.data && gd.data.length);
+    const selected = document.getElementById("scene-tab-" + id);
+    return !!(selected?.matches(".tab--selected, [aria-selected=true]") &&
+      window.MatterVisCurrentScene?.() === id && render?.scene_id === id &&
+      live && live.glplot && gd.data && gd.data.length);
   }, sceneId, { timeout: 20000 });
 }
 
@@ -79,27 +74,49 @@ async function setChecked(page, value, want) {
 }
 
 async function fit(page, projection, boundary) {
-  await page.evaluate(async (options) => {
+  const state = await page.evaluate(async ({projection, boundary}) => {
     const gd = document.querySelector("#crystal-graph .js-plotly-plot");
-    const sceneId = gd.layout.meta.mattervis_render.scene_id;
-    await fetch("/api/v2/state", {
+    const response = await fetch("/api/v2/state", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({
-        scene_id: sceneId,
+        scene_id: gd.layout.meta.mattervis_render.scene_id,
         display_mode: "unit_cell",
-        display_options: options.boundary ? ["unit_cell_box"] : [],
-        projection: options.mode,
+        display_options: boundary ? ["unit_cell_box"] : [],
+        projection,
       }),
     });
-  }, {mode: projection, boundary});
-  await page.waitForFunction((mode) => {
-    const gd = document.querySelector("#crystal-graph .js-plotly-plot");
-    const gl = gd && gd._fullLayout && gd._fullLayout.scene && gd._fullLayout.scene._scene.camera;
-    return gl && (mode === "orthographic" ? gl._ortho : !gl._ortho);
-  }, projection, {timeout: 20000});
-  await setChecked(page, "axes", false);
-  await setChecked(page, "unit_cell_box", boundary);
+    if (!response.ok) throw new Error("Fit setup failed: " + await response.text());
+    return response.json();
+  }, {projection, boundary});
+  // The REST write already chose the axes and boundary. Clicking an old copy
+  // of the checklist while Dash is acknowledging that write can toggle it back.
+  const setup = {id: state.scene_id, revision: state.render_revision, projection, boundary};
+  try {
+    await page.waitForFunction(({id, revision, projection, boundary}) => {
+      const gd = document.querySelector("#crystal-graph .js-plotly-plot");
+      const controls = JSON.parse(document.querySelector("#scene-controls-scene")?.textContent || "{}");
+      const gl = gd?._fullLayout?.scene?._scene?.camera;
+      const axes = document.querySelector("#display-options input[value='axes']");
+      const box = document.querySelector("#display-options input[value='unit_cell_box']");
+      return controls.scene_id === id && controls.render_revision >= revision
+        && gd?.layout?.meta?.mattervis_render?.scene_id === id
+        && gl && Boolean(gl._ortho) === (projection === "orthographic")
+        && axes && !axes.checked && box && !box.disabled && box.checked === boundary;
+    }, setup, {timeout: 20000});
+  } catch (error) {
+    const observed = await page.evaluate(async id => {
+      const {scene_id, render_revision, projection, display_mode, display_options} =
+        await fetch("/api/v2/state?scene_id=" + encodeURIComponent(id)).then(r => r.json());
+      return {
+        state: {scene_id, render_revision, projection, display_mode, display_options},
+        controls: JSON.parse(document.querySelector("#scene-controls-scene")?.textContent || "{}"),
+        camera: window.__mvFitSnapshot(),
+        checked: Array.from(document.querySelectorAll("#display-options input:checked"), node => node.value),
+      };
+    }, setup.id);
+    throw new Error(error.message + " Fit setup " + JSON.stringify({setup, observed}));
+  }
   const pending = page.waitForResponse((response) => response.url().includes("/api/v2/camera/action"), {timeout: 20000});
   await page.locator("#canvas-view-fit").click();
   const action = await (await pending).json();
@@ -169,31 +186,18 @@ async function main() {
     await page.addInitScript(layoutSnapshotSource + "\nwindow.__mvFitSnapshot = layoutSnapshot;");
     await page.goto(base, {waitUntil: "domcontentloaded"});
     await graphReady(page);
-    const sceneId = await page.evaluate(() => {
-      const gd = document.querySelector("#crystal-graph .js-plotly-plot");
-      return gd.layout.meta.mattervis_render.scene_id;
-    });
+    const catalog = await (await page.request.get(base + "/api/v2/scenes")).json();
+    const [source, alternate] = catalog.scenes;
+    if (!source || !alternate) fail("Fit readback requires two independent scene tabs");
+    const sceneId = source.id;
+    await showScene(page, sceneId);
     const fitted = await fit(page, "orthographic", true);
     const boundaryOn = await page.evaluate(() => {
       const box = document.querySelector("#display-options input[value='unit_cell_box']");
       return !!(box && box.checked);
     });
     const reacted = await toggleLabels(page);
-    const structure = await page.evaluate(async (id) => {
-      const state = await fetch("/api/v2/state?scene_id=" + encodeURIComponent(id)).then((response) => response.json());
-      return state.structure;
-    }, sceneId);
-    const created = await page.evaluate(async (name) => {
-      const response = await fetch("/api/v2/scenes", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({structure: name}),
-      });
-      return response.json();
-    }, structure);
-    const otherId = created.id || created.scene_id;
-    if (!otherId) fail("second scene " + JSON.stringify(created).slice(0, 300));
-    await showScene(page, otherId);
+    await showScene(page, alternate.id);
     await showScene(page, sceneId);
     await page.waitForFunction((expected) => {
       const shot = window.__mvFitSnapshot();

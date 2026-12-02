@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import threading
+from functools import wraps
 
 from dash import dcc, html, no_update
 
@@ -190,6 +191,47 @@ def _control_values_match(client, server) -> bool:
     if isinstance(client, (list, tuple)) or isinstance(server, (list, tuple)):
         return list(client or []) == list(server or [])
     return client == server
+
+
+def capture_sidebar_edits(backend):
+    """Rebase the complete Dash input batch onto the current sidebar before capture."""
+
+    def decorate(capture):
+        @wraps(capture)
+        def submit(scene_id, *args, **kwargs):
+            count = len(_POLL_CLIENT_CONTROL_INDEX)
+            stamp = args[count] if len(args) > count else kwargs.get("controls_scene_id")
+            previous = _parse_controls_stamp(stamp) or {}
+            acknowledged = previous.get("controls")
+            if (
+                len(args) < count or not isinstance(acknowledged, list)
+                or len(acknowledged) != count or previous.get("scene_id") != scene_id
+                or scene_id not in backend.scene_store.scenes
+            ):
+                return capture(scene_id, *args, **kwargs)
+
+            received = args[:count]
+            edited = [
+                not _control_values_match(value, base) for value, base in zip(received, acknowledged)
+            ]
+            if not any(edited):
+                # The inner callback still records the browser interaction epoch.
+                return capture(scene_id, *args, _browser_controls=(), **kwargs)
+            state = backend.get_state(scene_id)
+            if not _acknowledged_versions_cover(stamp, state):
+                live = _scene_control_values(
+                    state, visible_range=backend.resolved_atom_property_range(state)
+                )
+                effective = [
+                    value if changed else live[index]
+                    for index, value, changed in zip(_POLL_CLIENT_CONTROL_INDEX, received, edited)
+                ]
+                args = (*effective, *args[count:])
+            return capture(scene_id, *args, _capture_base=state, _browser_controls=received, **kwargs)
+
+        return submit
+
+    return decorate
 
 
 # Sidebar values Dash appends before the interaction fence. A direct test

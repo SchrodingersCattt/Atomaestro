@@ -318,8 +318,8 @@ async function main() {
         await native.getByLabel(orbit,{exact:true}).selectOption(alts[1].id);
       }
       await native.getByRole("button",{name:"Use selected realization"}).click();
-      await page.waitForFunction(()=>document.getElementById("science-capability").value==="select_ordered_realization" &&
-        document.getElementById("science-parameter-average_cif").value.includes("\n"));
+      await page.waitForFunction(id=>document.getElementById("science-capability").value==="select_ordered_realization" &&
+        document.getElementById("science-parameter-artifact_id").value===id,average.artifact_id);
       const ordered=await run("select_ordered_realization");
       assert.equal(ordered.data.representation,"ordered_realization");
       assert.deepEqual(ordered.data.selected_alternatives,selected);

@@ -54,8 +54,10 @@
             const sideText = await b.text();
             JSON.parse(sideText);
             setParam(statistical ? "average_cif" : "structure_base64", statistical ? await a.text() : await fileBase64(a));
-            if (statistical) setParam("companion_text", sideText);
-            else {
+            if (statistical) {
+                setParam("artifact_id", "");
+                setParam("companion_text", sideText);
+            } else {
                 setParam("sidecar_text", "");
                 setParam("sidecar_base64", await fileBase64(b));
             }
@@ -180,20 +182,10 @@
             section.append(action("Use selected realization", async () => {
                 const selections = Object.fromEntries(Object.entries(choices).map(([k, v]) => [k, v.value]));
                 if (Object.values(selections).some(x => !x)) throw new Error("Choose one state for each orbit.");
-                const load = async name => {
-                    const response = await fetch(memberUrl(name));
-                    if (!response.ok) throw new Error("Could not open " + name);
-                    return response.text();
-                };
-                const [cif, companion] = await Promise.all([load(data.projection_member), load(data.sidecar_member)]);
                 const cap = document.getElementById("science-capability");
                 cap.value = "select_ordered_realization"; cap.dispatchEvent(new Event("change", {bubbles: true}));
-                // Closing the previous JSON editor schedules its toggle callback.
-                // Keep that callback and the new form on the identical payload.
-                document.getElementById("science-json").value = JSON.stringify({
-                    average_cif: cif, companion_text: companion, selections,
-                });
-                setParam("average_cif", cif); setParam("companion_text", companion); setParam("selections", selections);
+                const values = {artifact_id: manifest.artifact_id, selections};
+                for (const [key, value] of Object.entries(values)) setParam(key, value);
                 notice("Selected realization is ready to preview.");
             }));
         }

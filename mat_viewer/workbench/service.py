@@ -12,7 +12,8 @@ from ..effects.snapshot import to_jsonable
 from .artifacts import Artifacts, digest, encoded, encode_structure_record
 from .contracts import Inputs
 from .registry import capabilities, implementation
-from .results import assert_runtime_kinds, validate_product
+from .operands import prepare_operand, revision_sources
+from .results import validate_product
 
 
 def import_file(session, path, *, structure_id=None, frame_index=0, input_format=None):
@@ -39,7 +40,7 @@ class ScientificWorkbench:
         self.artifacts = Artifacts(directory)
 
     def run(self, capability: str, ref: StructureRef | None = None, parameters=None, *, target_ref=None,
-            source_candidate_id=None, target_candidate_id=None, cancelled=lambda: False, expected_heads=None) -> dict:
+            source_candidate_id=None, target_candidate_id=None, operand=None, cancelled=lambda: False, expected_heads=None) -> dict:
         try:
             spec = capabilities()[capability]
         except KeyError:
@@ -47,31 +48,26 @@ class ScientificWorkbench:
         missing = spec.missing()
         if missing:
             raise UnsupportedOperation("installed MolCrysKit lacks " + ", ".join(missing))
-        if spec.target_required != (target_ref is not None):
-            raise ValidationError(f"{capability} requires {2 if spec.target_required else 1} input revision(s)")
-        assert_runtime_kinds(
-            spec, ref=ref, source_candidate_id=source_candidate_id, target_ref=target_ref,
+        operand, requested = prepare_operand(
+            spec, parameters, operand, ref=ref, target_ref=target_ref,
+            source_candidate_id=source_candidate_id, target_candidate_id=target_candidate_id,
         )
-        if ref is None and (not spec.source_optional or source_candidate_id or target_ref):
-            raise ValidationError(f"{capability} requires a source revision")
-        if target_candidate_id and target_ref is None:
-            raise ValidationError("a target candidate requires its parent revision")
-        if source_candidate_id and spec.kind in {"Structure", "StructureSet", "PeriodicBundle", "StatisticalDisorderModel"}:
-            raise ValidationError("commit the parent candidate before building another structure from it")
-        args = spec.parameters.model_validate({} if parameters is None else parameters)
-        refs = [r for r in (ref, target_ref) if r is not None]
+        args = requested.effective_recipe(self.artifacts)
+        sources = revision_sources(operand)
+        refs = [source.ref for source in sources]
+        handles = [source.candidate_id for source in sources]
         heads = expected_heads if expected_heads is not None else [
             self.session.current_ref(r.id, r.frame_ref) for r in refs
         ]
         self._check(heads, cancelled)
-        operands = []
+        snapshots = []
         inputs = []
-        for i, (r, handle) in enumerate(zip(refs, (source_candidate_id, target_candidate_id))):
+        for i, (r, handle) in enumerate(zip(refs, handles)):
             if handle:
                 crystal, snap = self.session.candidate_input(handle, r)
             else:
                 crystal, snap = None, self.session.snapshot(r)
-            operands.append((crystal, snap))
+            snapshots.append((crystal, snap))
             imported = self.session.snapshot(StructureRef(r.id, 1, r.frame_ref))
             inputs.append({"ref": r.to_dict(), "fingerprint": snap.fingerprint,
                            "source_sha256": dict(imported.provenance).get("source_sha256"),
@@ -84,26 +80,31 @@ class ScientificWorkbench:
         recipe = {"capability": capability, "capability_version": 1, "atomaestro_version": app_version,
                   "atomaestro_commit": revision, "molcryskit_version": version("molcrys-kit"),
                   "input_kind": spec.input_kind,
-                  "parameters": args.model_dump(mode="json"), "inputs": inputs}
+                  "operand": operand.model_dump(mode="json", exclude_none=True),
+                  "parameters": requested.model_dump(mode="json"),
+                  "inputs": inputs}
+        if args is not requested:
+            recipe["requested_parameters"] = requested.model_dump(mode="json", exclude_unset=True)
+            recipe["effective_parameters"] = args.model_dump(mode="json")
         self._check(heads, cancelled)
         cache = self.artifacts.directory / "reports" / digest(encoded(recipe))
         if spec.kind == "AnalysisReport" and cache.is_file():
             return self.artifacts.read(cache.read_text(encoding="ascii"))
-        source, source_snapshot = operands[0] if operands else (None, None)
-        if source is None and ref is not None:
-            source = self.session.checkout(ref)
-        target, target_snapshot = operands[1] if target_ref else (None, None)
-        if target is None and target_ref:
-            target = self.session.checkout(target_ref)
+        source, source_snapshot = snapshots[0] if snapshots else (None, None)
+        if source is None and refs:
+            source = self.session.checkout(refs[0])
+        target, target_snapshot = snapshots[1] if len(snapshots) == 2 else (None, None)
+        if target is None and len(refs) == 2:
+            target = self.session.checkout(refs[1])
         context = Inputs(
             source, source_snapshot, target, target_snapshot,
-            cancelled=cancelled, artifacts=self.artifacts,
+            cancelled=cancelled, artifacts=self.artifacts, operand=operand,
         )
         self._check(heads, cancelled)
         product = spec.run(context, args)
         data = validate_product(spec, product, to_jsonable(product.data))
         files = dict(product.files)
-        for (crystal, snap), descriptor, handle in zip(operands, inputs, (source_candidate_id, target_candidate_id)):
+        for (crystal, snap), descriptor, handle in zip(snapshots, inputs, handles):
             if product.status not in {"reported", "constructed"}:
                 descriptor.pop("member", None)
                 continue
@@ -167,28 +168,30 @@ class ScientificWorkbench:
             if self.session.current_ref(ref.id, ref.frame_ref) != ref:
                 raise RevisionConflict("scientific input revision changed")
 
-    def preview(self, artifact_id: str, index: int, *, property_policy=None):
+    def preview(self, artifact_id: str, index: int, *, destination_ref=None, property_policy=None):
         """Stage exactly one archived structure at the existing commit boundary."""
         artifact = self.artifacts.read(artifact_id)
         if artifact["status"] != "constructed" or not 0 <= index < len(artifact["structures"]):
             raise ValidationError("select a constructed output by its zero-based index")
-        from ..effects.lineage import SiteLineage
         from ..effects.native_io import read_structure_member
 
-        parent = artifact["inputs"][0]
-        ref = StructureRef(**parent["ref"])
-        self._check([ref], lambda: False)
-        if self.session.snapshot(ref).fingerprint != parent["fingerprint"]:
-            raise RevisionConflict("artifact source fingerprint differs from this revision")
+        ref = None
+        if artifact["inputs"]:
+            parent = artifact["inputs"][0]
+            ref = StructureRef(**parent["ref"])
+            self._check([ref], lambda: False)
+            if self.session.snapshot(ref).fingerprint != parent["fingerprint"]:
+                raise RevisionConflict("artifact source fingerprint differs from this revision")
+        elif destination_ref is None:
+            raise ValidationError("select a destination revision to stage this standalone output")
         crystal, record = read_structure_member(
             self.artifacts.member(artifact, artifact["structures"][index]["member"])
         )
 
-        record["site_orientations"] = {int(k): v for k, v in record.get("site_orientations", {}).items()}
-        record["lineage"] = tuple(SiteLineage.from_dict(item) for item in record.get("lineage") or ())
         record["provenance"].update({"artifact_id": artifact_id, "member_index": index,
                                      "parameters": artifact["parameters"], "molcryskit_version": artifact["molcryskit_version"]})
         return self.session.preview_outcome(
-            ref, artifact["capability"], Outcome(crystal=crystal, **record),
+            ref, artifact["capability"], Outcome.from_record(crystal, record),
             parameters={"artifact_id": artifact_id, "member_index": index}, property_policy=property_policy,
+            destination_ref=destination_ref,
         )

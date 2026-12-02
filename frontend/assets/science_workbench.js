@@ -104,6 +104,7 @@
     renderResult(box,m,{
       title:friendly, has:name=>specs.some(s=>s.name===name && s.available),
       canCapture:sameSource,
+      canStage:m=>Boolean(context?.ref && (!m.inputs.length || sameSource(m))),
       bind:opts=>bind(m,opts).catch(fail), capture:()=>capture(m).catch(fail),
       view:(index,ref,pane,mode)=>view(m,index,ref,pane,null,mode), movie:mode=>movie(m,mode).catch(fail),
       contact:(id,pane)=>view(m,0,"source",pane,id),clearContact:clearView,
@@ -149,7 +150,17 @@
   async function submit() {
     if (!context || !readForm || pendingSubmissions.has(scene) || jobs.has(scene)) return;
     const ctx=context, spec=specs.find(s=>s.name===byId("science-capability").value);
-    const payload={...(spec.source_optional?{}:address(ctx)),capability:spec.name,parameters:readForm()};
+    const parameters=readForm();
+    const payload={capability:spec.name,parameters};
+    if (spec.input_kind==="StatisticalDisorderModel" || spec.input_kind==="PeriodicBundle") {
+      const operand={kind:spec.input_kind};
+      for (const key of Object.keys(spec.operand_schema.properties)) {
+        if (key in parameters) {operand[key]=parameters[key];delete parameters[key];}
+      }
+      payload.operand=operand;
+    } else if (ctx.ref) {
+      Object.assign(payload,address(ctx));
+    }
     pendingSubmissions.add(ctx.scene_id);markControls();
     try {
       if (spec.target_required) {
@@ -283,7 +294,7 @@
     const key=m.artifact_id+"/"+index+"/"+JSON.stringify(policy);
     if (staging?.key===key) return staging;
     discardStage();
-    const promise=json(path(m.artifact_id)+"/preview","POST",{index,property_policy:policy});
+    const promise=json(path(m.artifact_id)+"/preview","POST",{index,property_policy:policy,destination:address(context)});
     const requestId=crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16)).join("-");
     staging={key,promise,requestId,committing:false};
     const stage=staging;

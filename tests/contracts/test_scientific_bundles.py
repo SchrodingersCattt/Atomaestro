@@ -77,6 +77,26 @@ def test_native_roundtrip_preserves_graph_identity_and_authoritative_bytes(tmp_p
     assert session.counters.commits == 0
 
 
+def test_chain_construction_can_read_its_cell_and_periodicity_from_a_revision(tmp_path):
+    from ase import Atoms
+    from molcrys_kit.structures.crystal import MolecularCrystal
+
+    session = EffectSession()
+    board = ScientificWorkbench(session, tmp_path)
+    config = recipe()
+    cell, pbc = config.pop("cell"), config.pop("pbc")
+    crystal = MolecularCrystal(cell, [Atoms("He", positions=[[1, 2, 3]])], pbc=pbc)
+    parent = session.register(crystal, structure_id="cell-source")
+    built = board.run("build_periodic_chains", parent, config)
+    assert built["status"] == "constructed", built["data"]
+    assert built["operand"] == {"kind": "ConstructionRequest", "source": {"ref": parent.to_dict()}}
+    assert built["inputs"][0]["fingerprint"] == session.fingerprint(parent)
+    structure, sidecar = native_pair(board, built, tmp_path)
+    atoms, _ = read_periodic_bundle(structure, sidecar)
+    np.testing.assert_allclose(atoms.cell.array, cell)
+    assert atoms.pbc.tolist() == pbc
+
+
 def test_zero_negative_winding_and_screw_refusals(tmp_path):
     board = ScientificWorkbench(EffectSession(), tmp_path)
     for winding, centers in ((0, [[.1, .1, .5], [.6, .1, .5]]), (-1, [[.55, .1, .5], [.05, .1, .5]])):

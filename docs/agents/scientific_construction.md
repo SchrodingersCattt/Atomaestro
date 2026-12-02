@@ -61,8 +61,12 @@ or undo the commit to return to the remainder.
 ## Assemble selected disorder realizations
 
 Use the IDs listed by `mat-vis operate disorder-candidates` or the live
-candidate browser. Pass the same method, requested count, seed, coupling and
-assembly policy to `assemble_replica_supercell`. For a 2 × 1 × 1 cell,
+candidate browser. A stored ensemble records the requested and effective generation parameters.
+For a random ensemble the effective seed is chosen before the generator runs.
+Pass its `artifact_id` as `ensemble_artifact_id` to reuse those exact members
+and infer the generation options. To regenerate instead, pass the same method,
+requested count, effective seed, coupling and assembly policy to
+`assemble_replica_supercell`. For a 2 × 1 × 1 cell,
 use `"scaling":[2,1,1]` and a two-item `realization_ids` array. The
 workbench verifies both IDs against this exact source before constructing.
 A stale ID, incompatible upstream replica schema, or missing random seed

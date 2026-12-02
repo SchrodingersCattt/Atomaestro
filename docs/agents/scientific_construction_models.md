@@ -6,16 +6,16 @@ MolCrysKit symbols.
 
 | Capability | Inputs | Artifact |
 |---|---|---|
-| `construct_molecular_crystal` | Source revision, cell, symmetry, rigid templates and fractional poses | Ordered structure, expanded P1 and true-ASU CIFs, mapped sites and site-symmetry diagnostics |
+| `construct_molecular_crystal` | Cell, symmetry, rigid templates and fractional poses, with an optional source revision | Ordered structure, expanded P1 and true-ASU CIFs, mapped sites and site-symmetry diagnostics |
 | `construct_statistical_disorder` | Same inputs, occupation and optional joint constraints | `StatisticalDisorderModel` with two marginal CIF projections and a matched companion for each |
-| `select_ordered_realization` | Launch revision, average CIF, companion JSON and one alternative ID per orbit | Explicit ordered realization, P1 geometry and realized symmetry |
+| `select_ordered_realization` | Statistical artifact ID or paired average CIF and companion JSON, plus one alternative ID per orbit | Explicit ordered realization, P1 geometry and realized symmetry |
 | `build_periodic_chains` | Fragment templates, ports, rules, cell/PBC, translation or screw closure | `PeriodicBundle` with signed graph, winding, validation and projection |
 | `inspect_periodic_bundle` | Native structure file and matching JSON | Validated structure/graph pair with an inline graph projection |
 
 ## Place symmetry-related molecules
 
 ```sh
-mat-vis science construct_molecular_crystal tests/fixtures/structures/synthetic_nacl.cif \
+mat-vis science construct_molecular_crystal \
   --params-file tests/fixtures/scientific_forward_poses.json -o ordered.zip
 ```
 
@@ -61,10 +61,12 @@ of its own CIF. The workbench keeps full molecular states, site identities,
 tensors, occupancies and joint constraints in the companion. A companion that
 MolCrysKit cannot serialize losslessly yields a typed refusal.
 
-To select, pass the exact UTF-8 CIF in `average_cif`, its matching JSON in
+To select an archived model, use its `artifact_id`. For an external model, pass
+the exact UTF-8 CIF in `average_cif`, its matching JSON in
 `companion_text`, and an explicit `selections` object mapping every orbit to a
 positive-weight alternative ID. The Dash result offers the same choices.
-Only the resulting ordered structure is selectable for commit. The output
+Selection runs without a launch revision. To stage the resulting ordered
+structure, choose the destination revision at preview time. The output
 records the realized operation count separately from the average source group.
 
 ## Build and inspect a periodic graph

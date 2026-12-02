@@ -14,12 +14,12 @@ from pydantic import Field
 from ..operations.scientific_warnings import attach_scientific_warnings
 from .contracts import Capability, Inputs, Parameters, Product, structure_outcome
 from .structural_edits import Basis, Image, Vector
+from .operands import ConstructionRequest, StatisticalDisorderOperand
 
 
 MAX_SITES = 2048
 MAX_POSES = 64
 MAX_OPERATIONS = 192
-MAX_COMPANION_BYTES = 12 * 1024 * 1024
 
 
 class SourceTemplate(Parameters):
@@ -91,10 +91,6 @@ class Statistical(Forward):
 
 
 class Realization(Parameters):
-    average_cif: str = Field(max_length=MAX_COMPANION_BYTES, description="Exact UTF-8 CIF paired with this companion.",
-                             json_schema_extra={"format": "multiline"})
-    companion_text: str = Field(max_length=MAX_COMPANION_BYTES, description="Versioned MCK statistical companion JSON.",
-                                json_schema_extra={"format": "multiline"})
     selections: dict[str, str] = Field(description="One positive-weight alternative ID for each orbit, including any vacancy.")
     reject_contacts: bool = False
 
@@ -137,6 +133,8 @@ def _context(inputs, params):
     from pymatgen.core.operations import SymmOp
     from pymatgen.symmetry.groups import SpaceGroup
 
+    if params.cell is None and inputs.snapshot is None:
+        raise ValueError("supply a cell or a source revision for forward construction")
     names = ("space_group_number", "space_group_symbol", "hall_symbol")
     labels = {key: getattr(params, key) for key in names}
     if params.operations_xyz:
@@ -146,7 +144,7 @@ def _context(inputs, params):
                  else SpaceGroup.from_int_number(params.space_group_number))
         symops = sorted(group.symmetry_ops, key=lambda item: item.as_xyz_str())
     else:
-        symmetry = inputs.crystal.metadata.get("crystal_symmetry")
+        symmetry = inputs.crystal.metadata.get("crystal_symmetry") if inputs.crystal is not None else None
         if isinstance(symmetry, dict):
             ops = [FractionalAffineOperation(**{k: item[k] for k in
                    ("rotation", "translation", "index", "xyz", "source", "space_group_number") if k in item})
@@ -176,6 +174,8 @@ def _templates(inputs, params):
         if item.identifier in templates:
             raise ValueError(f"duplicate molecular template {item.identifier}")
         if isinstance(item, SourceTemplate):
+            if inputs.snapshot is None:
+                raise ValueError("a source molecular template requires a source revision")
             index = inputs.snapshot.site(item.source_site_id).molecule_index
             if any(c.molecule_index == index and c.rank for c in inputs.crystal.get_connectivity_report().components):
                 raise ValueError("a source molecular template requires a finite MolCrysKit graph component")
@@ -388,13 +388,14 @@ def select_realization(inputs: Inputs, params: Realization) -> Product:
     from molcrys_kit.operations import read_statistical_disorder_companion, select_ordered_realization
 
     try:
-        payload = json.loads(params.companion_text)
+        average_cif, companion = inputs.operand.paired_text(inputs.artifacts)
+        payload = json.loads(companion)
         if not isinstance(payload, dict) or not payload.get("cif_binding"):
             raise ValueError("a CIF-bound statistical companion is required")
         alternatives = payload.get("alternatives", [])
         if len(alternatives) > MAX_SITES:
             raise ValueError("statistical companion exceeds the alternative limit")
-        model = read_statistical_disorder_companion(payload, cif_text=params.average_cif)
+        model = read_statistical_disorder_companion(payload, cif_text=average_cif)
         if set(params.selections) != {alt.orbit_id for alt in (*model.alternatives, *model.vacancies)}:
             raise ValueError("choose an explicit alternative ID for every occupied or vacancy orbit")
         crystal = select_ordered_realization(model, params.selections, reject_contacts=params.reject_contacts)
@@ -410,12 +411,12 @@ def select_realization(inputs: Inputs, params: Realization) -> Product:
 SPECS = (
     Capability("construct_molecular_crystal", "Construct ordered symmetry mates", "Structure", Ordered,
                construct_ordered, ("molcrys_kit.operations.construct_molecular_crystal", "molcrys_kit.io.write_forward_cif"),
-               data_model=OrderedReport),
+               data_model=OrderedReport, operand_model=ConstructionRequest),
     Capability("construct_statistical_disorder", "Construct a statistical disorder model", "StatisticalDisorderModel",
                Statistical, construct_average, ("molcrys_kit.operations.construct_statistical_disorder",
-                                                 "molcrys_kit.io.write_forward_cif"), data_model=AverageReport),
+                                                 "molcrys_kit.io.write_forward_cif"), data_model=AverageReport, operand_model=ConstructionRequest),
     Capability("select_ordered_realization", "Select an ordered realization from a companion", "Structure",
                Realization, select_realization, ("molcrys_kit.operations.select_ordered_realization",
                                                   "molcrys_kit.operations.read_statistical_disorder_companion"),
-               data_model=OrderedReport, input_kind="StatisticalDisorderModel"),
+               data_model=OrderedReport, operand_model=StatisticalDisorderOperand),
 )

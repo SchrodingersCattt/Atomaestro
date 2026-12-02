@@ -1,6 +1,9 @@
 """Disorder generation has one home, and assembly can replay a frozen archive."""
 
+import json
 from pathlib import Path
+import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -26,13 +29,19 @@ def test_session_preview_and_workbench_share_the_ensemble_generator():
 @pytest.mark.filterwarnings(
     "ignore:Setting the shape on a NumPy array has been deprecated:DeprecationWarning"
 )
-def test_assembly_replays_a_frozen_ensemble_without_regenerating(tmp_path, monkeypatch):
+@pytest.mark.parametrize("method", ["enumerate", "random"])
+def test_assembly_replays_a_frozen_ensemble_without_regenerating(tmp_path, monkeypatch, method):
     session = EffectSession()
     parent = import_file(session, FIXTURES / "synthetic_disordered_cation.cif")
     board = ScientificWorkbench(session, tmp_path / "artifacts")
-    archive = board.run("disorder_candidates", parent, {"method": "enumerate", "count": 2})
+    archive = board.run("disorder_candidates", parent, {"method": method, "count": 2})
+    assert archive["requested_parameters"] == {"method": method, "count": 2}
+    seed = archive["effective_parameters"]["seed"]
+    assert seed == archive["data"]["effective_seed"]
+    if method == "random":
+        assert type(seed) is int
     ordered = [row["evidence"]["realization_id"] for row in reversed(archive["data"]["members"])]
-    params = {"scaling": [2, 1, 1], "count": 2, "realization_ids": ordered}
+    params = {**archive["effective_parameters"], "scaling": [2, 1, 1], "realization_ids": ordered}
     live = board.run("assemble_replica_supercell", parent, params)
     assert live["status"] == "constructed"
 
@@ -61,3 +70,63 @@ def test_assembly_replays_a_frozen_ensemble_without_regenerating(tmp_path, monke
         {**params, "count": 3, "ensemble_artifact_id": archive["artifact_id"]},
     )
     assert mismatched["status"] == "rejected"
+
+
+def test_cli_replays_an_auto_seeded_archive_in_another_process(tmp_path):
+    source = FIXTURES / "synthetic_disordered_cation.cif"
+    repository = tmp_path / "repository"
+
+    def run(name, parameters):
+        result = subprocess.run([
+            sys.executable, "-m", "mat_viewer", "science", name, str(source),
+            "--repository", str(repository), "--params-json", json.dumps(parameters), "--json",
+        ], capture_output=True, text=True, check=True)
+        return json.loads(result.stdout)
+
+    archive = run("disorder_candidates", {"method": "random", "count": 2})
+    identity = archive["data"]["members"][0]["evidence"]["realization_id"]
+    assembled = run("assemble_replica_supercell", {
+        "ensemble_artifact_id": archive["artifact_id"], "scaling": [1, 1, 1], "realization_ids": [identity],
+    })
+    assert assembled["status"] == "constructed", assembled["data"]
+    assert assembled["effective_parameters"]["seed"] == archive["data"]["effective_seed"]
+    assert assembled["effective_parameters"]["method"] == "random"
+
+
+def test_v1_random_archive_replays_with_its_generated_seed(tmp_path, monkeypatch):
+    from zipfile import ZipFile
+    from mat_viewer.workbench.artifacts import digest, encoded
+
+    session = EffectSession()
+    ref = import_file(session, FIXTURES / "synthetic_disordered_cation.cif")
+    current = ScientificWorkbench(session, tmp_path / "current")
+    artifact = current.run("disorder_candidates", ref, {"method": "random", "count": 1})
+
+    # Reproduce the former archive layout and hash: the old request contains a
+    # null seed and the generated seed lives exclusively in its result.
+    legacy = {key: value for key, value in artifact.items() if key not in {
+        "operand", "requested_parameters", "effective_parameters", "artifact_id",
+    }}
+    legacy["schema"] = "atomaestro.scientific-artifact/v1"
+    legacy["capability_version"] = 1
+    assert legacy["parameters"]["seed"] is None
+    legacy_id = digest(encoded(legacy))
+    repository = tmp_path / "legacy"
+    repository.mkdir()
+    with ZipFile(repository / (legacy_id + ".zip"), "w") as archive:
+        archive.writestr("manifest.json", encoded({**legacy, "artifact_id": legacy_id}))
+        for name in legacy["files"]:
+            archive.writestr(name, current.artifacts.member(artifact, name))
+
+    def no_generation(*args):
+        pytest.fail("an archived realization must come from its frozen member")
+
+    monkeypatch.setattr("mat_viewer.workbench.replica_assembly.generate_realizations", no_generation)
+    restored = ScientificWorkbench(session, repository)
+    ids = [artifact["data"]["members"][0]["evidence"]["realization_id"]]
+    result = restored.run("assemble_replica_supercell", ref, {
+        **legacy["parameters"], "seed": legacy["data"]["effective_seed"],
+        "ensemble_artifact_id": legacy_id, "scaling": [1, 1, 1], "realization_ids": ids,
+    })
+    assert result["status"] == "constructed", result["data"]
+    assert restored.artifacts.read(legacy_id)["artifact_id"] == legacy_id

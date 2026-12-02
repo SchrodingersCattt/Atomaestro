@@ -23,6 +23,10 @@ class Generation(Parameters):
     coupled: bool = False
     independent_assemblies: bool = False
 
+    def effective_recipe(self, artifacts):
+        recipe = disorder_request(**self.model_dump(include=set(Generation.model_fields)))
+        return self.model_copy(update=recipe)
+
 
 class Assembly(Generation):
     scaling: Annotated[list[Positive], Field(min_length=3, max_length=3)]
@@ -39,11 +43,22 @@ class Assembly(Generation):
 
     @model_validator(mode="after")
     def validate_design(self):
-        if self.method == "random" and self.seed is None:
+        if self.method == "random" and self.seed is None and not self.ensemble_artifact_id:
             raise ValueError("supply the seed from the candidate generation")
         if len(self.realization_ids) != math.prod(self.scaling):
             raise ValueError("supply exactly one realization ID per supercell position")
         return self
+
+    def effective_recipe(self, artifacts):
+        if not self.ensemble_artifact_id:
+            return super().effective_recipe(artifacts)
+        recorded = _ensemble_recipe(artifacts.read(self.ensemble_artifact_id))
+        # An archive supplies omitted generation options. Keep explicit values
+        # so frozen_realizations can reject conflicting requests with evidence.
+        inherited = {name: recorded[name] for name in Generation.model_fields if name not in self.model_fields_set}
+        if self.seed is None:
+            inherited["seed"] = recorded["seed"]
+        return self.model_copy(update=inherited)
 
 
 class EnsembleReport(Parameters):
@@ -57,7 +72,7 @@ class EnsembleReport(Parameters):
 
 def ensemble(inputs, params):
     require_periodic(inputs)
-    request = disorder_request(**params.model_dump())
+    request = params.model_dump()
     if inputs.snapshot.n_sites * request["count"] > MAX_PRODUCT_SITES:
         raise ValidationError("requested disorder structure set exceeds the interactive site budget")
     replicas, warnings = generate_realizations(inputs.crystal, inputs.snapshot, request)
@@ -76,19 +91,27 @@ def ensemble(inputs, params):
                    structures=outputs, warnings=list(warnings), status="constructed" if replicas else "indeterminate")
 
 
+def _ensemble_recipe(manifest):
+    if manifest.get("capability") != "disorder_candidates" or manifest.get("status") != "constructed":
+        raise ValidationError("ensemble_artifact_id must name a constructed disorder_candidates archive")
+    if "effective_parameters" in manifest:
+        return manifest["effective_parameters"]
+    # V1 recorded the requested (possibly null) seed and stored the generated
+    # value in the report. Read the sealed manifest without changing its ID.
+    return {**manifest["parameters"], "seed": manifest["data"]["effective_seed"]}
+
+
 def frozen_realizations(inputs, params):
     """Load the archived ensemble instead of asking MolCrysKit to generate it again."""
 
     if inputs.artifacts is None or not params.ensemble_artifact_id:
         raise ValidationError("a frozen ensemble requires the workbench artifact store")
     manifest = inputs.artifacts.read(params.ensemble_artifact_id)
-    if manifest.get("capability") != "disorder_candidates" or manifest.get("status") != "constructed":
-        raise ValidationError("ensemble_artifact_id must name a constructed disorder_candidates archive")
+    stored = _ensemble_recipe(manifest)
     recorded = manifest.get("inputs") or []
     if not recorded or recorded[0].get("fingerprint") != inputs.snapshot.fingerprint:
         raise ValidationError("frozen ensemble does not match this source fingerprint")
-    stored = manifest.get("parameters") or {}
-    for key in ("method", "count", "seed", "coupled", "independent_assemblies"):
+    for key in Generation.model_fields:
         if stored.get(key) != getattr(params, key):
             raise ValidationError("frozen ensemble recipe does not match this assembly")
     reports = list((manifest.get("data") or {}).get("members") or [])
@@ -118,13 +141,7 @@ def assemble(inputs, params):
     require_periodic(inputs)
     if inputs.snapshot.n_sites * len(params.realization_ids) > MAX_PRODUCT_SITES:
         raise ValidationError("replica assembly exceeds the interactive site budget")
-    request = disorder_request(
-        params.method,
-        params.count,
-        params.seed,
-        params.coupled,
-        params.independent_assemblies,
-    )
+    request = params.model_dump(include=set(Generation.model_fields))
     if params.ensemble_artifact_id:
         realizations, warnings = frozen_realizations(inputs, params)
     else:

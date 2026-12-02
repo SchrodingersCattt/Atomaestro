@@ -1,7 +1,8 @@
 # Scientific workbench
 
-Each scientific request names an immutable source revision. A comparison or
-path also names a target revision. A result can be inspected and exported
+A scientific request names a structure operand, construction request, periodic
+bundle or statistical disorder model. A two-structure comparison names both
+input revisions. A result can be inspected and exported
 after its Scene closes.
 
 | Action | REST v2 route |
@@ -15,7 +16,7 @@ after its Scene closes.
 | Bind a report to the source Scene and show all segments or one contact | `POST /science/artifacts/<artifact_id>/bind` with the explicit Scene, structure and revision, optional `contact_id` and `visible` |
 | Retrieve one named archive member | `GET /science/artifacts/<artifact_id>/members/<name>` |
 | Download manifest and companions | `GET /science/artifacts/<artifact_id>/export` |
-| Stage one structure from a result | `POST /science/artifacts/<artifact_id>/preview` with an integer `index` |
+| Stage one structure from a result | `POST /science/artifacts/<artifact_id>/preview` with an integer `index` and an optional `destination` scene/revision address |
 | Commit a staged result | `POST /operate/commit` with its `candidate_id`, `scene_id` and `expected_revision` |
 
 For example, submit `{"capability":"composition","scene_id":"scene-a","structure_id":"sample","expected_revision":1,"parameters":{}}`.
@@ -35,7 +36,7 @@ For precommit validation or comparison, supply a retained `source_candidate_id`
 or `target_candidate_id` alongside its parent Scene and revision. The manifest
 records whether the input was a candidate and verifies its sealed fingerprint.
 Successful results include a native `inputs/N.json` companion for each
-scientific operand. Candidate descriptors also retain an originating artifact
+structure revision or candidate. Candidate descriptors also retain an originating artifact
 ID and member index where applicable. A client can restore these inputs after
 the original Scene closes. See the [scientific I/O and fidelity guide](scientific_io.md).
 
@@ -48,7 +49,26 @@ the strict schema for that status. A free-form object is not stored.
 `kind` is the capability `output_kind`, and `input_kind` is the declared
 operand (`Structure`, `PeriodicBundle`, `ConstructionRequest`, or
 `StatisticalDisorderModel`). Both are checked for every status.
-`ConstructionRequest` and `PeriodicBundle` do not take a structure revision.
+A construction request may name a source revision to supply its cell or molecular
+templates. A periodic bundle carries the matching structure and graph sidecar.
+A statistical disorder model carries either its published artifact ID or the exact
+average CIF and matching companion. For example:
+
+```json
+{
+  "capability": "select_ordered_realization",
+  "operand": {"kind": "StatisticalDisorderModel", "artifact_id": "<model ID>"},
+  "parameters": {"selections": {"<orbit ID>": "<alternative ID>"}}
+}
+```
+
+The published manifest stores this operand independently of any scene used for
+staging. Submit the paired files as fields of the operand or use the original
+inline parameters. Discovery exposes `operand_schema`. REST revision operands
+take a scene address in `source` and, for a comparison, `target`. Each is an
+object containing `scene_id`, `structure_id` and `expected_revision`, with
+optional `frame_ref` and `candidate_id`. Python accepts a `RevisionSource`
+holding a `StructureRef`.
 Structure outputs with a full-rank cell include a CIF projection and
 native crystal records for site identity, PBC, connectivity and metadata.
 The JSON manifest identifies both. Paths and periodic graphs can include
@@ -67,7 +87,12 @@ From Python, construct `ScientificWorkbench(session, directory)` from
 `mat_viewer.workbench.service`. Call `run(name, source_ref, parameters,
 target_ref=...)` for an artifact, then optionally `preview(artifact_id, index)`
 and `session.commit_candidate(...)` for a structural result. The same archived
-artifact is readable across sessions. Staging also checks the parent fingerprint.
+artifact is readable across sessions. Pass a typed object as `operand=` when the
+scientific input is a statistical artifact or paired files. A standalone
+constructed output has an empty `inputs` list. Staging it requires
+`preview(artifact_id, index, destination_ref=ref)` or a REST `destination`
+address. Choosing that revision does not change the scientific artifact ID.
+Staging a source-derived output also checks its parent fingerprint.
 
 ## Measure report replay and path-frame inspection
 

@@ -15,9 +15,9 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError 
 
 from ..effects.errors import ValidationError
 from .contracts import ArtifactKind
+from .operands import OperandKind
 
 
-OperandKind = Literal["Structure", "PeriodicBundle", "ConstructionRequest", "StatisticalDisorderModel"]
 ResultStatus = Literal["reported", "constructed", "rejected", "indeterminate", "failure"]
 _SUCCESS = {"reported", "constructed"}
 
@@ -104,26 +104,6 @@ _REJECTED_MODELS = (ExceptionRefusal, ReasonRefusal)
 _INDETERMINATE_MODELS = (IndeterminateReason, IndeterminateComparison)
 
 
-def assert_runtime_kinds(spec, *, ref, source_candidate_id=None, target_ref=None) -> None:
-    """Reject an operand that contradicts the capability's declared kinds.
-
-    ``ConstructionRequest`` and ``PeriodicBundle`` are not structure
-    revisions. A launch revision may still accompany
-    ``StatisticalDisorderModel``; the companion in the parameters is the
-    scientific operand, and the result records that input kind.
-    """
-
-    if spec.input_kind not in OperandKind.__args__:
-        raise ValidationError(f"{spec.name} declares unknown input_kind {spec.input_kind!r}")
-    if spec.kind not in ArtifactKind.__args__:
-        raise ValidationError(f"{spec.name} declares unknown output_kind {spec.kind!r}")
-    supplied_revision = ref is not None or bool(source_candidate_id) or target_ref is not None
-    if spec.input_kind in {"ConstructionRequest", "PeriodicBundle"} and supplied_revision:
-        raise ValidationError(
-            f"{spec.name} input_kind is {spec.input_kind}; a structure revision is not that operand"
-        )
-
-
 def validate_product(spec, product, data: dict) -> dict:
     """Return schema-checked result data for every product status.
 
@@ -200,6 +180,5 @@ __all__ = [
     "ReasonRefusal",
     "RefusalEvidence",
     "ScientificResult",
-    "assert_runtime_kinds",
     "validate_product",
 ]

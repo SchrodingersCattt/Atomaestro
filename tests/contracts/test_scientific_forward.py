@@ -149,12 +149,33 @@ def test_special_position_refuses_an_ordered_pose_and_binds_each_average_to_its_
         assert selected["data"]["representation"] == "ordered_realization"
         assert selected["data"]["realized_operations"] == 1
         assert selected["data"]["asu_member"] is None
-        handle = board.preview(selected["artifact_id"], 0)
+        assert selected["inputs"] == []
+        handle = board.preview(selected["artifact_id"], 0, destination_ref=ref)
         assert {s.occupancy for s in board.session.checkout_candidate(handle.candidate_id).get_site_records()} == {1.0}
         for bad in ({"selections": {}}, {"average_cif": raw.decode() + "\n"}):
             rejected = board.run("select_ordered_realization", ref, {**choice, **bad})
             assert rejected["status"] == "rejected" and not rejected["files"]
     assert board.session.current_ref(ref.id) == ref
+
+
+def test_artifact_only_realization_can_be_selected_before_choosing_a_destination(tmp_path):
+    board = ScientificWorkbench(EffectSession(), tmp_path)
+    config = recipe()
+    config["poses"][0]["anchor_fractional"] = [0., 0., 0.]
+    average = board.run("construct_statistical_disorder", parameters=config)
+    assert average["inputs"] == [] and average["status"] == "constructed", average["data"]
+    selections = {k: states[0]["id"] for k, states in average["data"]["orbits"].items()}
+    operand = {"kind": "StatisticalDisorderModel", "artifact_id": average["artifact_id"]}
+    selected = board.run("select_ordered_realization", parameters={"selections": selections}, operand=operand)
+    assert selected["status"] == "constructed", selected["data"]
+    assert selected["inputs"] == [] and selected["operand"] == operand
+    with pytest.raises(ValidationError, match="destination"):
+        board.preview(selected["artifact_id"], 0)
+    destination = import_file(board.session, PARENT)
+    staged = board.preview(selected["artifact_id"], 0, destination_ref=destination)
+    assert all(mapping["source_site_id"] is None for mapping in staged.mappings)
+    assert board.session.current_ref(destination.id) == destination
+    assert board.session.commit_candidate(staged.candidate_id, expected_revision=1).output_ref.revision == 2
 
 
 def test_partial_occupation_requires_explicit_choice_and_preserves_vacancy(tmp_path):

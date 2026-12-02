@@ -14,10 +14,15 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..effects.operations import Outcome
 from ..effects.snapshot import ScientificSnapshot
+from .operands import OperandKind, ScientificOperand, StructureOperand, file_fields
 
 
 class Parameters(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+
+    def effective_recipe(self, artifacts):
+        """Resolve execution-time choices before the scientific adapter runs."""
+        return self
 
 
 class InputRecord(BaseModel):
@@ -55,7 +60,10 @@ class ArtifactRecord(BaseModel):
     atomaestro_version: str | None = None
     atomaestro_commit: str | None = None
     kind: ArtifactKind
-    input_kind: Literal["Structure", "PeriodicBundle", "ConstructionRequest", "StatisticalDisorderModel"]
+    input_kind: OperandKind
+    operand: ScientificOperand | None = None
+    requested_parameters: dict[str, Any] | None = None
+    effective_parameters: dict[str, Any] | None = None
     status: Literal["reported", "constructed", "rejected", "indeterminate", "failure"]
     molcryskit_version: str
     parameters: dict[str, Any]
@@ -74,6 +82,7 @@ class Inputs:
     target_snapshot: ScientificSnapshot | None = None
     cancelled: Callable[[], bool] = field(default=lambda: False, repr=False, compare=False)
     artifacts: Any = None
+    operand: ScientificOperand | None = None
 
     def check_cancelled(self) -> None:
         from ..effects.errors import OperationRejected
@@ -125,8 +134,15 @@ class Capability:
     requires: tuple[str, ...] = ()
     target_required: bool = False
     data_model: type[BaseModel] | None = None
-    source_optional: bool = False
-    input_kind: Literal["Structure", "PeriodicBundle", "ConstructionRequest", "StatisticalDisorderModel"] = "Structure"
+    operand_model: type[BaseModel] = StructureOperand
+
+    @property
+    def input_kind(self):
+        return self.operand_model.model_fields["kind"].default
+
+    @property
+    def source_optional(self):
+        return self.operand_model is not StructureOperand
 
     def missing(self) -> list[str]:
         missing = []
@@ -140,10 +156,21 @@ class Capability:
 
     def describe(self) -> dict:
         missing = self.missing()
+        operand_schema = self.operand_model.model_json_schema()
+        # The original inline form remains discoverable for CLI and GUI clients.
+        # The adapter and the archive keep operand content out of operation options.
+        form = self.parameters.model_json_schema()
+        fields = file_fields(self.operand_model)
+        for key, schema in operand_schema["properties"].items():
+            if key in fields:
+                form["properties"][key] = schema
+        required = [key for key in operand_schema.get("required", []) if key in fields]
+        if required:
+            form.setdefault("required", []).extend(required)
         return {
             "name": self.name, "title": self.title, "version": 1,
             "input_kind": self.input_kind, "source_optional": self.source_optional, "target_required": self.target_required,
-            "output_kind": self.kind, "parameters": self.parameters.model_json_schema(),
+            "output_kind": self.kind, "parameters": form, "operand_schema": operand_schema,
             "data_schema": self.data_model.model_json_schema() if self.data_model else {"type": "object"},
             "available": not missing, "missing": missing, "requires": list(self.requires),
         }

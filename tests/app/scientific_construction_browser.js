@@ -90,20 +90,12 @@ async function main() {
         await box.getByLabel(orbit, {exact:true}).selectOption(alternatives[1].id);
         await box.locator(".science-native-result").screenshot({path:path.join(directory,"statistical-model.png")});
         await box.getByRole("button", {name:"Use selected realization"}).click();
-        try {
-            await page.waitForFunction(() => document.getElementById("science-capability").value === "select_ordered_realization" &&
-                document.getElementById("science-parameter-average_cif")?.value.includes("\n"));
-        } catch (error) {
-            console.error(await page.evaluate(() => ({
-                task: document.getElementById("science-capability").value,
-                field: document.getElementById("science-parameter-average_cif")?.tagName,
-                size: document.getElementById("science-parameter-average_cif")?.value.length,
-                status: document.getElementById("science-status").textContent,
-            })));
-            throw error;
-        }
+        await page.waitForFunction(id => document.getElementById("science-capability").value === "select_ordered_realization" &&
+            document.getElementById("science-parameter-artifact_id")?.value === id, average.artifact_id);
         const selected = await run("select_ordered_realization");
         assert.equal(selected.status, "constructed");
+        assert.deepEqual(selected.inputs, []);
+        assert.equal(selected.operand.artifact_id, average.artifact_id);
         assert.equal(selected.data.site_count, 2);
         assert.deepEqual(selected.data.selected_alternatives, {[orbit]: alternatives[1].id});
         assert.deepEqual(errors, []);

@@ -17,7 +17,11 @@ assembly uses the same generator, or reloads a constructed
 `disorder_candidates` archive when `ensemble_artifact_id` is set. The Dash
 resolve panel and the scientific drawer can both stay on screen. They do
 not keep separate generators, and the drawer assignment replays the open
-archive.
+archive. A stochastic workbench run resolves its effective recipe before the
+adapter executes. The manifest retains both the request and the chosen seed.
+Archive-backed assembly reuses the frozen member IDs and validates the source
+fingerprint and effective recipe. V1 disorder archives supply the recorded
+seed from their scientific report.
 
 CPU panels, path movies, and figure packages are
 `workbench.artifact_projection`. The Dash module supplies scene context

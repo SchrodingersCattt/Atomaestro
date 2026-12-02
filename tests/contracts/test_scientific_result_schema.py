@@ -6,7 +6,9 @@ import pytest
 
 from mat_viewer.effects.errors import ValidationError
 from mat_viewer.workbench.contracts import Capability, Parameters, Product
-from mat_viewer.workbench.results import assert_runtime_kinds, validate_product
+from mat_viewer.effects.refs import StructureRef
+from mat_viewer.workbench.operands import ConstructionRequest, PeriodicBundleOperand, prepare_operand
+from mat_viewer.workbench.results import validate_product
 
 
 class _Echo(Parameters):
@@ -59,7 +61,13 @@ def test_strict_non_success_payloads_and_operand_kind_are_accepted():
     assert validate_product(spec, Product(failed, status="failure"), failed) == failed
     assert validate_product(spec, Product({"value": 3}), {"value": 3}) == {"value": 3}
 
-    bundle = _spec(name="build_periodic_chains", kind="PeriodicBundle", input_kind="ConstructionRequest")
-    with pytest.raises(ValidationError, match="structure revision is not that operand"):
-        assert_runtime_kinds(bundle, ref=object())
-    assert_runtime_kinds(bundle, ref=None) is None
+    construction = _spec(name="build_periodic_chains", kind="PeriodicBundle", operand_model=ConstructionRequest)
+    parent = StructureRef("crystal", 1)
+    standalone, _ = prepare_operand(construction, {})
+    backed, _ = prepare_operand(construction, {}, ref=parent)
+    assert standalone.source is None and backed.source.ref == parent
+    inspect = _spec(name="inspect_periodic_bundle", kind="PeriodicBundle", operand_model=PeriodicBundleOperand)
+    with pytest.raises(ValidationError, match="structure revision"):
+        prepare_operand(inspect, {}, ref=parent)
+    with pytest.raises(ValidationError, match="requires a PeriodicBundle"):
+        prepare_operand(inspect, {}, operand=backed)

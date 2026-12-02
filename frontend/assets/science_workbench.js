@@ -346,14 +346,14 @@
     }
     const ctx=context, graph=document.querySelector("#crystal-graph .js-plotly-plot");
     if(!ctx || !graph || !window.Plotly) throw new Error("Wait for the source structure to finish drawing.");
-    const meta=graph.layout?.meta?.mattervis_render;
+    const {mattervis_render:meta, ortep_adp:capturedAdp}=graph.layout?.meta || {};
     if(meta?.scene_id!==ctx.scene_id) throw new Error("The source Scene has not finished drawing.");
     const camera=graph._fullLayout?.scene?._scene?.getCamera?.() || graph._fullLayout?.scene?.camera;
     const png=await window.Plotly.toImage(graph,{format:"png"});
     if(current()!==ctx.scene_id || active!==m) return;
     const blob=await (await fetchOk(path(m.artifact_id)+"/figure","POST",{...address(ctx),camera,
       render_revision:meta.render_revision,scene_generation:meta.scene_generation,
-      display_version:meta.display_version,png:png.split(",",2)[1]})).blob();
+      display_version:meta.display_version,captured_ortep_adp:capturedAdp,png:png.split(",",2)[1]})).blob();
     const url=URL.createObjectURL(blob);
     downloadLink(url,"scientific-figure.zip");setTimeout(()=>URL.revokeObjectURL(url),3000);
   }

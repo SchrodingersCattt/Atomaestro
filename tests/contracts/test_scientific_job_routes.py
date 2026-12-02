@@ -109,3 +109,46 @@ def test_job_report_binding_explicit_candidate_and_export(tmp_path):
         assert first["artifacts"][0]["artifact_id"] != second["artifacts"][0]["artifact_id"]
         assert "data" not in first["artifacts"][0]
         assert backend.effect_session().counters.commits == 0
+
+
+def test_figure_capture_preserves_the_pages_ortep_metadata_with_its_frame(tmp_path):
+    from base64 import b64encode
+    from PIL import Image
+    from mat_viewer.api.v2_science import workbench
+
+    source = Path(__file__).resolve().parents[1] / "fixtures" / "structures" / "synthetic_nacl.cif"
+    local = tmp_path / ".local"
+    local.mkdir()
+    (local / "catalog.local.json").write_text(json.dumps({"structures": {"salt": {"cif_path": str(source)}}}))
+    with ViewerBackend(preset_path=str(tmp_path / "preset.json"), root_dir=str(tmp_path), names=["salt"]) as backend:
+        server = Flask("plotly-figure-evidence")
+        register_api(type("Dash", (), {"server": server})(), backend)
+        client = server.test_client()
+        scene = backend.active_scene_id()
+        target = {"scene_id": scene, "structure_id": "salt", "expected_revision": 1}
+        report = workbench(backend).run("composition", backend.scientific_scene_ref(scene))
+        url = "/api/v2/science/artifacts/" + report["artifact_id"]
+        assert client.post(url + "/bind", json=target).status_code == 200
+        state = backend.get_state(scene)
+        png = io.BytesIO()
+        Image.new("RGB", (2, 2)).save(png, format="PNG")
+        capture = {**target, "render_revision": state["render_revision"], "display_version": state["display_version"],
+                   "scene_generation": state["scene_generation"], "camera": {"projection": {"type": "orthographic"}},
+                   "png": b64encode(png.getvalue()).decode("ascii")}
+        policy = {"mode": "visual_clamped", "probability": 0.5,
+                  "largest_eigenvalue_ceiling_A2": {"default": 0.08, "H": 0.025}}
+        for fields in ({}, {"captured_ortep_adp": policy}):
+            response = client.post(url + "/figure", json={**capture, **fields})
+            assert response.status_code == 200, response.get_json()
+            with ZipFile(io.BytesIO(response.data)) as package:
+                assert json.loads(package.read("manifest.json")) == report
+                view = json.loads(package.read("view.json"))
+                if fields:
+                    assert view["captured_render_metadata"] == {"ortep_adp": policy}
+                else:
+                    assert "captured_render_metadata" not in view
+        assert client.post(url + "/figure", json={
+            **capture, "captured_ortep_adp": policy, "render_revision": state["render_revision"] - 1
+        }).status_code == 409
+        for invalid in (["unbound"], {**policy, "note": "x" * 2048}, {**policy, "probability": 3}):
+            assert client.post(url + "/figure", json={**capture, "captured_ortep_adp": invalid}).status_code == 400

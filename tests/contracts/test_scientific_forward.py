@@ -159,6 +159,8 @@ def test_special_position_refuses_an_ordered_pose_and_binds_each_average_to_its_
 
 
 def test_artifact_only_realization_can_be_selected_before_choosing_a_destination(tmp_path):
+    from mat_viewer.workbench.artifact_projection import artifact_views
+
     board = ScientificWorkbench(EffectSession(), tmp_path)
     config = recipe()
     config["poses"][0]["anchor_fractional"] = [0., 0., 0.]
@@ -169,6 +171,8 @@ def test_artifact_only_realization_can_be_selected_before_choosing_a_destination
     selected = board.run("select_ordered_realization", parameters={"selections": selections}, operand=operand)
     assert selected["status"] == "constructed", selected["data"]
     assert selected["inputs"] == [] and selected["operand"] == operand
+    view = artifact_views(board, selected["artifact_id"], cancel=lambda: False)
+    assert len(view["panels"]) == 1 and view["panels"][0]["png_sha256"]
     with pytest.raises(ValidationError, match="destination"):
         board.preview(selected["artifact_id"], 0)
     destination = import_file(board.session, PARENT)

@@ -93,6 +93,8 @@ def test_cli_replays_an_auto_seeded_archive_in_another_process(tmp_path):
     assert assembled["effective_parameters"]["method"] == "random"
 
 
+@pytest.mark.filterwarnings("ignore:Structure contains disorder:UserWarning")
+@pytest.mark.filterwarnings("ignore:Setting the shape on a NumPy array has been deprecated:DeprecationWarning")
 def test_v1_random_archive_replays_with_its_generated_seed(tmp_path, monkeypatch):
     from zipfile import ZipFile
     from mat_viewer.workbench.artifacts import digest, encoded

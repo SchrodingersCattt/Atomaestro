@@ -13,6 +13,20 @@ from mat_viewer.api import register_api
 from mat_viewer.app import ViewerBackend
 
 
+def _run_job(client, payload):
+    response = client.post("/api/v2/science/jobs", json=payload)
+    assert response.status_code == 202, response.get_json()
+    url = "/api/v2/science/jobs/" + response.get_json()["job_id"]
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        state = client.get(url).get_json()
+        if state["status"] != "running":
+            assert state["status"] == "ready", state
+            return state["result"]
+        time.sleep(.02)
+    raise AssertionError("scientific job did not finish")
+
+
 def test_job_report_binding_explicit_candidate_and_export(tmp_path):
     source = Path(__file__).resolve().parents[1] / "fixtures" / "structures" / "synthetic_nacl.cif"
     local = tmp_path / ".local"
@@ -34,17 +48,7 @@ def test_job_report_binding_explicit_candidate_and_export(tmp_path):
         target = {"scene_id": inactive, "structure_id": "salt", "expected_revision": 1}
 
         def run(name, **kwargs):
-            response = client.post("/api/v2/science/jobs", json={**target, "capability": name, **kwargs})
-            assert response.status_code == 202, response.get_json()
-            url = "/api/v2/science/jobs/" + response.get_json()["job_id"]
-            deadline = time.monotonic() + 30
-            while time.monotonic() < deadline:
-                state = client.get(url).get_json()
-                if state["status"] != "running":
-                    assert state["status"] == "ready", state
-                    return state["result"]
-                time.sleep(.02)
-            raise AssertionError("scientific job did not finish")
+            return _run_job(client, {**target, "capability": name, **kwargs})
 
         # Pause the real HTTP worker after writing the immutable archive, before publication.
         staged, release = Event(), Event()
@@ -152,3 +156,53 @@ def test_figure_capture_preserves_the_pages_ortep_metadata_with_its_frame(tmp_pa
         }).status_code == 409
         for invalid in (["unbound"], {**policy, "note": "x" * 2048}, {**policy, "probability": 3}):
             assert client.post(url + "/figure", json={**capture, "captured_ortep_adp": invalid}).status_code == 400
+
+
+def test_construction_uses_a_scene_only_for_missing_inputs(tmp_path):
+    fixtures = Path(__file__).resolve().parents[1] / "fixtures"
+    local = tmp_path / ".local"
+    local.mkdir()
+    files = {"salt": fixtures / "structures/synthetic_nacl.cif", "urea": Path("docs/qa/urea-default.cif").resolve()}
+    (local / "catalog.local.json").write_text(json.dumps({
+        "structures": {name: {"cif_path": str(path), "title": name} for name, path in files.items()}
+    }), encoding="utf-8")
+    with ViewerBackend(preset_path=str(tmp_path / "preset.json"), root_dir=str(tmp_path), names=list(files)) as backend:
+        server = Flask("construction-source")
+        register_api(type("Dash", (), {"server": server})(), backend)
+        client = server.test_client()
+        scenes = {name: {"scene_id": backend.create_scene(structure=name)["id"],
+                         "structure_id": name, "expected_revision": 1} for name in files}
+        forward = json.loads((fixtures / "scientific_forward_poses.json").read_text())
+        chain = json.loads((fixtures / "scientific_chain_winding.json").read_text())
+
+        def standalone_id(name, recipe):
+            payload = {"capability": name, "parameters": recipe}
+            results = [_run_job(client, {**payload, "fallback_source": pin}) for pin in scenes.values()]
+            assert all(result["status"] == "constructed" and result["inputs"] == [] for result in results)
+            assert results[0]["artifact_id"] == results[1]["artifact_id"]
+            return results[0]["artifact_id"]
+
+        standalone_id("build_periodic_chains", chain)
+        ordered_id = standalone_id("construct_molecular_crystal", forward)
+        for name, pin in scenes.items():
+            staged = client.post(f"/api/v2/science/artifacts/{ordered_id}/preview", json={"index": 0, "destination": pin})
+            assert staged.status_code == 200, staged.get_json()
+            assert staged.get_json()["input"]["id"] == name
+
+        urea = scenes["urea"]
+        parent = backend.scientific_scene_ref(urea["scene_id"])
+        site_id = backend.effect_session().snapshot(parent).sites[0].site_id
+        source_template = {**forward, "templates": [{"identifier": "carbonyl", "source_site_id": site_id}],
+                           "operations_xyz": ["x,y,z"], "space_group_number": 1}
+        source_cell = {k: v for k, v in forward.items() if k != "cell"}
+        source_symmetry = {k: v for k, v in forward.items() if k not in {"operations_xyz", "space_group_number"}}
+        for recipe in (source_cell, source_symmetry, source_template):
+            artifact = _run_job(client, {"capability": "construct_molecular_crystal", "parameters": recipe,
+                                         "fallback_source": urea})
+            assert artifact["status"] == "constructed", artifact["data"]
+            assert artifact["inputs"][0]["ref"] == parent.to_dict()
+
+        pinned = _run_job(client, {"capability": "construct_molecular_crystal", "parameters": forward,
+                                   "operand": {"kind": "ConstructionRequest", "source": urea}})
+        assert pinned["inputs"][0]["ref"] == parent.to_dict()
+        assert pinned["artifact_id"] != ordered_id

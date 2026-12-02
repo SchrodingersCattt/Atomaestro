@@ -57,7 +57,12 @@ rejects unsupported versions.
 operand (`Structure`, `PeriodicBundle`, `ConstructionRequest`, or
 `StatisticalDisorderModel`). Both are checked for every status.
 A construction request may name a source revision to supply its cell or molecular
-templates. A periodic bundle carries the matching structure and graph sidecar.
+templates. The browser and terminal use the active structure only when the
+recipe needs its cell, symmetry or a source-site template. A chain with an
+explicit cell defaults to three periodic axes unless the caller supplies PBC.
+A REST caller can provide a `fallback_source` scene address for this behavior.
+An explicit `source` inside the construction operand always pins that revision.
+A periodic bundle carries the matching structure and graph sidecar.
 A statistical disorder model carries either its published artifact ID or the exact
 average CIF and matching companion. This request selects a model by its archived ID.
 

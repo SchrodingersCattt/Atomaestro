@@ -26,12 +26,12 @@ def main(args: argparse.Namespace):
     print(json.dumps(execute(args), ensure_ascii=False, indent=2))
 
 
-def execute(args: argparse.Namespace, *, session=None, ref=None):
+def execute(args: argparse.Namespace, *, session=None, ref=None, fallback_source=None):
     from contextlib import nullcontext
     from tempfile import TemporaryDirectory
     from shutil import copyfile
     from ..effects.session import EffectSession
-    from .registry import describe
+    from .registry import capabilities, describe
     from .service import ScientificWorkbench, import_file
 
     if args.capability == "list":
@@ -51,6 +51,10 @@ def execute(args: argparse.Namespace, *, session=None, ref=None):
             raise ValueError("a structure file needs its matching MolCrysKit JSON; pass --sidecar FILE")
         elif ref is None and args.source is not None:
             ref = import_file(session, args.source, structure_id="source")
+        elif ref is None and fallback_source is not None:
+            spec = capabilities().get(args.capability)
+            if spec and spec.needs_active_revision(parameters):
+                session, ref = fallback_source()
         target = None
         if args.target:
             from ..structure.inspect import file_sha256

@@ -85,6 +85,7 @@ async function main() {
         assert.deepEqual(entered, params);
         const average = await run("construct_statistical_disorder");
         assert.equal(average.kind, "StatisticalDisorderModel");
+        assert.deepEqual(average.inputs, []);
         assert.equal(average.structures.length, 0);
         const [orbit, alternatives] = Object.entries(average.data.orbits)[0];
         await box.getByLabel(orbit, {exact:true}).selectOption(alternatives[1].id);

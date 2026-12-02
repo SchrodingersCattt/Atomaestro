@@ -7,6 +7,9 @@ Scene when the task takes two inputs. The form accepts ordinary scalar values,
 and arrays or nested specifications as JSON. **Parameter JSON** shows the
 complete request for editing. A source-site field can use stable IDs from the
 selector or the current viewport selection. Use the search field on large inputs.
+Construction uses the active revision when a recipe borrows its cell, symmetry
+or molecular templates. A fully specified recipe keeps the same artifact ID
+across Scenes. Select the destination Scene when staging an independent output.
 
 **Run** returns a background job. **Cancel job** drops a result that has not
 been published. A content-addressed archive that already exists is left on

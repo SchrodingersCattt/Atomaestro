@@ -86,6 +86,10 @@ class ChainParameters(Parameters):
     spec: Chain
     format: Format = "cif"
 
+    def needs_source_revision(self) -> bool:
+        # A standalone recipe with its own cell defaults to three periodic axes.
+        return self.cell is None
+
 
 class BundleReport(Parameters):
     atom_count: int

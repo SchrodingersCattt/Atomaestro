@@ -16,7 +16,7 @@ from ..effects.errors import ValidationError
 from ..effects.lineage import SiteLineage, source_ref_token, validate_lineage
 from ..effects.operations import Outcome
 from ..effects.snapshot import ScientificSnapshot
-from .operands import OperandKind, ScientificOperand, StructureOperand, file_fields
+from .operands import ConstructionRequest, OperandKind, ScientificOperand, StructureOperand, file_fields
 
 
 class Parameters(BaseModel):
@@ -170,6 +170,12 @@ class Capability:
     @property
     def source_optional(self):
         return self.operand_model is not StructureOperand
+
+    def needs_active_revision(self, parameters) -> bool:
+        """Decide whether an implicit scene/terminal revision is a scientific input."""
+        if self.operand_model is ConstructionRequest:
+            return self.parameters.model_validate(parameters).needs_source_revision()
+        return self.operand_model is StructureOperand
 
     def missing(self) -> list[str]:
         missing = []

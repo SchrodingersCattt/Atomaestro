@@ -7,7 +7,7 @@ from pathlib import Path
 from flask import Response, jsonify, request, send_file
 
 from ..effects.errors import UnsupportedOperation, ValidationError
-from ..workbench.operands import StatisticalDisorderOperand
+from ..workbench.operands import ConstructionRequest, StatisticalDisorderOperand
 from ..workbench.registry import capabilities, describe
 from ..workbench.service import ScientificWorkbench
 
@@ -42,6 +42,13 @@ def submit(backend, payload):
     if spec is None:
         raise UnsupportedOperation(f"unknown scientific capability {name!r}")
     operand = payload.get("operand")
+    fallback = payload.get("fallback_source")
+    if fallback is not None:
+        if operand is not None or spec.operand_model is not ConstructionRequest or not isinstance(fallback, dict):
+            raise ValidationError("fallback_source requires a construction recipe and a scene address")
+        operand = {"kind": "ConstructionRequest"}
+        if spec.needs_active_revision(payload.get("parameters") or {}):
+            operand["source"] = fallback
     addresses = {}
     refs = []
     if operand is not None:

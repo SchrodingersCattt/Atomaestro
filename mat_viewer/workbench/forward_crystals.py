@@ -78,6 +78,14 @@ class Forward(Parameters):
     Z: int | None = Field(default=None, ge=1)
     expected_charge: float | None = None
 
+    def has_space_group(self) -> bool:
+        return self.space_group_number is not None or self.space_group_symbol is not None
+
+    def needs_source_revision(self) -> bool:
+        return self.cell is None or not (self.operations_xyz or self.has_space_group()) or any(
+            isinstance(template, SourceTemplate) for template in self.templates
+        )
+
 
 class Ordered(Forward):
     reject_contacts: bool = False
@@ -145,7 +153,7 @@ def _context(inputs, params):
     labels = {key: getattr(params, key) for key in names}
     if params.operations_xyz:
         symops = [SymmOp.from_xyz_str(x) for x in params.operations_xyz]
-    elif params.space_group_number is not None or params.space_group_symbol is not None:
+    elif params.has_space_group():
         group = (SpaceGroup(params.space_group_symbol) if params.space_group_symbol is not None
                  else SpaceGroup.from_int_number(params.space_group_number))
         symops = sorted(group.symmetry_ops, key=lambda item: item.as_xyz_str())

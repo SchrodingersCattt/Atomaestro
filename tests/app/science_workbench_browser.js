@@ -307,6 +307,7 @@ async function main() {
       config.poses[0].anchor_fractional=[0,0,0];
       await parameters("construct_statistical_disorder",config);
       const average=await run("construct_statistical_disorder");
+      assert.deepEqual(average.inputs,[]);
       assert.equal(average.kind,"StatisticalDisorderModel");
       assert.equal(average.structures.length,0);
       assert.ok(average.files[average.data.sidecar_member]);

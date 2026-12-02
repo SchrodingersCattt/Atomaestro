@@ -48,3 +48,15 @@ def test_science_uses_the_displayed_trajectory_frame_after_the_source_moves(tmp_
     payload = json.loads(science_command(SimpleNamespace(crystal=ir), ["composition"]))
     assert payload["data"]["species_counts"] == {"He": 1, "Ne": 1}
     assert payload["data"]["lattice"]["a"] == 9.0
+
+
+def test_standalone_construction_skips_the_active_terminal_structure(tmp_path):
+    from zipfile import ZipFile
+    from mat_viewer.tui.science_command import science_command
+
+    controller = SimpleNamespace(crystal=SimpleNamespace(source_path=None))
+    recipe = Path(__file__).resolve().parents[1] / "fixtures/scientific_chain_winding.json"
+    target = tmp_path / "chain.zip"
+    science_command(controller, ["build_periodic_chains", "--params-file", str(recipe), "-o", str(target)])
+    with ZipFile(target) as archive:
+        assert json.loads(archive.read("manifest.json"))["inputs"] == []

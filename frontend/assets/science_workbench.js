@@ -158,6 +158,8 @@
         if (key in parameters) {operand[key]=parameters[key];delete parameters[key];}
       }
       payload.operand=operand;
+    } else if (spec.input_kind==="ConstructionRequest" && ctx.ref) {
+      payload.fallback_source=address(ctx);
     } else if (ctx.ref) {
       Object.assign(payload,address(ctx));
     }

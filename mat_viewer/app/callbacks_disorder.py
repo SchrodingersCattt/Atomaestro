@@ -1,9 +1,9 @@
 from __future__ import annotations
-# ruff: noqa: F401,F403,F405
 
-from .shared import *
+from dash import Input, Output, State, no_update
+
 from ..phone.candidates import HARD_MAX_CANDIDATES
-from .disorder_presenter import _coerce_count, _replica_rows
+from .disorder_presenter import _coerce_count, _coerce_seed, _replica_rows
 
 
 # Pure-browser preview path:

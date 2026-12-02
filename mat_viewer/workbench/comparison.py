@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
-from itertools import islice
+from collections import defaultdict
 from typing import Any, Literal
 
 import numpy as np
@@ -14,7 +13,6 @@ from .scientific_contacts import InteractionOptions, Segment, interactions
 
 
 CELL_MATCH_ATOL_A = 1e-7
-MAX_GRAPH_MATCH_SITES = 128
 
 
 class CompareOptions(Parameters):
@@ -40,100 +38,15 @@ class ComparisonReport(Parameters):
     contacts: dict[str, Any]
 
 
-def _graph_map(inputs, same_cell):
-    """Require a unique element-labelled molecular graph isomorphism for each MCK match."""
-    from networkx.algorithms.isomorphism import GraphMatcher, categorical_node_match
-    from molcrys_kit.operations.interpolation import match_molecules, match_molecules_vc
-
-    a, b = inputs.crystal, inputs.target
-    if (
-        inputs.snapshot.n_sites > MAX_GRAPH_MATCH_SITES
-        or inputs.target_snapshot.n_sites > MAX_GRAPH_MATCH_SITES
-    ):
-        raise ValueError(
-            "automatic matching exceeds the 128-site limit; supply site_map"
-        )
-    for crystal in (a, b):
-        counts = Counter(m.get_chemical_formula() for m in crystal.molecules)
-        if any(n > 1 for n in counts.values()):
-            raise ValueError(
-                "multiple molecules have the same formula; declare their correspondence in site_map"
-            )
-    if any(
-        s.occupancy < 1.0 or s.disorder_group
-        for snap in (inputs.snapshot, inputs.target_snapshot)
-        for s in snap.sites
-    ):
-        raise ValueError("unresolved disorder needs an explicit site_map")
-    matches = (match_molecules if same_cell else match_molecules_vc)(
-        a, b, max_isomorphisms=2
-    )
-    ids_a = {
-        (s.molecule_index, s.local_index): s.site_id for s in inputs.snapshot.sites
-    }
-    ids_b = {
-        (s.molecule_index, s.local_index): s.site_id
-        for s in inputs.target_snapshot.sites
-    }
-    result = {}
-    for match in matches:
-        left, right = a.molecules[match.idx_a], b.molecules[match.idx_b]
-        matcher = GraphMatcher(
-            left.get_graph(),
-            right.get_graph(),
-            node_match=categorical_node_match("symbol", None),
-        )
-        alternatives = list(islice(matcher.isomorphisms_iter(), 2))
-        chosen = dict(enumerate(map(int, match.atom_mapping)))
-        if len(alternatives) != 1 or alternatives[0] != chosen:
-            raise ValueError(
-                "MolCrysKit correspondence is nonunique or not graph-isomorphic; supply site_map"
-            )
-        for i, j in chosen.items():
-            result[ids_a[match.idx_a, i]] = ids_b[match.idx_b, j]
-    return result
-
-
 def correspondence(inputs, args, same_cell):
     """Resolve a common explicit, lineage or unique-graph map for scientific clients."""
-    a, b = inputs.snapshot, inputs.target_snapshot
-    if args.site_map is not None:
-        if not args.site_map:
-            raise ValueError("site_map must contain at least one explicit pair")
-        mapping, method = args.site_map, "explicit"
-    elif a.fingerprint == b.fingerprint:
-        mapping, method = (
-            {s.site_id: s.site_id for s in a.sites},
-            "identical_fingerprint",
-        )
-    else:
-        left, right = dict(a.provenance), dict(b.provenance)
-        if (
-            right.get("parent_fingerprint") == a.fingerprint
-            and "source_to_output" in right
-        ):
-            mapping, method = right["source_to_output"], "cf0_lineage"
-        elif (
-            left.get("parent_fingerprint") == b.fingerprint
-            and "source_to_output" in left
-        ):
-            mapping = {v: k for k, v in left["source_to_output"].items()}
-            method = "inverse_cf0_lineage"
-        elif args.match == "unique_graph":
-            mapping, method = _graph_map(inputs, same_cell), "molcryskit_unique_graph"
-        else:
-            raise ValueError(
-                "independent structures need site_map or match='unique_graph'"
-            )
-    if (
-        len(set(mapping.values())) != len(mapping)
-        or not set(mapping) <= {s.site_id for s in a.sites}
-        or not set(mapping.values()) <= {s.site_id for s in b.sites}
-    ):
-        raise ValueError(
-            "correspondence must be injective and name sites on the declared sides"
-        )
-    return mapping, method
+    from ..structure.correspondence import CorrespondenceRequest, resolve_correspondence
+
+    return resolve_correspondence(
+        inputs,
+        CorrespondenceRequest(site_map=args.site_map, match=args.match),
+        same_cell=same_cell,
+    )
 
 
 def _coordinates(source, target, mapping, cell_policy, shared):

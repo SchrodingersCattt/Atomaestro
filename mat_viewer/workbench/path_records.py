@@ -83,8 +83,9 @@ class PathData(Parameters):
 def endpoint_map(
     inputs: Inputs, options: PathOptions, *, reactive=False, variable_cell=False
 ):
-    from .comparison import CompareOptions, correspondence
     from molcrys_kit.constants.config import PARTIAL_OCCUPANCY_TOLERANCE
+
+    from ..structure.correspondence import CorrespondenceRequest, resolve_correspondence
 
     a, b = inputs.snapshot, inputs.target_snapshot
     if a.pbc != b.pbc:
@@ -113,12 +114,10 @@ def endpoint_map(
         raise ValueError("a reactive path requires a complete explicit site_map")
     # A graph match may have multiple equivalent atom or molecular assignments.
     # Comparison and interpolation must give the same answer to that question.
-    mapping, method = correspondence(
+    mapping, method = resolve_correspondence(
         inputs,
-        CompareOptions(
-            site_map=options.site_map, match="unique_graph", include_interactions=False
-        ),
-        same_cell,
+        CorrespondenceRequest(site_map=options.site_map, match="unique_graph"),
+        same_cell=same_cell,
     )
     if len(mapping) != a.n_sites:
         raise ValueError("path correspondence must cover every source and target site")

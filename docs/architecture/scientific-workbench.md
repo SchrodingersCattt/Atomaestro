@@ -6,6 +6,11 @@ or supplies it through the Python API. A source site and one of its displayed
 periodic images have separate identities. Bond records retain the signed
 lattice displacement of the right endpoint.
 
+MolCrysKit 0.9.0 gaps stay in `mat_viewer/mck_compat`, with the pin and the
+condition that deletes each helper. Comparison and geometric paths share
+`structure.correspondence` for explicit maps, fingerprint or CF0 lineage, and
+a unique element-labelled graph match.
+
 The workbench reads immutable scientific revisions from `EffectSession`.
 A capability declares its inputs, parameter schema, upstream dependencies and
 result kind. An external client can discover these contracts at

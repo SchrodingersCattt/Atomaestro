@@ -252,9 +252,10 @@ def inspect_bundle(_inputs: Inputs, params: BundleParameters) -> Product:
 
 @attach_scientific_warnings
 def build_chains(inputs: Inputs, params: ChainParameters) -> Product:
-    from molcrys_kit.cli.periodic_chain_cmd import load_chain_request
     from molcrys_kit.io import write_periodic_bundle
     from molcrys_kit.operations import build_periodic_chains
+
+    from ..mck_compat import load_periodic_chain_request
 
     request = params.model_dump(exclude_none=True, exclude={"format"})
     try:
@@ -270,7 +271,7 @@ def build_chains(inputs: Inputs, params: ChainParameters) -> Product:
         with TemporaryDirectory() as folder:
             config = Path(folder) / "request.json"
             config.write_text(json.dumps(request), encoding="utf-8")
-            _, templates, rules, spec = load_chain_request(config)
+            _, templates, rules, spec = load_periodic_chain_request(config)
             bundle = build_periodic_chains(templates, rules, cell, pbc, spec)
             structure, sidecar = write_periodic_bundle(bundle, Path(folder) / "native", format=params.format)
             return _bundle_result(structure, sidecar)

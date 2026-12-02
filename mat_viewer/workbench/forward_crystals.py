@@ -268,6 +268,8 @@ def _orient_observables(molecules, context, poses):
 
 def _ordered_product(inputs, crystal, origins, analyses, *, asu, context=None, poses=()):
     from molcrys_kit.io import write_forward_cif
+
+    from ..mck_compat import patch_graph_node_symbols
     from .forward_preview import ordered_preview
 
     selected = crystal.metadata.get("selected_alternatives", {})
@@ -280,13 +282,7 @@ def _ordered_product(inputs, crystal, origins, analyses, *, asu, context=None, p
         template = crystal.molecules[site.molecule_index].info["forward_template_identifier"]
         source_ids.append(origins[template][site.local_index] if template in origins else None)
     for molecule, site_ids in zip(crystal.molecules, by_molecule):
-        # MCK's forward writer stores the complete typed edge set. In 0.9.x
-        # the corresponding NetworkX nodes may lack the element attribute its
-        # own stoichiometry matcher reads. Supply the actual ASE identity at
-        # the identical molecule-local index; no edge is added or perceived.
-        graph = molecule.get_graph()
-        for index, symbol in enumerate(molecule.get_chemical_symbols()):
-            graph.nodes[index]["symbol"] = symbol
+        patch_graph_node_symbols(molecule)
         members.append({"template": molecule.info["forward_template_identifier"], "site_ids": site_ids,
                         "pose_index": molecule.info["forward_pose_index"],
                         "operation_index": molecule.info["forward_operation_index"]})

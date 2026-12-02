@@ -301,3 +301,23 @@ shorten those bounds in tests.
   and stores only the resulting mesh. The API is independent of chemistry and
   works for planes, spheres, toroids, signed-distance fields, and future shape
   factories.
+
+## MolCrysKit 0.9.0 compensations
+
+`mat_viewer/mck_compat` is the only place that papers over the pinned
+`molcrys-kit==0.9.0` gaps. Each `Workaround` records the pin, the defect,
+and the removal condition. No numbered upstream issue is recorded in this
+repository. Do not copy these helpers back into workbench adapters.
+
+- `cli-periodic-chain-request` calls `molcrys_kit.cli.periodic_chain_cmd.load_chain_request`.
+  Remove it when a public loader outside `molcrys_kit.cli` returns the same templates, rules, and chain spec.
+- `reorient-bond-records` rewrites declared bond vectors and integer images after `reorient_crystal`.
+  Remove it when that operation rotates those records and rejects a non-integer residual.
+- `graph-node-symbols` writes element symbols onto NetworkX nodes before the stoichiometry matcher.
+  Remove it when `molecule.get_graph()` already stores `symbol`.
+- `unique-symbol-isomorphism` requires one element-labelled graph isomorphism after molecule matching.
+  Remove it when the public matcher itself reports or refuses that uniqueness.
+
+Comparison and path generation both call `structure.correspondence.resolve_correspondence`.
+The request is `CorrespondenceRequest` (`site_map`, `match`). It does not depend on comparison options.
+`io_fidelity` still has its own round-trip alignment and is not a third correspondence matcher.

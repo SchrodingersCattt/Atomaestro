@@ -167,7 +167,7 @@ def build_slab(crystal, params: Mapping[str, Any]) -> Outcome:
 
 
 def insert_molecule(crystal, params: Mapping[str, Any]) -> Outcome:
-    from .materialize import crystal_from_molecules, molecule_from_spec
+    from ..structure.snapshot import crystal_from_molecules, molecule_from_spec
 
     symbols = [str(symbol) for symbol in params.get("symbols") or []]
     positions = params.get("positions")
@@ -226,7 +226,7 @@ def insert_molecule(crystal, params: Mapping[str, Any]) -> Outcome:
 
 
 def delete_sites(crystal, params: Mapping[str, Any]) -> Outcome:
-    from .materialize import crystal_from_molecules, molecule_without_locals
+    from ..structure.snapshot import crystal_from_molecules, molecule_without_locals
 
     targets = _explicit_source_sites(params)
     by_molecule: dict[int, set[int]] = {}
@@ -262,7 +262,7 @@ def delete_sites(crystal, params: Mapping[str, Any]) -> Outcome:
 
 
 def replace_species(crystal, params: Mapping[str, Any]) -> Outcome:
-    from .materialize import crystal_from_molecules, replace_symbols
+    from ..structure.snapshot import crystal_from_molecules, replace_symbols
 
     symbol = str(params.get("symbol") or "").strip()
     if not symbol:
@@ -882,7 +882,7 @@ def _materialize_cluster(
     metadata,
     diagnostics,
 ) -> Outcome:
-    from .materialize import crystal_from_molecules, molecule_from_spec
+    from ..structure.snapshot import crystal_from_molecules, molecule_from_spec
 
     molecule = molecule_from_spec(
         symbols,
@@ -928,7 +928,7 @@ def _formulas(crystal) -> list[str]:
 
 
 def _remove_molecule_indices(crystal, indices) -> Outcome:
-    from .materialize import crystal_from_molecules
+    from ..structure.snapshot import crystal_from_molecules
 
     if not isinstance(indices, (list, tuple)) or not indices:
         raise ValidationError("molecule_indices must be a non-empty list")

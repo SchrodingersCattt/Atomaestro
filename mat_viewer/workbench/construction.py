@@ -208,11 +208,3 @@ def spec(
         target_required=target,
         data_model=ConstructionReport,
     )
-
-
-def construction_specs():
-    from .carving import SPECS as carving
-    from .crystal_builders import SPECS as builders
-    from .replica_assembly import SPECS as replicas
-
-    return (*carving, *builders, *replicas)

@@ -143,13 +143,13 @@ remains the albedo.
 dependency resolver. No skill or installer maintains a second dependency
 table.
 
-`tests/architecture` is the import and capability gate. `structure` does
-not import `app` or `workbench`. `loader` does not import `workbench`.
-`render` does not import `effects` or `app`. `workbench` does not import
-`app` or `api`. A direct `MolecularCrystal` render uses
-`structure.crystal_bundle`. The fast CI job runs this gate before the
-rest of the fast suite. Capability names are unique, and every declared
-MolCrysKit symbol must import.
+`tests/architecture` resolves internal module imports, follows transitive
+dependencies and checks strongly connected components. Workbench modules and
+native structure codecs must remain acyclic across package boundaries.
+The loader owns in-memory crystal-to-bundle projection in
+`loader.bundle_builder`. Rendering can read a native structure through the
+loader. State changes belong to the effect session. The fast CI job checks
+these boundaries before running the rest of the suite.
 
 ## Live API session
 

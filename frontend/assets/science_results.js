@@ -270,7 +270,7 @@
     if (m.effective_parameters) box.append(record("Effective parameters",m.effective_parameters));
     if (m.operand?.artifact_id) box.append(record("Input artifact",m.operand.artifact_id));
     box.append(record("Source evidence",m.inputs));
-    window.AtomaestroConstruction?.result(m,box,url);
+    window.AtomaestroConstruction?.result(m,box,url,api.view);
   }
   window.AtomaestroScienceResults = {renderResult, link};
 })();

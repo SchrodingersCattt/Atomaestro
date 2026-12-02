@@ -10,7 +10,7 @@ MolCrysKit symbols.
 | `construct_statistical_disorder` | Same inputs, occupation and optional joint constraints | `StatisticalDisorderModel` with two marginal CIF projections and a matched companion for each |
 | `select_ordered_realization` | Statistical artifact ID or paired average CIF and companion JSON, plus one alternative ID per orbit | Explicit ordered realization, P1 geometry and realized symmetry |
 | `build_periodic_chains` | Fragment templates, ports, rules, cell/PBC, translation or screw closure | `PeriodicBundle` with signed graph, winding, validation and projection |
-| `inspect_periodic_bundle` | Native structure file and matching JSON | Validated structure/graph pair with an inline graph projection |
+| `inspect_periodic_bundle` | Native structure file and matching JSON | Validated structure/graph pair with signed edges and fragment instances |
 
 ## Place symmetry-related molecules
 
@@ -24,7 +24,14 @@ two-atom template at fractional position `[0.14, 0.2, 0.3]` produces two
 molecules. `ordered/asu.cif` has two atom rows and both symmetry operations.
 `ordered/p1.cif` contains four expanded rows. Reopening either file gives the
 same four sites. The manifest identifies each molecule's generating operation
-and pose. The symmetry-layer image keys its colors to those operation indices.
+and pose. The display job assigns colors from those archived operation
+indices. To obtain a native construction image, post
+`{"view_mode":"native"}` to `/api/v2/science/artifacts/<id>/views` and
+poll the returned job. Its export includes a separate `view.json` with the
+scientific artifact ID, visualization ID, renderer build, camera, options
+and image digest. Scientific ZIPs from capability version 2 contain the
+native scientific companions. Version 1 ZIPs retain their original image
+members.
 
 Use a source molecule by passing `{"identifier":"guest","source_site_id":"ID"}`
 as a template. The ID must name a site in an ordered finite molecule.
@@ -103,7 +110,7 @@ revision's cell and periodicity.
 
 Interactive requests admit up to 4,096 periodic atoms and 2,048 fragment
 instances, with a separate budget for the cell and collision search radius.
-The result drawer lists up to 256 edges and instances. Structures up to
-384 atoms have an inline raster; larger pairs retain the complete native
-files and validation report. Forward jobs admit up to 2,048 symmetry-expanded
+The version 2 report lists the graph edges and fragment instances. The
+inline raster includes up to 384 atoms and draws the first 256 graph edges.
+The native files and validation report retain the complete graph. Forward jobs admit up to 2,048 symmetry-expanded
 template sites. These are workbench allocation bounds.

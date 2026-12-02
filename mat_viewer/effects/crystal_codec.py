@@ -25,7 +25,7 @@ from molcrys_kit.constants.config import (
 from molcrys_kit.structures.molecule import CrystalMolecule
 
 from .errors import PersistenceError, ValidationError
-from .materialize import crystal_from_molecules
+from ..structure.snapshot import crystal_from_molecules
 from .snapshot import _stored_or_live, canonical_metadata, to_jsonable
 
 

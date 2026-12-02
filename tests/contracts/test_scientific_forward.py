@@ -1,6 +1,7 @@
 """Symmetry construction, constrained averages and explicit ordered states."""
 
 import json
+from zipfile import ZipFile
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +12,7 @@ from io import BytesIO
 
 from mat_viewer.effects import EffectSession
 from mat_viewer.effects.errors import ValidationError
+from mat_viewer.workbench.artifact_projection import artifact_views, figure_package
 from mat_viewer.workbench.service import ScientificWorkbench, import_file
 from molcrys_kit.io import read_mol_crystal
 from molcrys_kit.operations import (
@@ -47,8 +49,10 @@ def test_expanded_and_true_asu_reproduce_mck_and_commit_only_one_revision(tmp_pa
     assert artifact["status"] == "constructed"
     assert artifact["data"]["pose_analyses"][0]["orbit_multiplicity"] == 2
     assert artifact["data"]["realized_operations"] == 2
-    assert {layer["operation_index"] for layer in artifact["data"]["symmetry_layers"]} == {0, 1}
-    assert artifact["data"]["preview_image_member"] in artifact["files"]
+    panel = artifact_views(board, artifact["artifact_id"], view_mode="native", cancel=lambda: False)["panels"][0]
+    assert {layer["operation_index"] for layer in panel["options"]["symmetry_layers"]} == {0, 1}
+    assert panel["src"].startswith("data:image/png;base64,")
+    assert not any(name.endswith(".png") for name in artifact["files"])
     ops = [FractionalAffineOperation(np.eye(3) * sign, np.zeros(3)) for sign in (1, -1)]
     ctx = prepare_construction_context(config["cell"], ops, space_group_number=2)
     template = MolecularTemplate(Atoms("CO", positions=[[0, 0, 0], [1.2, 0, 0]]),
@@ -134,6 +138,9 @@ def test_special_position_refuses_an_ordered_pose_and_binds_each_average_to_its_
     assert average["data"]["expected_formula"] == {"C": 1., "O": 1.}
     assert sorted(s["occupancy"] for s in average["data"]["average_sites"]) == [.5, .5, 1.]
     assert average["data"]["constraints"]["status"] == "unknown"
+    panel = artifact_views(board, average["artifact_id"], cancel=lambda: False)["panels"][0]
+    assert panel["viewport_pixels"] == [440, 360]
+    assert not any(name.endswith(".png") for name in average["files"])
     selections = {k: states[1]["id"] for k, states in average["data"]["orbits"].items()}
     with pytest.raises(ValidationError):
         board.preview(average["artifact_id"], 0)
@@ -210,3 +217,30 @@ def test_invalid_symmetry_and_invalid_joint_constraints_do_not_publish_structure
                   "joints": [{"weight": 1.0, "assignment": {"absent": "other"}}]})
     rejected = board.run("construct_statistical_disorder", ref, config)
     assert rejected["status"] == "rejected" and not rejected["structures"]
+
+
+def test_changed_raster_or_renderer_build_only_changes_the_figure(tmp_path, monkeypatch):
+    from mat_viewer.render import preview
+
+    board, ref = setup_board(tmp_path)
+    builds = []
+    for renderer, raster in (("build-a", b"A"), ("build-b", b"A"), ("build-b", b"B")):
+        calls = []
+
+        def render(*args, **kwargs):
+            calls.append(True)
+            return raster
+
+        monkeypatch.setattr(preview, "encode_preview_raster", render)
+        artifact = board.run("construct_molecular_crystal", ref, recipe())
+        assert calls == []
+        panel = artifact_views(board, artifact["artifact_id"], view_mode="native", cancel=lambda: False)["panels"][0]
+        assert calls == [True]
+        figure = figure_package(artifact, {"options": panel["options"], "camera": panel["camera"], "renderer": "cpu"},
+                                {"panel.png": raster}, viewer_build=renderer)
+        with ZipFile(BytesIO(figure)) as archive:
+            evidence = json.loads(archive.read("view.json"))
+        assert evidence["artifact_id"] == artifact["artifact_id"]
+        builds.append((artifact["artifact_id"], evidence["visualization_id"]))
+    assert len({science for science, _ in builds}) == 1
+    assert len({figure for _, figure in builds}) == 3

@@ -19,8 +19,6 @@ from .operands import ConstructionRequest, MAX_PAIRED_MEMBER_BYTES, PeriodicBund
 
 MAX_ATOMS = 4096
 MAX_INSTANCES = 2048
-MAX_PREVIEW_ATOMS = 384
-MAX_PREVIEW_EDGES = 256
 MAX_IMAGE_WORK = 4_000_000
 Format = Literal["cif", "extxyz", "xyz", "poscar"]
 
@@ -98,10 +96,13 @@ class BundleReport(Parameters):
     graph_edge_count: int
     graph_edges: list[dict]
     instances: list[dict]
-    segments: list[dict]
     validation: dict
     projection_member: str
     sidecar_member: str
+
+
+class BundleReportV1(BundleReport):
+    segments: list[dict]
     preview_image_member: str | None
     preview_extent: dict
 
@@ -179,30 +180,18 @@ def _read_and_check(structure, sidecar):
 
 
 def _bundle_result(structure, sidecar):
-    from .periodic_preview import graph_projection
-
     atoms, metadata, validation = _read_and_check(structure, sidecar)
     graph = metadata["periodic_graph"]
     members = {"bundle/" + structure.name: structure.read_bytes(), "bundle/structure.json": sidecar.read_bytes()}
-    segments, preview = graph_projection(atoms, metadata)
-    image = None
-    if preview is not None:
-        image = "bundle/graph.png"
-        members[image] = preview
-    warnings = ["The structure and JSON are a pair. The sidecar preserves graph images, atom identities and transforms."]
-    if preview is None:
-        warnings.append(f"Inline rendering is limited to {MAX_PREVIEW_ATOMS} atoms. The archive contains the full geometry.")
     return Product(
         {"atom_count": len(atoms), "chain_count": metadata["chain_count"], "cycle_rank": validation["cycle_rank"],
          "winding_cycles": validation["winding_cycles"], "closure": graph["closure"],
-         "graph_edge_count": len(graph["edges"]), "graph_edges": graph["edges"][:MAX_PREVIEW_EDGES],
-         "instances": metadata["instances"][:MAX_PREVIEW_EDGES], "segments": segments,
+         "graph_edge_count": len(graph["edges"]), "graph_edges": graph["edges"],
+         "instances": metadata["instances"],
          "validation": validation, "projection_member": "bundle/" + structure.name,
-         "sidecar_member": "bundle/structure.json", "preview_image_member": image,
-         "preview_extent": {"shown_edges": len(segments), "total_edges": len(graph["edges"]),
-                            "shown_instances": min(MAX_PREVIEW_EDGES, len(metadata["instances"])),
-                            "total_instances": len(metadata["instances"]), "endpoints": "fragment centroids"}},
-        files=members, warnings=warnings, status="constructed",
+         "sidecar_member": "bundle/structure.json"},
+        files=members, status="constructed",
+        warnings=["The structure and JSON are a pair. The sidecar preserves graph images, atom identities and transforms."],
     )
 
 
@@ -265,9 +254,11 @@ SPECS = (
     Capability("build_periodic_chains", "Build periodic fragment chains", "PeriodicBundle", ChainParameters,
                build_chains, ("molcrys_kit.operations.build_periodic_chains",
                               "molcrys_kit.io.write_periodic_bundle", "molcrys_kit.analysis.validate_periodic_bundle"),
-               data_model=BundleReport, operand_model=ConstructionRequest),
+               version=2, legacy_data_models={1: BundleReportV1}, data_model=BundleReport,
+               operand_model=ConstructionRequest),
     Capability("inspect_periodic_bundle", "Open a structure and its periodic graph", "PeriodicBundle",
                Parameters, inspect_bundle, ("molcrys_kit.io.read_periodic_bundle",
                                                   "molcrys_kit.analysis.validate_periodic_bundle"),
-               data_model=BundleReport, operand_model=PeriodicBundleOperand),
+               version=2, legacy_data_models={1: BundleReportV1}, data_model=BundleReport,
+               operand_model=PeriodicBundleOperand),
 )

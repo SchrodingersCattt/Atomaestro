@@ -177,28 +177,34 @@
     jobs.delete(scene); await release(job); message("Job cancelled.");markControls();
   }
   async function view(m,index,reference,pane,selectedContact=null,mode=null) {
-    clearView();
-    contactId=selectedContact;
-    const tick=viewGeneration, still=()=>active===m && tick===viewGeneration && openNow();
+    // A construction can display its native view alongside a source/output comparison.
+    const native=mode==="native";
+    if (!native) {clearView(); contactId=selectedContact;}
+    const tick=viewGeneration, still=()=>active===m && pane.isConnected && (native || tick===viewGeneration) && openNow();
     pane.setAttribute("aria-busy","true");
     if(m.kind==="Path" && pane.querySelector("figure")) {
       pane.querySelector(".science-render-pending")?.remove();
       pane.append(el("small","Rendering image "+(index+1)+"…",{class:"science-render-pending"}));
     } else {
-      pane.replaceChildren(el("p",selectedContact?"Rendering the selected sites and their periodic images…":"Rendering with a shared camera…"));
+      pane.replaceChildren(el("p",native?"Rendering the archived construction…":selectedContact?"Rendering the selected sites and their periodic images…":"Rendering with a shared camera…"));
     }
     try {
       const request={index,reference,contact_id:selectedContact,view_mode:mode};
       const j=await json(path(m.artifact_id)+"/views","POST",request);
       if (!still()) {release(j.job_id); return;}
-      viewJob=j.job_id;
+      if (!native) viewJob=j.job_id;
       const result=await poll(j.job_id,still);
-      if (!still() || !result) return;
+      if (!still() || !result) {if (native) release(j.job_id); return;}
       pane.replaceChildren();pane.dataset.index=String(index);pane.dataset.viewMode=result.view_mode || "";
       pane.setAttribute("aria-busy","false");
       for (const item of result.panels) {
         const f=el("figure"); f.dataset.camera=JSON.stringify(item.camera); f.dataset.fingerprint=item.png_sha256;
-        f.append(el("img",null,{src:item.src,alt:item.label}),el("figcaption",item.label));pane.append(f);
+        const caption=el("figcaption",item.label);
+        for (const layer of item.options?.symmetry_layers || []) {
+          const mark=el("span"," ● "); mark.style.color=layer.color;
+          caption.append(mark,document.createTextNode("Operation "+layer.operation_index));
+        }
+        f.append(el("img",null,{src:item.src,alt:item.label}),caption);pane.append(f);
       }
       if(result.contact) {
         contactJob=j.job_id;

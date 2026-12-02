@@ -107,6 +107,9 @@ class OrderedReport(Parameters):
     selected_alternatives: dict[str, str]
     projection_member: str
     asu_member: str | None
+
+
+class OrderedReportV1(OrderedReport):
     symmetry_layers: list[dict]
     preview_image_member: str | None
 
@@ -124,6 +127,9 @@ class AverageReport(Parameters):
     sidecar_member: str
     asu_member: str
     asu_sidecar_member: str
+
+
+class AverageReportV1(AverageReport):
     preview_image_member: str | None
 
 
@@ -270,7 +276,6 @@ def _ordered_product(inputs, crystal, origins, analyses, *, asu, context=None, p
     from molcrys_kit.io import write_forward_cif
 
     from ..mck_compat import patch_graph_node_symbols
-    from .forward_preview import ordered_preview
 
     selected = crystal.metadata.get("selected_alternatives", {})
     representation = crystal.metadata["representation"]
@@ -289,24 +294,13 @@ def _ordered_product(inputs, crystal, origins, analyses, *, asu, context=None, p
     files = {"ordered/p1.cif": write_forward_cif(crystal, representation="p1").encode("utf-8")}
     if asu:
         files["ordered/asu.cif"] = write_forward_cif(crystal, representation="asu").encode("utf-8")
-    warnings = []
-    try:
-        layers, png = ordered_preview(crystal, len(source_ids))
-    except (ImportError, ValueError, KeyError, RuntimeError) as error:
-        # The scientific crystal and native files remain selectable when an
-        # optional renderer cannot generate the illustrative layer.
-        layers, png = [], None
-        warnings.append({"category": "ProjectionUnavailable", "message": str(error)})
-    if png:
-        files["ordered/mates.png"] = png
     realized = crystal.metadata["realized_symmetry"]
     data = {"representation": representation, "source_space_group": crystal.metadata["source_symmetry"]["space_group_number"],
             "realized_operations": realized["operation_count"], "realized_symmetry": realized,
             "site_count": len(source_ids), "pose_analyses": analyses, "members": members,
             "composition_accounting": _report_number(crystal.metadata["composition_accounting"]),
             "selected_alternatives": selected, "projection_member": "ordered/p1.cif",
-            "asu_member": "ordered/asu.cif" if asu else None, "symmetry_layers": layers,
-            "preview_image_member": "ordered/mates.png" if png else None}
+            "asu_member": "ordered/asu.cif" if asu else None}
     outcome = structure_outcome(crystal, inputs.snapshot, source_ids=source_ids,
                                 provenance={"representation": representation, "selected_alternatives": selected})
     if context is not None and poses:
@@ -318,7 +312,7 @@ def _ordered_product(inputs, crystal, origins, analyses, *, asu, context=None, p
             inputs.snapshot,
             [_pose_rotation(crystal.molecules[site.molecule_index], context, poses) for site in sites],
         )
-    return Product(data, [(representation.replace("_", " ").capitalize(), outcome)], files, warnings, status="constructed")
+    return Product(data, [(representation.replace("_", " ").capitalize(), outcome)], files, status="constructed")
 
 
 @attach_scientific_warnings
@@ -341,7 +335,6 @@ def construct_ordered(inputs: Inputs, params: Ordered) -> Product:
 def construct_average(inputs: Inputs, params: Statistical) -> Product:
     from molcrys_kit.io import write_forward_cif
     from molcrys_kit.operations import construct_statistical_disorder
-    from .forward_preview import average_preview
 
     analyses = []
     try:
@@ -359,9 +352,6 @@ def construct_average(inputs: Inputs, params: Statistical) -> Product:
                 write_forward_cif(model, filename=str(path), representation=form, sidecar_path=str(sidecar))
                 files["average/" + path.name] = path.read_bytes()
                 files["average/" + companion] = sidecar.read_bytes()
-        png = average_preview(model)
-        if png:
-            files["average/sites.png"] = png
         orbits = {}
         for alt in (*model.alternatives, *model.vacancies):
             orbits.setdefault(alt.orbit_id, []).append({
@@ -375,8 +365,7 @@ def construct_average(inputs: Inputs, params: Statistical) -> Product:
                                           for s in model.average_sites],
                         "constraints": dict(model.constraint_report), "projection_member": "average/p1.cif",
                         "sidecar_member": "average/disorder.json", "asu_member": "average/asu.cif",
-                        "asu_sidecar_member": "average/asu.disorder.json",
-                        "preview_image_member": "average/sites.png" if png else None},
+                        "asu_sidecar_member": "average/asu.disorder.json"},
                        files=files, status="constructed",
                        warnings=["Average site occupancies are marginals. The paired JSON preserves whole-molecule states and correlations."])
     except (ValueError, KeyError, TypeError, IndexError) as exc:
@@ -411,12 +400,16 @@ def select_realization(inputs: Inputs, params: Realization) -> Product:
 SPECS = (
     Capability("construct_molecular_crystal", "Construct ordered symmetry mates", "Structure", Ordered,
                construct_ordered, ("molcrys_kit.operations.construct_molecular_crystal", "molcrys_kit.io.write_forward_cif"),
-               data_model=OrderedReport, operand_model=ConstructionRequest),
+               version=2, legacy_data_models={1: OrderedReportV1}, data_model=OrderedReport,
+               operand_model=ConstructionRequest),
     Capability("construct_statistical_disorder", "Construct a statistical disorder model", "StatisticalDisorderModel",
                Statistical, construct_average, ("molcrys_kit.operations.construct_statistical_disorder",
-                                                 "molcrys_kit.io.write_forward_cif"), data_model=AverageReport, operand_model=ConstructionRequest),
+                                                 "molcrys_kit.io.write_forward_cif"),
+               version=2, legacy_data_models={1: AverageReportV1}, data_model=AverageReport,
+               operand_model=ConstructionRequest),
     Capability("select_ordered_realization", "Select an ordered realization from a companion", "Structure",
                Realization, select_realization, ("molcrys_kit.operations.select_ordered_realization",
                                                   "molcrys_kit.operations.read_statistical_disorder_companion"),
-               data_model=OrderedReport, operand_model=StatisticalDisorderOperand),
+               version=2, legacy_data_models={1: OrderedReportV1}, data_model=OrderedReport,
+               operand_model=StatisticalDisorderOperand),
 )

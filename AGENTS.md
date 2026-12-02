@@ -56,7 +56,8 @@ paper/                 figure-generation scripts for publications
   `python -m pytest tests/architecture -q`. `structure` does not import
   `app` or `workbench`, `loader` does not import `workbench`, `render`
   does not import `effects` or `app`, and `workbench` does not import
-  `app` or `api`.
+  `app` or `api`. The module graph also checks transitive layer dependencies
+  and strongly connected components touching the workbench or native codecs.
 - Example regressions: run the relevant `python scripts/<n>_*.py` and
   inspect the generated artifact under `scripts/_outputs/`.
 - `pytest.ini` sets `timeout = 60` with `timeout_method = thread` for

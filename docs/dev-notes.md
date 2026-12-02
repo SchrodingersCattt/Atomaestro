@@ -6,13 +6,14 @@ modules but are too granular for the top-level developer contract.
 
 ## Scientific layer imports
 
-`tests/architecture/test_import_boundaries.py` walks import statements.
-`structure` must not import `app` or `workbench`. `loader` must not import
-`workbench`. `render` must not import `effects` or `app`. `workbench` must
-not import `app` or `api`. A direct crystal render goes through
-`structure.crystal_bundle.loaded_crystal_from_crystal`. The effect module
-re-exports that function for existing callers. Do not point `render` back
-at `effects.materialize`.
+The import graph in `tests/architecture/test_import_boundaries.py` includes
+relative imports, named package re-exports and statically identifiable
+`import_module` or `__import__` targets. Strongly connected components
+are checked across the full module graph for every scientific workbench
+module and the native codecs. Dynamic module names computed from runtime
+inputs require separate runtime tests. The loader projects MolCrysKit
+structures through `loader.bundle_builder.loaded_crystal_from_crystal`.
+The native codec restores scientific data before the loader builds a scene.
 
 Disorder realizations are generated only by
 `operations.disorder_ensemble`. `effects.disorder_candidates` registers

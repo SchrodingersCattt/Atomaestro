@@ -839,10 +839,9 @@ def _display_mode(structure, args: argparse.Namespace) -> str:
 
 
 def _effective_show_cell(structure, args: argparse.Namespace) -> bool:
-    requested = getattr(args, "show_unit_cell", None)
-    if requested is not None:
-        return bool(requested)
-    return not _is_nonperiodic_structure(structure)
+    from .render.cli_camera import effective_show_cell
+
+    return effective_show_cell(structure, args)
 
 
 def _animation_indices(args: argparse.Namespace) -> list[int]:

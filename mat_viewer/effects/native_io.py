@@ -91,25 +91,7 @@ def read_native(content: bytes, *, expected_fingerprint=None, ref=None):
     return crystal, properties, {"frame_ref": frame_ref, "fingerprint": fingerprint}
 
 
-def native_bundle(path, *, name, title=None, source="native"):
-    from pathlib import Path
-
-    from .materialize import loaded_crystal_from_crystal
-
-    path = Path(path)
-    content = native_file(path, required=True)
-    crystal, properties, evidence = read_native(content)
-    bundle = loaded_crystal_from_crystal(crystal, name=name, title=title or name, source=source)
-    bundle.cif_path = str(path)
-    bundle.source_sha256 = content_digest(content)
-    bundle.scientific_frame = evidence["frame_ref"]
-    bundle.frame_info["scientific_properties"] = properties
-    bundle.scene.update(cif_path=str(path), input_format="native")
-    return bundle
-
-
 __all__ = [
-    "native_bundle",
     "native_bytes",
     "native_file",
     "read_native",

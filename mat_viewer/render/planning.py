@@ -778,7 +778,7 @@ def _normalise_source(
                     "display='cluster' is undefined for direct MolecularCrystal input; "
                     "pass a preselected scene or LoadedCrystal"
                 )
-            from ..structure.crystal_bundle import loaded_crystal_from_crystal
+            from ..loader.bundle_builder import loaded_crystal_from_crystal
 
             bundle = loaded_crystal_from_crystal(source, name="structure")
             return _normalise_source(

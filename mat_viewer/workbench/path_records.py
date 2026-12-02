@@ -26,6 +26,25 @@ CELL_TOLERANCE_A = 1.0e-7
 DEFAULT_ENDPOINT_TOLERANCE_A = 1.0e-5
 
 
+def molecule_pairs(inputs, order):
+    """Project the declared global map into complete source/target molecules."""
+    left, right = inputs.snapshot.sites, inputs.target_snapshot.sites
+    by_molecule = {}
+    for source in left:
+        target = right[order[source.global_index]]
+        by_molecule.setdefault(source.molecule_index, []).append((source, target))
+    for idx, pairs in sorted(by_molecule.items()):
+        pairs.sort(key=lambda pair: pair[0].local_index)
+        partner = pairs[0][1].molecule_index
+        if any(b.molecule_index != partner for _, b in pairs) or len(pairs) != len(
+            inputs.target.molecules[partner]
+        ):
+            raise ValueError(
+                "the site map must preserve each complete molecular component"
+            )
+        yield idx, partner, np.array([b.local_index for _, b in pairs], dtype=int)
+
+
 class PathOptions(Parameters):
     n_images: int = Field(
         11, ge=2, le=MAX_FRAMES, description="Image count, including both endpoints."

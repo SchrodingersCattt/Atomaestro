@@ -86,7 +86,7 @@ def _plan(crystal, *, motion=False):
     style = RenderSpec(width=TILE_PIXELS, height=TILE_PIXELS, scale=1, show_cell=not motion and all(crystal.pbc))
     source = crystal
     if motion:
-        from ..structure.crystal_bundle import loaded_crystal_from_crystal
+        from ..loader.bundle_builder import loaded_crystal_from_crystal
         source = loaded_crystal_from_crystal(crystal, name="path-frame")
     plan = prepare_render(source, view=view, render_spec=style)
     recipe = {"view_spec": asdict(view), "render_spec": asdict(style)}
@@ -174,12 +174,23 @@ def _vector_download(manifest, plans, labels, options, fmt, cancel, viewer_build
 def artifact_views(board, artifact_id, *, index=0, reference="source", contact_id=None,
                    fmt="png", view_mode=None, cancel, viewer_build=None):
     manifest = board.artifacts.read(artifact_id)
-    if manifest["kind"] in {"PeriodicBundle", "StatisticalDisorderModel"}:
-        raise ValidationError("use this artifact's own preview_image_member and native companions")
     if fmt not in {"png", "svg", "pdf"}:
         raise ValidationError("a scientific panel supports PNG, SVG or PDF")
     if type(index) is not int or index < 0:
         raise ValidationError("select a nonnegative output or frame index")
+    if view_mode == "native" or manifest["kind"] in {"PeriodicBundle", "StatisticalDisorderModel"}:
+        if view_mode not in {None, "native"} or index or reference != "source" or contact_id is not None:
+            raise ValidationError("a native construction view shows its complete archived geometry")
+        if cancel():
+            raise OperationRejected("artifact view cancelled")
+        from .construction_preview import plan_from_archive
+        plan, label = plan_from_archive(board.artifacts, manifest)
+        if cancel():
+            raise OperationRejected("artifact view cancelled")
+        options = {"index": 0, "reference": "source", "view_mode": "native"}
+        if fmt != "png":
+            return _vector_download(manifest, [plan], [label], options, fmt, cancel, viewer_build)
+        return {"artifact_id": artifact_id, **options, "panels": [_panel(plan, label)]}
     if contact_id is not None:
         from .contact_view import contact_plan
         crystal, _ = _input(board, manifest, 0)
@@ -199,7 +210,7 @@ def artifact_views(board, artifact_id, *, index=0, reference="source", contact_i
             raise ValidationError("view_mode applies to path frames")
         members = manifest["structures"]
         if reference == "source":
-            left = _input(board, manifest, 0)
+            left = _input(board, manifest, 0) if manifest["inputs"] else None
         elif type(reference) is int and 0 <= reference < len(members):
             left = _member(board, manifest, members[reference])
         else:
@@ -210,7 +221,7 @@ def artifact_views(board, artifact_id, *, index=0, reference="source", contact_i
             right = _input(board, manifest, 1)
         else:
             raise ValidationError("this artifact has no such comparison output")
-        choices = [left, right]
+        choices = [left, right] if left is not None else [right]
         camera = None
     if cancel():
         raise OperationRejected("artifact view cancelled")
@@ -273,6 +284,7 @@ def figure_package(manifest, recipe, files, viewer_build=None):
     evidence = {"schema": "atomaestro.scientific-figure/v1", "artifact_id": manifest["artifact_id"],
                 "atomaestro_version": viewer_version, "viewer_build": viewer_build or viewer_version, **recipe,
                 "sha256": {k: digest(v) for k,v in files.items()}}
+    evidence["visualization_id"] = digest(encoded(evidence))
     buffer = BytesIO()
     with ZipFile(buffer, "w", ZIP_DEFLATED) as archive:
         archive.writestr("manifest.json", encoded(manifest))

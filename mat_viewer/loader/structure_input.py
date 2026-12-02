@@ -587,7 +587,7 @@ def load_structure_input(
                 bond_thresholds=bond_thresholds,
             )
         elif resolved_format == "native":
-            from ..effects.native_io import native_bundle
+            from .bundle_builder import native_bundle
             bundle = native_bundle(source_path, name=source_path.stem)
         else:
             from .cube_adapter import load_cube_file

@@ -150,18 +150,30 @@
       }
       return result;
     }
-    details.ontoggle = () => {
+    function syncEditor() {
+      if (details.open === editingJson) return;
       try {
-        if (details.open) { raw.value = JSON.stringify(values(), null, 2); box.hidden = true;editingJson=true; }
-        else {
-          box.hidden = false;
-          if(!editingJson) return;
-          editingJson=false;
+        if (details.open) {
+          raw.value = JSON.stringify(values(), null, 2);
+        } else {
           const params = JSON.parse(raw.value || "{}");
           for (const [key, editor] of inputs) editor.write(params[key]);
         }
-      } catch (error) { byId("science-status").textContent = error.message; }
+        editingJson = details.open;
+        box.hidden = editingJson;
+      } catch (error) {
+        details.open = editingJson;
+        byId("science-status").textContent = error.message;
+      }
+    }
+    // Native toggle fires in a later task. Initialize before a user can
+    // paste a recipe or submit the form with the other editor's values.
+    details.querySelector("summary").onclick = event => {
+      event.preventDefault();
+      details.open = !details.open;
+      syncEditor();
     };
+    details.ontoggle = syncEditor;
     box.hidden = false;
     window.AtomaestroConstruction?.form(spec, box);
     return () => details.open ? JSON.parse(raw.value) : values();

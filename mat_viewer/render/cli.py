@@ -13,6 +13,7 @@ from typing import Any, Dict
 from .cli_controls import (
     add_isosurface_arguments,
     add_disorder_arguments,
+    add_ortep_arguments,
     bond_thresholds_from_args,
 )
 from .frame_selection import parse_frame_indices as _parse_frame_indices
@@ -29,7 +30,6 @@ _STYLES = (
     "flat_illustration",
 )
 _SHADINGS = ("smooth", "flat")
-_ORTEP_MODES = ("ortep_solid", "ortep_axes", "ortep_octant", "ortep_hatch")
 _IMAGE_EXTENSIONS = (".png", ".pdf", ".svg")
 _ANIMATION_EXTENSIONS = (".gif", ".mp4")
 _SUPPORTED_EXTENSIONS = _IMAGE_EXTENSIONS + (".html",) + _ANIMATION_EXTENSIONS
@@ -368,32 +368,7 @@ def _build_render_parser(
         help="Image scale factor / supersampling (default: 2).",
     )
 
-    # ORTEP
-    p.add_argument(
-        "--ortep-probability",
-        type=float,
-        default=0.5,
-        help="ORTEP ellipsoid probability (0.0–1.0, default: 0.5).",
-    )
-    from .ortep_policy import ADP_MODES
-
-    p.add_argument(
-        "--ortep-adp-mode", choices=ADP_MODES,
-        help="ADP sizing policy (default: visual_clamped, or fixed when a hydrogen radius is supplied).",
-    )
-    p.add_argument(
-        "--ortep-hydrogen-radius",
-        type=float,
-        default=None,
-        metavar="ANGSTROM",
-        help="Fixed isotropic ORTEP hydrogen display radius in Å.",
-    )
-    p.add_argument(
-        "--ortep-mode",
-        choices=_ORTEP_MODES,
-        default="ortep_axes",
-        help="ORTEP rendering variant (default: ortep_axes).",
-    )
+    add_ortep_arguments(p)
 
     # Config escape-hatch
     p.add_argument(

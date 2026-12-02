@@ -59,7 +59,7 @@ operand (`Structure`, `PeriodicBundle`, `ConstructionRequest`, or
 A construction request may name a source revision to supply its cell or molecular
 templates. A periodic bundle carries the matching structure and graph sidecar.
 A statistical disorder model carries either its published artifact ID or the exact
-average CIF and matching companion. For example:
+average CIF and matching companion. This request selects a model by its archived ID.
 
 ```json
 {

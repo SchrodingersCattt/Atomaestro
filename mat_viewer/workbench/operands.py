@@ -160,7 +160,7 @@ def validate_operand_record(spec, manifest) -> None:
     raw = manifest.get("operand")
     if not isinstance(raw, dict):
         raise ValidationError("scientific artifact requires a typed operand")
-    operand, _ = prepare_operand(spec, manifest["parameters"], raw)
+    operand, options = prepare_operand(spec, manifest["parameters"], raw)
     if operand.kind != manifest["input_kind"]:
         raise ValidationError("scientific artifact operand disagrees with its input kind")
     sources = revision_sources(operand)
@@ -168,11 +168,4 @@ def validate_operand_record(spec, manifest) -> None:
         raise ValidationError("a sealed operand cannot reference session-local candidate handles")
     if [source.ref.to_dict() for source in sources] != [item["ref"] for item in manifest["inputs"]]:
         raise ValidationError("scientific artifact input revisions disagree with its operand")
-    requested = manifest.get("requested_parameters")
-    effective = manifest.get("effective_parameters")
-    if requested is not None or effective is not None:
-        if not isinstance(requested, dict) or not isinstance(effective, dict):
-            raise ValidationError("scientific artifact has an incomplete execution recipe")
-        if spec.parameters.model_validate(requested).model_dump(mode="json") != manifest["parameters"]:
-            raise ValidationError("scientific artifact requested parameters disagree with its recipe")
-        spec.parameters.model_validate(effective)
+    options.validate_archived_recipe(manifest)

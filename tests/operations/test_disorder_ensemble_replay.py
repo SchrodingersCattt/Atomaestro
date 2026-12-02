@@ -72,6 +72,24 @@ def test_assembly_replays_a_frozen_ensemble_without_regenerating(tmp_path, monke
     assert mismatched["status"] == "rejected"
 
 
+def test_random_archive_requires_a_consistent_effective_recipe():
+    from mat_viewer.effects.errors import ValidationError
+    from mat_viewer.workbench.replica_assembly import Generation
+
+    options = Generation(method="random")
+    manifest = {
+        "status": "constructed", "requested_parameters": {"method": "random"},
+        "effective_parameters": {**options.model_dump(), "seed": 0}, "data": {"effective_seed": 0},
+    }
+    options.validate_archived_recipe(manifest)
+    with pytest.raises(ValidationError, match="incomplete"):
+        options.validate_archived_recipe({**manifest, "effective_parameters": None})
+    with pytest.raises(ValidationError, match="reported seed"):
+        options.validate_archived_recipe({**manifest, "data": {"effective_seed": 1}})
+    with pytest.raises(ValidationError, match="requires its effective seed"):
+        options.validate_archived_recipe({**manifest, "effective_parameters": options.model_dump()})
+
+
 def test_cli_replays_an_auto_seeded_archive_in_another_process(tmp_path):
     source = FIXTURES / "synthetic_disordered_cation.cif"
     repository = tmp_path / "repository"
@@ -107,7 +125,7 @@ def test_v1_random_archive_replays_with_its_generated_seed(tmp_path, monkeypatch
     # Reproduce the former archive layout and hash: the old request contains a
     # null seed and the generated seed lives exclusively in its result.
     legacy = {key: value for key, value in artifact.items() if key not in {
-        "operand", "requested_parameters", "effective_parameters", "artifact_id",
+        "operand", "requested_parameters", "effective_parameters", "artifact_id", "manifest_sha256",
     }}
     legacy["schema"] = "atomaestro.scientific-artifact/v1"
     legacy["capability_version"] = 1

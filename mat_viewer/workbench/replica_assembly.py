@@ -27,6 +27,14 @@ class Generation(Parameters):
         recipe = disorder_request(**self.model_dump(include=set(Generation.model_fields)))
         return self.model_copy(update=recipe)
 
+    def validate_archived_recipe(self, manifest):
+        super().validate_archived_recipe(manifest)
+        effective = manifest["effective_parameters"]
+        if manifest["status"] in {"constructed", "indeterminate"} and effective["method"] == "random" and effective["seed"] is None:
+            raise ValidationError("an executed random generation recipe requires its effective seed")
+        if "effective_seed" in manifest["data"] and manifest["data"]["effective_seed"] != effective["seed"]:
+            raise ValidationError("the archived generation recipe disagrees with the reported seed")
+
 
 class Assembly(Generation):
     scaling: Annotated[list[Positive], Field(min_length=3, max_length=3)]

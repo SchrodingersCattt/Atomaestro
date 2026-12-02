@@ -12,6 +12,7 @@ from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..effects.errors import ValidationError
 from ..effects.lineage import SiteLineage, source_ref_token, validate_lineage
 from ..effects.operations import Outcome
 from ..effects.snapshot import ScientificSnapshot
@@ -24,6 +25,18 @@ class Parameters(BaseModel):
     def effective_recipe(self, artifacts):
         """Resolve execution-time choices before the scientific adapter runs."""
         return self
+
+    def validate_archived_recipe(self, manifest):
+        requested = manifest.get("requested_parameters")
+        effective = manifest.get("effective_parameters")
+        model = type(self)
+        if model.effective_recipe is Parameters.effective_recipe and requested is None and effective is None:
+            return
+        if not isinstance(requested, dict) or not isinstance(effective, dict):
+            raise ValidationError("scientific artifact has an incomplete execution recipe")
+        if model.model_validate(requested) != self:
+            raise ValidationError("scientific artifact requested parameters disagree with its recipe")
+        model.model_validate(effective)
 
 
 class InputRecord(Parameters):

@@ -2,27 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from dataclasses import dataclass
 
 import numpy as np
 
-# Visualization-only Uiso ceilings. Some CIFs approximate disordered or
-# split-site atoms by inflating Uiso to 0.20-0.25 instead of writing
-# PART/disorder records. Rendering those values as probability ellipsoids
-# produces spheres and discs that swallow neighbouring atoms. The ceiling
-# affects only the tensor passed to the renderer. Stored ADP data is left
-# unchanged, and eigenvalues already within the ceiling keep the caller's
-# probability scale.
-MAX_ORTEP_UISO_BY_ELEMENT = {
-    # A refined X-ray hydrogen is typically near 0.02-0.03 Å². Larger
-    # isotropic values are usually riding-model or disorder placeholders,
-    # and drawing them at face value makes H larger than the C/N ellipsoids
-    # in the same figure. 0.025 Å² keeps those sites the size of an ordered
-    # hydrogen. The disorder cue belongs on opacity or outline rings.
-    "H": 0.025,
-    "D": 0.025,
-}
+from .radius import clamp_displacement_radius, hydrogen_radius_floor
+
+# Display defaults in Å². A ceiling conveys no judgment about ADP quality.
+MAX_ORTEP_UISO_BY_ELEMENT = {"H": 0.025, "D": 0.025}
 DEFAULT_MAX_ORTEP_UISO = 0.08
+ADP_MODES = ("visual_clamped", "crystallographic", "fixed_hydrogen_radius")
 
 
 def _element_symbol(element: str) -> str:
@@ -56,31 +45,64 @@ def cap_visual_displacement(displacement, element: str) -> np.ndarray:
     return matrix
 
 
-def displacement_for_atom(
-    atom,
-    *,
-    element: str,
-    hydrogen_radius: float | None,
-    probability: float,
-    crystallographic_displacement: Callable[[object], np.ndarray | None],
-) -> np.ndarray | None:
-    """Select the ADP drawn for one atom.
+def resolve_adp_mode(mode: str | None, hydrogen_radius: float | None) -> str:
+    """A radius alone retains the historical fixed-H convention."""
+    if hydrogen_radius is not None and (
+        not np.isfinite(hydrogen_radius) or hydrogen_radius <= 0
+    ):
+        raise ValueError("ortep_hydrogen_radius must be finite and positive")
+    if mode is None:
+        return "fixed_hydrogen_radius" if hydrogen_radius is not None else "visual_clamped"
+    if mode not in ADP_MODES:
+        raise ValueError(f"unknown ortep_adp_mode: {mode!r}")
+    if (mode == "fixed_hydrogen_radius") != (hydrogen_radius is not None):
+        raise ValueError("ortep_hydrogen_radius is required only in fixed_hydrogen_radius mode")
+    return mode
 
-    An explicit hydrogen radius replaces the crystallographic ADP for H/D
-    and is not passed through the visual ceiling. Every other site uses the
-    measured tensor, shrunk only when an eigenvalue exceeds that ceiling.
-    """
-    symbol = _element_symbol(element)
-    if symbol in {"H", "D"} and hydrogen_radius is not None:
-        # Imported lazily. ``geometry`` reaches this module through the
-        # ORTEP math facade, so a module-level import is circular.
-        from .geometry import fixed_isotropic_displacement
 
-        return fixed_isotropic_displacement(
-            hydrogen_radius,
-            probability=probability,
+@dataclass(frozen=True)
+class OrtepPolicy:
+    """Resolve the tensor used by the mesh, its projection, and its decorations."""
+
+    mode: str
+    probability: float
+    hydrogen_radius: float | None
+    hydrogen_floor: float
+
+    @classmethod
+    def from_style(cls, style):
+        radius = style.get("ortep_hydrogen_radius")
+        return cls(
+            resolve_adp_mode(style.get("ortep_adp_mode"), radius),
+            float(style.get("ortep_probability", 0.5)),
+            radius,
+            hydrogen_radius_floor(style),
         )
-    displacement = crystallographic_displacement(atom)
-    if displacement is None:
-        return None
-    return cap_visual_displacement(displacement, symbol)
+
+    def displacement(self, matrix, element: str) -> np.ndarray | None:
+        hydrogen = _element_symbol(element) in {"H", "D"}
+        if self.mode == "fixed_hydrogen_radius" and hydrogen:
+            from .geometry import fixed_isotropic_displacement
+
+            return fixed_isotropic_displacement(self.hydrogen_radius, probability=self.probability)
+        if matrix is None:
+            return None
+        if self.mode == "crystallographic":
+            return np.asarray(matrix, dtype=float)
+        matrix = cap_visual_displacement(matrix, element)
+        if hydrogen:
+            matrix = clamp_displacement_radius(matrix, self.hydrogen_floor, probability=self.probability)
+        return matrix
+
+    def metadata(self) -> dict:
+        record = {"mode": self.mode, "probability": self.probability}
+        if self.mode != "crystallographic":
+            record["largest_eigenvalue_ceiling_A2"] = {
+                "default": DEFAULT_MAX_ORTEP_UISO,
+                **(MAX_ORTEP_UISO_BY_ELEMENT if self.mode == "visual_clamped" else {}),
+            }
+        if self.mode == "fixed_hydrogen_radius":
+            record["fixed_hydrogen_radius_A"] = self.hydrogen_radius
+        elif self.mode == "visual_clamped":
+            record["minimum_hydrogen_radius_A"] = self.hydrogen_floor
+        return record

@@ -97,7 +97,7 @@ LEGACY_STYLE_FIELDS = frozenset(
         "isosurface_mode", "isosurface_wireframe_width", "isosurface_wireframe_opacity",
         "isosurface_color_cube", "isosurface_color_range", "isosurface_color_center",
         "isosurface_colormap",
-        "monochrome", "ortep_probability", "ortep_mode", "ortep_mode_minor",
+        "monochrome", "ortep_probability", "ortep_adp_mode", "ortep_mode", "ortep_mode_minor",
         "ortep_octant_shading", "ortep_octant_shadow_color", "ortep_octant_shadow_alpha",
         "ortep_octant_hatching", "ortep_octant_hatch_color", "ortep_octant_hatch_linewidth",
         "ortep_octant_hatch_lines", "ortep_octant_hatch_arc_pts", "ortep_octant_edge_color",

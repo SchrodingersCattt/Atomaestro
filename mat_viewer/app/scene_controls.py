@@ -9,6 +9,10 @@ from dash import dcc, html, no_update
 
 from .display_controls import visible_display_options
 from ..properties import web_colormap_options
+from ..render.ortep_policy import resolve_adp_mode
+
+# Offered when a user explicitly switches to fixed-radius H/D.
+DEFAULT_FIXED_HYDROGEN_RADIUS = 0.15
 
 
 # Clocks that move when a server edit is committed. A poll may publish
@@ -47,6 +51,8 @@ _POLL_CLIENT_CONTROL_INDEX = (
     22,  # property-center-input
     23,  # property-nan-color-input
     24,  # property-colorbar-toggle
+    25,  # ortep-adp-selector
+    26,  # ortep-radius-input
 )
 
 # A single Dash request can carry the poll interval and a tab click.
@@ -92,6 +98,8 @@ def _scene_control_values(state, *, property_options=(), visible_range=None):
         property_payload.get("center"),
         str(property_payload.get("nan_color", "#BDBDBD"))[:7],
         ["show"] if property_payload.get("show_colorbar", True) else [],
+        resolve_adp_mode(state.get("ortep_adp_mode"), state.get("ortep_hydrogen_radius")),
+        state.get("ortep_hydrogen_radius") or DEFAULT_FIXED_HYDROGEN_RADIUS,
     )
 
 

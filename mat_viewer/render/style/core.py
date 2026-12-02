@@ -85,8 +85,6 @@ def validate_style_schema(style: dict) -> dict:
         normalized["ortep_atom_fill"] = True
         normalized["force_bond_color"] = normalized.get("force_bond_color") or "#000000"
         normalized["projection"] = "orthographic"
-        if not normalized.get("ortep_hydrogen_radius"):
-            normalized["ortep_hydrogen_radius"] = 0.15
 
     # surface_material is the Blinn–Phong preset. material stays mesh/flat.
     # Historical ambient 0.68 / diffuse 0.32 do not conflict with a preset.

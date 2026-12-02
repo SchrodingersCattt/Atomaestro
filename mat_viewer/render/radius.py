@@ -161,16 +161,16 @@ def clamp_displacement_radius(
     eigenvalues = np.linalg.eigvalsh(matrix)
     if float(eigenvalues.min()) < -1e-10:
         raise ValueError("displacement matrix must be positive semidefinite")
-    from .geometry import _chi_square_radius
+    from .geometry import chi_square_radius
 
-    displayed_max = _chi_square_radius(probability) * float(
+    displayed_max = chi_square_radius(probability) * float(
         np.sqrt(max(0.0, float(eigenvalues.max())))
     )
     if displayed_max < minimum and displayed_max > 0.0:
         factor = minimum / displayed_max
         matrix *= factor * factor
     elif displayed_max <= 0.0:
-        matrix = np.eye(3) * (minimum / _chi_square_radius(probability)) ** 2
+        matrix = np.eye(3) * (minimum / chi_square_radius(probability)) ** 2
     return matrix
 
 

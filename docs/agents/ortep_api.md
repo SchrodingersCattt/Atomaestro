@@ -35,19 +35,26 @@ Atomaestro supports two ORTEP-style paths:
 The CIF parser reads `_atom_site_aniso_U_*` into `atom["U"]`; missing
 anisotropic data falls back to `_atom_site_U_iso_or_equiv`.
 
-Backend-neutral plans and the Plotly ellipsoid traces share one
-visualization ceiling. It does not rewrite stored ADPs, and it does not
-change the 50% probability scale.
+The viewer's **ORTEP displacement sizes** selector, the CLI option
+`--ortep-adp-mode`, and the Python field `ortep_adp_mode` select the same policy.
 
-- Hydrogen and deuterium: the largest eigenvalue is capped at `0.025` Å².
-  Riding-model and disorder-placeholder Uiso values near `0.05–0.25` Å²
-  otherwise draw spheres larger than the carbon and nitrogen ellipsoids
-  in the same figure.
-- Every other element: the largest eigenvalue is capped at `0.08` Å².
-  The whole tensor is scaled, so a flattened ellipsoid keeps its axis
-  ratios. A normal non-hydrogen Uiso near `0.03–0.05` Å² is unchanged.
-- `ortep_hydrogen_radius` still replaces the hydrogen ADP with that
-  explicit sphere. The ceiling is not applied to that override.
+| Mode | Displayed dimensions |
+| --- | --- |
+| `crystallographic` | Uses the measured tensor at the requested three-dimensional probability. Both the eigenvalue ceiling and hydrogen size floor are disabled. |
+| `visual_clamped` (default) | Scales tensors exceeding the largest-eigenvalue ceiling of 0.025 Å² for H/D or 0.08 Å² for other elements. The hydrogen display floor then applies. |
+| `fixed_hydrogen_radius` | Draws H/D spheres at the specified `ortep_hydrogen_radius` in Å, including sites without a measured ADP. Other elements use the visual ceiling. |
+
+The radius field alone selects the fixed-H/D policy for existing scripts and
+presets. All three modes preserve stored ADPs. At 50% probability, H with
+Uiso = 0.200 Å² has a physical radius of 0.688 Å. The default visual ceiling
+gives 0.243 Å before any display floor. Choose `crystallographic` for a
+figure whose axes report measured displacement. Flat figures project the
+chosen three-dimensional ellipsoid onto the view plane.
+
+Backend-neutral export receipts and Plotly HTML record `ortep_adp` with the
+resolved mode, probability, applied ceilings, and any H/D radius rule.
+CPU and Matplotlib PNG/SVG/PDF exports embed the record in the image description
+or PDF subject. The GUI includes it in the downloaded ORTEP PDF and mesh PNG.
 
 ## Layers
 

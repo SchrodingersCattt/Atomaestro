@@ -180,6 +180,7 @@ def _cached_atom_bond_meshes(scene: dict, style: dict, *, use_fast: bool):
         style.get("ortep_lon_steps"),
         _ml_key,
         style.get("ortep_hydrogen_radius"),
+        style.get("ortep_adp_mode"),
         _atom_groups_cache_key(atom_groups),
         bond_groups_cache_key(bond_groups),
         _style_overrides_cache_key(style.get("style_overrides")),

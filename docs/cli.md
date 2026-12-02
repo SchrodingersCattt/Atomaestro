@@ -714,6 +714,8 @@ separate contract.
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--background` | `#FFFFFF` | Background hex colour |
+| `--ortep-adp-mode` | `visual_clamped` | Size policy. Choose `crystallographic` for measured ADPs or `fixed_hydrogen_radius` for explicit H/D spheres. |
+| `--ortep-hydrogen-radius` | unset | Fixed H/D radius in Å. Supplying the radius alone selects the fixed policy. |
 | `--ortep-probability` | 0.5 | Ellipsoid probability (0.0–1.0) |
 | `--ortep-mode` | `ortep_axes` | ORTEP decoration: `ortep_solid`, `ortep_axes`, or `ortep_hatch` |
 | `--aromatic-rings` | `bonds` | `bonds`, `circle`, or `disk` |
@@ -886,7 +888,7 @@ mat-vis render crystal.cif -o cell.png \
 mat-vis render crystal.cif -o ortep.pdf \
   --backend cpu --style ortep --shading flat \
   --ortep-mode ortep_hatch --show-labels \
-  --ortep-probability 0.5 --missing-adp-policy error
+  --ortep-probability 0.5 --ortep-adp-mode crystallographic --missing-adp-policy error
 ```
 
 ### Orthographic projection (no foreshortening)

@@ -24,6 +24,7 @@ from .isosurface_material import (
     preset_material,
 )
 from .representations import REPRESENTATIONS
+from .ortep_policy import resolve_adp_mode
 
 Projection = Literal["orthographic", "perspective"]
 Backend = Literal["cpu", "matplotlib", "plotly", "gpu"]
@@ -241,6 +242,8 @@ class RenderSpec:
     isosurface_density_cutoff: float | None = None
     disorder: Literal["opacity", "none"] | None = None
 
+    ortep_adp_mode: str | None = None
+
     def __post_init__(self) -> None:
         if self.backend not in ("cpu", "matplotlib", "plotly", "gpu"):
             raise ValueError(
@@ -280,11 +283,7 @@ class RenderSpec:
             raise ValueError("aromatic_rings must be bonds, circle, or disk")
         if not 0.0 < float(self.ortep_probability) < 1.0:
             raise ValueError("ortep_probability must lie in (0, 1)")
-        if self.ortep_hydrogen_radius is not None and (
-            not np.isfinite(self.ortep_hydrogen_radius)
-            or float(self.ortep_hydrogen_radius) <= 0.0
-        ):
-            raise ValueError("ortep_hydrogen_radius must be positive when provided")
+        resolve_adp_mode(self.ortep_adp_mode, self.ortep_hydrogen_radius)
         if self.isosurface_isovalue is not None and (not np.isfinite(self.isosurface_isovalue) or self.isosurface_isovalue <= 0):
             raise ValueError("isosurface_isovalue must be positive when provided")
         if self.isosurface_mode not in {"surface", "wireframe"}:

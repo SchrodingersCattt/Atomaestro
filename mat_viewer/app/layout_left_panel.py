@@ -14,6 +14,8 @@ from .style_helpers import (
     _status_class,
 )
 from ..properties import web_colormap_options
+from .scene_controls import DEFAULT_FIXED_HYDROGEN_RADIUS
+from ..render.ortep_policy import resolve_adp_mode
 from ..capabilities import resolve_requirements
 
 # Dash 4 turns a tab strip into a vertical stack below an 800px window.
@@ -381,6 +383,23 @@ def build_left_panel(
                 value=first_state.get("ortep_mode", "ortep_solid"),
                 clearable=False,
                 style={"marginBottom": "10px"},
+            ),
+            html.Label("ORTEP displacement sizes", htmlFor="ortep-adp-selector"),
+            dcc.Dropdown(
+                id="ortep-adp-selector",
+                options=[
+                    {"label": "Visual size limits", "value": "visual_clamped"},
+                    {"label": "Crystallographic ADPs", "value": "crystallographic"},
+                    {"label": "Fixed hydrogen radius", "value": "fixed_hydrogen_radius"},
+                ],
+                value=resolve_adp_mode(first_state.get("ortep_adp_mode"), first_state.get("ortep_hydrogen_radius")),
+                clearable=False,
+            ),
+            html.Label("Fixed H/D radius (Å)", htmlFor="ortep-radius-input"),
+            dcc.Input(
+                id="ortep-radius-input", type="number", min=0, debounce=True,
+                value=first_state.get("ortep_hydrogen_radius") or DEFAULT_FIXED_HYDROGEN_RADIUS,
+                disabled=first_state.get("ortep_hydrogen_radius") is None,
             ),
             html.Label("Atom Scale"),
             dcc.Slider(

@@ -223,7 +223,12 @@ def _render_shading(args: argparse.Namespace) -> str:
 
 
 def _render_ortep_mode(args: argparse.Namespace) -> str:
+    from .ortep_policy import resolve_adp_mode
+
+    resolve_adp_mode(args.ortep_adp_mode, args.ortep_hydrogen_radius)
     if args.style != "ortep":
+        if args.ortep_adp_mode is not None:
+            raise ValueError("--ortep-adp-mode requires --style ortep")
         if args.ortep_mode is not None:
             raise ValueError("--ortep-mode requires --style ortep")
         if args.ortep_probability is not None:

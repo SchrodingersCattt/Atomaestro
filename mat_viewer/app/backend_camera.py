@@ -473,6 +473,7 @@ class _CameraBackendMixin:
         import base64
         import matplotlib.pyplot as plt
         from ..ortep.flat_render import render_ortep_flat
+        from ..render.ortep_policy import OrtepPolicy
 
         render_scene = dict(scene)
         if camera:
@@ -523,6 +524,7 @@ class _CameraBackendMixin:
             )
         )
         fig.update_layout(
+            meta={"ortep_adp": OrtepPolicy.from_style(style).metadata()},
             scene=dict(
                 xaxis=dict(visible=False),
                 yaxis=dict(visible=False),
@@ -570,7 +572,10 @@ class _CameraBackendMixin:
             kwargs["height"] = int(height)
         try:
             with perf_log.time_block("http:screenshot", kind="http", scene_id=scene_id, fast=bool(fast)):
-                return pio.to_image(fig, **kwargs)
+                from ..render.export import tag_plotly_png
+
+                data = pio.to_image(fig, **kwargs)
+                return tag_plotly_png(data, (fig.layout.meta or {}).get("ortep_adp"))
         except Exception as exc:  # pragma: no cover - depends on local Chrome/Kaleido state
             if raise_errors:
                 raise

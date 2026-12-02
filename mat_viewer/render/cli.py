@@ -375,6 +375,12 @@ def _build_render_parser(
         default=0.5,
         help="ORTEP ellipsoid probability (0.0–1.0, default: 0.5).",
     )
+    from .ortep_policy import ADP_MODES
+
+    p.add_argument(
+        "--ortep-adp-mode", choices=ADP_MODES,
+        help="ADP sizing policy (default: visual_clamped, or fixed when a hydrogen radius is supplied).",
+    )
     p.add_argument(
         "--ortep-hydrogen-radius",
         type=float,
@@ -695,6 +701,10 @@ def _build_style_overrides(args: argparse.Namespace) -> Dict[str, Any]:
     overrides["background"] = args.background
     overrides["ortep_probability"] = args.ortep_probability
     overrides["ortep_mode"] = args.ortep_mode
+    if args.ortep_adp_mode is not None:
+        overrides["ortep_adp_mode"] = args.ortep_adp_mode
+    if args.ortep_hydrogen_radius is not None:
+        overrides["ortep_hydrogen_radius"] = args.ortep_hydrogen_radius
     # Suppress title in static exports for cleaner publication figures
     overrides["show_title"] = False
 

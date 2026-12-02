@@ -114,8 +114,7 @@ def test_cli_replays_an_auto_seeded_archive_in_another_process(tmp_path):
 @pytest.mark.filterwarnings("ignore:Structure contains disorder:UserWarning")
 @pytest.mark.filterwarnings("ignore:Setting the shape on a NumPy array has been deprecated:DeprecationWarning")
 def test_v1_random_archive_replays_with_its_generated_seed(tmp_path, monkeypatch):
-    from zipfile import ZipFile
-    from mat_viewer.workbench.artifacts import digest, encoded
+    from tests._scientific_archive import write_v1_archive
 
     session = EffectSession()
     ref = import_file(session, FIXTURES / "synthetic_disordered_cation.cif")
@@ -124,19 +123,11 @@ def test_v1_random_archive_replays_with_its_generated_seed(tmp_path, monkeypatch
 
     # Reproduce the former archive layout and hash: the old request contains a
     # null seed and the generated seed lives exclusively in its result.
-    legacy = {key: value for key, value in artifact.items() if key not in {
-        "operand", "requested_parameters", "effective_parameters", "artifact_id", "manifest_sha256",
-    }}
-    legacy["schema"] = "atomaestro.scientific-artifact/v1"
-    legacy["capability_version"] = 1
-    assert legacy["parameters"]["seed"] is None
-    legacy_id = digest(encoded(legacy))
     repository = tmp_path / "legacy"
-    repository.mkdir()
-    with ZipFile(repository / (legacy_id + ".zip"), "w") as archive:
-        archive.writestr("manifest.json", encoded({**legacy, "artifact_id": legacy_id}))
-        for name in legacy["files"]:
-            archive.writestr(name, current.artifacts.member(artifact, name))
+    files = {name: current.artifacts.member(artifact, name) for name in artifact["files"]}
+    legacy = write_v1_archive(repository, artifact, files)
+    assert legacy["parameters"]["seed"] is None
+    legacy_id = legacy["artifact_id"]
 
     def no_generation(*args):
         pytest.fail("an archived realization must come from its frozen member")

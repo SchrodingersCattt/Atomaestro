@@ -155,25 +155,19 @@ def test_catalog_transaction_rolls_back_and_same_staged_blob_can_publish(tmp_pat
 
 
 def test_v1_archive_preserves_original_bytes_id_and_catalog_on_upgrade(tmp_path):
-    from mat_viewer.workbench.artifacts import PREVIOUS_SCHEMA, digest, encoded
+    from tests._scientific_archive import write_v1_archive
 
     session = EffectSession()
     ref = session.register(f1_ordered_nonorthogonal(), structure_id="sample")
     board = ScientificWorkbench(session, tmp_path / "old-store")
     incoming = ScientificWorkbench(session, tmp_path / "source")
     current = incoming.run("composition", ref)
-    old = dict(current, schema=PREVIOUS_SCHEMA)
-    for field in ("input_kind", "artifact_id", "manifest_sha256", "operand", "requested_parameters", "effective_parameters"):
-        old.pop(field, None)
-    for source_record in old["inputs"]:
-        source_record.pop("input_kind")
-    old["artifact_id"] = digest(encoded(old))
-    board.artifacts.directory.mkdir()
+    # Early v1 records also omitted input_kind on the manifest and its sources.
+    metadata = {key: value for key, value in current.items() if key != "input_kind"}
+    metadata["inputs"] = [{k: v for k, v in source.items() if k != "input_kind"} for source in current["inputs"]]
+    files = {name: incoming.artifacts.member(current, name) for name in current["files"]}
+    old = write_v1_archive(board.artifacts.directory, metadata, files)
     legacy = board.artifacts.directory / (old["artifact_id"] + ".zip")
-    with ZipFile(legacy, "w") as archive:
-        archive.writestr("manifest.json", encoded(old))
-        for name in current["files"]:
-            archive.writestr(name, incoming.artifacts.member(current, name))
     before = legacy.read_bytes()
     assert board.artifacts.read(old["artifact_id"]) == old
     assert [row["artifact_id"] for row in board.artifacts.list()["artifacts"]] == [old["artifact_id"]]

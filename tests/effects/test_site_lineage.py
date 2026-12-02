@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from effect_builders import f1_ordered_nonorthogonal
+from tests._scientific_archive import write_v1_archive
 from mat_viewer.effects import EffectSession
 from mat_viewer.effects.crystal_codec import decode_structure_record, encode_structure_record
 from mat_viewer.effects.errors import OperationRejected, PropertyPolicyError, ValidationError
@@ -159,12 +160,12 @@ def test_archive_stores_only_lineage_and_reads_a_v1_map_only_member(tmp_path):
     assert preview.lineage == edges
     record.update(lineage=[], mappings=preview.to_dict()["mappings"],
                   index_map=[m["source_global_index"] for m in preview.mappings], site_orientations={})
-    metadata = {k: v for k, v in artifact.items() if k not in {"artifact_id", "files"}}
+    old_store = ScientificWorkbench(session, tmp_path / "legacy")
     files[member] = encode_structure_record(record)
-    legacy = board.artifacts.put(metadata, files)
-    assert board.preview(legacy["artifact_id"], 0).lineage == edges
+    legacy = write_v1_archive(old_store.artifacts.directory, artifact, files)
+    assert old_store.preview(legacy["artifact_id"], 0).lineage == edges
     record["index_map"][0] = 1
     files[member] = encode_structure_record(record)
-    conflicting = board.artifacts.put(metadata, files)
+    conflicting = write_v1_archive(old_store.artifacts.directory, artifact, files)
     with pytest.raises(ValidationError, match="index_map"):
-        board.preview(conflicting["artifact_id"], 0)
+        old_store.preview(conflicting["artifact_id"], 0)

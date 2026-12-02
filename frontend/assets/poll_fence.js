@@ -66,11 +66,10 @@ late sync is dropped so it cannot put the previous controls back.
     root.__mvUnackedEpoch = 0;
   }
 
-  function fenceStoresReady() {
+  function interactionStoresMounted() {
     // Dash exposes set_props before its layout has registered the Store paths.
     // The two Stores and their acknowledgement sink mount in the same layout.
-    return !!(root.dash_clientside && typeof root.dash_clientside.set_props === "function" &&
-      root.document && root.document.getElementById && root.document.getElementById("ui-interaction-sink"));
+    return !!(root.document && root.document.getElementById && root.document.getElementById("ui-interaction-sink"));
   }
 
   function noteInteraction(sceneId) {
@@ -83,7 +82,7 @@ late sync is dropped so it cannot put the previous controls back.
     var publish = function () {
       root.__mvFenceFlush = false;
       var clientside = root.dash_clientside;
-      if (!fenceStoresReady()) return;
+      if (!clientside || typeof clientside.set_props !== "function" || !interactionStoresMounted()) return;
       if (!root.__mvClientId) {
         root.__mvClientId = "mv-" + Math.random().toString(36).slice(2, 12);
         clientside.set_props("ui-client-id", {data: root.__mvClientId});
@@ -259,8 +258,9 @@ late sync is dropped so it cannot put the previous controls back.
     }, true);
 
     function publishIdentity() {
+      if (!interactionStoresMounted()) return false;
       var clientside = root.dash_clientside;
-      if (!fenceStoresReady()) return false;
+      if (!clientside || typeof clientside.set_props !== "function") return false;
       if (!root.__mvClientId) {
         root.__mvClientId = "mv-" + Math.random().toString(36).slice(2, 12);
       }

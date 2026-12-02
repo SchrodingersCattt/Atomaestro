@@ -208,7 +208,7 @@ const fs = require('node:fs'), vm = require('node:vm');
 let mounted = false, interval, cleared;
 const writes = [];
 const sandbox = {
-  document: {addEventListener() {}, getElementById: id => mounted && id === 'ui-interaction-sink'},
+  document: {addEventListener() {}, getElementById: id => mounted && ['ui-interaction-sink','viewer-root'].includes(id)},
   dash_clientside: {set_props(id, props) {assert.ok(mounted); writes.push([id, props.data]);}},
   fetch() {}, setTimeout() {},
   setInterval(fn) {interval = fn; return 1;}, clearInterval(id) {cleared = id;},

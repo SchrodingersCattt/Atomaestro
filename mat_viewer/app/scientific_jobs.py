@@ -40,6 +40,7 @@ class _Job:
     error_type: str | None = None
     future: Future | None = None
     discard: Callable[[dict], None] | None = None
+    publish: Callable | None = None
 
     def public(self) -> dict:
         payload = {"job_id": self.job_id, "status": self.status, "phase": self.phase}
@@ -68,7 +69,7 @@ class ScientificJobs:
         self._closed = False
         self._publish_gate = publish_gate
 
-    def submit(self, work, *, discard=None, capability=None, pool: str = "science") -> dict:
+    def submit(self, work, *, publish=None, discard=None, capability=None, pool: str = "science") -> dict:
         """Queue work(cancelled) and return a handle without waiting for it."""
         if pool not in {"science", "display"}:
             raise OperationRejected(f"unknown scientific job pool {pool!r}")
@@ -83,7 +84,7 @@ class ScientificJobs:
                     raise OperationRejected("scientific job queue is full", status_code=429)
                 self._discard(oldest)
                 del self._jobs[oldest.job_id]
-            job = _Job(discard=discard, capability=capability, pool=pool)
+            job = _Job(discard=discard, publish=publish, capability=capability, pool=pool)
             self._jobs[job.job_id] = job
             executor = self._science_pool if pool == "science" else self._display_pool
             try:
@@ -101,6 +102,7 @@ class ScientificJobs:
             job.phase = "running"
         try:
             result = work(job.cancelled.is_set)
+            self._finish(job, result)
         except Exception as exc:
             with self._lock:
                 if job.cancelled.is_set():
@@ -109,8 +111,6 @@ class ScientificJobs:
                 job.phase = "failed"
                 job.error = str(exc)
                 job.error_type = type(exc).__name__
-            return
-        self._finish(job, result)
 
     def _finish(self, job, result) -> None:
         """Stage the result, then publish it only if cancel has not won."""
@@ -126,7 +126,7 @@ class ScientificJobs:
             if job.cancelled.is_set() or job.status == "cancelled":
                 self._release_unpublished(job, result)
                 return
-            job.result = result
+            job.result = job.publish(result) if job.publish is not None else result
             job.phase = "published"
             job.status = "ready"
 
@@ -152,7 +152,8 @@ class ScientificJobs:
     def cancel(self, job_id: str) -> dict:
         with self._lock:
             job = self._jobs[job_id]
-            self._discard(job)
+            if job.status != "ready" or job.publish is None:
+                self._discard(job)
             return job.public()
 
     def release(self, job_id: str) -> None:

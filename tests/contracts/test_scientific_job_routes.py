@@ -4,6 +4,7 @@ import io
 import json
 import time
 from pathlib import Path
+from threading import Event
 from zipfile import ZipFile
 
 from flask import Flask
@@ -45,7 +46,34 @@ def test_job_report_binding_explicit_candidate_and_export(tmp_path):
                 time.sleep(.02)
             raise AssertionError("scientific job did not finish")
 
+        # Pause the real HTTP worker after writing the immutable archive, before publication.
+        staged, release = Event(), Event()
+
+        def before_publish(_job):
+            staged.set()
+            assert release.wait(10)
+
+        jobs = backend.scientific_jobs()
+        jobs._publish_gate = before_publish
+        catalog = "/api/v2/science/artifacts"
+        try:
+            queued = client.post("/api/v2/science/jobs", json={**target, "capability": "composition"})
+            url = "/api/v2/science/jobs/" + queued.get_json()["job_id"]
+            assert staged.wait(10)
+            assert client.get(url).get_json()["phase"] == "staged"
+            blob, = (local / "scientific-artifacts" / "blobs").glob("*.zip")
+            with ZipFile(blob) as archive:
+                identity = json.loads(archive.read("manifest.json"))["artifact_id"]
+            for suffix in ("", "/export", "/members/inputs/0.json"):
+                assert client.get(f"{catalog}/{identity}{suffix}").status_code == 404
+            assert client.get(catalog).get_json()["artifacts"] == []
+            assert client.delete(url).get_json()["status"] == "cancelled"
+        finally:
+            jobs._publish_gate = None
+            release.set()
         report = run("composition")
+        assert report["artifact_id"] == identity and blob.is_file()
+        assert [row["artifact_id"] for row in client.get(catalog).get_json()["artifacts"]] == [identity]
         assert report["inputs"][0]["input_kind"] == "revision"
         route = "/api/v2/science/artifacts/" + report["artifact_id"]
         bound = client.post(route + "/bind", json=target)

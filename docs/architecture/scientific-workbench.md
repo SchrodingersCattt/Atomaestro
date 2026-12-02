@@ -75,17 +75,27 @@ The candidate export retains the construction result and its provenance.
 Session revisions, native members, and artifact structure records share
 `CrystalCodec` (`atomaestro.crystal/v1`). The loader reads native files
 through that codec and does not import the workbench. A scientific job is
-queued, run, staged, then published. Cancel does not unlink a
-content-addressed archive. Comparison images and path movies do not share
-the science calculation worker.
+queued, run, staged, then published. Staging writes a private immutable ZIP.
+Publication adds its summary and optional reusable report recipe in one
+SQLite transaction under the job's cancellation lock. A successful commit
+makes the blob accessible to catalog, manifest, download and member routes.
+Cancelled or failed jobs can leave private blobs shared with other jobs.
+A successful retry publishes the same content once. Existing flat v1
+repositories retain their ZIPs and acquire catalog rows on the first write.
+Comparison images and path movies have a dedicated worker.
 
 The archive manifest identifies each input revision, its scientific
 fingerprint, the installed MolCrysKit version, accepted parameters, the
 capability `input_kind` and `output_kind`, a qualified result status and
 companion checksums. `reported` and `constructed` results match the
-capability data model. `rejected`, `indeterminate` and `failure` match
-that model or the strict schema for the status. A free-form refusal is
-not published. A source CIF digest identifies the
+capability data model. Each remaining status has a separate evidence schema.
+A change to a scientific algorithm or result contract increments its
+capability version. A descriptor that reads an older result shape declares
+its version-specific model. Readers retain the original archive ID and bytes.
+The scientific identifier excludes the producing app build. The immutable
+blob's full manifest seal includes that build and the companion digests. The
+report cache is scoped to the exact build so an unversioned development change
+also recomputes its science. A source CIF digest identifies the
 uploaded bytes. The distinct scientific fingerprint allows clients to compare
 the same scientific result after a file rename. Structural output members
 retain the native model alongside the crystallographic projection.

@@ -26,7 +26,7 @@ class Parameters(BaseModel):
         return self
 
 
-class InputRecord(BaseModel):
+class InputRecord(Parameters):
     ref: dict[str, str | int]
     fingerprint: str
     source_sha256: str | None
@@ -35,7 +35,7 @@ class InputRecord(BaseModel):
     source_artifact: dict[str, str | int] | None = None
 
 
-class StructureMember(BaseModel):
+class StructureMember(Parameters):
     label: str
     member: str
     cif: str | None
@@ -43,21 +43,22 @@ class StructureMember(BaseModel):
     export_notes: list[str]
 
 
-class Companion(BaseModel):
-    sha256: str
-    bytes: int
+class Companion(Parameters):
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    bytes: int = Field(ge=0)
 
 
 ArtifactKind = Literal["AnalysisReport", "Structure", "StructureSet", "Path", "PeriodicBundle", "StatisticalDisorderModel"]
 
 
-class ArtifactRecord(BaseModel):
+class ArtifactRecord(Parameters):
     """Common portable envelope. Adapters publish their scientific data fields separately."""
 
-    schema_version: Literal["atomaestro.scientific-artifact/v1"] = Field(alias="schema")
-    artifact_id: str
+    schema_version: Literal["atomaestro.scientific-artifact/v2"] = Field(alias="schema")
+    artifact_id: str = Field(pattern=r"^[0-9a-f]{64}$")
+    manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     capability: str
-    capability_version: int = 1
+    capability_version: int = Field(ge=1)
     atomaestro_version: str | None = None
     atomaestro_commit: str | None = None
     kind: ArtifactKind
@@ -144,6 +145,10 @@ class Capability:
     target_required: bool = False
     data_model: type[BaseModel] | None = None
     operand_model: type[BaseModel] = StructureOperand
+    version: int = 1
+    legacy_data_models: dict[int, type[BaseModel]] = field(default_factory=dict)
+    rejected_model: type[BaseModel] | None = None
+    indeterminate_model: type[BaseModel] | None = None
 
     @property
     def input_kind(self):
@@ -177,7 +182,7 @@ class Capability:
         if required:
             form.setdefault("required", []).extend(required)
         return {
-            "name": self.name, "title": self.title, "version": 1,
+            "name": self.name, "title": self.title, "version": self.version,
             "input_kind": self.input_kind, "source_optional": self.source_optional, "target_required": self.target_required,
             "output_kind": self.kind, "parameters": form, "operand_schema": operand_schema,
             "data_schema": self.data_model.model_json_schema() if self.data_model else {"type": "object"},

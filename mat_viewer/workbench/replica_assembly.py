@@ -65,9 +65,15 @@ class EnsembleReport(Parameters):
     members: list[Member]
     method: str
     requested_count: int
-    actual_count: int
+    actual_count: int = Field(gt=0)
     unique_count: int
     effective_seed: int | None
+
+
+class EmptyEnsemble(EnsembleReport):
+    members: Annotated[list[Member], Field(max_length=0)]
+    actual_count: Literal[0]
+    unique_count: Literal[0]
 
 
 def ensemble(inputs, params):
@@ -194,7 +200,7 @@ SPECS = (
         "disorder_candidates", "Explore ordered disorder candidates", "StructureSet", Generation, ensemble,
         requires=("molcrys_kit.analysis.disorder.generate_ordered_replicas_from_disordered_sites",
                   "molcrys_kit.analysis.check_cell_integrity"),
-        data_model=EnsembleReport,
+        data_model=EnsembleReport, indeterminate_model=EmptyEnsemble,
     ),
     spec(
         "assemble_replica_supercell",

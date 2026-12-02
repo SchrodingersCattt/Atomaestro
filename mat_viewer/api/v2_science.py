@@ -74,9 +74,9 @@ def submit(backend, payload):
             refs = [r for r in (ref, target) if r is not None]
     heads = [board.session.current_ref(r.id, r.frame_ref) for r in refs]
     return backend.scientific_jobs().submit(
-        lambda cancelled: board.run(name, parameters=payload.get("parameters"), **addresses,
+        lambda cancelled: board.stage(name, parameters=payload.get("parameters"), **addresses,
                                     cancelled=cancelled, expected_heads=heads),
-        capability=name,
+        publish=board.artifacts.publish, capability=name,
     )
 
 
@@ -111,7 +111,7 @@ def register_science_routes(v2, backend) -> dict:
     @v2.get("/science/artifacts/<artifact_id>/export")
     def science_export(artifact_id):
         return send_file(workbench(backend).artifacts.path(artifact_id).resolve(),
-                         mimetype="application/zip", as_attachment=True)
+                         mimetype="application/zip", as_attachment=True, download_name=f"{artifact_id}.zip")
 
     @v2.get("/science/artifacts/<artifact_id>/members/<path:member>")
     def science_member(artifact_id, member):

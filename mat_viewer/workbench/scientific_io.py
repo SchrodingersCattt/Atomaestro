@@ -56,6 +56,17 @@ class ExportReport(Parameters):
     native_member: str | None = None
 
 
+class CompletedExport(ExportReport):
+    outcome: Literal["preserved", "lossy"]
+
+
+class RefusedExport(ExportReport):
+    outcome: Literal["refused"]
+    reason: str
+    native_member: None = None
+    projection_member: None = None
+
+
 _INPUT_LIMITATIONS = {
     "xyz": [
         "Plain XYZ supplies species and Cartesian coordinates. The file does not declare a cell, bonds or refined site annotations."
@@ -167,7 +178,7 @@ def _project(inputs: Inputs, options: ExportOptions, directory: Path):
 
 
 def scientific_io(inputs: Inputs, options: ExportOptions):
-    from .artifacts import MAX_ARTIFACT_BYTES
+    from ..effects.crystal_codec import MAX_MEMBER_BYTES
 
     report = ExportReport(
         source=source_description(inputs),
@@ -185,7 +196,7 @@ def scientific_io(inputs: Inputs, options: ExportOptions):
                     "scientific file preflight supports at most 10,000 source sites"
                 )
             name, content, restored = _project(inputs, options, Path(directory))
-            if len(content) > MAX_ARTIFACT_BYTES:
+            if len(content) > MAX_MEMBER_BYTES:
                 raise ValueError("projected file exceeds the scientific archive limit")
             report.fields = fidelity(inputs, restored, options.format)
             losses = [
@@ -230,5 +241,5 @@ SCIENTIFIC_IO = Capability(
     "AnalysisReport",
     ExportOptions,
     scientific_io,
-    data_model=ExportReport,
+    data_model=CompletedExport, rejected_model=RefusedExport,
 )

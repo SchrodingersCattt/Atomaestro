@@ -39,7 +39,7 @@ def content_digest(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
 
 
-def _encoded(value) -> bytes:
+def encode_json(value) -> bytes:
     return json.dumps(
         value, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
     ).encode("utf-8")
@@ -60,7 +60,7 @@ def encode_structure_record(record: dict) -> bytes:
         return value
 
     content = walk(record, [])
-    return _encoded({"schema": MEMBER_SCHEMA, "record": content, "nonfinite": special})
+    return encode_json({"schema": MEMBER_SCHEMA, "record": content, "nonfinite": special})
 
 
 def decode_structure_record(content: bytes) -> dict:

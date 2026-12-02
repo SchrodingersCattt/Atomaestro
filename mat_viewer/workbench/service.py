@@ -10,7 +10,7 @@ from ..effects.lineage import validate_lineage
 from ..effects.operations import Outcome
 from ..effects.refs import StructureRef
 from ..effects.snapshot import to_jsonable
-from .artifacts import Artifacts, digest, encoded, encode_structure_record
+from .artifacts import Artifacts, StagedArtifact, digest, encoded, encode_structure_record
 from .contracts import Inputs
 from .registry import capabilities, implementation
 from .operands import prepare_operand, revision_sources
@@ -42,6 +42,14 @@ class ScientificWorkbench:
 
     def run(self, capability: str, ref: StructureRef | None = None, parameters=None, *, target_ref=None,
             source_candidate_id=None, target_candidate_id=None, operand=None, cancelled=lambda: False, expected_heads=None) -> dict:
+        staged = self.stage(capability, ref, parameters, target_ref=target_ref,
+                            source_candidate_id=source_candidate_id, target_candidate_id=target_candidate_id,
+                            operand=operand, cancelled=cancelled, expected_heads=expected_heads)
+        return self.artifacts.publish(staged)
+
+    def stage(self, capability: str, ref: StructureRef | None = None, parameters=None, *, target_ref=None,
+              source_candidate_id=None, target_candidate_id=None, operand=None, cancelled=lambda: False, expected_heads=None
+              ) -> StagedArtifact:
         try:
             spec = capabilities()[capability]
         except KeyError:
@@ -78,7 +86,7 @@ class ScientificWorkbench:
                 if "artifact_id" in provenance and "member_index" in provenance:
                     inputs[-1]["source_artifact"] = {"id": provenance["artifact_id"], "index": provenance["member_index"]}
         app_version, revision = implementation()
-        recipe = {"capability": capability, "capability_version": 1, "atomaestro_version": app_version,
+        recipe = {"capability": capability, "capability_version": spec.version, "atomaestro_version": app_version,
                   "atomaestro_commit": revision, "molcryskit_version": version("molcrys-kit"),
                   "input_kind": spec.input_kind,
                   "operand": operand.model_dump(mode="json", exclude_none=True),
@@ -88,9 +96,11 @@ class ScientificWorkbench:
             recipe["requested_parameters"] = requested.model_dump(mode="json", exclude_unset=True)
             recipe["effective_parameters"] = args.model_dump(mode="json")
         self._check(heads, cancelled)
-        cache = self.artifacts.directory / "reports" / digest(encoded(recipe))
-        if spec.kind == "AnalysisReport" and cache.is_file():
-            return self.artifacts.read(cache.read_text(encoding="ascii"))
+        report_key = digest(encoded(recipe)) if spec.kind == "AnalysisReport" else None
+        if report_key is not None:
+            cached = self.artifacts.cached(report_key)
+            if cached is not None:
+                return cached
         source, source_snapshot = snapshots[0] if snapshots else (None, None)
         if source is None and refs:
             source = self.session.checkout(refs[0])
@@ -147,20 +157,10 @@ class ScientificWorkbench:
                 structures.append({"label": label, "member": member + ".json", "cif": cif,
                                    "representation": "p1" if cif else None, "export_notes": losses})
         self._check(heads, cancelled)
-        manifest = self.artifacts.put({
+        return self.artifacts.stage({
             **recipe, "kind": spec.kind, "status": product.status,
             "data": data, "structures": structures, "warnings": to_jsonable(product.warnings),
-        }, files)
-        if spec.kind == "AnalysisReport" and product.status == "reported":
-            from tempfile import NamedTemporaryFile
-            cache.parent.mkdir(exist_ok=True)
-            with NamedTemporaryFile(dir=cache.parent, delete=False) as temporary:
-                temporary.write(manifest["artifact_id"].encode("ascii"))
-            try:
-                Path(temporary.name).replace(cache)
-            finally:
-                Path(temporary.name).unlink(missing_ok=True)
-        return manifest
+        }, files, report_key=report_key if product.status == "reported" else None)
 
     def _check(self, refs, cancelled):
         if cancelled():

@@ -25,13 +25,11 @@ For a second input provide `target_scene_id`, `target_structure_id` and
 published`. A published job reports `status: ready` and contains a manifest
 with typed result kind, status, scientific parameters, source revisions and
 fingerprints, MolCrysKit version, evidence, warnings and SHA-256 for each
-companion file. Cancel after the archive has been content-addressed does not
-publish the job and does not delete that archive. Science calculations and
-GUI views or movies use separate single-worker pools, so a long calculation
-does not block a comparison image. Failed and cancelled jobs leave scientific
-revisions intact.
-The artifact and cache identity also include the Atomaestro build version,
-the source commit when available, and the capability version.
+companion file. The worker writes an immutable blob before publishing. The
+catalog, artifact download, member routes and report cache become accessible
+when the job publishes. Cancelling a staged job leaves its blob available for
+deduplication. A subsequent cancellation of a published artifact job returns
+its completed status. Science calculations and GUI views use separate workers.
 For precommit validation or comparison, supply a retained `source_candidate_id`
 or `target_candidate_id` alongside its parent Scene and revision. The manifest
 records whether the input was a candidate and verifies its sealed fingerprint.
@@ -40,12 +38,21 @@ structure revision or candidate. Candidate descriptors also retain an originatin
 ID and member index where applicable. A client can restore these inputs after
 the original Scene closes. See the [scientific I/O and fidelity guide](scientific_io.md).
 
-ZIP archives use the `atomaestro.scientific-artifact/v1` manifest and have a
-64 MiB uncompressed limit. The manifest status is one of `reported`,
-`constructed`, `rejected`, `indeterminate`, or `failure`. `reported` and
-`constructed` data must match the capability `data_model`. The other three
-statuses must match that model when the payload is one of its reports, or
-the strict schema for that status. A free-form object is not stored.
+New ZIP archives use the `atomaestro.scientific-artifact/v2` manifest and
+have a 64 MiB uncompressed limit for the manifest and scientific companions.
+The scientific `artifact_id` identifies the inputs, parameters, capability
+and MolCrysKit versions, results and companion checksums. The
+`manifest_sha256` also seals the producer's exact Atomaestro version and
+commit. When two builds produce identical science, the catalog serves the
+first published archive, including its original build provenance.
+
+Both storage and retrieval validate the envelope and the declared capability
+version. `reported` and `constructed` use the capability's success schema.
+`rejected` and `indeterminate` use the corresponding evidence schema, including
+a capability-specific refusal or incomplete result where declared. A `failure`
+records a reason and error type. The reader validates older capability versions
+with their registered schemas and v1 archives with their original IDs. It
+rejects unsupported versions.
 `kind` is the capability `output_kind`, and `input_kind` is the declared
 operand (`Structure`, `PeriodicBundle`, `ConstructionRequest`, or
 `StatisticalDisorderModel`). Both are checked for every status.

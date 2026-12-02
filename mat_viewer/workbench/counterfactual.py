@@ -10,7 +10,7 @@ from typing import Annotated, Any, Literal
 import numpy as np
 from pydantic import Field
 
-from .artifacts import encoded
+from ..effects.crystal_codec import encode_json as encoded
 from .contracts import Capability, Inputs, Parameters, Product, structure_outcome
 
 
@@ -110,11 +110,16 @@ class InventoryReport(Parameters):
 
 class CF0Report(Parameters):
     stage: Literal["CF0"]
-    outcome: Literal["CONSTRUCTED", "INCOMPATIBLE", "CLASH", "RESOURCE_LIMIT"]
+    outcome: Literal["CONSTRUCTED"]
     reason: str | None
     provenance: dict[str, Any]
     parent_mapping: dict[str, str]
-    inventory: dict | None
+    inventory: dict
+
+
+class RefusedCF0(CF0Report):
+    outcome: Literal["INCOMPATIBLE", "CLASH", "RESOURCE_LIMIT"]
+    inventory: None
 
 
 class _SelectionError(ValueError):
@@ -515,7 +520,7 @@ SPECS = (
         chemical_edit,
         (_MCK + "apply_chemical_edit", _MCK + "write_cf0"),
         target_required=True,
-        data_model=CF0Report,
+        data_model=CF0Report, rejected_model=RefusedCF0,
     ),
     Capability(
         "transfer_packing",
@@ -525,6 +530,6 @@ SPECS = (
         packing_transfer,
         (_MCK + "transfer_packing", _MCK + "write_cf0"),
         target_required=True,
-        data_model=CF0Report,
+        data_model=CF0Report, rejected_model=RefusedCF0,
     ),
 )

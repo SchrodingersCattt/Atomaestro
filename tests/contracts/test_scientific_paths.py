@@ -78,7 +78,7 @@ def test_cancel_while_materializing_frames_publishes_no_partial_path(
             cancelled=lambda: bool(writes),
         )
     assert len(writes) == 1
-    assert not list(board.artifacts.directory.glob("*.zip"))
+    assert board.artifacts.list()["artifacts"] == []
     assert board.session.counters.commits == 0
 
 

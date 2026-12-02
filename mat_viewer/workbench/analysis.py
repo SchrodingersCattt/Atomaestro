@@ -28,7 +28,11 @@ class ChemistryReport(BaseModel):
     sites: list[dict[str, Any]]
     bonds: list[dict[str, Any]]
     rings: list[dict[str, Any]]
-    chemistry: CrystalChemistryRecords | None
+    chemistry: CrystalChemistryRecords
+
+
+class MissingChemistry(ChemistryReport):
+    chemistry: None
 
 
 def chemistry(inputs: Inputs, params: ChemistrySelection) -> Product:
@@ -202,7 +206,7 @@ SPECS = (
         ChemistrySelection,
         chemistry,
         requires=("molcrys_kit.infer_chemistry", "molcrys_kit.assign_stereochemistry"),
-        data_model=ChemistryReport,
+        data_model=ChemistryReport, indeterminate_model=MissingChemistry,
     ),
     Capability(
         "validate",

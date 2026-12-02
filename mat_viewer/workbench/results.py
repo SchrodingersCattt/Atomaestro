@@ -1,17 +1,10 @@
-"""Status-discriminated scientific results.
-
-Success (``reported`` / ``constructed``) must match the capability
-``data_model``. ``rejected``, ``indeterminate`` and ``failure`` are not
-free-form objects: each must match that same model when it is one of the
-capability's own reports, or the strict schema for that status. ``input_kind``
-and ``output_kind`` are checked for every status.
-"""
+"""Capability-versioned, status-discriminated scientific result payloads."""
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Any, Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError as SchemaError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError as SchemaError
 
 from ..effects.errors import ValidationError
 from .contracts import ArtifactKind
@@ -23,7 +16,7 @@ _SUCCESS = {"reported", "constructed"}
 
 
 class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", strict=True)
 
 
 class RefusalEvidence(_Strict):
@@ -67,100 +60,76 @@ class IndeterminateComparison(_Strict):
     composition_delta: dict[str, int]
 
 
-class _ResultEnvelope(_Strict):
+_Data = TypeVar("_Data", bound=BaseModel)
+
+
+class ScientificResult(_Strict, Generic[_Data]):
     status: ResultStatus
     output_kind: ArtifactKind
     input_kind: OperandKind
-    data: dict[str, Any]
+    data: _Data
 
 
-class ReportedResult(_ResultEnvelope):
+class ReportedResult(ScientificResult[_Data], Generic[_Data]):
     status: Literal["reported"]
 
 
-class ConstructedResult(_ResultEnvelope):
+class ConstructedResult(ScientificResult[_Data], Generic[_Data]):
     status: Literal["constructed"]
 
 
-class RejectedResult(_ResultEnvelope):
+class RejectedResult(ScientificResult[_Data], Generic[_Data]):
     status: Literal["rejected"]
 
 
-class IndeterminateResult(_ResultEnvelope):
+class IndeterminateResult(ScientificResult[_Data], Generic[_Data]):
     status: Literal["indeterminate"]
 
 
-class FailureResult(_ResultEnvelope):
+class FailureResult(ScientificResult[FailureData]):
     status: Literal["failure"]
 
 
-ScientificResult = Annotated[
-    ReportedResult | ConstructedResult | RejectedResult | IndeterminateResult | FailureResult,
-    Field(discriminator="status"),
-]
-_RESULT_ADAPTER = TypeAdapter(ScientificResult)
-
-_REJECTED_MODELS = (ExceptionRefusal, ReasonRefusal)
-_INDETERMINATE_MODELS = (IndeterminateReason, IndeterminateComparison)
 
 
 def validate_product(spec, product, data: dict) -> dict:
-    """Return schema-checked result data for every product status.
+    return validate_result(spec, product.status, data, version=spec.version)
 
-    Success data is replaced by the capability model's JSON form, which is
-    the existing published shape. Non-success data is accepted only when it
-    matches the capability model or the strict status schema, and is left
-    unchanged once that check passes.
-    """
 
-    status = product.status
-    if status not in ResultStatus.__args__:
-        raise ValidationError(f"unknown scientific status {status!r}")
-    if status in _SUCCESS:
-        if spec.data_model is None:
-            raise ValidationError(f"{spec.name} must declare data_model for {status} results")
-        try:
-            data = spec.data_model.model_validate(data).model_dump(mode="json")
-        except SchemaError as exc:
-            raise _schema_error(spec, status, exc) from exc
+def validate_result(spec, status, data, *, version: int) -> dict:
+    """Validate the declared wire version without translating archived evidence."""
+    success_model = spec.data_model if version == spec.version else spec.legacy_data_models.get(version)
+    if success_model is None:
+        raise ValidationError(f"unsupported {spec.name} scientific capability version {version}")
+    if status in _SUCCESS and spec.kind != "PeriodicBundle":
+        expected = "reported" if spec.kind == "AnalysisReport" else "constructed"
+        if status != expected:
+            raise ValidationError(f"{spec.name} {status} result requires status {expected}")
+    if status == "reported":
+        model = ReportedResult[success_model]
+    elif status == "constructed":
+        model = ConstructedResult[success_model]
+    elif status == "rejected":
+        refusal = ExceptionRefusal | ReasonRefusal
+        if spec.rejected_model is not None:
+            refusal = refusal | spec.rejected_model
+        model = RejectedResult[refusal]
+    elif status == "indeterminate":
+        evidence = IndeterminateReason | IndeterminateComparison
+        if spec.indeterminate_model is not None:
+            evidence = evidence | spec.indeterminate_model
+        model = IndeterminateResult[evidence]
     elif status == "failure":
-        _require_model(spec, status, data, (FailureData,))
+        model = FailureResult
     else:
-        _validate_nonsuccess(spec, status, data)
+        raise ValidationError(f"unknown scientific status {status!r}")
     try:
-        _RESULT_ADAPTER.validate_python(
-            {
-                "status": status,
-                "output_kind": spec.kind,
-                "input_kind": spec.input_kind,
-                "data": data,
-            }
-        )
+        result = model.model_validate({
+            "status": status, "output_kind": spec.kind, "input_kind": spec.input_kind, "data": data,
+        })
     except SchemaError as exc:
         raise _schema_error(spec, status, exc) from exc
-    return data
-
-
-def _validate_nonsuccess(spec, status: str, data: dict) -> None:
-    if spec.data_model is not None:
-        try:
-            spec.data_model.model_validate(data)
-            return
-        except SchemaError:
-            pass
-    models = _REJECTED_MODELS if status == "rejected" else _INDETERMINATE_MODELS
-    _require_model(spec, status, data, models)
-
-
-def _require_model(spec, status: str, data: dict, models) -> None:
-    errors = []
-    for model in models:
-        try:
-            model.model_validate(data)
-            return
-        except SchemaError as exc:
-            errors.append(exc)
-    raise _schema_error(spec, status, errors[-1])
+    return result.data.model_dump(mode="json", exclude_unset=status not in _SUCCESS)
 
 
 def _schema_error(spec, status: str, exc: SchemaError) -> ValidationError:

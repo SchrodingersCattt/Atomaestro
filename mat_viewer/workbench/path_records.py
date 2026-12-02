@@ -16,7 +16,7 @@ from pydantic import Field
 from typing_extensions import TypedDict
 
 from ..effects.analysis import minimum_image_distances
-from .artifacts import encoded
+from ..effects.crystal_codec import encode_json as encoded
 from .contracts import Inputs, Parameters, Product
 
 

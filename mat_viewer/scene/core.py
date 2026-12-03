@@ -273,6 +273,7 @@ def build_scene_from_atoms(
         unwrapped_atoms=canonical_unwrapped_atoms,
         include_boundary_replicas=include_boundary_replicas,
         lattice_site_display=lattice_site_display,
+        ranked_components=connectivity_regime in {"molecular", "extended"},
     )
     draw_atoms = [dict(atom) for atom in sel_atoms if show_h or atom["elem"] != "H"]
     if not include_minor:

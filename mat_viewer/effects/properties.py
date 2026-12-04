@@ -2,18 +2,20 @@
 
 Silent dropping is forbidden. A field that is present and omitted from
 the request policy rejects the operation. ``drop`` requires a reason.
-``copy`` is refused when the output length differs. ``transform`` follows
-the operation's source-index map and refuses invented values.
+``copy`` is refused when the output length differs or when ``index_map``
+does not keep each output site in the same position as its source.
+``transform`` follows the validated per-edge lineage, and refuses invented values.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
 
 from .errors import PropertyPolicyError
+from .lineage import ValidatedLineage
 
 SITE_FIELDS = ("charges", "forces", "adp", "velocities", "scalars", "formal_charges")
 STRUCTURE_FIELDS = ("energy", "stress")
@@ -87,27 +89,30 @@ def apply_property_policy(
     policy: Mapping[str, Any] | None,
     *,
     command: str,
-    index_map: list[int | None],
+    ancestry: ValidatedLineage,
     invalid_structure_fields: set[str],
-    site_orientations: Mapping[int, Any] | None = None,
 ) -> tuple[dict[str, Any], tuple[dict[str, str], ...]]:
     """Return transformed properties and the explicit drop record.
 
-    ``index_map[output_index]`` is the source global index, or ``None``
+    ``ancestry.index_map[output_index]`` is the source global index, or ``None``
     when the output site is new. Structure-level fields listed by the
     operation as invalid cannot be copied or blindly transformed.
 
-    ``site_orientations`` maps a source global index to the active Cartesian
-    rotation applied to that site. ``transform`` uses it for Cartesian
-    vector and tensor fields. ``copy`` keeps the stored numbers.
+    ``ancestry`` contains one edge per output site. ``transform`` reads that
+    edge's Cartesian transform, so one source site can produce several
+    outputs with different rotations.
+    ``copy`` keeps the stored numbers only when output site ``i`` comes
+    from input site ``i``.
     """
 
     current = normalize_properties(properties)
     requested = dict(policy or {})
+    index_map = ancestry.index_map
     output_count = len(index_map)
     site_out: dict[str, tuple] = {}
     structure_out: dict[str, Any] = {}
     dropped: list[dict[str, str]] = []
+    transforms = [edge.cartesian_transform for edge in ancestry.edges]
 
     for scope, bucket, destination in (
         ("site", current["site"], site_out),
@@ -137,11 +142,18 @@ def apply_property_policy(
                     "drop it with a reason or reject the operation"
                 )
             if action == "copy":
-                if scope == "site" and len(value) != output_count:
-                    raise PropertyPolicyError(
-                        f"property {key!r} cannot be copied: input length {len(value)} "
-                        f"does not match output length {output_count}"
-                    )
+                if scope == "site":
+                    if len(value) != output_count:
+                        raise PropertyPolicyError(
+                            f"property {key!r} cannot be copied: input length {len(value)} "
+                            f"does not match output length {output_count}"
+                        )
+                    if not _site_order_matches(index_map):
+                        raise PropertyPolicyError(
+                            f"property {key!r} cannot be copied: output site order does not "
+                            "match the input site order. A rearrangement that preserves the "
+                            "atom count would assign values to the wrong sites"
+                        )
                 destination[key] = value
                 continue
             if action == "transform":
@@ -157,7 +169,7 @@ def apply_property_policy(
                     value,
                     index_map,
                     spec,
-                    site_orientations or {},
+                    transforms,
                 )
                 continue
             raise PropertyPolicyError(f"unknown property action {action!r} for {key!r}")
@@ -170,12 +182,21 @@ def apply_property_policy(
     return {"site": site_out, "structure": structure_out}, tuple(dropped)
 
 
+def _site_order_matches(index_map: list[int | None]) -> bool:
+    """True when output position ``i`` is source site ``i``."""
+
+    return all(
+        source is not None and int(source) == position
+        for position, source in enumerate(index_map)
+    )
+
+
 def _map_site_values(
     key: str,
     values: tuple,
     index_map: list[int | None],
     spec: Mapping[str, Any],
-    site_orientations: Mapping[int, Any],
+    transforms: Sequence[Any],
 ) -> tuple:
     supplied = spec.get("new_values")
     supplied_map: dict[int, Any] = {}
@@ -205,7 +226,7 @@ def _map_site_values(
         if not 0 <= int(source_index) < len(values):
             raise PropertyPolicyError(f"property {key!r} source index {source_index} is outside the input")
         output.append(
-            _orient_property(key, values[int(source_index)], site_orientations.get(int(source_index)))
+            _orient_property(key, values[int(source_index)], transforms[output_index])
         )
     return tuple(output)
 

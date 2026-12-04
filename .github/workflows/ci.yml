@@ -98,6 +98,9 @@ jobs:
           python -m pip install "ruff==${CI_RUFF_VERSION}"
           ruff check mat_viewer/
 
+      - name: Check architecture import boundaries
+        run: python -m pytest tests/architecture -q --timeout=30
+
       - name: Run fast tests
         env:
           MATTERVIS_RASTER_EVIDENCE_DIR: ci-diagnostics/raster

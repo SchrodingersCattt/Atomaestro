@@ -10,36 +10,18 @@ import numpy as np
 from pydantic import Field
 
 from ..effects.errors import OperationRejected
+from ..operations.budgets import MAX_SITE_FRAMES
 from .contracts import Capability, Product
 from .path_records import (
-    MAX_SITE_FRAMES,
     PathData,
     PathOptions,
     RigidOptions,
     endpoint_map,
     export_path,
+    molecule_pairs,
 )
 
 MAX_SYMMETRY_MOLECULE_PAIRS = 4096
-
-
-def molecule_pairs(inputs, order):
-    """Project the declared global map into complete source/target molecules."""
-    left, right = inputs.snapshot.sites, inputs.target_snapshot.sites
-    by_molecule = {}
-    for source in left:
-        target = right[order[source.global_index]]
-        by_molecule.setdefault(source.molecule_index, []).append((source, target))
-    for idx, pairs in sorted(by_molecule.items()):
-        pairs.sort(key=lambda pair: pair[0].local_index)
-        partner = pairs[0][1].molecule_index
-        if any(b.molecule_index != partner for _, b in pairs) or len(pairs) != len(
-            inputs.target.molecules[partner]
-        ):
-            raise ValueError(
-                "the site map must preserve each complete molecular component"
-            )
-        yield idx, partner, np.array([b.local_index for _, b in pairs], dtype=int)
 
 
 def rigid_path(inputs, options, *, variable_cell=False):

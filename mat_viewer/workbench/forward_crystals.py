@@ -11,15 +11,12 @@ from typing import Annotated, Any, Literal
 import numpy as np
 from pydantic import Field
 
+from ..operations.budgets import MAX_OPERATIONS, MAX_POSES, MAX_SITES
 from ..operations.scientific_warnings import attach_scientific_warnings
 from .contracts import Capability, Inputs, Parameters, Product, structure_outcome
 from .structural_edits import Basis, Image, Vector
+from .operands import ConstructionRequest, StatisticalDisorderOperand
 
-
-MAX_SITES = 2048
-MAX_POSES = 64
-MAX_OPERATIONS = 192
-MAX_COMPANION_BYTES = 12 * 1024 * 1024
 
 
 class SourceTemplate(Parameters):
@@ -78,6 +75,14 @@ class Forward(Parameters):
     Z: int | None = Field(default=None, ge=1)
     expected_charge: float | None = None
 
+    def has_space_group(self) -> bool:
+        return self.space_group_number is not None or self.space_group_symbol is not None
+
+    def needs_source_revision(self) -> bool:
+        return self.cell is None or not (self.operations_xyz or self.has_space_group()) or any(
+            isinstance(template, SourceTemplate) for template in self.templates
+        )
+
 
 class Ordered(Forward):
     reject_contacts: bool = False
@@ -91,10 +96,6 @@ class Statistical(Forward):
 
 
 class Realization(Parameters):
-    average_cif: str = Field(max_length=MAX_COMPANION_BYTES, description="Exact UTF-8 CIF paired with this companion.",
-                             json_schema_extra={"format": "multiline"})
-    companion_text: str = Field(max_length=MAX_COMPANION_BYTES, description="Versioned MCK statistical companion JSON.",
-                                json_schema_extra={"format": "multiline"})
     selections: dict[str, str] = Field(description="One positive-weight alternative ID for each orbit, including any vacancy.")
     reject_contacts: bool = False
 
@@ -111,6 +112,9 @@ class OrderedReport(Parameters):
     selected_alternatives: dict[str, str]
     projection_member: str
     asu_member: str | None
+
+
+class OrderedReportV1(OrderedReport):
     symmetry_layers: list[dict]
     preview_image_member: str | None
 
@@ -128,6 +132,9 @@ class AverageReport(Parameters):
     sidecar_member: str
     asu_member: str
     asu_sidecar_member: str
+
+
+class AverageReportV1(AverageReport):
     preview_image_member: str | None
 
 
@@ -137,16 +144,18 @@ def _context(inputs, params):
     from pymatgen.core.operations import SymmOp
     from pymatgen.symmetry.groups import SpaceGroup
 
+    if params.cell is None and inputs.snapshot is None:
+        raise ValueError("supply a cell or a source revision for forward construction")
     names = ("space_group_number", "space_group_symbol", "hall_symbol")
     labels = {key: getattr(params, key) for key in names}
     if params.operations_xyz:
         symops = [SymmOp.from_xyz_str(x) for x in params.operations_xyz]
-    elif params.space_group_number is not None or params.space_group_symbol is not None:
+    elif params.has_space_group():
         group = (SpaceGroup(params.space_group_symbol) if params.space_group_symbol is not None
                  else SpaceGroup.from_int_number(params.space_group_number))
         symops = sorted(group.symmetry_ops, key=lambda item: item.as_xyz_str())
     else:
-        symmetry = inputs.crystal.metadata.get("crystal_symmetry")
+        symmetry = inputs.crystal.metadata.get("crystal_symmetry") if inputs.crystal is not None else None
         if isinstance(symmetry, dict):
             ops = [FractionalAffineOperation(**{k: item[k] for k in
                    ("rotation", "translation", "index", "xyz", "source", "space_group_number") if k in item})
@@ -176,6 +185,8 @@ def _templates(inputs, params):
         if item.identifier in templates:
             raise ValueError(f"duplicate molecular template {item.identifier}")
         if isinstance(item, SourceTemplate):
+            if inputs.snapshot is None:
+                raise ValueError("a source molecular template requires a source revision")
             index = inputs.snapshot.site(item.source_site_id).molecule_index
             if any(c.molecule_index == index and c.rank for c in inputs.crystal.get_connectivity_report().components):
                 raise ValueError("a source molecular template requires a finite MolCrysKit graph component")
@@ -251,19 +262,25 @@ def _refused(exc, analyses=()):
                    status="rejected")
 
 
+def _pose_rotation(molecule, context, poses):
+    pose = poses[molecule.info["forward_pose_index"]]
+    operation = context.operations[molecule.info["forward_operation_index"]]
+    return np.asarray(operation.cartesian_linear(context.lattice), dtype=float) @ np.asarray(
+        pose.orientation, dtype=float
+    )
+
+
 def _orient_observables(molecules, context, poses):
     from ..effects.site_geometry import _rotate_laboratory_arrays
 
     for molecule in molecules:
-        pose = poses[molecule.info["forward_pose_index"]]
-        op = context.operations[molecule.info["forward_operation_index"]]
-        rotation = op.cartesian_linear(context.lattice) @ pose.orientation
-        _rotate_laboratory_arrays(molecule, range(len(molecule)), rotation)
+        _rotate_laboratory_arrays(molecule, range(len(molecule)), _pose_rotation(molecule, context, poses))
 
 
-def _ordered_product(inputs, crystal, origins, analyses, *, asu):
+def _ordered_product(inputs, crystal, origins, analyses, *, asu, context=None, poses=()):
     from molcrys_kit.io import write_forward_cif
-    from .forward_preview import ordered_preview
+
+    from ..mck_compat import patch_graph_node_symbols
 
     selected = crystal.metadata.get("selected_alternatives", {})
     representation = crystal.metadata["representation"]
@@ -275,40 +292,32 @@ def _ordered_product(inputs, crystal, origins, analyses, *, asu):
         template = crystal.molecules[site.molecule_index].info["forward_template_identifier"]
         source_ids.append(origins[template][site.local_index] if template in origins else None)
     for molecule, site_ids in zip(crystal.molecules, by_molecule):
-        # MCK's forward writer stores the complete typed edge set. In 0.9.x
-        # the corresponding NetworkX nodes may lack the element attribute its
-        # own stoichiometry matcher reads. Supply the actual ASE identity at
-        # the identical molecule-local index; no edge is added or perceived.
-        graph = molecule.get_graph()
-        for index, symbol in enumerate(molecule.get_chemical_symbols()):
-            graph.nodes[index]["symbol"] = symbol
+        patch_graph_node_symbols(molecule)
         members.append({"template": molecule.info["forward_template_identifier"], "site_ids": site_ids,
                         "pose_index": molecule.info["forward_pose_index"],
                         "operation_index": molecule.info["forward_operation_index"]})
     files = {"ordered/p1.cif": write_forward_cif(crystal, representation="p1").encode("utf-8")}
     if asu:
         files["ordered/asu.cif"] = write_forward_cif(crystal, representation="asu").encode("utf-8")
-    warnings = []
-    try:
-        layers, png = ordered_preview(crystal, len(source_ids))
-    except (ImportError, ValueError, KeyError, RuntimeError) as error:
-        # The scientific crystal and native files remain selectable when an
-        # optional renderer cannot generate the illustrative layer.
-        layers, png = [], None
-        warnings.append({"category": "ProjectionUnavailable", "message": str(error)})
-    if png:
-        files["ordered/mates.png"] = png
     realized = crystal.metadata["realized_symmetry"]
     data = {"representation": representation, "source_space_group": crystal.metadata["source_symmetry"]["space_group_number"],
             "realized_operations": realized["operation_count"], "realized_symmetry": realized,
             "site_count": len(source_ids), "pose_analyses": analyses, "members": members,
             "composition_accounting": _report_number(crystal.metadata["composition_accounting"]),
             "selected_alternatives": selected, "projection_member": "ordered/p1.cif",
-            "asu_member": "ordered/asu.cif" if asu else None, "symmetry_layers": layers,
-            "preview_image_member": "ordered/mates.png" if png else None}
+            "asu_member": "ordered/asu.cif" if asu else None}
     outcome = structure_outcome(crystal, inputs.snapshot, source_ids=source_ids,
                                 provenance={"representation": representation, "selected_alternatives": selected})
-    return Product(data, [(representation.replace("_", " ").capitalize(), outcome)], files, warnings, status="constructed")
+    if context is not None and poses:
+        from ..effects.lineage import attach_transforms
+
+        sites = list(crystal.get_site_records())
+        attach_transforms(
+            outcome,
+            inputs.snapshot,
+            [_pose_rotation(crystal.molecules[site.molecule_index], context, poses) for site in sites],
+        )
+    return Product(data, [(representation.replace("_", " ").capitalize(), outcome)], files, status="constructed")
 
 
 @attach_scientific_warnings
@@ -322,7 +331,7 @@ def construct_ordered(inputs: Inputs, params: Ordered) -> Product:
                                     exclude_none=True)
         crystal = construct_molecular_crystal(context, poses, **options)
         _orient_observables(crystal.molecules, context, poses)
-        return _ordered_product(inputs, crystal, origins, analyses, asu=True)
+        return _ordered_product(inputs, crystal, origins, analyses, asu=True, context=context, poses=poses)
     except (ValueError, KeyError, TypeError, IndexError) as exc:
         return _refused(exc, analyses)
 
@@ -331,7 +340,6 @@ def construct_ordered(inputs: Inputs, params: Ordered) -> Product:
 def construct_average(inputs: Inputs, params: Statistical) -> Product:
     from molcrys_kit.io import write_forward_cif
     from molcrys_kit.operations import construct_statistical_disorder
-    from .forward_preview import average_preview
 
     analyses = []
     try:
@@ -349,9 +357,6 @@ def construct_average(inputs: Inputs, params: Statistical) -> Product:
                 write_forward_cif(model, filename=str(path), representation=form, sidecar_path=str(sidecar))
                 files["average/" + path.name] = path.read_bytes()
                 files["average/" + companion] = sidecar.read_bytes()
-        png = average_preview(model)
-        if png:
-            files["average/sites.png"] = png
         orbits = {}
         for alt in (*model.alternatives, *model.vacancies):
             orbits.setdefault(alt.orbit_id, []).append({
@@ -365,8 +370,7 @@ def construct_average(inputs: Inputs, params: Statistical) -> Product:
                                           for s in model.average_sites],
                         "constraints": dict(model.constraint_report), "projection_member": "average/p1.cif",
                         "sidecar_member": "average/disorder.json", "asu_member": "average/asu.cif",
-                        "asu_sidecar_member": "average/asu.disorder.json",
-                        "preview_image_member": "average/sites.png" if png else None},
+                        "asu_sidecar_member": "average/asu.disorder.json"},
                        files=files, status="constructed",
                        warnings=["Average site occupancies are marginals. The paired JSON preserves whole-molecule states and correlations."])
     except (ValueError, KeyError, TypeError, IndexError) as exc:
@@ -378,13 +382,14 @@ def select_realization(inputs: Inputs, params: Realization) -> Product:
     from molcrys_kit.operations import read_statistical_disorder_companion, select_ordered_realization
 
     try:
-        payload = json.loads(params.companion_text)
+        average_cif, companion = inputs.operand.paired_text(inputs.artifacts)
+        payload = json.loads(companion)
         if not isinstance(payload, dict) or not payload.get("cif_binding"):
             raise ValueError("a CIF-bound statistical companion is required")
         alternatives = payload.get("alternatives", [])
         if len(alternatives) > MAX_SITES:
             raise ValueError("statistical companion exceeds the alternative limit")
-        model = read_statistical_disorder_companion(payload, cif_text=params.average_cif)
+        model = read_statistical_disorder_companion(payload, cif_text=average_cif)
         if set(params.selections) != {alt.orbit_id for alt in (*model.alternatives, *model.vacancies)}:
             raise ValueError("choose an explicit alternative ID for every occupied or vacancy orbit")
         crystal = select_ordered_realization(model, params.selections, reject_contacts=params.reject_contacts)
@@ -400,12 +405,16 @@ def select_realization(inputs: Inputs, params: Realization) -> Product:
 SPECS = (
     Capability("construct_molecular_crystal", "Construct ordered symmetry mates", "Structure", Ordered,
                construct_ordered, ("molcrys_kit.operations.construct_molecular_crystal", "molcrys_kit.io.write_forward_cif"),
-               data_model=OrderedReport),
+               version=2, legacy_data_models={1: OrderedReportV1}, data_model=OrderedReport,
+               operand_model=ConstructionRequest),
     Capability("construct_statistical_disorder", "Construct a statistical disorder model", "StatisticalDisorderModel",
                Statistical, construct_average, ("molcrys_kit.operations.construct_statistical_disorder",
-                                                 "molcrys_kit.io.write_forward_cif"), data_model=AverageReport),
+                                                 "molcrys_kit.io.write_forward_cif"),
+               version=2, legacy_data_models={1: AverageReportV1}, data_model=AverageReport,
+               operand_model=ConstructionRequest),
     Capability("select_ordered_realization", "Select an ordered realization from a companion", "Structure",
                Realization, select_realization, ("molcrys_kit.operations.select_ordered_realization",
                                                   "molcrys_kit.operations.read_statistical_disorder_companion"),
-               data_model=OrderedReport, input_kind="StatisticalDisorderModel"),
+               version=2, legacy_data_models={1: OrderedReportV1}, data_model=OrderedReport,
+               operand_model=StatisticalDisorderOperand),
 )

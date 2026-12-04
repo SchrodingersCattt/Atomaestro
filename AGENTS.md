@@ -52,6 +52,12 @@ paper/                 figure-generation scripts for publications
 - Profile suite regressions by appending
   `--durations=50 --durations-min=0.25` to the full command.
 - Lint with `ruff check mat_viewer/`.
+- Architecture imports are checked by
+  `python -m pytest tests/architecture -q`. `structure` does not import
+  `app` or `workbench`, `loader` does not import `workbench`, `render`
+  does not import `effects` or `app`, and `workbench` does not import
+  `app` or `api`. The module graph also checks transitive layer dependencies
+  and strongly connected components touching the workbench or native codecs.
 - Example regressions: run the relevant `python scripts/<n>_*.py` and
   inspect the generated artifact under `scripts/_outputs/`.
 - `pytest.ini` sets `timeout = 60` with `timeout_method = thread` for

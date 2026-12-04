@@ -27,8 +27,7 @@ def implementation() -> tuple[str, str | None]:
             pass
     else:
         try:
-            from .. import _version
-            commit = getattr(_version, "__commit_id__", None)
+            from .._version import __commit_id__ as commit
         except ImportError:
             pass
     return __version__, commit
@@ -50,7 +49,9 @@ def composition(inputs: Inputs, _params: Parameters) -> Product:
 def capabilities() -> dict[str, Capability]:
     from .analysis import SPECS as analysis_specs
     from .comparison import COMPARE
-    from .construction import construction_specs
+    from .carving import SPECS as carving
+    from .crystal_builders import SPECS as builders
+    from .replica_assembly import SPECS as replicas
     from .counterfactual import SPECS as counterfactual_specs
     from .paths import specs as path_specs
     from .forward_crystals import SPECS as forward_crystals
@@ -62,13 +63,17 @@ def capabilities() -> dict[str, Capability]:
                         composition, data_model=Composition)]
     specs.extend(structural_edits)
     specs.extend(analysis_specs)
-    specs.extend(construction_specs())
+    specs.extend((*carving, *builders, *replicas))
     specs.extend(counterfactual_specs)
     specs.append(COMPARE)
     specs.extend(path_specs())
     specs.extend(periodic_bundles)
     specs.extend(forward_crystals)
     specs.append(SCIENTIFIC_IO)
+    names = [spec.name for spec in specs]
+    repeated = sorted({name for name in names if names.count(name) > 1})
+    if repeated:
+        raise ValueError("duplicate scientific capability: " + ", ".join(repeated))
     return {spec.name: spec for spec in specs}
 
 

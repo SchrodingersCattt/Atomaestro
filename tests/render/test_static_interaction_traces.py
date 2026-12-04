@@ -12,9 +12,14 @@ from mat_viewer.scene import build_scene_from_atoms, scene_ops, scene_style
 def _scene():
     cell = gemmi.UnitCell(20.0, 20.0, 20.0, 90.0, 90.0, 90.0)
     matrix = np.eye(3) * 20.0
+    # Cartesian positions are the displayed geometry. Fractional coordinates
+    # must describe those same points, or the bond-image projection rejects
+    # the non-integer residual instead of rounding it into another cell.
+    inverse = np.linalg.inv(matrix)
+    carts = (np.array([0.0, 0.0, 0.0]), np.array([1.09, 0.0, 0.0]))
     atoms = [
-        {"label": "C1", "elem": "C", "frac": np.array([0.5, 0.5, 0.5]), "cart": np.array([0.0, 0.0, 0.0]), "occ": 1.0, "dg": ".", "da": "."},
-        {"label": "H2", "elem": "H", "frac": np.array([0.55, 0.5, 0.5]), "cart": np.array([1.09, 0.0, 0.0]), "occ": 1.0, "dg": ".", "da": "."},
+        {"label": "C1", "elem": "C", "frac": carts[0] @ inverse, "cart": carts[0], "occ": 1.0, "dg": ".", "da": "."},
+        {"label": "H2", "elem": "H", "frac": carts[1] @ inverse, "cart": carts[1], "occ": 1.0, "dg": ".", "da": "."},
     ]
     return build_scene_from_atoms(
         name="ch",

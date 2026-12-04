@@ -54,8 +54,10 @@
             const sideText = await b.text();
             JSON.parse(sideText);
             setParam(statistical ? "average_cif" : "structure_base64", statistical ? await a.text() : await fileBase64(a));
-            if (statistical) setParam("companion_text", sideText);
-            else {
+            if (statistical) {
+                setParam("artifact_id", "");
+                setParam("companion_text", sideText);
+            } else {
                 setParam("sidecar_text", "");
                 setParam("sidecar_base64", await fileBase64(b));
             }
@@ -128,44 +130,35 @@
         const rows = make("div"); rows.className = "science-native-fields"; editor.append(rows);
         fields.prepend(editor); Promise.resolve(build(rows)).catch(error => notice(error.message));
     }
-    function result(manifest, box, url) {
+    function result(manifest, box, url, view) {
         const data = manifest.data;
-        if (!data.preview_image_member && manifest.kind !== "PeriodicBundle" && manifest.kind !== "StatisticalDisorderModel") return;
+        if (!["PeriodicBundle", "StatisticalDisorderModel"].includes(manifest.kind) &&
+            !["construct_molecular_crystal", "select_ordered_realization"].includes(manifest.capability)) return;
         if (!["constructed", "reported"].includes(manifest.status)) return;
         const section = make("section");
         section.className = "science-native-result";
         section.setAttribute("aria-label", "Native construction evidence");
         const memberUrl = member => url + "/members/" + member.split("/").map(encodeURIComponent).join("/");
-        if (data.preview_image_member) {
-            const img = make("img");
-            img.src = memberUrl(data.preview_image_member);
-            img.alt = manifest.kind === "PeriodicBundle" ? "Fragment graph in its construction cell" :
-                manifest.kind === "StatisticalDisorderModel" ? "Marginal atomic occupancies" : "Symmetry-related molecules by operation";
-            section.append(img);
-        }
+        const preview = make("div");
+        section.append(preview);
         if (manifest.kind === "PeriodicBundle") {
             section.append(make("h4", "Periodic fragment graph"),
                 make("p", "Cycle rank " + data.cycle_rank + " · winding " +
                      data.winding_cycles.map(w => "[" + w.join(", ") + "]").join(", ")));
             const chain = labeled(section, "Inspect chain", make("select")), edges = make("ul");
-            const ids = [...new Set(data.segments.map(s => s.chain_id))];
+            const chainByNode = new Map(data.instances.map(i => [i.instance_id, i.chain_id]));
+            const ids = [...new Set(chainByNode.values())];
             ids.forEach(id => chain.append(new Option(String(id), String(id))));
             function filter() {
                 edges.replaceChildren();
                 data.graph_edges.forEach((edge, i) => {
-                    if (data.segments[i]?.chain_id === Number(chain.value))
+                    if ((data.segments?.[i]?.chain_id ?? chainByNode.get(edge.left_node)) === Number(chain.value))
                         edges.append(make("li", edge.left_node + " (" + (edge.left_port || "—") + ") → " +
                              edge.right_node + " (" + (edge.right_port || "—") + ") · [" +
                              edge.right_image_shift.join(", ") + "] · " + edge.rule_id));
                 });
             }
             chain.onchange = filter; filter(); section.append(edges);
-        }
-        for (const layer of data.symmetry_layers || []) {
-            const mark = make("span", "● ");
-            mark.style.color = layer.color;
-            const line = make("span", "Operation " + layer.operation_index + " ");
-            line.prepend(mark); section.append(line);
         }
         if (manifest.kind === "StatisticalDisorderModel") {
             section.append(make("h4", "Choose an ordered realization"));
@@ -180,25 +173,16 @@
             section.append(action("Use selected realization", async () => {
                 const selections = Object.fromEntries(Object.entries(choices).map(([k, v]) => [k, v.value]));
                 if (Object.values(selections).some(x => !x)) throw new Error("Choose one state for each orbit.");
-                const load = async name => {
-                    const response = await fetch(memberUrl(name));
-                    if (!response.ok) throw new Error("Could not open " + name);
-                    return response.text();
-                };
-                const [cif, companion] = await Promise.all([load(data.projection_member), load(data.sidecar_member)]);
                 const cap = document.getElementById("science-capability");
                 cap.value = "select_ordered_realization"; cap.dispatchEvent(new Event("change", {bubbles: true}));
-                // Closing the previous JSON editor schedules its toggle callback.
-                // Keep that callback and the new form on the identical payload.
-                document.getElementById("science-json").value = JSON.stringify({
-                    average_cif: cif, companion_text: companion, selections,
-                });
-                setParam("average_cif", cif); setParam("companion_text", companion); setParam("selections", selections);
+                const values = {artifact_id: manifest.artifact_id, selections};
+                for (const [key, value] of Object.entries(values)) setParam(key, value);
                 notice("Selected realization is ready to preview.");
             }));
         }
         const actions = box.querySelector(".science-actions");
         if (actions) actions.after(section); else box.append(section);
+        view(0, "source", preview, "native");
     }
     window.AtomaestroConstruction = {form, result};
 })();

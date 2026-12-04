@@ -9,16 +9,15 @@ from typing import Any
 import numpy as np
 
 from ..effects.errors import ValidationError
+from ..operations.budgets import (
+    MAX_PRODUCT_SITES,
+    MAX_SOURCE_SITES,
+)
 from ..operations.scientific_warnings import capture_scientific_warnings
 from .contracts import Capability, Parameters, Product, structure_outcome
 
-
 # Interactive requests are stored in one portable archive. Bound work before
 # MCK expands a shape, a plane or a replica set.
-MAX_SOURCE_SITES = 2_000
-MAX_PRODUCT_SITES = 50_000
-MAX_SHAPE_UNITS = 1_000_000
-MAX_TERMINATIONS = 32
 
 
 class Integrity(Parameters):
@@ -57,6 +56,7 @@ def member(
     *,
     compare_input=False,
     whole_molecules=False,
+    image_shifts=None,
 ):
     from molcrys_kit.analysis import check_cell_integrity
 
@@ -78,6 +78,7 @@ def member(
         crystal,
         inputs.snapshot,
         source_ids=source_ids,
+        image_shifts=image_shifts,
         provenance={"construction": evidence},
     )
     integrity = check_cell_integrity(
@@ -206,11 +207,3 @@ def spec(
         target_required=target,
         data_model=ConstructionReport,
     )
-
-
-def construction_specs():
-    from .carving import SPECS as carving
-    from .crystal_builders import SPECS as builders
-    from .replica_assembly import SPECS as replicas
-
-    return (*carving, *builders, *replicas)

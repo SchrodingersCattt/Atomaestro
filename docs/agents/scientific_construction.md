@@ -17,7 +17,7 @@ and scientific warnings in the result archive.
 | `transform_cell` | Supply either `new_lattice` in Å or a row-basis `matrix` with `new_lattice = matrix @ old_lattice`. `rigid_molecule` translates molecules with their internal Cartesian geometry preserved. `affine` applies homogeneous strain. The integrity report compares the result to its parent. |
 | `generate_vacancy` | Supply a species/count map and a site identifying the seed molecule, or a reproducible random seed. Both sides of the partition retain source IDs. |
 | `replace_molecule` | `site_id` selects a host molecule, `target_site_id` selects a donor in the other revision. MCK aligns their COMs or centroids. A clash in this declared pose returns a refusal. New site IDs are linked to the donor in `replacement_mapping`. |
-| `assemble_replica_supercell` | Supply a three-integer `scaling`, the disorder generation recipe, and exactly one `realization_id` per cell. The list varies fastest along c, then b, then a. The result records the chosen IDs, integer cell translations, kept sites and MCK provenance. |
+| `assemble_replica_supercell` | Supply a three-integer `scaling`, the disorder generation recipe, and exactly one `realization_id` per cell. The list varies fastest along c, then b, then a. The result records the chosen IDs, integer cell translations, kept sites and MCK provenance. Set `ensemble_artifact_id` to a constructed `disorder_candidates` archive from the same source fingerprint and recipe to replay those realizations instead of generating them again. |
 
 Shapes include spheres, boxes, ellipsoids, arbitrarily oriented cylinders,
 through-cell cylinders and BFDH shapes. Use `mat-vis science list --json`
@@ -61,8 +61,12 @@ or undo the commit to return to the remainder.
 ## Assemble selected disorder realizations
 
 Use the IDs listed by `mat-vis operate disorder-candidates` or the live
-candidate browser. Pass the same method, requested count, seed, coupling and
-assembly policy to `assemble_replica_supercell`. For a 2 × 1 × 1 cell,
+candidate browser. A stored ensemble records the requested and effective generation parameters.
+For a random ensemble the effective seed is chosen before the generator runs.
+Pass its `artifact_id` as `ensemble_artifact_id` to reuse those exact members
+and infer the generation options. To regenerate instead, pass the same method,
+requested count, effective seed, coupling and assembly policy to
+`assemble_replica_supercell`. For a 2 × 1 × 1 cell,
 use `"scaling":[2,1,1]` and a two-item `realization_ids` array. The
 workbench verifies both IDs against this exact source before constructing.
 A stale ID, incompatible upstream replica schema, or missing random seed

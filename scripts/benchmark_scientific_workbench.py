@@ -101,7 +101,7 @@ def measure_paths(root, endpoints, frame_counts, registry):
     board = ScientificWorkbench(session, root / "paths")
     source, target = (import_file(session, path, structure_id=name)
                       for name, path in zip(("start", "end"), endpoints))
-    has_views = find_spec("mat_viewer.app.science_views") is not None
+    has_views = find_spec("mat_viewer.workbench.artifact_projection") is not None
     cases = []
     for count in frame_counts:
         result, generation = measured(lambda: board.run(
@@ -122,7 +122,7 @@ def measure_paths(root, endpoints, frame_counts, registry):
         if not has_views:
             case["preview"] = {"status": "unavailable", "reason": "scientific view adapter is uninstalled"}
             continue
-        from mat_viewer.app.science_views import artifact_views
+        from mat_viewer.workbench.artifact_projection import artifact_views
 
         with patch.object(board.artifacts, "member", wraps=board.artifacts.member) as reads:
             view, case["preview"] = measured(lambda: artifact_views(

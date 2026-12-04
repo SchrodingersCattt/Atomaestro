@@ -9,18 +9,16 @@ from tempfile import TemporaryDirectory
 from typing import Annotated, Any, Literal
 
 import numpy as np
-from pydantic import Field, model_validator
+from pydantic import Field
 
 from ..operations.scientific_warnings import attach_scientific_warnings
 from .contracts import Capability, Inputs, Parameters, Product
 from .structural_edits import Basis, Image, Vector
+from .operands import ConstructionRequest, MAX_PAIRED_MEMBER_BYTES, PeriodicBundleOperand
 
 
 MAX_ATOMS = 4096
 MAX_INSTANCES = 2048
-MAX_PREVIEW_ATOMS = 384
-MAX_PREVIEW_EDGES = 256
-MAX_MEMBER_BYTES = 12 * 1024 * 1024
 MAX_IMAGE_WORK = 4_000_000
 Format = Literal["cif", "extxyz", "xyz", "poscar"]
 
@@ -88,23 +86,9 @@ class ChainParameters(Parameters):
     spec: Chain
     format: Format = "cif"
 
-
-class BundleParameters(Parameters):
-    structure_base64: str = Field(max_length=4 * ((MAX_MEMBER_BYTES + 2) // 3),
-                                  description="Exact structure file bytes, encoded as base64.")
-    sidecar_base64: str | None = Field(default=None, max_length=4 * ((MAX_MEMBER_BYTES + 2) // 3),
-                                      description="Exact bytes of the matching MolCrysKit JSON.")
-    sidecar_text: str | None = Field(default=None, max_length=MAX_MEMBER_BYTES, description="Complete matching JSON as UTF-8 text.",
-                                     json_schema_extra={"format": "multiline"})
-
-    @model_validator(mode="after")
-    def canonical_sidecar(self):
-        if (self.sidecar_base64 is None) == (self.sidecar_text is None):
-            raise ValueError("provide exactly one of sidecar_base64 and sidecar_text")
-        if self.sidecar_text is not None:
-            self.sidecar_base64 = base64.b64encode(self.sidecar_text.encode("utf-8")).decode("ascii")
-            self.sidecar_text = None
-        return self
+    def needs_source_revision(self) -> bool:
+        # A standalone recipe with its own cell defaults to three periodic axes.
+        return self.cell is None
 
 
 class BundleReport(Parameters):
@@ -116,16 +100,19 @@ class BundleReport(Parameters):
     graph_edge_count: int
     graph_edges: list[dict]
     instances: list[dict]
-    segments: list[dict]
     validation: dict
     projection_member: str
     sidecar_member: str
+
+
+class BundleReportV1(BundleReport):
+    segments: list[dict]
     preview_image_member: str | None
     preview_extent: dict
 
 
 def uploaded_pair(structure: Path, sidecar: Path) -> dict[str, str]:
-    if any(path.stat().st_size > MAX_MEMBER_BYTES for path in (structure, sidecar)):
+    if any(path.stat().st_size > MAX_PAIRED_MEMBER_BYTES for path in (structure, sidecar)):
         raise ValueError("periodic bundle uploads have a 12 MiB limit per member")
     return {"structure_base64": base64.b64encode(structure.read_bytes()).decode("ascii"),
             "sidecar_base64": base64.b64encode(sidecar.read_bytes()).decode("ascii")}
@@ -197,45 +184,33 @@ def _read_and_check(structure, sidecar):
 
 
 def _bundle_result(structure, sidecar):
-    from .periodic_preview import graph_projection
-
     atoms, metadata, validation = _read_and_check(structure, sidecar)
     graph = metadata["periodic_graph"]
     members = {"bundle/" + structure.name: structure.read_bytes(), "bundle/structure.json": sidecar.read_bytes()}
-    segments, preview = graph_projection(atoms, metadata)
-    image = None
-    if preview is not None:
-        image = "bundle/graph.png"
-        members[image] = preview
-    warnings = ["The structure and JSON are a pair. The sidecar preserves graph images, atom identities and transforms."]
-    if preview is None:
-        warnings.append(f"Inline rendering is limited to {MAX_PREVIEW_ATOMS} atoms. The archive contains the full geometry.")
     return Product(
         {"atom_count": len(atoms), "chain_count": metadata["chain_count"], "cycle_rank": validation["cycle_rank"],
          "winding_cycles": validation["winding_cycles"], "closure": graph["closure"],
-         "graph_edge_count": len(graph["edges"]), "graph_edges": graph["edges"][:MAX_PREVIEW_EDGES],
-         "instances": metadata["instances"][:MAX_PREVIEW_EDGES], "segments": segments,
+         "graph_edge_count": len(graph["edges"]), "graph_edges": graph["edges"],
+         "instances": metadata["instances"],
          "validation": validation, "projection_member": "bundle/" + structure.name,
-         "sidecar_member": "bundle/structure.json", "preview_image_member": image,
-         "preview_extent": {"shown_edges": len(segments), "total_edges": len(graph["edges"]),
-                            "shown_instances": min(MAX_PREVIEW_EDGES, len(metadata["instances"])),
-                            "total_instances": len(metadata["instances"]), "endpoints": "fragment centroids"}},
-        files=members, warnings=warnings, status="constructed",
+         "sidecar_member": "bundle/structure.json"},
+        files=members, status="constructed",
+        warnings=["The structure and JSON are a pair. The sidecar preserves graph images, atom identities and transforms."],
     )
 
 
 @attach_scientific_warnings
-def inspect_bundle(_inputs: Inputs, params: BundleParameters) -> Product:
+def inspect_bundle(inputs: Inputs, _params: Parameters) -> Product:
     try:
-        sidecar_data = base64.b64decode(params.sidecar_base64, validate=True)
-        if len(sidecar_data) > MAX_MEMBER_BYTES:
+        sidecar_data = base64.b64decode(inputs.operand.sidecar_base64, validate=True)
+        if len(sidecar_data) > MAX_PAIRED_MEMBER_BYTES:
             raise ValueError("sidecar exceeds the 12 MiB member limit")
         metadata = json.loads(sidecar_data)
         if not isinstance(metadata, dict) or not isinstance(metadata.get("files"), dict):
             raise ValueError("choose the matching MolCrysKit structure.json")
         suffix = {"cif": ".cif", "extxyz": ".extxyz", "xyz": ".xyz", "poscar": ".vasp"}[metadata["files"]["format"]]
-        raw = base64.b64decode(params.structure_base64, validate=True)
-        if not raw or len(raw) > MAX_MEMBER_BYTES:
+        raw = base64.b64decode(inputs.operand.structure_base64, validate=True)
+        if not raw or len(raw) > MAX_PAIRED_MEMBER_BYTES:
             raise ValueError("empty or oversized structure member")
         with TemporaryDirectory() as folder:
             # Never resolve a filename supplied by companion metadata.
@@ -252,9 +227,10 @@ def inspect_bundle(_inputs: Inputs, params: BundleParameters) -> Product:
 
 @attach_scientific_warnings
 def build_chains(inputs: Inputs, params: ChainParameters) -> Product:
-    from molcrys_kit.cli.periodic_chain_cmd import load_chain_request
     from molcrys_kit.io import write_periodic_bundle
     from molcrys_kit.operations import build_periodic_chains
+
+    from ..mck_compat import load_periodic_chain_request
 
     request = params.model_dump(exclude_none=True, exclude={"format"})
     try:
@@ -270,7 +246,7 @@ def build_chains(inputs: Inputs, params: ChainParameters) -> Product:
         with TemporaryDirectory() as folder:
             config = Path(folder) / "request.json"
             config.write_text(json.dumps(request), encoding="utf-8")
-            _, templates, rules, spec = load_chain_request(config)
+            _, templates, rules, spec = load_periodic_chain_request(config)
             bundle = build_periodic_chains(templates, rules, cell, pbc, spec)
             structure, sidecar = write_periodic_bundle(bundle, Path(folder) / "native", format=params.format)
             return _bundle_result(structure, sidecar)
@@ -282,9 +258,11 @@ SPECS = (
     Capability("build_periodic_chains", "Build periodic fragment chains", "PeriodicBundle", ChainParameters,
                build_chains, ("molcrys_kit.operations.build_periodic_chains",
                               "molcrys_kit.io.write_periodic_bundle", "molcrys_kit.analysis.validate_periodic_bundle"),
-               data_model=BundleReport, source_optional=True, input_kind="ConstructionRequest"),
+               version=2, legacy_data_models={1: BundleReportV1}, data_model=BundleReport,
+               operand_model=ConstructionRequest),
     Capability("inspect_periodic_bundle", "Open a structure and its periodic graph", "PeriodicBundle",
-               BundleParameters, inspect_bundle, ("molcrys_kit.io.read_periodic_bundle",
+               Parameters, inspect_bundle, ("molcrys_kit.io.read_periodic_bundle",
                                                   "molcrys_kit.analysis.validate_periodic_bundle"),
-               data_model=BundleReport, source_optional=True, input_kind="PeriodicBundle"),
+               version=2, legacy_data_models={1: BundleReportV1}, data_model=BundleReport,
+               operand_model=PeriodicBundleOperand),
 )

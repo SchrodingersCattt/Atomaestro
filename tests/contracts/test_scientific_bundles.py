@@ -17,6 +17,7 @@ from mat_viewer.app import ViewerBackend
 from mat_viewer.cli import main
 from mat_viewer.effects import EffectSession
 from mat_viewer.effects.errors import ValidationError
+from mat_viewer.workbench.artifact_projection import artifact_views
 from mat_viewer.workbench.periodic_bundles import uploaded_pair
 from mat_viewer.workbench.service import ScientificWorkbench
 from molcrys_kit.analysis import validate_periodic_bundle
@@ -68,13 +69,36 @@ def test_native_roundtrip_preserves_graph_identity_and_authoritative_bytes(tmp_p
     assert imported["status"] == "reported"
     assert imported["files"][data["sidecar_member"]] == report["files"][data["sidecar_member"]]
     assert imported["files"][data["projection_member"]] == report["files"][data["projection_member"]]
-    assert imported["data"]["segments"] == data["segments"]
-    with Image.open(BytesIO(board.artifacts.member(imported, data["preview_image_member"]))) as image:
+    assert imported["data"]["graph_edges"] == data["graph_edges"]
+    assert all(not path.endswith(".png") for path in imported["files"])
+    panel = artifact_views(board, imported["artifact_id"], cancel=lambda: False)["panels"][0]
+    assert panel["options"]["total_edges"] == len(data["graph_edges"])
+    with Image.open(BytesIO(base64.b64decode(panel["src"].split(",", 1)[1]))) as image:
         assert image.size == (440, 360)
         assert np.std(np.asarray(image.convert("RGB"))) > 2
     with pytest.raises(ValidationError):
         board.preview(report["artifact_id"], 0)
     assert session.counters.commits == 0
+
+
+def test_chain_construction_can_read_its_cell_and_periodicity_from_a_revision(tmp_path):
+    from ase import Atoms
+    from molcrys_kit.structures.crystal import MolecularCrystal
+
+    session = EffectSession()
+    board = ScientificWorkbench(session, tmp_path)
+    config = recipe()
+    cell, pbc = config.pop("cell"), config.pop("pbc")
+    crystal = MolecularCrystal(cell, [Atoms("He", positions=[[1, 2, 3]])], pbc=pbc)
+    parent = session.register(crystal, structure_id="cell-source")
+    built = board.run("build_periodic_chains", parent, config)
+    assert built["status"] == "constructed", built["data"]
+    assert built["operand"] == {"kind": "ConstructionRequest", "source": {"ref": parent.to_dict()}}
+    assert built["inputs"][0]["fingerprint"] == session.fingerprint(parent)
+    structure, sidecar = native_pair(board, built, tmp_path)
+    atoms, _ = read_periodic_bundle(structure, sidecar)
+    np.testing.assert_allclose(atoms.cell.array, cell)
+    assert atoms.pbc.tolist() == pbc
 
 
 def test_zero_negative_winding_and_screw_refusals(tmp_path):

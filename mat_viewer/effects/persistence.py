@@ -16,23 +16,13 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
-import numpy as np
-from ase import Atoms
-from molcrys_kit.constants.config import (
-    KEY_ASSEMBLY,
-    KEY_ATOM_ID,
-    KEY_DISORDER_GROUP,
-    KEY_LABEL,
-    KEY_OCCUPANCY,
-)
-from molcrys_kit.structures.molecule import CrystalMolecule
-
-from .errors import MigrationError, PersistenceError, ValidationError
-from .materialize import crystal_from_molecules
+from .crystal_codec import CrystalCodec
+from .errors import MigrationError, PersistenceError
+from .lineage import SiteLineage
 from .properties import normalize_properties
 from .refs import StructureRef
 from .session import EffectSession
-from .snapshot import _stored_or_live, canonical_metadata, snapshot_from_crystal, to_jsonable
+from .snapshot import snapshot_from_crystal
 
 SCHEMA = "mattervis.effects/v2"
 PREVIOUS_SCHEMA = "mattervis.effects/v1"
@@ -245,6 +235,7 @@ def load_session(path: str) -> EffectSession:
             request_id=body.get("request_id"),
             candidate_id=str(body.get("candidate_id") or ""),
             mappings=list(body.get("mappings") or []),
+            lineage=tuple(SiteLineage.from_dict(edge) for edge in body["lineage"]) if "lineage" in body else None,
             diagnostics=list(body.get("diagnostics") or []),
             warnings=list(body.get("property_warnings") or []),
             fingerprint=str(body.get("fingerprint") or ""),
@@ -377,188 +368,13 @@ def _revision_payload(revision, viewer_name: str | None = None) -> dict[str, Any
 
 
 def _crystal_payload(crystal) -> dict[str, Any]:
-    try:
-        if getattr(crystal, "extra_arrays", None):
-            to_jsonable(crystal.extra_arrays)
-        chemistry = _stored_or_live(crystal, "chemistry")
-        disorder = _stored_or_live(crystal, "disorder_provenance")
-        metadata = canonical_metadata(getattr(crystal, "metadata", None))
-    except ValidationError as exc:
-        raise PersistenceError(str(exc)) from exc
-    moiety = getattr(crystal, "formula_moiety", None)
-    if moiety is not None and not isinstance(moiety, str):
-        raise PersistenceError("crystal.formula_moiety is not representable")
-    molecules = []
-    for molecule in crystal.molecules:
-        try:
-            info = to_jsonable(dict(getattr(molecule, "info", None) or {}))
-            arrays = {
-                str(name): to_jsonable(np.asarray(values).tolist())
-                for name, values in molecule.arrays.items()
-                if name not in {"positions", "numbers"}
-            }
-        except ValidationError as exc:
-            raise PersistenceError(str(exc)) from exc
-        molecules.append(
-            {
-                "symbols": list(molecule.get_chemical_symbols()),
-                "positions": np.asarray(molecule.positions, dtype=float).tolist(),
-                "info": info,
-                "arrays": arrays,
-                "graph_edges": _graph_edges_payload(molecule),
-            }
-        )
-    body = {
-        "lattice": np.asarray(crystal.lattice, dtype=float).tolist(),
-        "pbc": [bool(value) for value in crystal.pbc],
-        "molecules": molecules,
-        "metadata": metadata,
-        "chemistry": chemistry,
-        "disorder_provenance": disorder,
-    }
-    if moiety is not None:
-        body["formula_moiety"] = moiety
-    if getattr(crystal, "extra_arrays", None):
-        body["extra_arrays"] = to_jsonable(crystal.extra_arrays)
-    if getattr(crystal, "_calc_results", None):
-        body["calculator_results"] = to_jsonable(crystal._calc_results)
-    return body
+    """Versioned crystal envelope. Session files and scientific members share it."""
+    return CrystalCodec().dump(crystal)
 
 
 def _crystal_from_payload(payload: Mapping[str, Any]):
-    lattice = np.asarray(payload["lattice"], dtype=float)
-    pbc = tuple(bool(value) for value in payload["pbc"])
-    molecules = []
-    for molecule in payload["molecules"]:
-        atoms = Atoms(
-            symbols=list(molecule["symbols"]),
-            positions=np.asarray(molecule["positions"], dtype=float),
-            cell=lattice,
-            pbc=list(pbc),
-        )
-        count = len(atoms)
-        arrays = molecule.get("arrays")
-        if arrays is None:
-            arrays = {
-                KEY_OCCUPANCY: molecule["occupancy"],
-                KEY_DISORDER_GROUP: molecule["disorder_group"],
-                KEY_ASSEMBLY: molecule["assembly"],
-                KEY_LABEL: molecule["label"],
-                KEY_ATOM_ID: molecule["site_id"],
-            }
-            if "image_shift" in molecule:
-                arrays["image_shift"] = molecule["image_shift"]
-        for name, values in arrays.items():
-            atoms.set_array(str(name), _array_from_json(values))
-        if KEY_ATOM_ID not in atoms.arrays or len(atoms.arrays[KEY_ATOM_ID]) != count:
-            raise PersistenceError("persisted site ids do not match atom count")
-        wrapped = CrystalMolecule(atoms, check_pbc=False)
-        wrapped.info.update(dict(molecule.get("info") or {}))
-        if "graph_edges" in molecule:
-            _restore_graph_edges(wrapped, molecule.get("graph_edges") or [])
-        molecules.append(wrapped)
-    crystal = crystal_from_molecules(
-        lattice,
-        molecules,
-        pbc=pbc,
-        metadata=_restore_symmetry_records(canonical_metadata(payload.get("metadata"))),
-        calc_results=payload.get("calculator_results"),
-    )
-    if payload.get("formula_moiety") is not None:
-        crystal.formula_moiety = str(payload["formula_moiety"])
-    _restore_json_field(crystal, "chemistry", payload.get("chemistry"))
-    _restore_json_field(crystal, "disorder_provenance", payload.get("disorder_provenance"))
-    if payload.get("extra_arrays"):
-        _restore_json_field(crystal, "extra_arrays", payload.get("extra_arrays"))
-    return crystal
+    return CrystalCodec().load(payload)
 
-
-def _restore_symmetry_records(value):
-    """Rebuild known MCK symmetry evidence using a fixed set of value types."""
-    from molcrys_kit.operations.forward import ForwardConstructionContext
-    from molcrys_kit.structures.symmetry import CrystalSymmetry, FractionalAffineOperation
-
-    types = {f"{kind.__module__}.{kind.__qualname__}": kind for kind in
-             (FractionalAffineOperation, CrystalSymmetry, ForwardConstructionContext)}
-
-    def restore(item):
-        if isinstance(item, list):
-            return [restore(member) for member in item]
-        if not isinstance(item, dict):
-            return item
-        fields = {key: restore(member) for key, member in item.items()}
-        kind = types.get(fields.get("__type__"))
-        if kind is not None:
-            fields.pop("__type__")
-            return kind(**fields)
-        return fields
-
-    return restore(value)
-
-
-def _restore_json_field(crystal, name: str, value) -> None:
-    if value is None:
-        return
-    if name == "chemistry" and isinstance(value, dict):
-        from molcrys_kit.chemistry.models import CrystalChemistry
-        from pydantic import TypeAdapter
-
-        if value.get("__type__") == f"{CrystalChemistry.__module__}.{CrystalChemistry.__qualname__}":
-            crystal._set_chemistry(TypeAdapter(CrystalChemistry).validate_python(value))
-            return
-    try:
-        setattr(crystal, name, value)
-    except AttributeError:
-        setattr(crystal, f"_persisted_{name}_json", value)
-
-
-def _graph_edges_payload(molecule) -> list[dict[str, Any]]:
-    """Neighbor-list edges that a position rebuild does not reproduce.
-
-    A periodic network can keep an edge whose finite embedding is longer
-    than the contact perceived from the saved coordinates. The edge list
-    is that graph, not a second bond heuristic.
-    """
-
-    graph = getattr(molecule, "graph", None)
-    if graph is None:
-        return []
-    edges = []
-    for left, right, data in graph.edges(data=True):
-        item: dict[str, Any] = {"left": int(left), "right": int(right)}
-        annotation = {k: v for k, v in data.items() if k not in {"vector", "image_shift", "distance"}}
-        if annotation:
-            item["attributes"] = to_jsonable(annotation)
-        if data and "vector" in data:
-            item["vector"] = [float(value) for value in np.asarray(data["vector"], dtype=float).tolist()]
-        if data and "image_shift" in data:
-            item["image_shift"] = [int(value) for value in np.asarray(data["image_shift"], dtype=int).tolist()]
-        if data and "distance" in data:
-            item["distance"] = float(data["distance"])
-        edges.append(item)
-    edges.sort(key=lambda item: (item["left"], item["right"], tuple(item.get("image_shift") or ())))
-    return edges
-
-
-def _restore_graph_edges(molecule, edges) -> None:
-    graph = molecule.graph
-    graph.remove_edges_from(list(graph.edges()))
-    for item in edges:
-        attrs = dict(item.get("attributes") or {})
-        if "vector" in item:
-            attrs["vector"] = np.asarray(item["vector"], dtype=float)
-        if "image_shift" in item:
-            attrs["image_shift"] = np.asarray(item["image_shift"], dtype=int)
-        if "distance" in item:
-            attrs["distance"] = float(item["distance"])
-        graph.add_edge(int(item["left"]), int(item["right"]), **attrs)
-
-
-def _array_from_json(values):
-    array = np.asarray(values)
-    if array.dtype.kind in {"U", "O"}:
-        return np.array(values)
-    return array
 
 
 __all__ = [

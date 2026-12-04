@@ -235,7 +235,7 @@ def test_fit_readback_survives_figure_react_tab_roundtrip_and_reset(tmp_path):
     change is not required for this fixture. Boundary on and boundary off
     stay separate painted cases in the matrix.
     """
-    report, shots_dir = _run_browser(tmp_path, READBACK_RUNNER, [str(NACL)])
+    report, shots_dir = _run_browser(tmp_path, READBACK_RUNNER, [str(NACL), str(WATER)])
     assert not _toast_problems([report]), _toast_problems([report])
     assert report["boundaryOn"] is True
     assert report["boundaryOff"] is False

@@ -7,8 +7,13 @@ Scene when the task takes two inputs. The form accepts ordinary scalar values,
 and arrays or nested specifications as JSON. **Parameter JSON** shows the
 complete request for editing. A source-site field can use stable IDs from the
 selector or the current viewport selection. Use the search field on large inputs.
+Construction uses the active revision when a recipe borrows its cell, symmetry
+or molecular templates. A fully specified recipe keeps the same artifact ID
+across Scenes. Select the destination Scene when staging an independent output.
 
-**Run** returns a background job. **Cancel job** discards a pending result.
+**Run** returns a background job. **Cancel job** drops a result that has not
+been published. A content-addressed archive that already exists is left on
+disk. View and movie jobs use a separate worker from the science calculation.
 Reports show inputs, parameters, warnings and producer data. An agent can bind
 a report to the same Scene through the API while the drawer is open. A report
 bound to another Scene stays there until the user selects that Scene. The
@@ -48,7 +53,10 @@ structure's history. Other tabs keep their selected Scene.
 **Compare changes** runs the structured comparison on the source and staged
 output. The disorder ensemble's **Assign realizations to supercell positions**
 control lists the choices for every cell and requires an explicit realization
-at each position.
+at each position. That assignment replays the open disorder archive. The
+page controller does not project the images: job requests, revision
+addresses, and the in-flight job map are separate scripts, and the CPU
+panels come from the artifact projection service.
 
 Path results show a slider labelled with the producer's image index and λ.
 **Molecular motion** fits a single camera to the stored Cartesian bounds of all
@@ -78,9 +86,9 @@ Routes below use the `/api/v2` prefix.
 | Route | Request and result |
 |---|---|
 | `GET /science/scenes/<scene_id>` | Scientific ref, fingerprint, current artifact ID, viewport-selected scientific site IDs/images and paged source-site options. Supply `q`, `offset` and `limit` (1–200) to search them. |
-| `POST /science/artifacts/<id>/views` | `{"index":0,"reference":"source"}` draws a source/output pair. An integer reference compares two generated members. Two-input reports can compare their inputs. For paths, the index selects one archived frame, and `view_mode` selects `motion` or `cell`. Pass `contact_id` for a source-linked contact view and `format` of `png`, `svg` or `pdf` for its output. `{"mode":"gif"}` schedules a labelled GIF for up to 128 path images. Poll the returned scientific job ID. |
+| `POST /science/artifacts/<id>/views` | `{"index":0,"reference":"source"}` draws a source/output pair. An integer reference compares two generated members. A source-free construction shows its selected output. Two-input reports can compare their inputs. Use `{"view_mode":"native"}` for the signed periodic graph, symmetry groups or marginal occupancy projection. For paths, the index selects one archived frame, and `view_mode` selects `motion` or `cell`. Pass `contact_id` for a source-linked contact view and `format` of `png`, `svg` or `pdf` for its output. `{"mode":"gif"}` schedules a labelled GIF for up to 128 path images. Poll the returned scientific job ID. |
 | `GET /science/artifacts/<id>/views/<job_id>/export` | A ZIP for the completed view job, including the scientific manifest and view recipe |
-| `POST /science/artifacts/<id>/figure` | Bind the result first. Supply its Scene ID, structure ID, expected revision, render revision, actual page camera and a base64-encoded PNG. The server checks the displayed binding and packages the evidence with the image. |
+| `POST /science/artifacts/<id>/figure` | Bind the result first. Supply its Scene ID, structure ID, expected revision, render revision, actual page camera and a base64-encoded PNG. For a Plotly frame carrying ORTEP metadata, include the optional `captured_ortep_adp` object from its layout. The download records it in `view.json` under `captured_render_metadata.ortep_adp` alongside the browser camera and image. The server checks the source binding and frame revisions for every capture. |
 
 These presentation calls read the sealed artifact. Scientific commit and
 analysis use the [shared workbench API](scientific_workbench.md).

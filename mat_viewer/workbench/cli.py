@@ -13,6 +13,7 @@ def build_parser(subparsers):
     parser.add_argument("source", nargs="?", type=Path)
     parser.add_argument("--target", type=Path, help="Second scientific input for a comparison, transfer or path.")
     parser.add_argument("--sidecar", type=Path, help="Paired MolCrysKit JSON for inspect_periodic_bundle.")
+    parser.add_argument("--repository", type=Path, help="Persistent directory for publishing and reusing scientific artifacts.")
     params = parser.add_mutually_exclusive_group()
     params.add_argument("--params-json")
     params.add_argument("--params-file", type=Path)
@@ -25,11 +26,12 @@ def main(args: argparse.Namespace):
     print(json.dumps(execute(args), ensure_ascii=False, indent=2))
 
 
-def execute(args: argparse.Namespace, *, session=None, ref=None):
+def execute(args: argparse.Namespace, *, session=None, ref=None, fallback_source=None):
+    from contextlib import nullcontext
     from tempfile import TemporaryDirectory
     from shutil import copyfile
     from ..effects.session import EffectSession
-    from .registry import describe
+    from .registry import capabilities, describe
     from .service import ScientificWorkbench, import_file
 
     if args.capability == "list":
@@ -49,11 +51,16 @@ def execute(args: argparse.Namespace, *, session=None, ref=None):
             raise ValueError("a structure file needs its matching MolCrysKit JSON; pass --sidecar FILE")
         elif ref is None and args.source is not None:
             ref = import_file(session, args.source, structure_id="source")
+        elif ref is None and fallback_source is not None:
+            spec = capabilities().get(args.capability)
+            if spec and spec.needs_active_revision(parameters):
+                session, ref = fallback_source()
         target = None
         if args.target:
             from ..structure.inspect import file_sha256
             target = import_file(session, args.target, structure_id="target-" + file_sha256(args.target))
-        with TemporaryDirectory() as directory:
+        repository = getattr(args, "repository", None)
+        with (nullcontext(repository) if repository is not None else TemporaryDirectory()) as directory:
             board = ScientificWorkbench(session, directory)
             result = board.run(args.capability, ref, parameters, target_ref=target)
             if args.output:

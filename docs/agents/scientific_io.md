@@ -53,7 +53,7 @@ Scene name. Read it even after the original GUI session closes.
 ```python
 from zipfile import ZipFile
 import json
-from mat_viewer.workbench.native_io import read_native
+from mat_viewer.effects.native_io import read_native
 
 with ZipFile("model.zip") as archive:
     manifest = json.loads(archive.read("manifest.json"))
@@ -63,7 +63,10 @@ with ZipFile("model.zip") as archive:
     )
 ```
 
-The CLI, terminal and Dash accept an extracted `.native.json` file.
+The native member and every artifact structure record store the crystal with
+`CrystalCodec` (`atomaestro.crystal/v1`). A bare crystal body from an older
+file still loads. Session files use the same codec. The CLI, terminal and
+Dash accept an extracted `.native.json` file.
 To run an analysis in a fresh session use
 `mat-vis science composition original.native.json --json`. To inspect it
 visually, use `mat-vis serve --input original.native.json` or the Dash upload

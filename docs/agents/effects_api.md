@@ -87,10 +87,34 @@ These geometric edits preserve the input bond graph and do not relax the
 structure. On the moved atoms, per-atom `u_cart` and a `transform` policy
 for `adp` become `R U R^T`. A `transform` policy for `forces` or
 `velocities` rotates those Cartesian vectors. `copy` keeps the stored
-numbers. The fixed side of a fragment rotation keeps its tensors and
-vectors. An atom on the moving side is rotated with that fragment even
-when it lies on the bond axis and its Cartesian position does not change.
-Translations do not rotate vectors or tensors.
+numbers only when each output site `i` comes from input site `i`. A
+rearrangement that preserves the atom count is rejected, because copying
+the array in that order would assign values to the wrong sites. The fixed
+side of a fragment rotation keeps its tensors and vectors. An atom on the
+moving side is rotated with that fragment even when it lies on the bond
+axis and its Cartesian position does not change. Translations do not
+rotate vectors or tensors.
+
+Every site in a new structure member has one ordered `lineage` entry.
+Its `output_site_id` identifies the site at that position. The
+`source_ref` and `source_site_id` identify its input revision and source
+site, or are both null for a newly constructed site. `image_shift` is
+the source lattice image. `cartesian_transform` applies to this
+particular copy. Several copies can inherit the same force with
+different Cartesian rotations.
+
+Preview, candidate snapshot, commit and committed revision provenance
+retain these edges. The public `mappings` rows and the source indices used
+to propagate properties are derived from the edges. When an older member
+also supplies mappings, indices or source-keyed rotations, each must agree
+with the pinned input and output order. A legacy map-only member can be
+replayed if every source and output can be resolved unambiguously. Earlier
+committed sessions retain the provenance available when they were saved.
+
+The candidate's `input` identifies the revision to which the commit will
+apply. Its provenance records the scientific source revision separately
+under `scientific_source`. A construction with no source can be staged at
+an explicit destination without inheriting that destination's properties.
 
 `reperceive_bonds` builds a revision-local candidate using `bond_scale` and an
 optional list of `{ "elements": ["C", "O"], "distance_A": 1.7 }` thresholds.
@@ -161,7 +185,7 @@ request without them is rejected and does not return a finite cluster.
 
 ## Disorder candidate sets
 
-`EffectSession.preview_disorder_candidates(ref, *, method="enumerate", count=5, seed=None, coupled=False, independent_assemblies=False, property_policy=None)` returns `atomaestro.disorder-set/v1`. The input is a pinned scientific revision. MolCrysKit generates the ensemble once from a private crystal copy. Each result is a sibling preview that can be inspected with `session.candidate_snapshot(candidate_id)` or drawn from `session.checkout_candidate(candidate_id)`.
+`EffectSession.preview_disorder_candidates(ref, *, method="enumerate", count=5, seed=None, coupled=False, independent_assemblies=False, property_policy=None)` returns `atomaestro.disorder-set/v1`. The input is a pinned scientific revision. Generation is `operations.disorder_ensemble.generate_realizations`; this method only registers the sibling previews. MolCrysKit generates the ensemble once from a private crystal copy. Each result is a sibling preview that can be inspected with `session.candidate_snapshot(candidate_id)` or drawn from `session.checkout_candidate(candidate_id)`. The workbench `disorder_candidates` archive and `assemble_replica_supercell` use that same generator. Assembly can instead reload a constructed archive through `ensemble_artifact_id`.
 
 | Set field | Meaning |
 |---|---|

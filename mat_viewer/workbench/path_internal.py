@@ -7,8 +7,7 @@ from typing import Annotated
 import numpy as np
 from pydantic import Field
 
-from .path_records import RigidOptions, endpoint_map, export_path
-from .paths import molecule_pairs
+from .path_records import RigidOptions, endpoint_map, export_path, molecule_pairs
 
 
 Pair = Annotated[list[str], Field(min_length=2, max_length=2)]

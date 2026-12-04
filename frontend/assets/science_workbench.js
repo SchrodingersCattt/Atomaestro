@@ -1,16 +1,18 @@
-/* The browser holds form and comparison state. Jobs, exact structure refs,
- * staged candidates and immutable evidence remain owned by the Python API. */
+/* Page controller for the scientific panel. Job HTTP, revision addresses,
+ * and the in-flight job store live in the sibling client modules. Artifact
+ * images are produced by the Python projection service. */
 (() => {
   "use strict";
   const {byId, el, button, option, makeEditor} = window.AtomaestroScienceForms;
   const {renderResult, link} = window.AtomaestroScienceResults;
-  const api = "/api/v2/", base = api + "science/";
-  const histories = new Map(), jobs = new Map();
+  const {base, fetchOk, json, release, poll} = window.AtomaestroScienceJobs;
+  const {historyFor, remember, address} = window.AtomaestroScienceRevision;
+  const {jobs, pendingSubmissions} = window.AtomaestroScienceStore;
+  const api = "/api/v2/";
   let scene = null, context = null, specs = [], active = null, readForm = null;
   let bound = null, sourceGeneration = 0, resultGeneration = 0, viewGeneration = 0;
   let libraryGeneration = 0;
   let viewJob = null, contactId = null, contactJob = null, lastVersion = -1, lastServer = null, staging = null;
-  const pendingSubmissions = new Set();
   let lastTrigger = null;
   function openNow() {return byId("science-panel") && !byId("science-panel").hidden;}
   function current() {return window.MatterVisCurrentScene?.() || scene;}
@@ -20,33 +22,7 @@
     Boolean(context?.ref && m.inputs[0]?.fingerprint===context.fingerprint);}
   function fail(error) {message(error.message || String(error));}
   function path(id) {return base + "artifacts/" + encodeURIComponent(id);}
-  function address(ctx, target=false) {
-    const ref=ctx.ref;
-    return target ? {target_scene_id:ctx.scene_id,target_structure_id:ref.id,target_revision:ref.revision,target_frame_ref:ref.frame_ref}
-      : {scene_id:ctx.scene_id,structure_id:ref.id,expected_revision:ref.revision,frame_ref:ref.frame_ref};
-  }
-  async function fetchOk(url, method="GET", body) {
-    const response = await fetch(url,{method,headers:body===undefined?{}:{"Content-Type":"application/json"},
-      body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
-    if (!response.ok) {
-      const payload = await response.json().catch(()=>({}));
-      throw new Error(payload.error || payload.message || response.statusText);
-    }
-    return response;
-  }
-  const json = async (...args) => (await fetchOk(...args)).json();
   const getContext = (s,q="") => json(base+"scenes/"+encodeURIComponent(s)+"?q="+encodeURIComponent(q));
-  const delay = ms => new Promise(resolve=>setTimeout(resolve,ms));
-  function release(id) {if (id) return fetchOk(base+"jobs/"+id,"DELETE").catch(()=>{});}
-  async function poll(id, keep = () => true) {
-    while (keep()) {
-      const j=await json(base+"jobs/"+id);
-      if (j.status==="ready") return j.result;
-      if (j.status!=="running") throw new Error(j.error || "Job "+j.status);
-      await delay(300);
-    }
-    return null;
-  }
   function markControls() {
     const job=jobs.get(scene);
     const selected=specs.find(s=>s.name===byId("science-capability").value);
@@ -59,12 +35,6 @@
     if (old && !old.committing) {
       old.promise.then(p=>json(api+"operate/cancel","POST",{candidate_id:p.candidate_id})).catch(()=>{});
     }
-  }
-  function historyFor(id) {if (!histories.has(id)) histories.set(id,[]); return histories.get(id);}
-  function remember(id, record) {
-    const list=historyFor(id), pos=list.indexOf(record.artifact_id);
-    if (pos>=0) list.splice(pos,1);
-    list.unshift(record.artifact_id); if (list.length>25) list.pop();
   }
   function initializeForm() {
     const spec = specs.find(s=>s.name===byId("science-capability").value);
@@ -134,6 +104,7 @@
     renderResult(box,m,{
       title:friendly, has:name=>specs.some(s=>s.name===name && s.available),
       canCapture:sameSource,
+      canStage:m=>Boolean(context?.ref && (!m.inputs.length || sameSource(m))),
       bind:opts=>bind(m,opts).catch(fail), capture:()=>capture(m).catch(fail),
       view:(index,ref,pane,mode)=>view(m,index,ref,pane,null,mode), movie:mode=>movie(m,mode).catch(fail),
       contact:(id,pane)=>view(m,0,"source",pane,id),clearContact:clearView,
@@ -179,7 +150,19 @@
   async function submit() {
     if (!context || !readForm || pendingSubmissions.has(scene) || jobs.has(scene)) return;
     const ctx=context, spec=specs.find(s=>s.name===byId("science-capability").value);
-    const payload={...(spec.source_optional?{}:address(ctx)),capability:spec.name,parameters:readForm()};
+    const parameters=readForm();
+    const payload={capability:spec.name,parameters};
+    if (spec.input_kind==="StatisticalDisorderModel" || spec.input_kind==="PeriodicBundle") {
+      const operand={kind:spec.input_kind};
+      for (const key of Object.keys(spec.operand_schema.properties)) {
+        if (key in parameters) {operand[key]=parameters[key];delete parameters[key];}
+      }
+      payload.operand=operand;
+    } else if (spec.input_kind==="ConstructionRequest" && ctx.ref) {
+      payload.fallback_source=address(ctx);
+    } else if (ctx.ref) {
+      Object.assign(payload,address(ctx));
+    }
     pendingSubmissions.add(ctx.scene_id);markControls();
     try {
       if (spec.target_required) {
@@ -196,28 +179,34 @@
     jobs.delete(scene); await release(job); message("Job cancelled.");markControls();
   }
   async function view(m,index,reference,pane,selectedContact=null,mode=null) {
-    clearView();
-    contactId=selectedContact;
-    const tick=viewGeneration, still=()=>active===m && tick===viewGeneration && openNow();
+    // A construction can display its native view alongside a source/output comparison.
+    const native=mode==="native";
+    if (!native) {clearView(); contactId=selectedContact;}
+    const tick=viewGeneration, still=()=>active===m && pane.isConnected && (native || tick===viewGeneration) && openNow();
     pane.setAttribute("aria-busy","true");
     if(m.kind==="Path" && pane.querySelector("figure")) {
       pane.querySelector(".science-render-pending")?.remove();
       pane.append(el("small","Rendering image "+(index+1)+"…",{class:"science-render-pending"}));
     } else {
-      pane.replaceChildren(el("p",selectedContact?"Rendering the selected sites and their periodic images…":"Rendering with a shared camera…"));
+      pane.replaceChildren(el("p",native?"Rendering the archived construction…":selectedContact?"Rendering the selected sites and their periodic images…":"Rendering with a shared camera…"));
     }
     try {
       const request={index,reference,contact_id:selectedContact,view_mode:mode};
       const j=await json(path(m.artifact_id)+"/views","POST",request);
       if (!still()) {release(j.job_id); return;}
-      viewJob=j.job_id;
+      if (!native) viewJob=j.job_id;
       const result=await poll(j.job_id,still);
-      if (!still() || !result) return;
+      if (!still() || !result) {if (native) release(j.job_id); return;}
       pane.replaceChildren();pane.dataset.index=String(index);pane.dataset.viewMode=result.view_mode || "";
       pane.setAttribute("aria-busy","false");
       for (const item of result.panels) {
         const f=el("figure"); f.dataset.camera=JSON.stringify(item.camera); f.dataset.fingerprint=item.png_sha256;
-        f.append(el("img",null,{src:item.src,alt:item.label}),el("figcaption",item.label));pane.append(f);
+        const caption=el("figcaption",item.label);
+        for (const layer of item.options?.symmetry_layers || []) {
+          const mark=el("span"," ● "); mark.style.color=layer.color;
+          caption.append(mark,document.createTextNode("Operation "+layer.operation_index));
+        }
+        f.append(el("img",null,{src:item.src,alt:item.label}),caption);pane.append(f);
       }
       if(result.contact) {
         contactJob=j.job_id;
@@ -273,14 +262,14 @@
       if(ticket!==libraryGeneration || box.hidden) return;
       if(!append) {
         box.replaceChildren();
-        const jobsNow=jobList.jobs.filter(j=>j.status==="running" || j.status==="failed");
+        const jobsNow=jobList.jobs.filter(j=>j.status==="queued" || j.status==="running" || j.status==="staged" || j.status==="failed");
         if(jobsNow.length) {
           box.append(el("h3","Jobs"));
           for(const job of jobsNow) {
             const row=el("div",null,{class:"science-row"});
             row.append(el("span",(friendly(job.capability)||"Job")+" · "+job.phase));
             if(job.error) row.append(el("small",job.error));
-            if(job.status==="running") row.append(button("Cancel",async()=>{
+            if(job.status==="queued" || job.status==="running" || job.status==="staged") row.append(button("Cancel",async()=>{
               try {await release(job.job_id); row.replaceChildren(el("span","Cancelled"));} catch(e){fail(e);}
             }));
             box.append(row);
@@ -313,7 +302,7 @@
     const key=m.artifact_id+"/"+index+"/"+JSON.stringify(policy);
     if (staging?.key===key) return staging;
     discardStage();
-    const promise=json(path(m.artifact_id)+"/preview","POST",{index,property_policy:policy});
+    const promise=json(path(m.artifact_id)+"/preview","POST",{index,property_policy:policy,destination:address(context)});
     const requestId=crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16)).join("-");
     staging={key,promise,requestId,committing:false};
     const stage=staging;
@@ -359,14 +348,14 @@
     }
     const ctx=context, graph=document.querySelector("#crystal-graph .js-plotly-plot");
     if(!ctx || !graph || !window.Plotly) throw new Error("Wait for the source structure to finish drawing.");
-    const meta=graph.layout?.meta?.mattervis_render;
+    const {mattervis_render:meta, ortep_adp:capturedAdp}=graph.layout?.meta || {};
     if(meta?.scene_id!==ctx.scene_id) throw new Error("The source Scene has not finished drawing.");
     const camera=graph._fullLayout?.scene?._scene?.getCamera?.() || graph._fullLayout?.scene?.camera;
     const png=await window.Plotly.toImage(graph,{format:"png"});
     if(current()!==ctx.scene_id || active!==m) return;
     const blob=await (await fetchOk(path(m.artifact_id)+"/figure","POST",{...address(ctx),camera,
       render_revision:meta.render_revision,scene_generation:meta.scene_generation,
-      display_version:meta.display_version,png:png.split(",",2)[1]})).blob();
+      display_version:meta.display_version,captured_ortep_adp:capturedAdp,png:png.split(",",2)[1]})).blob();
     const url=URL.createObjectURL(blob);
     downloadLink(url,"scientific-figure.zip");setTimeout(()=>URL.revokeObjectURL(url),3000);
   }

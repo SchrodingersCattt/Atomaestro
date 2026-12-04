@@ -2,6 +2,7 @@
 
 import argparse
 import json
+from functools import partial
 
 from ..workbench.cli import build_parser, execute
 
@@ -19,10 +20,11 @@ def science_command(controller, argv):
         raise ValueError("the terminal uses the active scientific revision as its source")
     if args.capability == "list":
         return ", ".join(item["name"] for item in execute(args)["capabilities"] if item["available"])
-    crystal = controller.crystal
-    session, ref = terminal_source(crystal, getattr(controller, "_effect_session", None),
-                                   getattr(controller, "_effect_structure_id", None))
-    record = execute(args, session=session, ref=ref)
+    session = getattr(controller, "_effect_session", None)
+    source = None
+    if controller.crystal is not None:
+        source = partial(terminal_source, controller.crystal, session, getattr(controller, "_effect_structure_id", None))
+    record = execute(args, session=session, fallback_source=source)
     return json.dumps({"kind": record["kind"], "status": record["status"], "data": record["data"],
                        "warnings": record["warnings"], "output": str(args.output) if args.output else None},
                       ensure_ascii=False)

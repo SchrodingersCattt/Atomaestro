@@ -82,7 +82,12 @@ outputs are documented in [Frozen geometry edits and packing transfer](agents/sc
 schemas. For example, `mat-vis science composition sample.cif -o composition.zip`
 writes a manifest with the source fingerprint, cell and species counts. Pass
 `--target other.cif` for a two-input capability and `--params-file params.json`
-for structured parameters. A terminal viewer accepts `:science list` and
+for structured parameters. Pass `--repository DIRECTORY` on each call to retain
+artifacts across CLI processes. For example, run `science disorder_candidates`
+with that directory, then use the returned `artifact_id` as
+`ensemble_artifact_id` and chosen realization IDs in the next
+`assemble_replica_supercell` request. The frozen archive supplies its generation
+recipe and effective seed. A terminal viewer accepts `:science list` and
 `:science composition -o composition.zip` against its active structure.
 
 Scientific reports include `chemistry`, `validate`, `validate_against`,

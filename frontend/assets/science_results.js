@@ -49,8 +49,7 @@
     const generate=button("Build assigned supercell",()=>{
       const scaling=[...dimensions.querySelectorAll("input")].map(i=>Number(i.value));
       const ids=[...cells.querySelectorAll("select")].map(s=>s.value);
-      if(ids.length && ids.every(Boolean)) api.assemble({...m.parameters,method:m.data.method,
-        count:m.data.requested_count,seed:m.data.effective_seed,scaling,realization_ids:ids});
+      if(ids.length && ids.every(Boolean)) api.assemble({scaling,realization_ids:ids,ensemble_artifact_id:m.artifact_id});
     });
     function grid() {
       cells.replaceChildren();generate.disabled=true;
@@ -230,17 +229,18 @@
     } else if (m.structures.length || (m.inputs.length===2 && m.status==="reported")) {
       const pane=el("div",null,{class:"science-panels"}), controls=el("div",null,{class:"science-actions"});
       const left=el("select",null,{id:"science-reference","aria-label":"Comparison reference"});
-      left.append(option("source","Source · "+m.inputs[0].ref.id));
+      if(m.inputs.length) left.append(option("source","Source · "+m.inputs[0].ref.id));
       const right=el("select",null,{id:"science-output","aria-label":"Scientific output"});
       m.structures.forEach((row,i)=>{left.append(option(i,row.label));right.append(option(i,row.label));});
       if (!m.structures.length) right.append(option(0,m.inputs[1].ref.id+" · revision "+m.inputs[1].ref.revision));
       const policy=el("textarea",null,{rows:2,"aria-label":"Property policies",placeholder:"{}"});
       const policyDetails=el("details"); policyDetails.append(el("summary","Property policies"),policy);
-      const select=()=> {api.outputChanged(); return api.view(Number(right.value),left.value==="source"?"source":Number(left.value),pane);};
+      const select=()=> {api.outputChanged(); return api.view(Number(right.value),!m.inputs.length || left.value==="source"?"source":Number(left.value),pane);};
       left.onchange=right.onchange=select;
-      controls.append(left,right);
+      if(m.inputs.length) controls.append(left);
+      controls.append(right);
       box.append(controls,pane);
-      if (m.structures.length && m.status==="constructed" && api.canCapture(m)) {
+      if (m.structures.length && m.status==="constructed" && api.canStage(m)) {
         box.append(policyDetails);
         const ops=el("div",null,{class:"science-actions"});
         if (api.has("validate")) ops.append(button("Validate output",()=>api.examine("validate",Number(right.value),policy.value)));
@@ -266,8 +266,11 @@
       }
       box.append(docs);
     }
-    box.append(record("Parameters",m.parameters),record("Source evidence",m.inputs));
-    window.AtomaestroConstruction?.result(m,box,url);
+    box.append(record("Parameters",m.requested_parameters || m.parameters));
+    if (m.effective_parameters) box.append(record("Effective parameters",m.effective_parameters));
+    if (m.operand?.artifact_id) box.append(record("Input artifact",m.operand.artifact_id));
+    box.append(record("Source evidence",m.inputs));
+    window.AtomaestroConstruction?.result(m,box,url,api.view);
   }
   window.AtomaestroScienceResults = {renderResult, link};
 })();

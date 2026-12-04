@@ -293,7 +293,10 @@ must not change scene B, and a stale revision must not replace a newer one.
   scene is still a complete frame.
 - Sidebar capture is per browser. The last writer remains `filled["id"]` for
   unfenced callers. `filled["by_client"]` is the guard used when the request
-  carries a client id.
+  carries a client id. Capture identifies edits by comparing the submitted
+  controls with the values that browser last acknowledged for the scene.
+  A delayed sidebar response preserves intervening REST edits to other
+  fields, which the next poll delivers to the browser.
 - A projection store whose scene is not the selected tab does not change the
   radio and does not write either scene's projection. That fence was already
   the server behavior; the browser harness that failed to observe the delayed

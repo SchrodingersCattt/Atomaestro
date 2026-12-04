@@ -32,8 +32,8 @@ async function main() {
     const start=Date.now();
     while(Date.now()-start<40000) {
       const result=await get("/api/v2/science/jobs/"+initial.job_id);
-      if(result.status==="ready") return result.result;
-      if(result.status!=="running") throw new Error(JSON.stringify(result));
+      if(result.status==="ready" || result.status==="published") return result.result;
+      if(result.status!=="running" && result.status!=="queued" && result.status!=="staged") throw new Error(JSON.stringify(result));
       await new Promise(resolve=>setTimeout(resolve,150));
     }
     throw new Error("scientific job did not finish");
@@ -307,6 +307,7 @@ async function main() {
       config.poses[0].anchor_fractional=[0,0,0];
       await parameters("construct_statistical_disorder",config);
       const average=await run("construct_statistical_disorder");
+      assert.deepEqual(average.inputs,[]);
       assert.equal(average.kind,"StatisticalDisorderModel");
       assert.equal(average.structures.length,0);
       assert.ok(average.files[average.data.sidecar_member]);
@@ -318,8 +319,8 @@ async function main() {
         await native.getByLabel(orbit,{exact:true}).selectOption(alts[1].id);
       }
       await native.getByRole("button",{name:"Use selected realization"}).click();
-      await page.waitForFunction(()=>document.getElementById("science-capability").value==="select_ordered_realization" &&
-        document.getElementById("science-parameter-average_cif").value.includes("\n"));
+      await page.waitForFunction(id=>document.getElementById("science-capability").value==="select_ordered_realization" &&
+        document.getElementById("science-parameter-artifact_id").value===id,average.artifact_id);
       const ordered=await run("select_ordered_realization");
       assert.equal(ordered.data.representation,"ordered_realization");
       assert.deepEqual(ordered.data.selected_alternatives,selected);

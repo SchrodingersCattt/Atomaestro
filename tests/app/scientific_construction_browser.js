@@ -15,13 +15,37 @@ async function main() {
     const cap = page.locator("#science-capability"), box = page.locator("#science-result");
     async function run(name) {
         assert.equal(await cap.inputValue(), name);
-        await page.locator("#science-run").click();
-        await page.waitForFunction(n => document.querySelector("#science-result")?.dataset.capability === n,
-            name, {timeout: 60000});
-        const id = await box.getAttribute("data-artifact");
-        const response = await page.request.get(base + "/api/v2/science/artifacts/" + id);
-        assert.ok(response.ok(), await response.text());
-        return response.json();
+        const jobs = base + "/api/v2/science/jobs";
+        let request, submission, job, manifest;
+        try {
+            const [response] = await Promise.all([
+                page.waitForResponse(r => r.url() === jobs && r.request().method() === "POST"),
+                page.locator("#science-run").click(),
+            ]);
+            request = response.request().postDataJSON();
+            submission = await response.json();
+            assert.equal(response.status(), 202, JSON.stringify(submission));
+            // The UI re-enables Run after both successful and failed jobs.
+            await page.waitForFunction(() => !document.getElementById("science-run").disabled, null, {timeout: 60000});
+            job = await (await page.request.get(jobs + "/" + submission.job_id)).json();
+            assert.equal(job.status, "ready", job.error);
+            const id = job.result.artifact_id;
+            const artifact = await page.request.get(base + "/api/v2/science/artifacts/" + id);
+            manifest = await artifact.json();
+            assert.ok(artifact.ok(), JSON.stringify(manifest));
+            assert.equal(await box.getAttribute("data-artifact"), id);
+            assert.equal(await box.getAttribute("data-capability"), name);
+            return manifest;
+        } catch (error) {
+            if (!job && submission?.job_id) {
+                job = await (await page.request.get(jobs + "/" + submission.job_id)).json();
+            }
+            const status = await page.locator("#science-status").textContent();
+            const evidence = {capability: name, status, pageErrors: errors, request, submission, job, manifest: manifest ?? job?.result};
+            fs.writeFileSync(path.join(directory, "science-failure.json"), JSON.stringify(evidence, null, 2));
+            console.error({capability: name, status, pageErrors: errors, jobStatus: job?.status, jobError: job?.error});
+            throw error;
+        }
     }
     try {
         await page.goto(base, {waitUntil: "domcontentloaded"});
@@ -46,29 +70,33 @@ async function main() {
         await cap.selectOption("construct_statistical_disorder");
         const params = JSON.parse(fs.readFileSync(posesPath, "utf-8"));
         params.poses[0].anchor_fractional = [0, 0, 0];
-        await page.locator("#science-json-editor summary").click();
-        await page.locator("#science-json").fill(JSON.stringify(params));
+        // Paste immediately after opening, before the native toggle event.
+        // The queued event must leave the entered recipe intact.
+        const entered = await page.evaluate(async recipe => {
+            const details = document.getElementById("science-json-editor"), raw = document.getElementById("science-json");
+            const toggled = new Promise(resolve => details.addEventListener("toggle", resolve, {once: true}));
+            details.querySelector("summary").click();
+            raw.focus();
+            raw.value = JSON.stringify(recipe);
+            raw.dispatchEvent(new Event("input", {bubbles: true}));
+            await toggled;
+            return JSON.parse(raw.value);
+        }, params);
+        assert.deepEqual(entered, params);
         const average = await run("construct_statistical_disorder");
         assert.equal(average.kind, "StatisticalDisorderModel");
+        assert.deepEqual(average.inputs, []);
         assert.equal(average.structures.length, 0);
         const [orbit, alternatives] = Object.entries(average.data.orbits)[0];
         await box.getByLabel(orbit, {exact:true}).selectOption(alternatives[1].id);
         await box.locator(".science-native-result").screenshot({path:path.join(directory,"statistical-model.png")});
         await box.getByRole("button", {name:"Use selected realization"}).click();
-        try {
-            await page.waitForFunction(() => document.getElementById("science-capability").value === "select_ordered_realization" &&
-                document.getElementById("science-parameter-average_cif")?.value.includes("\n"));
-        } catch (error) {
-            console.error(await page.evaluate(() => ({
-                task: document.getElementById("science-capability").value,
-                field: document.getElementById("science-parameter-average_cif")?.tagName,
-                size: document.getElementById("science-parameter-average_cif")?.value.length,
-                status: document.getElementById("science-status").textContent,
-            })));
-            throw error;
-        }
+        await page.waitForFunction(id => document.getElementById("science-capability").value === "select_ordered_realization" &&
+            document.getElementById("science-parameter-artifact_id")?.value === id, average.artifact_id);
         const selected = await run("select_ordered_realization");
         assert.equal(selected.status, "constructed");
+        assert.deepEqual(selected.inputs, []);
+        assert.equal(selected.operand.artifact_id, average.artifact_id);
         assert.equal(selected.data.site_count, 2);
         assert.deepEqual(selected.data.selected_alternatives, {[orbit]: alternatives[1].id});
         assert.deepEqual(errors, []);

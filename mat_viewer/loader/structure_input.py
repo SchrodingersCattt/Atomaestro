@@ -96,7 +96,7 @@ def _normalise_format(path: Path, input_format: str | None) -> str | None:
     if path.name.lower().endswith(".native.json"):
         return "native"
     if path.suffix.lower() == ".json":
-        from ..workbench.native_io import native_file
+        from ..effects.native_io import native_file
         if native_file(path, required=False) is not None:
             return "native"
     if path.suffix.lower() == ".cif":
@@ -587,7 +587,7 @@ def load_structure_input(
                 bond_thresholds=bond_thresholds,
             )
         elif resolved_format == "native":
-            from ..workbench.native_io import native_bundle
+            from .bundle_builder import native_bundle
             bundle = native_bundle(source_path, name=source_path.stem)
         else:
             from .cube_adapter import load_cube_file

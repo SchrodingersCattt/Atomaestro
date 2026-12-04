@@ -30,6 +30,7 @@ from .scene_controls import (
     _stamp_scene_or_camera_differs,
     _drop_acknowledged_pending,
     _restore_pending_if_absent,
+    capture_sidebar_edits,
     checklist_after_reconcile,
     claim_browser_scene,
     claim_poll_publish,
@@ -763,6 +764,7 @@ def register_state_callbacks(app, backend):
         State("ui-client-id", "data"),
         prevent_initial_call=True,
     )
+    @capture_sidebar_edits(backend)
     def capture_state(
         scene_id,
         display_mode,
@@ -790,12 +792,17 @@ def register_state_callbacks(app, backend):
         controls_scene_id=None,
         interaction_epoch=None,
         client_id=None,
+        *,
+        _capture_base=None,
+        _browser_controls=None,
     ):
         # A keystroke can still be uncommitted when a poll that started
         # earlier finishes. Recording the generation here lets that poll
         # drop its write instead of putting the previous sidebar, groups,
         # or transforms back into ``agent-state-store``.
         note_interaction_epoch(client_id, interaction_epoch)
+        if _browser_controls == ():
+            return no_update, no_update, no_update
         triggered_props = [
             item.get("prop_id", "").split(".")[0]
             for item in callback_context.triggered
@@ -819,7 +826,7 @@ def register_state_callbacks(app, backend):
             return no_update, no_update, no_update
         if scene_id:
             backend.set_active_scene(scene_id, broadcast=False)
-        prev = backend.get_state(scene_id)
+        prev = _capture_base if _capture_base is not None else backend.get_state(scene_id)
         incoming_options = list(display_options or [])
         display_options = reconcile_display_options(
             display_mode,
@@ -891,7 +898,10 @@ def register_state_callbacks(app, backend):
         # -> refresh_fragment_options -> topology-site-index.value ->
         # capture_state -> agent-state-store`` would otherwise double up
         # every figure render, doubling the 1.4 MB-per-frame cost.
-        if all(prev.get(k) == v for k, v in patch.items() if k != "scene_id"):
+        patch = {
+            key: value for key, value in patch.items() if key != "scene_id" and prev.get(key) != value
+        }
+        if not patch:
             return no_update, checklist_out, no_update
         captured_state = backend.apply_intent(
             {"type": "set_style", "scene_id": scene_id, "payload": patch}
@@ -926,6 +936,16 @@ def register_state_callbacks(app, backend):
         )
         stamp = _parse_controls_stamp(_scene_controls_stamp(captured_state, values))
         previous = _parse_controls_stamp(controls_scene_id) or {}
+        if _browser_controls is not None:
+            # The checklist is the only widget this response can change. Leave
+            # other unseen server edits pending for the next control delivery.
+            seen = list(_browser_controls)
+            if checklist_out is not no_update:
+                seen[1] = checklist_out
+            if seen != stamp["controls"]:
+                stamp["controls"] = seen
+                for key in _STATE_VERSION_KEYS:
+                    stamp[key] = previous.get(key, 0)
         # Capture delivers sidebar values, but it does not fill the rename
         # box or deliver a camera command. Retain their browser ack so an
         # external rename/reset racing this edit is still repaired by poll.

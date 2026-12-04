@@ -53,7 +53,7 @@ def test_upload_periodic_graph_and_select_an_ordered_state(tmp_path, monkeypatch
             if os.environ.get("CI"):
                 directory = ROOT / "browser-artifacts" / "advanced-construction"
                 directory.mkdir(parents=True, exist_ok=True)
-                for file in (*tmp_path.glob("*.png"), *tmp_path.glob("*.zip")):
+                for file in (*tmp_path.glob("*.png"), *tmp_path.glob("*.zip"), *tmp_path.glob("science-failure.json")):
                     shutil.copyfile(file, directory / file.name)
         finally:
             app.stop()

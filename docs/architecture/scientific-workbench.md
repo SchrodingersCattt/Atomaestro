@@ -6,6 +6,29 @@ or supplies it through the Python API. A source site and one of its displayed
 periodic images have separate identities. Bond records retain the signed
 lattice displacement of the right endpoint.
 
+MolCrysKit 0.9.0 gaps stay in `mat_viewer/mck_compat`, with the pin and the
+condition that deletes each helper. Comparison and geometric paths share
+`structure.correspondence` for explicit maps, fingerprint or CF0 lineage, and
+a unique element-labelled graph match.
+
+Disorder generation has one implementation, `operations.disorder_ensemble`.
+The effect session registers sibling previews from that generator. Replica
+assembly uses the same generator, or reloads a constructed
+`disorder_candidates` archive when `ensemble_artifact_id` is set. The Dash
+resolve panel and the scientific drawer can both stay on screen. They do
+not keep separate generators, and the drawer assignment replays the open
+archive. A stochastic workbench run resolves its effective recipe before the
+adapter executes. The manifest retains both the request and the chosen seed.
+Archive-backed assembly reuses the frozen member IDs and validates the source
+fingerprint and effective recipe. V1 disorder archives supply the recorded
+seed from their scientific report.
+
+CPU panels, path movies, and figure packages are
+`workbench.artifact_projection`. The Dash module supplies scene context
+and the process fingerprint. The benchmark imports the projection module.
+The page script keeps form state; job HTTP, revision addresses, and the
+in-flight job map are separate client modules.
+
 The workbench reads immutable scientific revisions from `EffectSession`.
 A capability declares its inputs, parameter schema, upstream dependencies and
 result kind. An external client can discover these contracts at
@@ -21,6 +44,12 @@ and again before publishing its output.
 | Compare source and candidate | A common camera or a scientific correspondence report | Retains both inputs |
 | Commit a selected candidate | A new revision with its parent, request and fingerprint | Advances once |
 | Export | CIF and provenance, or an artifact archive with its scientific companions | Reads the selected result |
+
+Every selectable structure binds one lineage edge per output site before
+archive publication and again at candidate staging. The effect session
+derives property indices from the source revision's site IDs. A periodic
+copy or symmetry mate carries its own lattice image and Cartesian transform
+through preview, commit and session reload.
 
 ## Review a disorder ensemble
 
@@ -43,9 +72,30 @@ The candidate export retains the construction result and its provenance.
 
 ## Scientific records and clients
 
+Session revisions, native members, and artifact structure records share
+`CrystalCodec` (`atomaestro.crystal/v1`). The loader reads native files
+through that codec and does not import the workbench. A scientific job is
+queued, run, staged, then published. Staging writes a private immutable ZIP.
+Publication adds its summary and optional reusable report recipe in one
+SQLite transaction under the job's cancellation lock. A successful commit
+makes the blob accessible to catalog, manifest, download and member routes.
+Cancelled or failed jobs can leave private blobs shared with other jobs.
+A successful retry publishes the same content once. Existing flat v1
+repositories retain their ZIPs and acquire catalog rows on the first write.
+Comparison images and path movies have a dedicated worker.
+
 The archive manifest identifies each input revision, its scientific
-fingerprint, the installed MolCrysKit version, accepted parameters, qualified
-result status and companion checksums. A source CIF digest identifies the
+fingerprint, the installed MolCrysKit version, accepted parameters, the
+capability `input_kind` and `output_kind`, a qualified result status and
+companion checksums. `reported` and `constructed` results match the
+capability data model. Each remaining status has a separate evidence schema.
+A change to a scientific algorithm or result contract increments its
+capability version. A descriptor that reads an older result shape declares
+its version-specific model. Readers retain the original archive ID and bytes.
+The scientific identifier excludes the producing app build. The immutable
+blob's full manifest seal includes that build and the companion digests. The
+report cache is scoped to the exact build so an unversioned development change
+also recomputes its science. A source CIF digest identifies the
 uploaded bytes. The distinct scientific fingerprint allows clients to compare
 the same scientific result after a file rename. Structural output members
 retain the native model alongside the crystallographic projection.

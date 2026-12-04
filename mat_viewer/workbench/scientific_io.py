@@ -13,7 +13,7 @@ from pydantic import Field
 from ..operations.scientific_warnings import capture_scientific_warnings
 from .contracts import Capability, Inputs, Parameters, Product
 from .io_fidelity import FieldFidelity, fidelity, operation_set, symmetry
-from .native_io import native_bytes, read_native
+from ..effects.native_io import native_bytes, read_native
 
 
 class ExportOptions(Parameters):
@@ -54,6 +54,17 @@ class ExportReport(Parameters):
     reason: str | None = None
     projection_member: str | None = None
     native_member: str | None = None
+
+
+class CompletedExport(ExportReport):
+    outcome: Literal["preserved", "lossy"]
+
+
+class RefusedExport(ExportReport):
+    outcome: Literal["refused"]
+    reason: str
+    native_member: None = None
+    projection_member: None = None
 
 
 _INPUT_LIMITATIONS = {
@@ -167,7 +178,7 @@ def _project(inputs: Inputs, options: ExportOptions, directory: Path):
 
 
 def scientific_io(inputs: Inputs, options: ExportOptions):
-    from .artifacts import MAX_ARTIFACT_BYTES
+    from ..effects.crystal_codec import MAX_MEMBER_BYTES
 
     report = ExportReport(
         source=source_description(inputs),
@@ -185,7 +196,7 @@ def scientific_io(inputs: Inputs, options: ExportOptions):
                     "scientific file preflight supports at most 10,000 source sites"
                 )
             name, content, restored = _project(inputs, options, Path(directory))
-            if len(content) > MAX_ARTIFACT_BYTES:
+            if len(content) > MAX_MEMBER_BYTES:
                 raise ValueError("projected file exceeds the scientific archive limit")
             report.fields = fidelity(inputs, restored, options.format)
             losses = [
@@ -230,5 +241,5 @@ SCIENTIFIC_IO = Capability(
     "AnalysisReport",
     ExportOptions,
     scientific_io,
-    data_model=ExportReport,
+    data_model=CompletedExport, rejected_model=RefusedExport,
 )

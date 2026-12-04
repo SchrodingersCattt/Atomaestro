@@ -1,103 +1,246 @@
-"""Store each result as one atomic, content-addressed, downloadable archive."""
+"""Immutable scientific archives and a transactional catalog of published results."""
 
 from __future__ import annotations
 
-import hashlib
 import heapq
 import json
-import math
+import logging
 import os
 import re
+import sqlite3
 import tempfile
+import time
 import zipfile
+from collections.abc import Callable
+from contextlib import closing, contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+from pydantic import ValidationError as SchemaError
+
+from ..effects.crystal_codec import MAX_MEMBER_BYTES
+from ..effects.crystal_codec import content_digest as digest
+from ..effects.crystal_codec import decode_structure_record as decode_structure_record
+from ..effects.crystal_codec import encode_json as encoded
+from ..effects.crystal_codec import encode_structure_record as encode_structure_record
 from ..effects.errors import ValidationError
+from .contracts import ArtifactRecord
+from .operands import validate_operand_record
+from .registry import capabilities
+from .results import validate_result
 
 
-SCHEMA = "atomaestro.scientific-artifact/v1"
-MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
-
-
-def encoded(value) -> bytes:
-    return json.dumps(value, ensure_ascii=False, allow_nan=False, sort_keys=True,
-                      separators=(",", ":")).encode("utf-8")
-
-
-def digest(content: bytes) -> str:
-    return hashlib.sha256(content).hexdigest()
+SCHEMA = "atomaestro.scientific-artifact/v2"
+PREVIOUS_SCHEMA = "atomaestro.scientific-artifact/v1"
+MAX_ARTIFACT_BYTES = MAX_MEMBER_BYTES
+_ARTIFACT_ID = re.compile(r"[0-9a-f]{64}")
 
 
 def _summary(manifest):
     return {key: manifest[key] for key in ("artifact_id", "kind", "status", "capability", "inputs")}
 
 
-def encode_structure_record(record: dict) -> bytes:
-    """Keep MCK's missing-ADP NaNs and infinities in standards-compliant JSON."""
-    special = []
-
-    def walk(value, path):
-        if isinstance(value, dict):
-            # JSON object ordering is immaterial. The ordered list of NaN
-            # locations must be identical before and after a JSON round trip.
-            return {k: walk(value[k], [*path, k]) for k in sorted(value, key=str)}
-        if isinstance(value, (tuple, list)):
-            return [walk(v, [*path, i]) for i, v in enumerate(value)]
-        if isinstance(value, float) and not math.isfinite(value):
-            special.append([path, str(value)])
-            return None
-        return value
-
-    content = walk(record, [])
-    return encoded({"schema": "atomaestro.structure-member/v1", "record": content, "nonfinite": special})
+def _scientific_id(body: dict) -> str:
+    # The producing app build remains authenticated by the full manifest seal.
+    scientific = {key: value for key, value in body.items() if key not in {"atomaestro_version", "atomaestro_commit"}}
+    return digest(encoded(scientific))
 
 
-def decode_structure_record(content: bytes) -> dict:
-    native = json.loads(content)
-    if native.get("schema") != "atomaestro.structure-member/v1":
-        raise ValidationError("unsupported native structure member schema")
-    record = native["record"]
-    for path, token in native["nonfinite"]:
-        if not path or token not in {"inf", "-inf", "nan"}:
-            raise ValidationError("invalid nonfinite value in scientific structure")
-        owner = record
-        for key in path[:-1]:
-            owner = owner[key]
-        owner[path[-1]] = float(token)
-    return record
+def _verify_identity(manifest: dict, expected_id: str):
+    body = dict(manifest)
+    if body.get("schema") == SCHEMA:
+        seal = body.pop("manifest_sha256", None)
+        if digest(encoded(body)) != seal:
+            raise ValidationError("scientific manifest seal mismatch")
+        identity = body.pop("artifact_id", None)
+        calculated = _scientific_id(body)
+    else:
+        identity = body.pop("artifact_id", None)
+        calculated = digest(encoded(body))
+    if identity != expected_id or calculated != expected_id:
+        raise ValidationError("scientific artifact fingerprint mismatch")
+
+
+def _check_name(name: str):
+    path = PurePosixPath(name)
+    if (not path.parts or path.is_absolute() or ".." in path.parts or ":" in name or
+            "\\" in name or str(path) != name or name in {"manifest.json", "summary.json"}):
+        raise ValidationError(f"invalid scientific companion name {name!r}")
+
+
+def _validate(manifest, *, writing=False):
+    """Read the original wire version. Only the validation view gets legacy defaults."""
+    schema = manifest.get("schema")
+    if schema != SCHEMA and (writing or schema != PREVIOUS_SCHEMA):
+        raise ValidationError("unsupported scientific artifact schema")
+    name = manifest.get("capability")
+    spec = capabilities().get(name) if isinstance(name, str) else None
+    if spec is None:
+        raise ValidationError(f"unknown archived scientific capability {name!r}")
+    view = manifest
+    if schema == PREVIOUS_SCHEMA:
+        view = {"capability_version": 1, **manifest, "input_kind": spec.input_kind,
+                "manifest_sha256": manifest["artifact_id"], "schema": SCHEMA}
+        if isinstance(view.get("inputs"), list):
+            view["inputs"] = [{"input_kind": "revision", **row} if isinstance(row, dict) else row
+                              for row in view["inputs"]]
+        if isinstance(view.get("structures"), list):
+            view["structures"] = [{"representation": None, "export_notes": [], **row} if isinstance(row, dict) else row
+                                  for row in view["structures"]]
+        # These builders originally declared a structure operand even for an explicit construction recipe.
+        old_kind = manifest.get("input_kind", spec.input_kind)
+        if old_kind != spec.input_kind and not (
+            old_kind == "Structure" and name in {"construct_molecular_crystal", "construct_statistical_disorder"}
+        ):
+            raise ValidationError(f"{name} has an unsupported v1 scientific input kind")
+    try:
+        record = ArtifactRecord.model_validate(view)
+        if schema == SCHEMA:
+            validate_operand_record(spec, manifest)
+    except SchemaError as exc:
+        raise ValidationError(f"invalid scientific artifact manifest: {exc}") from exc
+    if record.kind != spec.kind or record.input_kind != spec.input_kind:
+        raise ValidationError(f"{name} scientific artifact kind disagrees with its capability")
+    if writing and record.capability_version != spec.version:
+        raise ValidationError(f"cannot write {name} scientific capability version {record.capability_version}")
+    validate_result(spec, record.status, record.data, version=record.capability_version)
+    if record.structures and record.status != "constructed":
+        raise ValidationError("only a constructed result may publish selectable structures")
+    for companion in record.files:
+        _check_name(companion)
+    members = [row.member for row in record.inputs if row.member is not None]
+    for row in record.structures:
+        members.append(row.member)
+        if row.cif is not None:
+            members.append(row.cif)
+    if not set(members).issubset(record.files):
+        raise ValidationError("scientific manifest references a missing companion")
+
+
+def _read_archive(path: Path, artifact_id: str, *, seal=None) -> dict:
+    with zipfile.ZipFile(path) as archive:
+        info = archive.getinfo("manifest.json")
+        if info.file_size > MAX_ARTIFACT_BYTES:
+            raise ValidationError("scientific manifest exceeds the archive size limit")
+        manifest = json.loads(archive.read(info))
+        if not isinstance(manifest, dict):
+            raise ValidationError("scientific manifest must be an object")
+        _verify_identity(manifest, artifact_id)
+        if seal is not None and manifest.get("manifest_sha256") != seal:
+            raise ValidationError("scientific archive differs from the sealed catalog blob")
+        _validate(manifest)
+        sizes = {name: descriptor["bytes"] for name, descriptor in manifest["files"].items()}
+        if info.file_size + sum(sizes.values()) > MAX_ARTIFACT_BYTES:
+            raise ValidationError("scientific artifact exceeds the 64 MiB export limit")
+        entries = {item.filename: item.file_size for item in archive.infolist()}
+        if len(entries) != len(archive.infolist()):
+            raise ValidationError("duplicate scientific archive member")
+        entries.pop("manifest.json")
+        entries.pop("summary.json", None)
+        if entries != sizes:
+            raise ValidationError("scientific companion directory disagrees with the manifest")
+    return manifest
+
+
+@dataclass(frozen=True)
+class StagedArtifact:
+    """A validated blob and the live precondition for this request's publication."""
+    manifest: dict
+    report_key: str | None = None
+    check_publication: Callable[[], None] | None = field(default=None, repr=False, compare=False)
 
 
 class Artifacts:
     def __init__(self, directory: str | Path):
         self.directory = Path(directory)
+        self._index = self.directory / "catalog.sqlite3"
+        self._blobs = self.directory / "blobs"
 
-    def path(self, artifact_id: str) -> Path:
-        if not re.fullmatch(r"[0-9a-f]{64}", artifact_id):
+    def _legacy_entries(self):
+        for path in self.directory.glob("*.zip"):
+            if _ARTIFACT_ID.fullmatch(path.stem):
+                yield path.stat().st_mtime_ns, path.stem
+
+    @contextmanager
+    def _catalog(self, *, write=False):
+        """Import the old flat store exactly once in the first publication transaction."""
+        if not write and not self._index.is_file():
+            yield None
+            return
+        with closing(sqlite3.connect(self._index)) as db, db:
+            if write:
+                db.execute("BEGIN IMMEDIATE")
+            initialized = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='published'").fetchone()
+            if not initialized:
+                if not write:
+                    yield None
+                    return
+                db.execute("""CREATE TABLE published (
+                    id TEXT PRIMARY KEY, published_ns INTEGER NOT NULL, summary BLOB NOT NULL, blob TEXT
+                )""")
+                db.execute("CREATE INDEX latest_publications ON published(published_ns, id)")
+                db.execute("CREATE TABLE reports (recipe TEXT PRIMARY KEY, id TEXT NOT NULL)")
+                for stamp, identity in self._legacy_entries():
+                    try:
+                        manifest = _read_archive(self.directory / f"{identity}.zip", identity)
+                    except (ValueError, KeyError, zipfile.BadZipFile) as exc:
+                        logging.getLogger(__name__).warning("Skipping invalid legacy scientific archive %s: %s", identity, exc)
+                        continue
+                    db.execute("INSERT INTO published VALUES (?, ?, ?, NULL)", (identity, stamp, encoded(_summary(manifest))))
+            yield db
+
+    def _published_path(self, artifact_id: str) -> Path:
+        if not isinstance(artifact_id, str) or not _ARTIFACT_ID.fullmatch(artifact_id):
             raise ValidationError("invalid scientific artifact ID")
-        path = self.directory / f"{artifact_id}.zip"
+        legacy = self.directory / f"{artifact_id}.zip"
+        with self._catalog() as db:
+            if db is None:
+                if legacy.is_file():
+                    return legacy
+                raise KeyError(artifact_id)
+            row = db.execute("SELECT blob FROM published WHERE id = ?", (artifact_id,)).fetchone()
+            if row is None:
+                raise KeyError(artifact_id)
+        path = self._blobs / f"{row[0]}.zip" if row[0] else legacy
         if not path.is_file():
-            raise KeyError(artifact_id)
+            raise ValidationError("published scientific archive is unavailable")
         return path
 
-    def put(self, metadata: dict, files: dict[str, bytes]) -> dict:
+    def path(self, artifact_id: str) -> Path:
+        """Return the portable export after checking its manifest and companion directory."""
+        path = self._published_path(artifact_id)
+        self._read_path(path, artifact_id)
+        return path
+
+    def _read_path(self, path: Path, artifact_id: str) -> dict:
+        return _read_archive(path, artifact_id, seal=path.stem if path.parent == self._blobs else None)
+
+    def cached(self, report_key: str) -> StagedArtifact | None:
+        with self._catalog() as db:
+            row = db.execute("SELECT id FROM reports WHERE recipe = ?", (report_key,)).fetchone() if db else None
+        return StagedArtifact(self.read(row[0]), report_key) if row else None
+
+    def stage(self, metadata: dict, files: dict[str, bytes], *, report_key=None) -> StagedArtifact:
         for name in files:
-            path = PurePosixPath(name)
-            if (not path.parts or path.is_absolute() or ".." in path.parts or
-                    ":" in name or "\\" in name or str(path) != name or name in {"manifest.json", "summary.json"}):
-                raise ValidationError(f"invalid scientific companion name {name!r}")
+            _check_name(name)
+        if {"artifact_id", "manifest_sha256", "schema", "files"}.intersection(metadata):
+            raise ValidationError("scientific archive identity and file descriptors are generated by the store")
         manifest = {
-            "schema": SCHEMA, **metadata,
+            **metadata, "schema": SCHEMA,
             "files": {name: {"sha256": digest(data), "bytes": len(data)} for name, data in files.items()},
         }
-        manifest["artifact_id"] = digest(encoded(manifest))
+        manifest["artifact_id"] = _scientific_id(manifest)
+        manifest["manifest_sha256"] = digest(encoded(manifest))
+        _validate(manifest, writing=True)
         record = encoded(manifest)
         if len(record) + sum(map(len, files.values())) > MAX_ARTIFACT_BYTES:
             raise ValidationError("scientific artifact exceeds the 64 MiB export limit")
-        self.directory.mkdir(parents=True, exist_ok=True)
-        destination = self.directory / (manifest["artifact_id"] + ".zip")
+        self._blobs.mkdir(parents=True, exist_ok=True)
+        identity = manifest["artifact_id"]
+        destination = self._blobs / (manifest["manifest_sha256"] + ".zip")
         if destination.exists():
-            return self.read(manifest["artifact_id"])
-        with tempfile.NamedTemporaryFile(dir=self.directory, suffix=".tmp", delete=False) as handle:
+            return StagedArtifact(self._read_path(destination, identity), report_key)
+        with tempfile.NamedTemporaryFile(dir=self._blobs, suffix=".tmp", delete=False) as handle:
             temporary = Path(handle.name)
         try:
             with zipfile.ZipFile(temporary, "w") as archive:
@@ -109,28 +252,44 @@ class Artifacts:
             try:
                 os.replace(temporary, destination)
             except PermissionError:
-                # A concurrent publisher can win and begin streaming the file
-                # on Windows. Its immutable manifest must name this content.
+                # Windows may already be streaming this identical immutable blob.
                 if not destination.is_file():
                     raise
-                return self.read(manifest["artifact_id"])
+                manifest = self._read_path(destination, identity)
         finally:
             temporary.unlink(missing_ok=True)
+        return StagedArtifact(manifest, report_key)
+
+    def publish(self, staged: StagedArtifact) -> dict:
+        """Commit catalog visibility and the reusable report recipe together."""
+        manifest = staged.manifest
+        identity, blob = manifest["artifact_id"], manifest["manifest_sha256"]
+        _verify_identity(manifest, identity)
+        if not (self._blobs / f"{blob}.zip").is_file():
+            raise ValidationError("the staged scientific blob is unavailable")
+        with self._catalog(write=True) as db:
+            db.execute("INSERT OR IGNORE INTO published VALUES (?, ?, ?, ?)",
+                       (identity, time.time_ns(), encoded(_summary(manifest)), blob))
+            canonical, = db.execute("SELECT blob FROM published WHERE id = ?", (identity,)).fetchone()
+            if canonical != blob:
+                # Another build produced the same science. Serve the exact originally published evidence.
+                source = self._blobs / f"{canonical}.zip" if canonical else self.directory / f"{identity}.zip"
+                manifest = self._read_path(source, identity)
+            if staged.report_key is not None:
+                db.execute("INSERT OR REPLACE INTO reports VALUES (?, ?)", (staged.report_key, identity))
+            if staged.check_publication is not None:
+                staged.check_publication()
         return manifest
 
+    def put(self, metadata: dict, files: dict[str, bytes]) -> dict:
+        return self.publish(self.stage(metadata, files))
+
     def read(self, artifact_id: str) -> dict:
-        with zipfile.ZipFile(self.path(artifact_id)) as archive:
-            manifest = json.loads(archive.read("manifest.json"))
-        if manifest.get("schema") != SCHEMA:
-            raise ValidationError("unsupported scientific artifact schema")
-        identity = manifest.pop("artifact_id", None)
-        if identity != artifact_id or digest(encoded(manifest)) != artifact_id:
-            raise ValidationError("scientific artifact fingerprint mismatch")
-        return {**manifest, "artifact_id": identity}
+        return self._read_path(self._published_path(artifact_id), artifact_id)
 
     def member(self, manifest: dict, name: str) -> bytes:
         descriptor = manifest["files"][name]
-        with zipfile.ZipFile(self.path(manifest["artifact_id"])) as archive:
+        with zipfile.ZipFile(self._published_path(manifest["artifact_id"])) as archive:
             size = archive.getinfo(name).file_size
             if size != descriptor["bytes"] or size > MAX_ARTIFACT_BYTES:
                 raise ValidationError(f"scientific companion size mismatch for {name}")
@@ -140,7 +299,7 @@ class Artifacts:
         return content
 
     def list(self, limit: int = 20, before: str | None = None) -> dict:
-        """Return compact, newest-first results without loading their scientific arrays."""
+        """Return compact, newest-first results without loading scientific arrays."""
         if not 1 <= limit <= 50:
             raise ValidationError("artifact page size must be between 1 and 50")
         cursor = None
@@ -149,15 +308,16 @@ class Artifacts:
             if not tag:
                 raise ValidationError("invalid artifact page cursor")
             cursor = (int(tag[1]), tag[2])
-        keys = ((p.stat().st_mtime_ns, p.stem) for p in self.directory.glob("*.zip")
-                if re.fullmatch(r"[0-9a-f]{64}", p.stem))
-        page = heapq.nlargest(limit + 1, (k for k in keys if cursor is None or k < cursor))
-        rows = []
-        for _, artifact_id in page[:limit]:
-            with zipfile.ZipFile(self.path(artifact_id)) as archive:
-                if "summary.json" in archive.namelist():
-                    rows.append(json.loads(archive.read("summary.json")))
-                else:
-                    rows.append(_summary(self.read(artifact_id)))
-        next_cursor = f"{page[limit-1][0]}-{page[limit-1][1]}" if len(page) > limit else None
+        with self._catalog() as db:
+            if db is None:
+                page = heapq.nlargest(limit + 1, (k for k in self._legacy_entries() if cursor is None or k < cursor))
+                rows = [_summary(self.read(identity)) for _, identity in page[:limit]]
+            else:
+                query = "SELECT published_ns, id, summary FROM published "
+                if cursor is not None:
+                    query += "WHERE (published_ns, id) < (?, ?) "
+                query += "ORDER BY published_ns DESC, id DESC LIMIT ?"
+                page = db.execute(query, (*(cursor or ()), limit + 1)).fetchall()
+                rows = [json.loads(row[2]) for row in page[:limit]]
+        next_cursor = f"{page[limit - 1][0]}-{page[limit - 1][1]}" if len(page) > limit else None
         return {"artifacts": rows, "next_cursor": next_cursor}

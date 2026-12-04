@@ -3,6 +3,7 @@
 from base64 import b64decode
 from functools import partial
 from io import BytesIO
+import json
 from struct import unpack
 
 from flask import jsonify, request, send_file
@@ -14,6 +15,26 @@ from .v2_science import required_ref, workbench
 
 def _download(data, name):
     return send_file(BytesIO(data), mimetype="application/zip", as_attachment=True, download_name=name)
+
+
+def _captured_render_metadata(body):
+    """Keep bounded browser evidence separate from the server's scientific manifest."""
+    policy = body.get("captured_ortep_adp")
+    if policy is None:
+        return {}
+    if not isinstance(policy, dict) or not isinstance(policy.get("mode"), str) or not policy["mode"]:
+        raise ValidationError("captured_ortep_adp requires a display mode")
+    probability = policy.get("probability")
+    if type(probability) not in (float, int) or not 0 < probability < 1:
+        raise ValidationError("captured_ortep_adp requires a probability between zero and one")
+    try:
+        # The renderer owns optional, version-specific lengths and ceilings.
+        size = len(json.dumps(policy, allow_nan=False, ensure_ascii=True))
+    except (ValueError, RecursionError) as exc:
+        raise ValidationError("captured_ortep_adp must be finite JSON") from exc
+    if size > 2048:
+        raise ValidationError("captured_ortep_adp exceeds the 2 KiB render metadata limit")
+    return {"captured_render_metadata": {"ortep_adp": policy}}
 
 
 def register_science_view_routes(v2, backend):
@@ -35,7 +56,9 @@ def register_science_view_routes(v2, backend):
                              fmt=body.get("format", "png"), view_mode=body.get("view_mode"))
         else:
             raise ValidationError("view mode must be panels or gif")
-        return jsonify(backend.scientific_jobs().submit(lambda cancel: render(cancel=cancel))), 202
+        return jsonify(backend.scientific_jobs().submit(
+            lambda cancel: render(cancel=cancel), pool="display",
+        )), 202
 
     @v2.get("/science/artifacts/<artifact_id>/views/<job_id>/export")
     def scientific_view_export(artifact_id, job_id):
@@ -80,6 +103,7 @@ def register_science_view_routes(v2, backend):
             raise ValidationError("expected a PNG from the displayed figure")
         from ..app.selectors import stored_state
         recipe = stored_state(scene)
+        recipe.update(_captured_render_metadata(body))
         recipe.update(renderer="plotly", camera=body["camera"], scene_id=body["scene_id"],
                       render_revision=scene["render_revision"], structure=ref.to_dict(),
                       viewport_pixels=list(unpack(">II", png[16:24])))

@@ -13,10 +13,9 @@ from pydantic import Field, model_validator
 from ..effects.errors import ValidationError
 from ..effects.lineage import attach_uniform_transform
 from ..effects.site_geometry import _rotate_laboratory_arrays
+from ..operations.budgets import MAX_PRODUCT_SITES, MAX_TERMINATIONS
 from .carving import partition
 from .construction import (
-    MAX_PRODUCT_SITES,
-    MAX_TERMINATIONS,
     consume_lineage,
     member,
     preserved_ids,

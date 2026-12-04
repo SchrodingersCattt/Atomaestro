@@ -128,7 +128,7 @@ def register_science_routes(v2, backend) -> dict:
 
     @v2.post("/science/artifacts/<artifact_id>/bind")
     def science_bind(artifact_id):
-        from ..workbench.layers import bind
+        from ..app.scientific_layers import bind
 
         body = _request_object()
         visible = body.get("visible", True)

@@ -11,7 +11,7 @@ import os
 from collections.abc import Mapping
 from typing import Any
 
-from ..effects.errors import RevisionConflict
+from ..effects.errors import OperationRejected, RevisionConflict
 from ..effects.materialize import loaded_crystal_from_crystal
 from ..effects.refs import StructureRef
 from ..effects.session import CandidateView, CommitResult, EffectSession
@@ -78,11 +78,17 @@ class _OperateBackendMixin:
         bundle.scientific_revision = ref.revision
         bundle.scientific_frame = ref.frame_ref
 
+    def scientific_workbench(self):
+        from .disorder_artifacts import scientific_workbench
+
+        return scientific_workbench(self)
+
     def start_disorder_candidates(
         self, scene_id, *, structure_id, expected_revision, method="enumerate", count=5,
         seed=None, coupled=False, independent_assemblies=False, property_policy=None, frame_ref=None,
     ) -> dict:
-        from ..effects.disorder_candidates import disorder_request
+        from ..operations.disorder_ensemble import disorder_request
+        from .disorder_artifacts import project_disorder_artifact
 
         if not scene_id or not structure_id or type(expected_revision) is not int:
             raise ValueError("scene_id, structure_id and an integer expected_revision are required")
@@ -93,14 +99,27 @@ class _OperateBackendMixin:
         session = self.effect_session()
         if session.current_ref(ref.id, ref.frame_ref) != ref:
             raise RevisionConflict("the displayed structure is a historical revision")
+        board = self.scientific_workbench()
+        heads = [session.current_ref(ref.id, ref.frame_ref)]
 
         def generate(cancelled):
-            return session.preview_disorder_candidates(
-                ref, **params, property_policy=property_policy, cancelled=cancelled,
+            staged = board.stage(
+                "disorder_candidates",
+                ref,
+                parameters=params,
+                cancelled=cancelled,
+                expected_heads=heads,
+            )
+            manifest = board.artifacts.publish(staged)
+            if cancelled():
+                raise OperationRejected("scientific job was cancelled")
+            return project_disorder_artifact(
+                board, manifest, property_policy=property_policy, cancelled=cancelled,
             )
 
         def discard(result):
-            session.release_previews(row["candidate_id"] for row in result["candidates"])
+            if isinstance(result, dict):
+                session.release_previews(row["candidate_id"] for row in result.get("candidates", ()))
 
         return self.scientific_jobs().submit(generate, discard=discard, capability="disorder_candidates")
 

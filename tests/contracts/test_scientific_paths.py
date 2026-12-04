@@ -58,17 +58,17 @@ def test_cancel_while_materializing_frames_publishes_no_partial_path(
     setup_path, monkeypatch
 ):
     from mat_viewer.effects.errors import OperationRejected
-    from mat_viewer.workbench import path_records
+    from mat_viewer.workbench import path_codec
 
     board, a, b = setup_path
     writes = []
-    original = path_records.write
+    original = path_codec.write
 
     def written(*args, **kwargs):
         writes.append(1)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(path_records, "write", written)
+    monkeypatch.setattr(path_codec, "write", written)
     with pytest.raises(OperationRejected, match="cancelled"):
         board.run(
             "interpolate_crystal",

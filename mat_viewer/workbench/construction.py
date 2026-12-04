@@ -9,16 +9,17 @@ from typing import Any
 import numpy as np
 
 from ..effects.errors import ValidationError
+from ..operations.budgets import (
+    MAX_PRODUCT_SITES,
+    MAX_SHAPE_UNITS,
+    MAX_SOURCE_SITES,
+    MAX_TERMINATIONS,
+)
 from ..operations.scientific_warnings import capture_scientific_warnings
 from .contracts import Capability, Parameters, Product, structure_outcome
 
-
 # Interactive requests are stored in one portable archive. Bound work before
 # MCK expands a shape, a plane or a replica set.
-MAX_SOURCE_SITES = 2_000
-MAX_PRODUCT_SITES = 50_000
-MAX_SHAPE_UNITS = 1_000_000
-MAX_TERMINATIONS = 32
 
 
 class Integrity(Parameters):

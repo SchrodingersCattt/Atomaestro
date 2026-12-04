@@ -9,15 +9,8 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..effects.crystal_codec import content_digest as digest, encode_json as encoded
+from .contact_models import Image, Point, Positive, Segment, molecule_indices, search_budget
 from .contracts import Capability, Inputs, Parameters, Product
-from .scientific_contacts import (
-    Image,
-    Point,
-    Positive,
-    Segment,
-    molecule_indices,
-    search_budget,
-)
 
 
 class NetworkOptions(Parameters):

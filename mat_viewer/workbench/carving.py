@@ -11,10 +11,9 @@ import numpy as np
 from pydantic import Field, model_validator
 
 from ..effects.errors import ValidationError
+from ..operations.budgets import MAX_PRODUCT_SITES, MAX_SHAPE_UNITS
 from ..structure.snapshot import crystal_from_molecules, molecule_from_spec
 from .construction import (
-    MAX_PRODUCT_SITES,
-    MAX_SHAPE_UNITS,
     consume_lineage,
     member,
     preserved_ids,

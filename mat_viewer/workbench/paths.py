@@ -10,9 +10,9 @@ import numpy as np
 from pydantic import Field
 
 from ..effects.errors import OperationRejected
+from ..operations.budgets import MAX_SITE_FRAMES
 from .contracts import Capability, Product
 from .path_records import (
-    MAX_SITE_FRAMES,
     PathData,
     PathOptions,
     RigidOptions,

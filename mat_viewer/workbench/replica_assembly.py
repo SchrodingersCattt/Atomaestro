@@ -9,9 +9,10 @@ from pydantic import Field, model_validator
 
 from ..effects.errors import ValidationError
 from ..effects.native_io import read_structure_member
+from ..operations.budgets import MAX_PRODUCT_SITES
 from ..operations.disorder import MAX_CANDIDATES_PER_SET, MAX_DISORDER_SEED
 from ..operations.disorder_ensemble import Realization, disorder_request, generate_realizations
-from .construction import MAX_PRODUCT_SITES, Member, member, product, require_periodic, spec
+from .construction import Member, member, product, require_periodic, spec
 from .contracts import Capability, Parameters, Product
 from .structural_edits import Positive
 

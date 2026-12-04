@@ -15,12 +15,11 @@ from typing import NamedTuple
 from molcrys_kit.analysis.disorder import generate_ordered_replicas_from_disordered_sites
 
 from ..effects.errors import OperationRejected, ValidationError
+from .budgets import MAX_DISORDER_SITES
 from .disorder import MAX_CANDIDATES_PER_SET, MAX_DISORDER_SEED, confirmed_disorder_sites
 from .scientific_warnings import capture_scientific_warnings
 
-
 # The MCK exclusion graph allocates pairwise arrays for the expanded cell.
-MAX_DISORDER_SITES = 2000
 
 
 def disorder_request(method, count, seed, coupled, independent_assemblies):

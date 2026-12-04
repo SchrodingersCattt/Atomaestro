@@ -11,15 +11,12 @@ from typing import Annotated, Any, Literal
 import numpy as np
 from pydantic import Field
 
+from ..operations.budgets import MAX_OPERATIONS, MAX_POSES, MAX_SITES
 from ..operations.scientific_warnings import attach_scientific_warnings
 from .contracts import Capability, Inputs, Parameters, Product, structure_outcome
 from .structural_edits import Basis, Image, Vector
 from .operands import ConstructionRequest, StatisticalDisorderOperand
 
-
-MAX_SITES = 2048
-MAX_POSES = 64
-MAX_OPERATIONS = 192
 
 
 class SourceTemplate(Parameters):

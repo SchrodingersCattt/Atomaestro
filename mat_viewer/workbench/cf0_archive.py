@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from ..effects.crystal_codec import encode_json as encoded
 from .cf0_budget import LimitError
-from .cf0_sites import SelectionError, Sites
+from .cf0_sites import Sites
 from .contracts import Parameters, Product, structure_outcome
 
 

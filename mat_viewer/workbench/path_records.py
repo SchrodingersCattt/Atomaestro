@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any, Literal
 
 import numpy as np
-from ase.io import write
 from pydantic import Field
 from typing_extensions import TypedDict
 

@@ -11,9 +11,7 @@ import numpy as np
 from ..effects.errors import ValidationError
 from ..operations.budgets import (
     MAX_PRODUCT_SITES,
-    MAX_SHAPE_UNITS,
     MAX_SOURCE_SITES,
-    MAX_TERMINATIONS,
 )
 from ..operations.scientific_warnings import capture_scientific_warnings
 from .contracts import Capability, Parameters, Product, structure_outcome

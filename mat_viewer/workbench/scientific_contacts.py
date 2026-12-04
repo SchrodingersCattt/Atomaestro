@@ -13,7 +13,6 @@ from .contact_models import (
     Angle,
     Image,
     Participant,
-    Point,
     Positive,
     Segment,
     molecule_indices,

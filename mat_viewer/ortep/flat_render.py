@@ -18,7 +18,7 @@ import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import Ellipse, Circle
+from matplotlib.patches import Ellipse
 from matplotlib.lines import Line2D
 from matplotlib.collections import LineCollection
 
@@ -28,7 +28,7 @@ from .core import (
     _atom_u,
     _probability_scale,
 )
-from ..render.radius import hydrogen_radius_floor
+from ..render.ortep_policy import OrtepPolicy
 
 
 # ── Projection helpers ──────────────────────────────────────────────────────
@@ -39,7 +39,7 @@ def _project_2d(point_3d, view_x, view_y):
     return float(np.dot(p, view_x)), float(np.dot(p, view_y))
 
 
-def _ellipse_params_2d(atom, view_x, view_y, probability: float):
+def _ellipse_params_2d(atom, view_x, view_y, policy: OrtepPolicy):
     """Compute 2D ellipse parameters for an atom.
 
     Returns (cx, cy, width, height, angle_deg) for matplotlib Ellipse.
@@ -47,7 +47,7 @@ def _ellipse_params_2d(atom, view_x, view_y, probability: float):
     center = np.asarray(atom["cart"], dtype=float)
     cx, cy = _project_2d(center, view_x, view_y)
 
-    U, uiso = _atom_u(atom)
+    U, uiso = _atom_u(atom, policy)
     mat = _as_u_matrix(U, uiso=uiso)
 
     # Project the 3×3 ADP onto the 2D screen plane
@@ -58,7 +58,7 @@ def _ellipse_params_2d(atom, view_x, view_y, probability: float):
     eigvals, eigvecs = np.linalg.eigh(U2)
     eigvals = np.clip(eigvals, 0.0, None)
 
-    scale = _probability_scale(probability, dimensions=2)
+    scale = _probability_scale(policy.probability, dimensions=3)
     a = scale * math.sqrt(float(eigvals[0]))
     b = scale * math.sqrt(float(eigvals[1]))
 
@@ -93,6 +93,8 @@ def _hatch_lines_for_ellipse(cx, cy, w, h, angle_deg, n_lines=5):
     cos_a, sin_a = math.cos(angle_rad), math.sin(angle_rad)
     a, b = w / 2.0, h / 2.0  # semi-axes
 
+    if a <= 0.0 or b <= 0.0:
+        return []
     segments = []
     for k in range(1, n_lines + 1):
         # Horizontal lines in local frame at y = b * k / (n_lines+1)
@@ -141,12 +143,10 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
     if style is None:
         style = {}
 
-    probability = float(style.get("ortep_probability", 0.5))
+    policy = OrtepPolicy.from_style(style)
     show_h = bool(style.get("show_hydrogen", True))
     show_labels = bool(style.get("show_labels", True))
     bond_lw = max(1.0, 12.0 * float(style.get("bond_radius", 0.12)))
-    h_radius_override = style.get("ortep_hydrogen_radius")
-    h_radius_floor = hydrogen_radius_floor(style)
     n_hatch_lines = int(style.get("ortep_octant_hatch_lines", 5))
     figsize = style.get("figsize", (7, 6))
     dpi = int(style.get("dpi", 150))
@@ -190,18 +190,7 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
     atom_2d: dict[int, tuple] = {}  # original index → (cx, cy)
     for atom in draw_atoms:
         idx = id(atom)
-        elem = str(atom.get("elem", "C"))
-        if elem in ("H", "D") and h_radius_override:
-            cx, cy = _project_2d(atom["cart"], view_x, view_y)
-            r = float(h_radius_override)
-            atom_ellipses[idx] = (cx, cy, 2 * r, 2 * r, 0.0)
-        else:
-            params = _ellipse_params_2d(atom, view_x, view_y, probability)
-            if elem in ("H", "D"):
-                cx, cy, width, height, angle = params
-                diameter = max(float(width), float(height), 2.0 * h_radius_floor)
-                params = (cx, cy, diameter, diameter, angle)
-            atom_ellipses[idx] = params
+        atom_ellipses[idx] = _ellipse_params_2d(atom, view_x, view_y, policy)
         cx, cy = atom_ellipses[idx][0], atom_ellipses[idx][1]
         atom_2d[idx] = (cx, cy)
 
@@ -249,18 +238,11 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
             # Disorder: no fill (open ellipse)
             continue
 
-        elem = str(atom.get("elem", "C"))
         atom_color = _render_atom_color(atom, style)
-        if elem in ("H", "D") and h_radius_override:
-            patch = Circle(
-                (cx, cy), radius=float(h_radius_override),
-                facecolor=atom_color, edgecolor="none", alpha=0.72, zorder=2,
-            )
-        else:
-            patch = Ellipse(
-                (cx, cy), w, h, angle=angle,
-                facecolor=atom_color, edgecolor="none", alpha=0.72, zorder=2,
-            )
+        patch = Ellipse(
+            (cx, cy), w, h, angle=angle,
+            facecolor=atom_color, edgecolor="none", alpha=0.72, zorder=2,
+        )
         ax.add_patch(patch)
 
     # ── Layer 3: Hatching (ordered non-H atoms only) ────────────────────
@@ -292,24 +274,16 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
         occ = float(atom.get("occ", 1.0))
         is_minor = bool(atom.get("is_minor", False))
         is_disordered = occ < 0.999 or is_minor
-        elem = str(atom.get("elem", "C"))
 
         linestyle = "--" if is_disordered else "-"
         linewidth = 1.2
 
         atom_color = _render_atom_color(atom, style)
-        if elem in ("H", "D") and h_radius_override:
-            patch = Circle(
-                (cx, cy), radius=float(h_radius_override),
+        patch = Ellipse(
+            (cx, cy), w, h, angle=angle,
             facecolor="none", edgecolor=atom_color,
-                linewidth=linewidth, linestyle=linestyle, zorder=4,
-            )
-        else:
-            patch = Ellipse(
-                (cx, cy), w, h, angle=angle,
-                facecolor="none", edgecolor=atom_color,
-                linewidth=linewidth, linestyle=linestyle, zorder=4,
-            )
+            linewidth=linewidth, linestyle=linestyle, zorder=4,
+        )
         ax.add_patch(patch)
 
     # ── Layer 5: Labels ─────────────────────────────────────────────────

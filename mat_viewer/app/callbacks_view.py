@@ -925,7 +925,12 @@ def register_view_callbacks(app, backend):
                 style = backend.style_for_state(state, scene=scene)
                 result = unified_render(scene, style)
                 buf = io.BytesIO()
-                result.mpl_figure.savefig(buf, format="pdf", bbox_inches="tight")
+                from ..render.export import ortep_figure_metadata
+
+                result.mpl_figure.savefig(
+                    buf, format="pdf", bbox_inches="tight",
+                    metadata=ortep_figure_metadata(result.ortep_adp, "pdf"),
+                )
                 import matplotlib.pyplot as plt
                 plt.close(result.mpl_figure)
                 buf.seek(0)

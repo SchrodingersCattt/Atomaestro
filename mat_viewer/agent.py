@@ -123,6 +123,8 @@ def _enrich_result(
     )
     if plan is not None:
         metadata["atom_property_color"] = plan.metadata.get("atom_property_color")
+        if "ortep_adp" in plan.metadata:
+            metadata["ortep_adp"] = plan.metadata["ortep_adp"]
     return replace(result, metadata=metadata)
 
 

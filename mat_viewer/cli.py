@@ -974,7 +974,9 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                     if args.ortep_probability is not None
                     else 0.5
                 ),
-                ortep_hydrogen_radius=args.ortep_hydrogen_radius, missing_adp_policy=args.missing_adp_policy,
+                ortep_hydrogen_radius=args.ortep_hydrogen_radius,
+                ortep_adp_mode=args.ortep_adp_mode,
+                missing_adp_policy=args.missing_adp_policy,
                 sphere_detail=tuple(args.sphere_detail),
                 cylinder_sides=args.cylinder_sides,
                 lighting=args.lighting,

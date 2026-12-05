@@ -72,6 +72,7 @@ DEFAULT_STYLE = {
     "topology_enabled": False,
     "monochrome": False,
     "ortep_probability": 0.5,
+    "ortep_adp_mode": None,
     "ortep_mode": "ortep_solid",
     "ortep_mode_minor": None,
     "ortep_octant_shading": False,

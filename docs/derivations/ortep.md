@@ -4,25 +4,24 @@ ORTEP rendering converts atomic displacement parameters into probability
 ellipsoids.  Atomaestro has two rendering languages for the same mathematics:
 3D ellipsoid meshes and camera-facing 2D billboard ellipses.
 
-Both render paths share the same eigendecomposition step; only the projection
-and the probability radius differ:
+Both paths use the same displacement policy and three-dimensional probability radius.
+The flat renderer projects the corresponding ellipsoid into the view plane.
 
 ```mermaid
 flowchart LR
-    Atom["atom dict<br/>U (ADP) or uiso fallback"] --> Clamp["_clamp_u_for_visualisation<br/>per-element eigenvalue cap<br/>(visual only · CIF data untouched)"]
+    Atom["atom dict<br/>U (ADP) or uiso fallback"] --> Clamp["OrtepPolicy<br/>optional visual size limits<br/>(visual only · CIF data untouched)"]
     Clamp --> Eig["ellipsoid_principal_axes<br/>U = V Λ Vᵀ · sort λ desc<br/>L = k_3D(p) · √λ"]
     Eig --> Style{"(material, style)"}
     Style -->|"mesh, ortep"| M3D["ortep_mesh3d<br/>spherical lat/lon mesh<br/>real 3D Mesh3d"]
-    Style -->|"flat, ortep"| BB["ortep_billboard_polygon<br/>U₂ = P U Pᵀ on (view_x, view_y)<br/>radius k_2D(p) = √(−2 ln(1−p))"]
+    Style -->|"flat, ortep"| BB["ortep_billboard_polygon<br/>U₂ = P U Pᵀ on (view_x, view_y)<br/>projected 3D ellipsoid radius k_3D(p)"]
     M3D --> MeshTraces["ortep_atom_mesh_traces<br/>(batched by color · opacity)"]
     BB --> BBTraces["ortep_atom_billboard_traces<br/>+ axis dashes · outlines"]
     Eig --> Axes["ortep_principal_axis_segments<br/>± L_i V_:i"]
     Eig --> Octs["ortep_octant_shading<br/>front-lit if d · v̂ ≥ 0"]
 ```
 
-The two probability radii (`k_3D` for the mesh, `k_2D` for the billboard) are
-not interchangeable: a 50% mesh ellipsoid and a 50% billboard ellipse use
-different scalars because the projected covariance is two-dimensional.
+The mesh and its visible silhouette use the same three-dimensional probability radius.
+The low-level billboard primitive also supports a two-dimensional marginal probability contour.
 
 ## Derivation
 
@@ -144,11 +143,13 @@ Diagonalize
 U_2 = W\operatorname{diag}(\mu_1,\mu_2)W^\top.
 \]
 
-The billboard semi-axis lengths are
+The marginal probability contour has semi-axis lengths
 
 \[
 A_i=k_{2D}(p)\sqrt{\mu_i}.
 \]
+
+For the projected silhouette of a 3D ellipsoid, substitute \(k_{3D}(p)\) for \(k_{2D}(p)\).
 
 If \(W_{:,0}\) and \(W_{:,1}\) are 2D screen-plane directions, convert them back
 to 3D screen-plane vectors:
@@ -230,39 +231,32 @@ This preserves eigenvectors and ellipsoid shape while reducing all radii by
 
 ## Current Code Mapping
 
-Constants and probability scaling:
-
-- `mat_viewer/ortep/core.py:12-15` defines the 50% chi-square constants and
-  default Uiso values.
-- `mat_viewer/ortep/core.py:40-52` implements `_probability_scale`: exact 2D
-  formula, exact 3D default for 50%, and Wilson-Hilferty approximation for
-  other 3D probabilities.
-- `mat_viewer/ortep/core.py:55-72` implements the normal quantile approximation
-  used by Wilson-Hilferty.
+The renderer uses `chi_square_radius` in `render/geometry.py` to invert
+the three-dimensional radial CDF by bisection for each requested probability.
 
 Tensor validation and axes:
 
-- `mat_viewer/ortep/core.py:75-87` validates or builds the \(U\) matrix:
+- `mat_viewer.ortep.core._as_u_matrix` validates or builds the \(U\) matrix:
   3x3 shape, symmetry, positive semidefinite eigenvalues, and symmetrization.
-- `mat_viewer/ortep/core.py:90-97` diagonalizes \(U\), sorts eigenvalues
+- `mat_viewer.ortep.core.ellipsoid_principal_axes` diagonalizes \(U\), sorts eigenvalues
   descending, clips tiny negative values, and computes semi-axis lengths.
 
 3D mesh:
 
-- `mat_viewer/ortep/core.py:100-133` generates vertices from spherical
+- `mat_viewer.ortep.core.ortep_mesh3d` generates vertices from spherical
   lat/lon samples and returns triangle indices.
 
 2D billboard:
 
-- `mat_viewer/ortep/core.py:136-155` forms
+- `mat_viewer.ortep.core.ortep_billboard_polygon` forms
   `P = np.array([view_x, view_y])`, computes `U2 = P @ mat @ P.T`,
-  diagonalizes it, scales by the 2D probability radius, maps 2D eigenvectors
+  diagonalizes it, scales by the selected probability radius, maps 2D eigenvectors
   back through `view_x` / `view_y`, and emits a polygon.
 
 Principal axes and octants:
 
-- `mat_viewer/ortep/core.py:158-161` emits the three principal-axis segments.
-- `mat_viewer/ortep/core.py:164-175` evaluates eight sign triples and marks
+- `mat_viewer.ortep.core.ortep_principal_axis_segments` emits the three principal-axis segments.
+- `mat_viewer.ortep.core.ortep_octant_shading` evaluates eight sign triples and marks
   an octant lit if its direction dots positively with the view direction.
 
 Missing-data policy:
@@ -276,20 +270,23 @@ Missing-data policy:
 
 Renderer integration:
 
-- `mat_viewer/ortep/core.py:293-347` starts ORTEP mesh batching by color and
+- `mat_viewer.ortep.core.ortep_atom_mesh_traces` starts ORTEP mesh batching by color and
   opacity, using `ortep_probability` from style.
 - The API contract for caller-facing ORTEP behavior is summarized separately in
   `docs/agents/ortep_api.md`.
 
 ## Audit Notes
 
-The 3D and 2D probability scales are different because the dimensionality of
-the Gaussian changes after projection.  Reusing the 3D chi-square radius for a
-2D billboard would make projected ellipses too large.
+A projection of a three-dimensional probability ellipsoid has screen-plane
+semi-axes `k_3D(p) * sqrt(eig(P U Pᵀ))`. A marginal two-dimensional Gaussian
+probability contour uses `k_2D(p)`. Display paths use the former.
+The low-level `ortep_billboard_polygon` retains the marginal contour by
+default. Pass `project_ellipsoid=True` to project the 3D ellipsoid.
 
-The visual Uiso clamp is a rendering policy, not crystallography.  It should
-remain visibly documented anywhere ORTEP size is discussed so users do not
-mistake clamped visuals for modified CIF data.
+The effective displacement comes from `ortep_adp_mode`. The
+`crystallographic` policy uses the supplied ADP and bypasses both the
+eigenvalue ceiling and the H/D size floor. The full policies and export
+metadata are documented in [the ORTEP API](../agents/ortep_api.md).
 
 The billboard projection uses `scene["view_x"]` / `scene["view_y"]`, not the
 live Plotly camera.  That is appropriate for static flat ORTEP traces generated
@@ -301,8 +298,8 @@ authority explicit for every rendered object.
 
 - \(U\) must be symmetric positive semidefinite before rendering.
 - 3D ORTEP radii use \(k_{3D}(p)=\sqrt{\chi^2_3{}^{-1}(p)}\).
-- 2D billboard radii use \(k_{2D}(p)=\sqrt{-2\ln(1-p)}\).
-- The default 50% 3D radius uses the exact stored chi-square constant.
+- A rendered billboard projects the 3D ellipsoid using \(k_{3D}(p)\).
+- The 2D marginal radius is \(k_{2D}(p)=\sqrt{-2\ln(1-p)}\).
 - Anisotropic visual clamping scales the entire tensor, preserving principal
   directions and ellipsoid shape.
 - Visual clamping must not mutate the atom's source ADP data.

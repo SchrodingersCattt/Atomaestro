@@ -6,7 +6,11 @@ from typing import Iterable
 import numpy as np
 
 from ..presets import ORTEP_MODES
-from ..render.radius import clamp_displacement_radius, hydrogen_radius_floor
+from ..render.ortep_policy import (
+    DEFAULT_MAX_ORTEP_UISO,  # noqa: F401 -- compatibility export
+    MAX_ORTEP_UISO_BY_ELEMENT,  # noqa: F401 -- compatibility export
+    OrtepPolicy,
+)
 
 
 def _plotly_go():
@@ -26,28 +30,6 @@ CHI2_2D_50 = 1.3862943611198906
 DEFAULT_ORTEP_UISO = 0.04
 DEFAULT_HYDROGEN_ORTEP_UISO = 0.012
 
-# Visualization-only Uiso ceilings. Some CIFs (Materials Studio,
-# legacy SHELX exports, etc.) approximate disordered or split-site
-# atoms by inflating Uiso to 0.20-0.25 instead of writing proper
-# PART/disorder records; rendering those as honest-to-physics ORTEP
-# ellipsoids produces gigantic white blobs that swallow the whole
-# scene. Mercury and OLEX2 deal with this by clamping the visible
-# ellipsoid size for atoms whose Uiso clearly exceeds physical room-
-# temperature thermal motion. We adopt the same convention. The cap
-# only affects rendering; the underlying scene/CIF data is untouched.
-MAX_ORTEP_UISO_BY_ELEMENT = {
-    # Hydrogen cap is intentionally tight: a typical "well-behaved"
-    # X-ray hydrogen sits at Uiso ~ 0.02-0.03; anything larger is
-    # almost always a disorder placeholder. Capping at 0.025 makes
-    # disordered ammonium / water hydrogens render at the same size
-    # as ordered C-H atoms in the same scene -- which is what users
-    # expect. The "this site is disordered" cue belongs on a
-    # separate axis (outline rings, opacity), not on ellipsoid size.
-    "H": 0.025,
-    "D": 0.025,
-}
-DEFAULT_MAX_ORTEP_UISO = 0.08
-
 
 def _probability_scale(probability: float, *, dimensions: int) -> float:
     p = float(probability)
@@ -55,66 +37,9 @@ def _probability_scale(probability: float, *, dimensions: int) -> float:
         raise ValueError("probability must be between 0 and 1")
     if dimensions == 2:
         return math.sqrt(-2.0 * math.log(1.0 - p))
-    if abs(p - 0.5) < 1e-12:
-        return math.sqrt(CHI2_3D_50)
-    # Wilson-Hilferty approximation for chi-square inverse, k=3.
-    # Accurate enough for sizing controls; the documented default is exact.
-    z = _normal_ppf(p)
-    k = 3.0
-    return math.sqrt(k * (1.0 - 2.0 / (9.0 * k) + z * math.sqrt(2.0 / (9.0 * k))) ** 3)
+    from ..render.geometry import chi_square_radius
 
-
-def _normal_ppf(p: float) -> float:
-    # Peter J. Acklam's rational approximation, trimmed to the central use
-    # needed by ORTEP probability controls.
-    a = [
-        -3.969683028665376e01,
-        2.209460984245205e02,
-        -2.759285104469687e02,
-        1.383577518672690e02,
-        -3.066479806614716e01,
-        2.506628277459239e00,
-    ]
-    b = [
-        -5.447609879822406e01,
-        1.615858368580409e02,
-        -1.556989798598866e02,
-        6.680131188771972e01,
-        -1.328068155288572e01,
-    ]
-    c = [
-        -7.784894002430293e-03,
-        -3.223964580411365e-01,
-        -2.400758277161838e00,
-        -2.549732539343734e00,
-        4.374664141464968e00,
-        2.938163982698783e00,
-    ]
-    d = [
-        7.784695709041462e-03,
-        3.224671290700398e-01,
-        2.445134137142996e00,
-        3.754408661907416e00,
-    ]
-    plow = 0.02425
-    phigh = 1.0 - plow
-    if p < plow:
-        q = math.sqrt(-2.0 * math.log(p))
-        return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / (
-            (((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0
-        )
-    if p > phigh:
-        q = math.sqrt(-2.0 * math.log(1.0 - p))
-        return -(
-            ((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]
-        ) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0)
-    q = p - 0.5
-    r = q * q
-    return (
-        (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5])
-        * q
-        / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1.0)
-    )
+    return chi_square_radius(p)
 
 
 def _as_u_matrix(
@@ -207,8 +132,10 @@ def ortep_billboard_polygon(
     *,
     probability: float = 0.5,
     n_pts: int = 48,
+    project_ellipsoid: bool = False,
     uiso: float | None = None,
 ):
+    """Project the 3D ellipsoid or the historical two-dimensional marginal contour."""
     center = np.asarray(center, dtype=float)
     view_x = np.asarray(view_x, dtype=float)
     view_y = np.asarray(view_y, dtype=float)
@@ -218,7 +145,7 @@ def ortep_billboard_polygon(
     U2 = (U2 + U2.T) / 2.0
     eigvals, eigvecs = np.linalg.eigh(U2)
     eigvals = np.clip(eigvals, 0.0, None)
-    scale = _probability_scale(probability, dimensions=2)
+    scale = _probability_scale(probability, dimensions=3 if project_ellipsoid else 2)
     a_ax = scale * math.sqrt(float(eigvals[0]))
     b_ax = scale * math.sqrt(float(eigvals[1]))
     e0 = eigvecs[:, 0]
@@ -276,48 +203,21 @@ def _default_uiso_for_atom(atom: dict) -> float:
     return DEFAULT_ORTEP_UISO
 
 
-def _max_visual_uiso_for_atom(atom: dict) -> float:
-    return MAX_ORTEP_UISO_BY_ELEMENT.get(_atom_element(atom), DEFAULT_MAX_ORTEP_UISO)
-
-
-def _clamp_u_for_visualisation(U, uiso: float, atom: dict) -> tuple:
-    """Cap the *visual* size of an ellipsoid without touching the
-    underlying ADP data.
-
-    Returns ``(U_for_render, uiso_for_render)``. For pure-Uiso atoms
-    we just clip the scalar against the per-element ceiling. For
-    anisotropic U we scale the whole matrix down so its largest
-    eigenvalue stops exceeding the ceiling, preserving the principal
-    directions and the *shape* of the ellipsoid; only its overall
-    magnitude is clamped. This is what Mercury/OLEX2 do for rogue
-    "exploded" ellipsoids that come from disorder-as-Uiso hacks.
-    """
-
-    cap = _max_visual_uiso_for_atom(atom)
-    if U is None:
-        return None, min(float(uiso), cap)
-    mat = np.asarray(U, dtype=float)
-    eigvals = np.linalg.eigvalsh((mat + mat.T) / 2.0)
-    max_eig = float(eigvals.max(initial=0.0))
-    if max_eig > cap and max_eig > 0.0:
-        mat = mat * (cap / max_eig)
-    return mat, min(float(uiso), cap)
-
-
-def _atom_u(atom: dict):
+def _atom_u(atom: dict, policy: OrtepPolicy | None = None):
+    if policy is None:
+        policy = OrtepPolicy("visual_clamped", 0.5, None, 0.0)
     uiso = atom.get("uiso")
-    U = atom.get("U")
-    if U is None and (
-        uiso is None or not np.isfinite(float(uiso)) or float(uiso) <= 0.0
-    ):
+    matrix = atom.get("U")
+    if matrix is None and uiso is not None and np.isfinite(float(uiso)) and float(uiso) > 0:
+        matrix = np.eye(3) * float(uiso)
+    matrix = policy.displacement(matrix, _atom_element(atom))
+    if matrix is None:
         raise ValueError(
             f"ORTEP site {atom.get('label') or atom.get('elem') or '?'} has no ADP data; "
             "set an explicit missing_adp_policy instead of relying on a fabricated Uiso."
         )
-    scalar = None if uiso is None else float(uiso)
-    if scalar is None:
-        scalar = float(np.trace(np.asarray(U, dtype=float)) / 3.0)
-    return _clamp_u_for_visualisation(U, scalar, atom)
+    equivalent = matrix[0, 0] if atom.get("U") is None else np.trace(matrix) / 3.0
+    return matrix, float(equivalent)
 
 
 def _atom_color(atom: dict, style: dict) -> str:
@@ -419,7 +319,8 @@ def ortep_atom_mesh_traces(scene: dict, style: dict):
     because every atom contributes a closed sphere of triangles.
     """
 
-    probability = float(style.get("ortep_probability", 0.5))
+    policy = OrtepPolicy.from_style(style)
+    probability = policy.probability
     show_minor_only = bool(style.get("show_minor_only", False))
     major_opacity = float(style.get("major_opacity", 1.0))
     # ``force_minor_fade`` lets callers combine dashed-bond disorder with
@@ -452,11 +353,6 @@ def ortep_atom_mesh_traces(scene: dict, style: dict):
         else:
             lat_steps, lon_steps = 10, 18
 
-    # Fixed H-atom sphere radius (Å) in ORTEP mode. When set, hydrogen
-    # atoms are rendered as small spheres instead of ADP ellipsoids.
-    h_radius = style.get("ortep_hydrogen_radius")
-    h_floor = hydrogen_radius_floor(style)
-
     # Mesh3d lighting passthrough.
     mesh_lighting = style.get("mesh_lighting")
 
@@ -473,10 +369,10 @@ def ortep_atom_mesh_traces(scene: dict, style: dict):
         if not _atom_render_visible(atom):
             continue
         is_minor = _atom_is_minor(atom)
-        U, uiso = _atom_u(atom)
+        U, uiso = _atom_u(atom, policy)
         if _minor_axes_outline_only(atom, style):
             ring, _, _ = ortep_billboard_polygon(
-                atom["cart"], U, view_x, view_y, probability=probability, uiso=uiso
+                atom["cart"], U, view_x, view_y, probability=probability, project_ellipsoid=True, uiso=uiso
             )
             outline_segments.append(ring)
             continue
@@ -486,34 +382,10 @@ def ortep_atom_mesh_traces(scene: dict, style: dict):
         color = _atom_color(atom, style)
         key = (color, opacity)
         bucket = groups.setdefault(key, {"verts": [], "tris": [], "vert_offset": 0})
-        # H atoms with ortep_hydrogen_radius: fixed-size sphere, skip ellipsoid.
-        elem = _atom_element(atom)
-        if h_radius is not None and elem in ("H", "D"):
-            from ..render.meshes import _sphere_mesh
-
-            verts, tris = _sphere_mesh(
-                atom["cart"], float(h_radius), lat_steps=lat_steps, lon_steps=lon_steps
-            )
-        else:
-            if elem in ("H", "D"):
-                clamp_source = (
-                    U
-                    if U is not None
-                    else np.eye(3, dtype=float) * float(uiso or 0.0)
-                )
-                U = clamp_displacement_radius(
-                    clamp_source,
-                    h_floor,
-                    probability=probability,
-                )
-            verts, tris = ortep_mesh3d(
-                atom["cart"],
-                U,
-                probability=probability,
-                lat_steps=lat_steps,
-                lon_steps=lon_steps,
-                uiso=uiso,
-            )
+        verts, tris = ortep_mesh3d(
+            atom["cart"], U, probability=probability, lat_steps=lat_steps,
+            lon_steps=lon_steps, uiso=uiso,
+        )
         bucket["verts"].append(verts)
         bucket["tris"].append(tris + bucket["vert_offset"])
         bucket["vert_offset"] += len(verts)
@@ -554,7 +426,8 @@ def ortep_atom_mesh_traces(scene: dict, style: dict):
 
 def ortep_atom_billboard_traces(scene: dict, style: dict):
     traces = []
-    probability = float(style.get("ortep_probability", 0.5))
+    policy = OrtepPolicy.from_style(style)
+    probability = policy.probability
     view_x = np.asarray(scene.get("view_x", [1.0, 0.0, 0.0]), dtype=float)
     view_y = np.asarray(scene.get("view_y", [0.0, 1.0, 0.0]), dtype=float)
     outline_segments = []
@@ -563,18 +436,9 @@ def ortep_atom_billboard_traces(scene: dict, style: dict):
             continue
         if not _atom_render_visible(atom):
             continue
-        U, uiso = _atom_u(atom)
-        if _atom_element(atom) in ("H", "D"):
-            clamp_source = (
-                U if U is not None else np.eye(3, dtype=float) * float(uiso or 0.0)
-            )
-            U = clamp_displacement_radius(
-                clamp_source,
-                hydrogen_radius_floor(style),
-                probability=probability,
-            )
+        U, uiso = _atom_u(atom, policy)
         ring, _, _ = ortep_billboard_polygon(
-            atom["cart"], U, view_x, view_y, probability=probability, uiso=uiso
+            atom["cart"], U, view_x, view_y, probability=probability, project_ellipsoid=True, uiso=uiso
         )
         if _minor_axes_outline_only(atom, style):
             outline_segments.append(ring)
@@ -613,7 +477,8 @@ def ortep_atom_billboard_traces(scene: dict, style: dict):
 
 def ortep_axis_dash_traces(scene: dict, style: dict):
     xs, ys, zs = [], [], []
-    probability = float(style.get("ortep_probability", 0.5))
+    policy = OrtepPolicy.from_style(style)
+    probability = policy.probability
     for atom in scene.get("draw_atoms", []):
         if style.get("show_minor_only", False) and not atom.get("is_minor"):
             continue
@@ -626,7 +491,7 @@ def ortep_axis_dash_traces(scene: dict, style: dict):
             bool(style.get("ortep_show_principal_axes", True)),
         ):
             continue
-        U, uiso = _atom_u(atom)
+        U, uiso = _atom_u(atom, policy)
         for start, end in ortep_principal_axis_segments(
             atom["cart"], U, probability=probability, uiso=uiso
         ):
@@ -654,7 +519,8 @@ def ortep_axis_dash_traces(scene: dict, style: dict):
 
 
 def ortep_octant_shade_traces(scene: dict, style: dict):
-    probability = float(style.get("ortep_probability", 0.5))
+    policy = OrtepPolicy.from_style(style)
+    probability = policy.probability
     color = style.get("ortep_octant_shadow_color", "#000000")
     opacity = float(style.get("ortep_octant_shadow_alpha", 0.18))
     steps = int(style.get("ortep_octant_steps", 5))
@@ -681,7 +547,7 @@ def ortep_octant_shade_traces(scene: dict, style: dict):
         ):
             continue
         center = np.asarray(atom["cart"], dtype=float)
-        U, uiso = _atom_u(atom)
+        U, uiso = _atom_u(atom, policy)
         lengths, axes = ellipsoid_principal_axes(U, probability=probability, uiso=uiso)
         for sx, sy, sz in selected_octants:
             base = len(vertices)
@@ -756,7 +622,8 @@ def ortep_octant_hatch_traces(scene: dict, style: dict):
       * Per-atom ``atom["hatch_density_multiplier"]`` (float ≥ 1.0) lets
         callers double-hatch heavy atoms without touching style.
     """
-    probability = float(style.get("ortep_probability", 0.5))
+    policy = OrtepPolicy.from_style(style)
+    probability = policy.probability
     base_lines = int(style.get("ortep_octant_hatch_lines", 5))
     n_arc_pts = int(style.get("ortep_octant_hatch_arc_pts", 14))
     color = style.get(
@@ -810,7 +677,7 @@ def ortep_octant_hatch_traces(scene: dict, style: dict):
         edge_xs, edge_ys, edge_zs = edge_buckets[bucket_key]
 
         center = np.asarray(atom["cart"], dtype=float)
-        U, uiso = _atom_u(atom)
+        U, uiso = _atom_u(atom, policy)
         lengths, axes = ellipsoid_principal_axes(U, probability=probability, uiso=uiso)
         # No mesh body in classic-hatch mode → arcs sit on the natural
         # ellipsoid surface.  A tiny 1 % expansion still helps when the
@@ -942,7 +809,8 @@ def ortep_atom_fill_traces(scene: dict, style: dict):
     """
     if not bool(style.get("ortep_atom_fill", False)):
         return []
-    probability = float(style.get("ortep_probability", 0.5))
+    policy = OrtepPolicy.from_style(style)
+    probability = policy.probability
     fill_color = style.get("ortep_atom_fill_color", "#FFFFFF")
     show_minor_only = bool(style.get("show_minor_only", False))
     fade_minor = style.get("disorder") == "opacity" or bool(
@@ -981,13 +849,14 @@ def ortep_atom_fill_traces(scene: dict, style: dict):
         bucket_key = "minor" if (_atom_is_minor(atom) and fade_minor) else "major"
         b = buckets_dict[bucket_key]
 
-        U, uiso = _atom_u(atom)
+        U, uiso = _atom_u(atom, policy)
         ring, _, _ = ortep_billboard_polygon(
             atom["cart"],
             U,
             view_x,
             view_y,
             probability=probability,
+            project_ellipsoid=True,
             uiso=uiso,
             n_pts=32,
         )
@@ -1050,7 +919,8 @@ def ortep_silhouette_outline_traces(scene: dict, style: dict):
     """
     if not bool(style.get("ortep_silhouette_outline", False)):
         return []
-    probability = float(style.get("ortep_probability", 0.5))
+    policy = OrtepPolicy.from_style(style)
+    probability = policy.probability
     color = style.get("ortep_silhouette_color", "#1A1A1A")
     width = float(style.get("ortep_silhouette_linewidth", 1.4))
     show_minor_only = bool(style.get("show_minor_only", False))
@@ -1087,13 +957,14 @@ def ortep_silhouette_outline_traces(scene: dict, style: dict):
             continue
         if _minor_axes_outline_only(atom, style):
             continue
-        U, uiso = _atom_u(atom)
+        U, uiso = _atom_u(atom, policy)
         ring, _, _ = ortep_billboard_polygon(
             atom["cart"],
             U,
             view_x,
             view_y,
             probability=probability,
+            project_ellipsoid=True,
             uiso=uiso,
         )
         ring = np.asarray(ring, dtype=float) + camera_offset[None, :]

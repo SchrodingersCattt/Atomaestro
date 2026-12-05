@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import lru_cache
 import math
 from typing import Any, Iterable, Sequence
 
@@ -40,7 +41,7 @@ def fixed_isotropic_displacement(
     probability: float = 0.5,
 ) -> np.ndarray:
     """Return isotropic U whose ellipsoid at ``probability`` has ``radius``."""
-    return np.eye(3) * (float(radius) / _chi_square_radius(probability)) ** 2
+    return np.eye(3) * (float(radius) / chi_square_radius(probability)) ** 2
 
 
 def color_to_rgba(value: Any, *, alpha: float | None = None) -> RGBA:
@@ -451,7 +452,7 @@ def ellipsoid_principal_axes(
     order = np.argsort(eigenvalues)[::-1]
     eigenvalues = np.clip(eigenvalues[order], 0.0, None)
     eigenvectors = eigenvectors[:, order]
-    return _chi_square_radius(probability) * np.sqrt(eigenvalues), eigenvectors
+    return chi_square_radius(probability) * np.sqrt(eigenvalues), eigenvectors
 
 
 def ellipsoid_mesh(
@@ -878,7 +879,8 @@ def triangulate_faces(faces: Sequence[Sequence[int]], vertex_count: int) -> np.n
     return np.asarray(triangles, dtype=np.int64).reshape(-1, 3)
 
 
-def _chi_square_radius(probability: float) -> float:
+@lru_cache(maxsize=64)
+def chi_square_radius(probability: float) -> float:
     probability = float(probability)
     if not 0.0 < probability < 1.0:
         raise ValueError("probability must lie in (0, 1)")

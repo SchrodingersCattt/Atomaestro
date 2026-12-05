@@ -10,6 +10,7 @@ from .editor_transforms import *
 from .rightclick import *
 from .status_helpers import status_banner_payload
 from ..cache_keys import fragment_options_cache_key
+from ..render.ortep_policy import resolve_adp_mode
 from .backend import ViewerBackend
 from .display_controls import (
     display_option_hint,
@@ -48,6 +49,10 @@ def register_state_callbacks(app, backend):
     # ``scene-tabs`` before those widgets, and a capture that runs in
     # between would write the previous scene's scope into the new one.
     filled_controls_scene = {"id": str(backend.active_scene_id() or "")}
+
+    @app.callback(Output("ortep-radius-input", "disabled"), Input("ortep-adp-selector", "value"))
+    def disable_fixed_hydrogen_radius(mode):
+        return mode != "fixed_hydrogen_radius"
 
     @app.callback(
         Output("display-options", "options"),
@@ -437,6 +442,8 @@ def register_state_callbacks(app, backend):
         Output("property-center-input", "value"),
         Output("property-nan-color-input", "value"),
         Output("property-colorbar-toggle", "value"),
+        Output("ortep-adp-selector", "value"),
+        Output("ortep-radius-input", "value"),
         Output("scene-controls-scene", "children", allow_duplicate=True),
         Output("agent-state-store", "data"),
         # Duplicate like the other writers; a mixed primary drops Dash 2.18 events.
@@ -470,6 +477,8 @@ def register_state_callbacks(app, backend):
         State("property-center-input", "value"),
         State("property-nan-color-input", "value"),
         State("property-colorbar-toggle", "value"),
+        State("ortep-adp-selector", "value"),
+        State("ortep-radius-input", "value"),
         State("ui-interaction-epoch", "data"),
         State("ui-client-id", "data"),
         prevent_initial_call=True,
@@ -514,7 +523,7 @@ def register_state_callbacks(app, backend):
                 "[, controls_scene_id[, rename_value[, *client_controls]]])"
             )
         triggered = _preferred_sync_trigger(getattr(callback_context, "triggered", None))
-        n_outputs = 29
+        n_outputs = 31
         if triggered == "agent-state-poll" and poll_request_is_stale(
             client_id, scene_id, interaction_epoch, supplied=fence_supplied
         ):
@@ -759,6 +768,8 @@ def register_state_callbacks(app, backend):
         Input("property-center-input", "value"),
         Input("property-nan-color-input", "value"),
         Input("property-colorbar-toggle", "value"),
+        Input("ortep-adp-selector", "value"),
+        Input("ortep-radius-input", "value"),
         State("scene-controls-scene", "children"),
         State("ui-interaction-epoch", "data"),
         State("ui-client-id", "data"),
@@ -789,6 +800,8 @@ def register_state_callbacks(app, backend):
         property_center,
         property_nan_color,
         property_colorbar,
+        ortep_adp_mode=None,
+        ortep_hydrogen_radius=None,
         controls_scene_id=None,
         interaction_epoch=None,
         client_id=None,
@@ -892,6 +905,16 @@ def register_state_callbacks(app, backend):
             "topology_enabled": "enabled" in (topology_toggle or []),
             "atom_property_color": property_spec,
         }
+        if {"ortep-adp-selector", "ortep-radius-input"}.intersection(triggered_props):
+            radius = ortep_hydrogen_radius if ortep_adp_mode == "fixed_hydrogen_radius" else None
+            if ortep_adp_mode == "fixed_hydrogen_radius" and (radius is None or radius <= 0):
+                return no_update, checklist_out, no_update
+            # Hydrating the sidebar exposes the inferred mode in older and default
+            # scenes. Only a change to the effective policy needs a new figure.
+            saved_radius = prev.get("ortep_hydrogen_radius")
+            saved_mode = resolve_adp_mode(prev.get("ortep_adp_mode"), saved_radius)
+            if (ortep_adp_mode, radius) != (saved_mode, saved_radius):
+                patch.update(ortep_adp_mode=ortep_adp_mode, ortep_hydrogen_radius=radius)
         # Skip the write -- and the cascade through ``update_view`` --
         # if every captured field already matches the persisted state.
         # The chain ``Labels click -> capture_state -> agent-state-store

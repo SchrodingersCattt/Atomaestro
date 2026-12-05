@@ -196,6 +196,41 @@ def test_stale_poll_restores_pending_it_already_took(tmp_path, monkeypatch):
         backend.close()
 
 
+def test_poll_fence_installs_before_dash_mounts_its_identity_stores():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is needed to execute the frontend regression")
+
+    script = Path(__file__).resolve().parents[2] / "frontend" / "assets" / "poll_fence.js"
+    program = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), vm = require('node:vm');
+let mounted = false, interval, cleared;
+const writes = [];
+const sandbox = {
+  document: {addEventListener() {}, getElementById: id => mounted && ['ui-interaction-sink','viewer-root'].includes(id)},
+  dash_clientside: {set_props(id, props) {assert.ok(mounted); writes.push([id, props.data]);}},
+  fetch() {}, setTimeout() {},
+  setInterval(fn) {interval = fn; return 1;}, clearInterval(id) {cleared = id;},
+};
+sandbox.window = sandbox;
+vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), sandbox);
+assert.ok(sandbox.fetch.__mvPollFence);
+interval();
+assert.deepEqual(writes, []);
+sandbox.MatterVisPollFence.noteInteraction('scene-a');
+Promise.resolve().then(() => {
+  assert.deepEqual(writes, []);
+  mounted = true;
+  interval();
+  assert.deepEqual(writes, [['ui-client-id', sandbox.__mvClientId], ['ui-interaction-epoch', 1]]);
+  assert.equal(cleared, 1);
+}).catch(e => {console.error(e); process.exitCode = 1;});
+"""
+    result = subprocess.run([node, "-e", program, str(script)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
 def test_poll_fence_drops_a_response_after_the_browser_moves():
     node = shutil.which("node")
     if node is None:

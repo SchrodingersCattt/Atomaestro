@@ -66,6 +66,12 @@ late sync is dropped so it cannot put the previous controls back.
     root.__mvUnackedEpoch = 0;
   }
 
+  function interactionStoresMounted() {
+    // Dash exposes set_props before its layout has registered the Store paths.
+    // The two Stores and their acknowledgement sink mount in the same layout.
+    return !!(root.document && root.document.getElementById && root.document.getElementById("ui-interaction-sink"));
+  }
+
   function noteInteraction(sceneId) {
     root.__mvUiEpoch = Number(root.__mvUiEpoch || 0) + 1;
     if (sceneId) root.__mvSelectedSceneId = String(sceneId);
@@ -76,7 +82,7 @@ late sync is dropped so it cannot put the previous controls back.
     var publish = function () {
       root.__mvFenceFlush = false;
       var clientside = root.dash_clientside;
-      if (!clientside || typeof clientside.set_props !== "function") return;
+      if (!clientside || typeof clientside.set_props !== "function" || !interactionStoresMounted()) return;
       if (!root.__mvClientId) {
         root.__mvClientId = "mv-" + Math.random().toString(36).slice(2, 12);
         clientside.set_props("ui-client-id", {data: root.__mvClientId});
@@ -252,12 +258,9 @@ late sync is dropped so it cannot put the previous controls back.
     }, true);
 
     function publishIdentity() {
+      if (!interactionStoresMounted()) return false;
       var clientside = root.dash_clientside;
       if (!clientside || typeof clientside.set_props !== "function") return false;
-      // Dash installs set_props before its first layout has registered these
-      // Stores. Wait for the mounted viewer rather than dispatching to an
-      // undefined component path on a slow scientific preload.
-      if (typeof documentRef.getElementById === "function" && !documentRef.getElementById("viewer-root")) return false;
       if (!root.__mvClientId) {
         root.__mvClientId = "mv-" + Math.random().toString(36).slice(2, 12);
       }

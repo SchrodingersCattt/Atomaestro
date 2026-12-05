@@ -170,6 +170,9 @@ def render_vector(
             "Producer": "MatterVis CPU vector renderer",
         }
     )
+    from ..export import ortep_figure_metadata
+
+    metadata.update(ortep_figure_metadata(plan.metadata.get("ortep_adp"), output_format))
     buffer = BytesIO()
     with matplotlib.rc_context(
         {

@@ -449,6 +449,20 @@ honours:
   mesh vertices regardless of this field; the grid and cell box do not
   own that viewport.
 
+### Interactive scale and repeated molecular packing
+
+`build_figure` and `build_row_figure` keep the requested mesh material by
+default, including scenes above 2,000 atoms. Sphere radii and bond cylinder
+radii are world lengths in Å and zoom with the coordinates. Passing
+`force_quality=False` opts into the atom-count fallback. Explicit flat or
+fast styles retain their screen-space markers.
+
+A display repeat translates each rank-zero molecular fragment as a whole
+from its unit-cell placement, including fragments that extend more than one
+lattice period. Chains, layers, frameworks and explicitly wrapped unit cells
+remain lattice-site repeats. Display copies retain their source site and
+replica offset. The deposited structure and cell population stay unchanged.
+
 ### Interactive style overrides
 
 `PATCH /api/v2/style_overrides` accepts the same renderer-safe colour subset

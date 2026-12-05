@@ -43,25 +43,23 @@ def _atoms_for_repeat(atoms: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return list(home) if home else list(atoms)
 
 
-def _wrap_repeat_home(
+def _repeat_home_atoms(
     atoms: Sequence[Dict[str, Any]],
     M: np.ndarray,
 ) -> List[Dict[str, Any]]:
-    """Fold home-cell centres into ``[0, 1)`` before lattice replication.
-
-    Unit-cell display can leave a molecule unwrapped across a face. Bond
-    image identity is ``frac - _wrapped_frac``, so an unwrapped centre is
-    already one cell away from its crystallographic source. Replication
-    then adds a second shift and draws a cell-length bond. The copies are
-    new dicts; the loaded source atoms are not modified.
-    """
+    """Keep finite molecular placements; repeat lattice sites from their wrapped home."""
     from molcrys_kit.utils.geometry import frac_to_cart
 
     from ..scene.drawing_identity import stamp_home_source
+    from ..render.display_modes import _finite_molecule_indices, _molecule_index
 
     matrix = np.asarray(M, dtype=float)
+    finite = _finite_molecule_indices(atoms)
     wrapped_atoms: List[Dict[str, Any]] = []
     for atom in atoms:
+        if _molecule_index(atom) in finite and not atom.get("_strict_unit_cell"):
+            wrapped_atoms.append(dict(atom))
+            continue
         source_frac = atom.get("_wrapped_frac", atom.get("frac"))
         frac = np.asarray(source_frac, dtype=float)
         if frac.shape != (3,) or not np.all(np.isfinite(frac)):
@@ -124,7 +122,7 @@ def apply_one_transform(
         if (na, nb, nc) == (1, 1, 1):
             return scene
         new_atoms = replicate_atoms(
-            _wrap_repeat_home(_atoms_for_repeat(atoms), M),
+            _repeat_home_atoms(_atoms_for_repeat(atoms), M),
             M,
             na=na,
             nb=nb,

@@ -20,6 +20,7 @@ from mat_viewer.loader import build_bundle_scene
 from mat_viewer.loader.structure_input import load_structure_input
 from mat_viewer.render.contracts import RenderSpec, ViewSpec
 from mat_viewer.render.planning import prepare_render
+from mat_viewer.transforms.pipeline import apply_one_transform
 
 _LENGTH_ATOL = 0.05
 _CELL_ATOL = 1e-6
@@ -157,6 +158,45 @@ def test_strict_wrap_folds_the_molecular_home_sites(tmp_path: Path) -> None:
     assert len(distances) == 1
     assert distances[0] > 8.0
     assert abs(distances[0] - _MOLECULAR_CC_A) > 1.0
+
+
+def test_repeat_preserves_every_bond_of_each_face_crossing_molecule(tmp_path: Path):
+    path = tmp_path / "molecule.vasp"
+    _write(path, _molecular_crystal())
+    loaded, scene = _scene(path, mode="unit_cell", replicas=True)
+    from mat_viewer.renderer import build_figure
+
+    style = {**scene["style"], "material": "mesh"}
+    base_figure = build_figure(scene, style, force_quality=True, include_interaction_traces=False)
+    repeated = apply_one_transform(
+        scene, {"kind": "repeat", "params": {"a": 2, "b": 2, "c": 2}},
+        bundle=loaded.frames[0].bundle,
+    )
+    atoms = repeated["draw_atoms"]
+    assert len(atoms) == 8 * 4
+    assert len(repeated["bonds"]) == 8 * 3
+    assert len(_bond_lengths(repeated, "C")) == 8
+    for bond in repeated["bonds"]:
+        a, b = atoms[bond["i"]], atoms[bond["j"]]
+        assert a["image_shift"] == b["image_shift"]
+        assert abs(np.linalg.norm(a["cart"] - b["cart"]) - bond["distance"]) < _CELL_ATOL
+    repeat_figure = build_figure(repeated, style, force_quality=True, include_interaction_traces=False)
+    def atom_vertices(figure):
+        return sum(len(t.x) for t in figure.data if (t.meta or {}).get("mv_role") == "atom")
+    assert atom_vertices(repeat_figure) == 4 * atom_vertices(base_figure)
+
+
+def test_cartesian_extent_does_not_turn_a_rank_zero_fragment_into_a_framework():
+    from mat_viewer.render.boundary_replicas import expand_boundary_replicas
+
+    fractions = (0.1, 0.45, 0.8, 1.15)
+    atoms = [{"elem": "C", "frac": np.array([x, .5, .5]), "cart": np.array([10*x, 5., 5.]),
+              "_source_index": i, "_source_molecule_index": 0, "_periodic_component_rank": 0}
+             for i, x in enumerate(fractions)]
+    shown = expand_boundary_replicas(atoms, np.eye(3) * 10, ranked_components=True)
+    home = [a for a in shown if not a.get("_is_boundary_replica")]
+    assert np.ptp([a["frac"][0] for a in home]) > 1
+    np.testing.assert_allclose(np.diff([a["cart"][0] for a in home]), [3.5]*3)
 
 
 def test_default_unit_cell_completes_a_guest_and_wraps_the_layer(

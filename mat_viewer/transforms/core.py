@@ -253,6 +253,7 @@ def replicate_atoms(
                 shift_cart = _shift_cart(M_arr, shift)
                 for atom in atoms:
                     new = _atom_copy(atom, image_shift=shift)
+                    new["image_shift"] = shift
                     new["cart"] = new["cart"] + shift_cart
                     if "frac" in new and new["frac"] is not None:
                         new["frac"] = new["frac"] + np.array(shift, dtype=float)
@@ -703,7 +704,8 @@ def rebuild_scene_with_atoms(
     from ..legacy import crystal_scene as legacy_scene
     from ..scene import scene_ops
     from ..scene.core import _canonical_display_bond_pairs
-    from ..scene.periodic import stamp_coordination_sites
+    from ..scene.periodic import rendered_bond_keeps_record, stamp_coordination_sites
+    from ..render.retention import SCENE_GEOMETRY_SKIP_KEYS
 
     ops = scene_ops()
     style = style or dict(base_scene.get("style", {}))
@@ -766,6 +768,8 @@ def rebuild_scene_with_atoms(
         record_distance = meta.get("distance")
         start = np.asarray(ai["cart"], dtype=float)
         end = np.asarray(aj["cart"], dtype=float)
+        if not rendered_bond_keeps_record(start, end, record_distance):
+            continue
         bonds.append(
             {
                 "i": int(i),
@@ -805,7 +809,7 @@ def rebuild_scene_with_atoms(
         for i in range(3)
     ]
 
-    out = dict(base_scene)
+    out = {key: value for key, value in base_scene.items() if key not in SCENE_GEOMETRY_SKIP_KEYS}
     out["cell"] = cell
     out["M"] = M
     out["draw_atoms"] = draw_atoms

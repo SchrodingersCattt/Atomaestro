@@ -67,6 +67,10 @@ Every transform is a flat dict with these fields:
 
 #### `repeat`
 
+By default each replica of a finite molecule keeps its continuous Cartesian
+placement and internal bonds across the cell face. Extended components and
+explicitly wrapped sites repeat from their home lattice positions.
+
 ```json
 {"a": Na, "b": Nb, "c": Nc}
 ```

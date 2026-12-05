@@ -32,7 +32,7 @@ from dataclasses import asdict, is_dataclass
 import json
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import Optional, TYPE_CHECKING
 
 from .capabilities import (
     capabilities,
@@ -48,6 +48,21 @@ from .cli_lazy import (
 )
 
 bind_deferred_cli_symbols(globals())
+
+if TYPE_CHECKING:
+    # The same names are installed lazily at runtime so root help stays import-light.
+    from .properties.cli import atom_property_spec as _atom_property_spec
+    from .render.cli_controls import (
+        _add_render_control_arguments, _animation_time_from_args, _camera_request,
+        _frame_annotation_from_args, _is_animation_output, _render_ortep_mode,
+        _render_shading, _style_groups, _validate_render_options, bond_thresholds_from_args,
+    )
+    from .render.fast_cli import add_batch_render_arguments, render_batch_if_selected
+    from .render.overlay.io import load_overlay_file as _load_overlay_file
+    from .structure.inspect import (
+        file_sha256 as _file_sha256, inspect_payload as _inspect_payload,
+        is_nonperiodic_structure as _is_nonperiodic_structure,
+    )
 
 
 def _build_render_parser(
@@ -722,6 +737,7 @@ def _render_check_payload(args: argparse.Namespace) -> dict:
         "render": {
             "representation": args.style,
             "shading": args.shading,
+            "disorder": args.disorder,
             "lighting": args.lighting,
             "surface_material": args.surface_material,
             "sphere_detail": list(args.sphere_detail),
@@ -800,7 +816,8 @@ def _render_result_payload(result, structure, args: argparse.Namespace, camera) 
         },
         "source": {
             "path": str(structure.path),
-            "sha256": _file_sha256(Path(structure.path)),
+            "sha256": getattr(getattr(structure.frames[0], "bundle", None), "source_sha256", None)
+            or _file_sha256(Path(structure.path)),
             "input_format": structure.input_format,
             "frame": structure.frames[0].index,
             "selected_frames": [frame.index for frame in structure.frames],
@@ -822,10 +839,9 @@ def _display_mode(structure, args: argparse.Namespace) -> str:
 
 
 def _effective_show_cell(structure, args: argparse.Namespace) -> bool:
-    requested = getattr(args, "show_unit_cell", None)
-    if requested is not None:
-        return bool(requested)
-    return not _is_nonperiodic_structure(structure)
+    from .render.cli_camera import effective_show_cell
+
+    return effective_show_cell(structure, args)
 
 
 def _animation_indices(args: argparse.Namespace) -> list[int]:
@@ -936,6 +952,7 @@ def _agent_render_main(args: argparse.Namespace) -> None:
             spec = RenderSpec(
                 representation=args.style,
                 shading=_render_shading(args),
+                disorder=args.disorder,
                 ortep_mode=_render_ortep_mode(args),
                 backend=args.backend,
                 width=args.width,
@@ -1007,6 +1024,7 @@ _COMMAND_HELP = (
     ("serve", "Launch the interactive Dash browser viewer."),
     ("tui", "Terminal-based crystal structure viewer."),
     ("operate", "Commit a structural operation."),
+    ("science", "Run a scientific workflow and export its evidence."),
 )
 
 
@@ -1017,6 +1035,8 @@ def _build_operate_parser(subparsers: argparse._SubParsersAction) -> None:
 
 
 def _parser_builders() -> dict[str, object]:
+    from .workbench.cli import build_parser as build_science_parser
+
     return {
         "render": _build_render_parser,
         "inspect": _build_inspect_parser,
@@ -1024,6 +1044,7 @@ def _parser_builders() -> dict[str, object]:
         "serve": _build_serve_parser,
         "tui": _build_tui_parser,
         "operate": _build_operate_parser,
+        "science": build_science_parser,
     }
 
 
@@ -1107,11 +1128,14 @@ def main(argv: Optional[list[str]] = None) -> None:
             _fail(str(exc), json_output=False)
         from .app.serve_cli import serve_main
         serve_main(args)
-    elif args.command == "operate":
-        from .effects.cli import operate_main
+    elif args.command in {"operate", "science"}:
+        if args.command == "science":
+            from .workbench.cli import main as run_scientific_command
+        else:
+            from .effects.cli import operate_main as run_scientific_command
 
         try:
-            operate_main(args)
+            run_scientific_command(args)
         except Exception as exc:
             _fail(str(exc), json_output=getattr(args, "json_output", False))
     elif args.command == "tui":

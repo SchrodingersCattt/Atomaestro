@@ -13,16 +13,26 @@ Atomaestro (formerly MatterVis) is a Python toolkit for deterministic,
 publication-quality atomistic structure visualization and scientific analysis.
 Its lightweight core renders PNG/PDF/SVG on the CPU; Plotly, Dash/Web APIs,
 Textual, Cube isosurfaces, and animation encoders are optional frontends.
-The broader roadmap includes integrated structure modeling, multi-structure scene
-composition, and agent-driven scientific workflows.
+The scientific workbench uses MolCrysKit to inspect the source, generate
+alternative structures, compare them in one camera and export the chosen
+structure with its provenance. The same capabilities run from Dash, the
+CLI, the terminal viewer and the scientific API.
 
 ## Scenes and scientific revisions
 
-A **Scene is an interactive view slot**: camera, Display and selection.
-A **scientific revision is an immutable structure plus operation/provenance and
-checks**, owned by the workflow. Closing a Scene does not delete scientific
-evidence; opening a Scene does not create a new scientific revision. Undo
-restores a view, not its historical revision binding.
+A **Scene** holds the camera, display settings and selection. A **scientific
+revision** holds an immutable structure with its parent, operation and
+provenance. Closing a Scene retains the scientific evidence. Undoing a
+structural commit restores the previous revision. Undoing a tab closure
+reopens its view.
+
+From this checkout, install `python -m pip install -e ".[web]"` and open a
+CIF with `mat-vis serve --cif structure.cif`. In **Operations → Resolve
+disorder**, generate candidates, compare two orientations, then commit one
+and export its CIF and provenance. For the other tasks, open **Scientific
+workbench** or run `mat-vis science list --json` to inspect their parameters.
+The [reference workflows](docs/architecture/scientific-workbench.md) include
+synthetic inputs and the scientific checks used to verify the results.
 
 Workflows may opt into the small in-memory
 [Structure Catalog API](docs/agents/extensions_api.md#optional-structure-catalog)
@@ -198,6 +208,8 @@ The main subcommands cover:
 - `mat-vis tui ...` — ASCII structure observation, deterministic atom selection, and chemistry inspector for non-visual agents
 - `mat-vis inspect ... --json` — optional bounded structure/source metadata for programmatic callers
 - `mat-vis capabilities ... --json` — availability and exact install commands
+- `mat-vis science ...` — run a typed scientific task and export its evidence and structure files
+- `mat-vis operate disorder-candidates ...` — preview realizations and explicitly select one for export
 - `mat-vis render ...` — render atomistic structures and trajectories from CIF, Cube, VASP, XYZ, ASE, and LAMMPS inputs to PNG/PDF/SVG/HTML/GIF/MP4
 - `mat-vis serve ...` — launch the interactive Dash browser viewer with drag-and-drop CIF upload, topology analysis, and REST + WebSocket API
 

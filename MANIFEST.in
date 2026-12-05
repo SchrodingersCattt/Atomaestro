@@ -1,2 +1,3 @@
 include LICENSE
+graft frontend/assets
 recursive-include skills *

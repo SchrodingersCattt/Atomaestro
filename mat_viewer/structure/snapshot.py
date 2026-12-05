@@ -18,9 +18,27 @@ from molcrys_kit.constants.config import (
     KEY_LABEL,
     KEY_OCCUPANCY,
 )
+from molcrys_kit.structures.crystal import MolecularCrystal
 from molcrys_kit.structures.molecule import CrystalMolecule
 
-from ..effects.materialize import crystal_from_molecules
+
+def crystal_from_molecules(
+    lattice,
+    molecules: list,
+    *,
+    pbc: tuple[bool, bool, bool],
+    metadata: dict | None = None,
+    calc_results: dict | None = None,
+) -> MolecularCrystal:
+    """Construct a crystal from caller-owned molecule copies."""
+
+    return MolecularCrystal(
+        np.asarray(lattice, dtype=float).copy(),
+        molecules,
+        pbc=tuple(bool(value) for value in pbc),
+        metadata=dict(metadata or {}),
+        calc_results=calc_results,
+    )
 
 
 def molecular_crystal_from_scene(scene: dict[str, Any]):
@@ -61,4 +79,63 @@ def molecular_crystal_from_scene(scene: dict[str, Any]):
     return crystal_from_molecules(lattice, molecules, pbc=pbc, metadata={"source": "scientific_snapshot"})
 
 
-__all__ = ["molecular_crystal_from_scene"]
+def molecule_from_spec(
+    symbols: list[str],
+    positions,
+    *,
+    lattice,
+    pbc: tuple[bool, bool, bool],
+    occupancies: list[float] | None = None,
+    labels: list[str] | None = None,
+    site_ids: list[str] | None = None,
+) -> CrystalMolecule:
+    """Build one molecule without inferring extra atoms."""
+
+    coords = np.asarray(positions, dtype=float)
+    if coords.ndim != 2 or coords.shape[1] != 3 or len(symbols) != len(coords):
+        raise ValueError("molecule positions must be an (N, 3) array aligned with symbols")
+    atoms = Atoms(
+        symbols=[str(symbol) for symbol in symbols],
+        positions=coords,
+        cell=np.asarray(lattice, dtype=float),
+        pbc=list(pbc),
+    )
+    count = len(atoms)
+    atoms.set_array(
+        KEY_OCCUPANCY,
+        np.asarray(occupancies if occupancies is not None else [1.0] * count, dtype=float),
+    )
+    atoms.set_array(KEY_DISORDER_GROUP, np.zeros(count, dtype=int))
+    atoms.set_array(KEY_ASSEMBLY, np.array([""] * count))
+    label_values = labels if labels is not None else [str(symbol) for symbol in symbols]
+    atoms.set_array(KEY_LABEL, np.array([str(value) for value in label_values]))
+    if site_ids is not None:
+        atoms.set_array(KEY_ATOM_ID, np.array([str(value) for value in site_ids], dtype=str))
+    return CrystalMolecule(atoms, check_pbc=False)
+
+
+def molecule_without_locals(molecule: CrystalMolecule, drop_local: set[int]) -> CrystalMolecule | None:
+    """Return a copy with explicit local indices removed, or ``None`` if empty."""
+
+    keep = [index for index in range(len(molecule)) if index not in drop_local]
+    if not keep:
+        return None
+    sliced = molecule[keep]
+    return CrystalMolecule(sliced, check_pbc=False)
+
+
+def replace_symbols(molecule: CrystalMolecule, local_symbols: dict[int, str]) -> CrystalMolecule:
+    """Return a copy whose selected local indices wear new element symbols."""
+
+    copied = molecule.copy()
+    symbols = list(copied.get_chemical_symbols())
+    for local_index, symbol in local_symbols.items():
+        symbols[int(local_index)] = str(symbol)
+    copied.set_chemical_symbols(symbols)
+    return copied
+
+
+__all__ = [
+    "crystal_from_molecules", "molecular_crystal_from_scene", "molecule_from_spec",
+    "molecule_without_locals", "replace_symbols",
+]

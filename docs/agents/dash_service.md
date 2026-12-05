@@ -9,6 +9,33 @@ preset save/load.
 
 `/api/v1` is a deprecated active-scene shim for one transition release.
 
+The `web` extra serves the frontend from the installed wheel. Dash uses
+the same versioned asset URLs and build fingerprint in a source checkout.
+The browser application reads its JavaScript and CSS from the package
+independently of the directory used for uploads and scene state.
+
+## Compare and commit disorder candidates
+
+Upload a CIF, open **Operations → Resolve disorder**, select a method and
+count, and click **Resolve**. Random sampling accepts a seed. Each row
+names one retained MolCrysKit candidate and gives the number of scientific
+sites. Hover a row to outline its visible alternate sites on the main canvas.
+
+Select a row to see the source revision and the candidate side by side.
+The reference selector also accepts a second candidate from the same set.
+Both images show unit-cell sites. The preview fits one camera to the
+source sites and uses that world-space camera, target, projection and
+scale for both images. **Enlarge comparison**
+opens both images together. **Cancel candidates** discards the generation.
+**Commit selected candidate** creates one revision and selects its scene on
+the committing page. A stale parent revision is refused.
+
+Under **Current structure**, **Export CIF and provenance** downloads a ZIP
+for the revision displayed in the selected scene. It contains
+`structure.cif` in P1 and `provenance.json` with the scientific snapshot,
+source and output fingerprints, MolCrysKit version and CIF checksum.
+Committed disorder candidates also record the realization and parameters.
+
 ## Surface map
 
 All caller traffic lands on the Flask blueprint at `/api/v2`, which

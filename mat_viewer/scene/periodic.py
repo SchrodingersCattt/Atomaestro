@@ -297,6 +297,13 @@ def _bond_records_in_wrapped_home(
     return adjusted
 
 
+def display_bond_records(source_atoms, records, *, strict_cell=False):
+    """Express stored-site edges in the reference used by source_image_identity."""
+    if strict_cell or (source_atoms and "_bond_image_origin" in source_atoms[0]):
+        return _bond_records_in_wrapped_home(source_atoms, records)
+    return records
+
+
 def _manifest_strict_bonded_images(
     draw_atoms: list[dict[str, Any]],
     source_atoms: list[dict[str, Any]],
@@ -578,8 +585,8 @@ def source_image_identity(
 
     ``_image_shift`` is intentionally not used here: boundary replication
     stores a shift relative to MCK's unwrapped display home image.  The stable
-    identity is the integer offset between the displayed fractional coordinate
-    and the source atom's crystallographically wrapped coordinate.
+    identity is the integer offset from the reference shared by both the
+    rendered site and its bond records, normally the wrapped source site.
     """
     try:
         source_index = int(atom.get("_source_index", fallback_index))
@@ -588,8 +595,9 @@ def source_image_identity(
     if not 0 <= source_index < len(source_atoms):
         return None
     display_frac = np.asarray(atom.get("frac"), dtype=float)
+    source = source_atoms[source_index]
     wrapped_frac = np.asarray(
-        atom.get("_wrapped_frac", source_atoms[source_index].get("frac")),
+        source.get("_bond_image_origin", atom.get("_wrapped_frac", source.get("frac"))),
         dtype=float,
     )
     if display_frac.shape != (3,) or wrapped_frac.shape != (3,):
@@ -660,9 +668,13 @@ def _canonical_display_bond_pairs(
     instance_lookups = 0
     max_copies_per_record = 0
 
-    def _remember(pair_key: tuple[int, int], record: dict[str, Any]) -> None:
+    def _remember(pair_key: tuple[int, int], record: dict[str, Any], first_is_left: bool) -> None:
         if pair_key not in pair_metadata:
-            pair_metadata[pair_key] = _display_pair_fields(record)
+            fields = _display_pair_fields(record)
+            shift = record.get("source_right_image_shift", record["right_image_shift"])
+            sign = 1 if first_is_left else -1
+            fields["right_image_shift"] = tuple(sign * int(value) for value in shift)
+            pair_metadata[pair_key] = fields
 
     for record in canonical_bond_records:
         try:
@@ -690,12 +702,12 @@ def _canonical_display_bond_pairs(
             pair_key = tuple(sorted(pair))
             pairs.add(pair_key)
             emitted_for_record.add(pair_key)
-            _remember(pair_key, record)
+            _remember(pair_key, record, pair_key[0] == members[left])
         directions = (
             (left, right, relation),
             (right, left, tuple(-value for value in relation)),
         )
-        for source, target, shift in directions:
+        for direction, (source, target, shift) in enumerate(directions):
             for image, source_draw_index in shifts_by_source.get(source, ()):
                 source_key = (source, image)
                 if source_key in collision_keys:
@@ -710,7 +722,8 @@ def _canonical_display_bond_pairs(
                 pair_key = tuple(sorted((source_draw_index, target_draw_index)))
                 pairs.add(pair_key)
                 emitted_for_record.add(pair_key)
-                _remember(pair_key, record)
+                left_draw = source_draw_index if direction == 0 else target_draw_index
+                _remember(pair_key, record, pair_key[0] == left_draw)
             max_copies_per_record = max(max_copies_per_record, len(emitted_for_record))
 
     return sorted(pairs), {

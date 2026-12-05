@@ -8,7 +8,6 @@ commit a structure.
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import shutil
@@ -17,29 +16,32 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
-import numpy as np
-from ase import Atoms
-from molcrys_kit.constants.config import (
-    KEY_ASSEMBLY,
-    KEY_ATOM_ID,
-    KEY_DISORDER_GROUP,
-    KEY_LABEL,
-    KEY_OCCUPANCY,
-)
-from molcrys_kit.structures.molecule import CrystalMolecule
-
-from .errors import MigrationError, PersistenceError, ValidationError
-from .materialize import crystal_from_molecules
+from .crystal_codec import CrystalCodec
+from .errors import MigrationError, PersistenceError
+from .lineage import SiteLineage
 from .properties import normalize_properties
 from .refs import StructureRef
 from .session import EffectSession
-from .snapshot import canonical_metadata, snapshot_from_crystal, to_jsonable
+from .snapshot import snapshot_from_crystal
 
-SCHEMA = "mattervis.effects/v1"
+SCHEMA = "mattervis.effects/v2"
+PREVIOUS_SCHEMA = "mattervis.effects/v1"
 LEGACY_SCENE_VERSION = 1
 # flock is per open-file description. A second descriptor in the thread
 # that already holds the lock waits on itself, so re-entry is counted here.
 _SESSION_LOCKS = threading.local()
+
+
+def _lock_session_file(descriptor: int, *, release: bool) -> None:
+    if os.name == "nt":
+        import msvcrt
+
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        msvcrt.locking(descriptor, msvcrt.LK_UNLCK if release else msvcrt.LK_LOCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(descriptor, fcntl.LOCK_UN if release else fcntl.LOCK_EX)
 
 
 @contextmanager
@@ -69,43 +71,32 @@ def session_file_lock(path: str) -> Iterator[None]:
         os.makedirs(directory, exist_ok=True)
     descriptor = os.open(key + ".lock", os.O_CREAT | os.O_RDWR, 0o644)
     try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        _lock_session_file(descriptor, release=False)
         held[key] = 1
         try:
             yield
         finally:
-            held[key] = 0
+            _lock_session_file(descriptor, release=True)
     finally:
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_UN)
-        finally:
-            os.close(descriptor)
-            held.pop(key, None)
+        os.close(descriptor)
+        held.pop(key, None)
 
 
 def adopt_committed(memory: EffectSession, disk: EffectSession) -> bool:
     """Copy committed frames from ``disk`` when that file is ahead.
 
-    Candidates stay in ``memory``. A frame is adopted only when the
-    disk cursor, or the next revision at the same cursor, is ahead of
-    memory. An older file does not replace a newer in-memory commit.
+    Candidates stay in ``memory``. Every published commit, undo or redo
+    advances the frame's generation, even when the history cursor moves
+    back. A stale process can therefore flush without reviving an undone
+    revision. The next-revision clock also retains unpublished allocations.
     """
 
     changed = False
     with memory._lock, disk._lock:
         adopted: list[tuple[str, str]] = []
         for key in set(disk._frames):
-            disk_rank = (
-                int(disk._cursor.get(key, -1)),
-                int(disk._next_revision.get(key, 0)),
-            )
-            if key not in memory._frames:
-                memory_rank = (-1, -1)
-            else:
-                memory_rank = (
-                    int(memory._cursor.get(key, -1)),
-                    int(memory._next_revision.get(key, 0)),
-                )
+            disk_rank = (disk._history_generation[key], disk._next_revision[key])
+            memory_rank = (memory._history_generation.get(key, 0), memory._next_revision.get(key, 0))
             if disk_rank <= memory_rank:
                 continue
             structure_id, frame_ref = key
@@ -114,6 +105,7 @@ def adopt_committed(memory: EffectSession, disk: EffectSession) -> bool:
                     memory._viewer_names.pop(revision_key, None)
             memory._frames[key] = list(disk._frames[key])
             memory._cursor[key] = disk._cursor[key]
+            memory._history_generation[key] = disk._history_generation[key]
             memory._next_revision[key] = disk._next_revision[key]
             for revision_key, name in disk._viewer_names.items():
                 if revision_key[0] == structure_id and revision_key[1] == frame_ref:
@@ -142,6 +134,7 @@ def session_to_payload(session: EffectSession) -> dict[str, Any]:
                 "structure_id": structure_id,
                 "frame_ref": frame_ref,
                 "cursor": session._cursor[(structure_id, frame_ref)],
+                "history_generation": session._history_generation[(structure_id, frame_ref)],
                 "next_revision": session._next_revision.get(
                     (structure_id, frame_ref),
                     max(item.ref.revision for item in revisions) + 1,
@@ -183,9 +176,10 @@ def load_session(path: str) -> EffectSession:
         raise PersistenceError(f"corrupt session file: {path}") from exc
     except OSError as exc:
         raise PersistenceError(f"cannot read session file: {path}") from exc
-    if not isinstance(payload, dict) or payload.get("schema") != SCHEMA:
+    if not isinstance(payload, dict) or payload.get("schema") not in (PREVIOUS_SCHEMA, SCHEMA):
         raise PersistenceError(f"unknown effect-session schema in {path}")
     session = EffectSession()
+    migrated = {}
     for frame in payload.get("structures", {}).values():
         structure_id = str(frame["structure_id"])
         frame_ref = str(frame["frame_ref"])
@@ -196,7 +190,12 @@ def load_session(path: str) -> EffectSession:
             properties = normalize_properties(item.get("properties"))
             provenance = dict(item.get("provenance") or {})
             snapshot = snapshot_from_crystal(crystal, ref=ref, properties=properties, provenance=provenance)
-            if snapshot.fingerprint != item["fingerprint"]:
+            stored = snapshot.fingerprint
+            if payload["schema"] == PREVIOUS_SCHEMA:
+                stored = snapshot_from_crystal(crystal, ref=ref, properties=properties,
+                                               provenance=provenance, _legacy_bonds=True).fingerprint
+                migrated[(ref, stored)] = snapshot.fingerprint
+            if stored != item["fingerprint"]:
                 raise PersistenceError(
                     f"revision {structure_id}@{item['revision']} does not reload to its stored fingerprint"
                 )
@@ -217,6 +216,9 @@ def load_session(path: str) -> EffectSession:
         session._cursor[key] = int(frame["cursor"])
         derived = max(item.ref.revision for item in built) + 1
         session._next_revision[key] = max(int(frame.get("next_revision") or derived), derived)
+        # Older session files carried only the allocation clock. Seed their
+        # generation once, then count every history move independently.
+        session._history_generation[key] = int(frame.get("history_generation", session._next_revision[key] - 1))
         for item, revision in zip(frame["revisions"], built):
             session._viewer_names[(revision.ref.id, revision.ref.frame_ref, revision.ref.revision)] = str(
                 item.get("viewer_name") or f"{structure_id}@{revision.ref.revision}"
@@ -233,6 +235,7 @@ def load_session(path: str) -> EffectSession:
             request_id=body.get("request_id"),
             candidate_id=str(body.get("candidate_id") or ""),
             mappings=list(body.get("mappings") or []),
+            lineage=tuple(SiteLineage.from_dict(edge) for edge in body["lineage"]) if "lineage" in body else None,
             diagnostics=list(body.get("diagnostics") or []),
             warnings=list(body.get("property_warnings") or []),
             fingerprint=str(body.get("fingerprint") or ""),
@@ -240,6 +243,7 @@ def load_session(path: str) -> EffectSession:
             viewer_name=body.get("viewer_name"),
         )
         stored = session._frames.get((result.output_ref.id, result.output_ref.frame_ref), [])
+        result.fingerprint = migrated.get((result.output_ref, result.fingerprint), result.fingerprint)
         match = next((item for item in stored if item.ref.revision == result.output_ref.revision), None)
         if match is None or match.fingerprint != result.fingerprint:
             continue
@@ -322,7 +326,9 @@ def migrate_legacy_session(
     return {"status": "migrated", "structural_commits": 0, "path": destination, "backup": backup, "scenes": len(migrated_scenes)}
 
 
-def export_structure(snapshot: Mapping[str, Any] | Any, crystal, *, fmt: str) -> dict[str, Any]:
+def export_structure(
+    snapshot: Mapping[str, Any] | Any, crystal, *, fmt: str, representation: str | None = None,
+) -> dict[str, Any]:
     """Export one explicit structure revision.
 
     ``internal`` is lossless. CIF warns when site properties or a
@@ -344,7 +350,7 @@ def export_structure(snapshot: Mapping[str, Any] | Any, crystal, *, fmt: str) ->
     pbc = tuple(snapshot.pbc) if hasattr(snapshot, "pbc") else tuple(bool(value) for value in crystal.pbc)
     if pbc != (True, True, True):
         warnings.append(f"CIF export may not preserve PBC {list(pbc)}; the internal snapshot keeps the flags")
-    text = crystal_to_cif(crystal)
+    text = crystal_to_cif(crystal, representation=representation)
     return {"format": "cif", "text": text, "warnings": warnings}
 
 
@@ -362,152 +368,13 @@ def _revision_payload(revision, viewer_name: str | None = None) -> dict[str, Any
 
 
 def _crystal_payload(crystal) -> dict[str, Any]:
-    try:
-        if getattr(crystal, "extra_arrays", None):
-            to_jsonable(crystal.extra_arrays)
-        chemistry = None if getattr(crystal, "chemistry", None) is None else to_jsonable(crystal.chemistry)
-        disorder = None if getattr(crystal, "disorder_provenance", None) is None else to_jsonable(crystal.disorder_provenance)
-        metadata = canonical_metadata(getattr(crystal, "metadata", None))
-    except ValidationError as exc:
-        raise PersistenceError(str(exc)) from exc
-    moiety = getattr(crystal, "formula_moiety", None)
-    if moiety is not None and not isinstance(moiety, str):
-        raise PersistenceError("crystal.formula_moiety is not representable")
-    molecules = []
-    for molecule in crystal.molecules:
-        try:
-            info = to_jsonable(dict(getattr(molecule, "info", None) or {}))
-            arrays = {
-                str(name): to_jsonable(np.asarray(values).tolist())
-                for name, values in molecule.arrays.items()
-                if name not in {"positions", "numbers"}
-            }
-        except ValidationError as exc:
-            raise PersistenceError(str(exc)) from exc
-        molecules.append(
-            {
-                "symbols": list(molecule.get_chemical_symbols()),
-                "positions": np.asarray(molecule.positions, dtype=float).tolist(),
-                "info": info,
-                "arrays": arrays,
-                "graph_edges": _graph_edges_payload(molecule),
-            }
-        )
-    body = {
-        "lattice": np.asarray(crystal.lattice, dtype=float).tolist(),
-        "pbc": [bool(value) for value in crystal.pbc],
-        "molecules": molecules,
-        "metadata": metadata,
-        "chemistry": chemistry,
-        "disorder_provenance": disorder,
-    }
-    if moiety is not None:
-        body["formula_moiety"] = moiety
-    if getattr(crystal, "extra_arrays", None):
-        body["extra_arrays"] = to_jsonable(crystal.extra_arrays)
-    return body
+    """Versioned crystal envelope. Session files and scientific members share it."""
+    return CrystalCodec().dump(crystal)
 
 
 def _crystal_from_payload(payload: Mapping[str, Any]):
-    lattice = np.asarray(payload["lattice"], dtype=float)
-    pbc = tuple(bool(value) for value in payload["pbc"])
-    molecules = []
-    for molecule in payload["molecules"]:
-        atoms = Atoms(
-            symbols=list(molecule["symbols"]),
-            positions=np.asarray(molecule["positions"], dtype=float),
-            cell=lattice,
-            pbc=list(pbc),
-        )
-        count = len(atoms)
-        arrays = molecule.get("arrays")
-        if arrays is None:
-            arrays = {
-                KEY_OCCUPANCY: molecule["occupancy"],
-                KEY_DISORDER_GROUP: molecule["disorder_group"],
-                KEY_ASSEMBLY: molecule["assembly"],
-                KEY_LABEL: molecule["label"],
-                KEY_ATOM_ID: molecule["site_id"],
-            }
-            if "image_shift" in molecule:
-                arrays["image_shift"] = molecule["image_shift"]
-        for name, values in arrays.items():
-            atoms.set_array(str(name), _array_from_json(values))
-        if KEY_ATOM_ID not in atoms.arrays or len(atoms.arrays[KEY_ATOM_ID]) != count:
-            raise PersistenceError("persisted site ids do not match atom count")
-        wrapped = CrystalMolecule(atoms, check_pbc=False)
-        wrapped.info.update(dict(molecule.get("info") or {}))
-        if "graph_edges" in molecule:
-            _restore_graph_edges(wrapped, molecule.get("graph_edges") or [])
-        molecules.append(wrapped)
-    crystal = crystal_from_molecules(
-        lattice,
-        molecules,
-        pbc=pbc,
-        metadata=canonical_metadata(payload.get("metadata")),
-    )
-    if payload.get("formula_moiety") is not None:
-        crystal.formula_moiety = str(payload["formula_moiety"])
-    _restore_json_field(crystal, "chemistry", payload.get("chemistry"))
-    _restore_json_field(crystal, "disorder_provenance", payload.get("disorder_provenance"))
-    if payload.get("extra_arrays"):
-        _restore_json_field(crystal, "extra_arrays", payload.get("extra_arrays"))
-    return crystal
+    return CrystalCodec().load(payload)
 
-
-def _restore_json_field(crystal, name: str, value) -> None:
-    if value is None:
-        return
-    try:
-        setattr(crystal, name, value)
-    except AttributeError:
-        setattr(crystal, f"_persisted_{name}_json", value)
-
-
-def _graph_edges_payload(molecule) -> list[dict[str, Any]]:
-    """Neighbor-list edges that a position rebuild does not reproduce.
-
-    A periodic network can keep an edge whose finite embedding is longer
-    than the contact perceived from the saved coordinates. The edge list
-    is that graph, not a second bond heuristic.
-    """
-
-    graph = getattr(molecule, "graph", None)
-    if graph is None:
-        return []
-    edges = []
-    for left, right, data in graph.edges(data=True):
-        item: dict[str, Any] = {"left": int(left), "right": int(right)}
-        if data and "vector" in data:
-            item["vector"] = [float(value) for value in np.asarray(data["vector"], dtype=float).tolist()]
-        if data and "image_shift" in data:
-            item["image_shift"] = [int(value) for value in np.asarray(data["image_shift"], dtype=int).tolist()]
-        if data and "distance" in data:
-            item["distance"] = float(data["distance"])
-        edges.append(item)
-    edges.sort(key=lambda item: (item["left"], item["right"], tuple(item.get("image_shift") or ())))
-    return edges
-
-
-def _restore_graph_edges(molecule, edges) -> None:
-    graph = molecule.graph
-    graph.remove_edges_from(list(graph.edges()))
-    for item in edges:
-        attrs = {}
-        if "vector" in item:
-            attrs["vector"] = np.asarray(item["vector"], dtype=float)
-        if "image_shift" in item:
-            attrs["image_shift"] = np.asarray(item["image_shift"], dtype=int)
-        if "distance" in item:
-            attrs["distance"] = float(item["distance"])
-        graph.add_edge(int(item["left"]), int(item["right"]), **attrs)
-
-
-def _array_from_json(values):
-    array = np.asarray(values)
-    if array.dtype.kind in {"U", "O"}:
-        return np.array(values)
-    return array
 
 
 __all__ = [

@@ -10,6 +10,13 @@ from __future__ import annotations
 import argparse
 
 
+def effective_show_cell(structure, args):
+    from ..structure.inspect import is_nonperiodic_structure
+
+    requested = getattr(args, "show_unit_cell", None)
+    return bool(requested) if requested is not None else not is_nonperiodic_structure(structure)
+
+
 def _scene_fit(
     bundle,
     *,
@@ -113,7 +120,6 @@ def _camera_spec(
     import numpy as np
 
     from ..agent_topology import topology_fit_points
-    from ..cli import _effective_show_cell
     from .cli_controls import _is_animation_output
     from .contracts import CameraSpec
     from .isosurface_framing import (
@@ -150,7 +156,7 @@ def _camera_spec(
         selected.bundle,
         display=display,
         show_hydrogen=args.show_hydrogen,
-        show_cell=_effective_show_cell(structure, args),
+        show_cell=effective_show_cell(structure, args),
         include_boundary_replicas=include_boundary_replicas,
         include_cross_boundary_bond_endpoints=include_cross_boundary_bond_endpoints,
         **fit_style,
@@ -174,7 +180,7 @@ def _camera_spec(
                 frame.bundle,
                 display=display,
                 show_hydrogen=args.show_hydrogen,
-                show_cell=_effective_show_cell(structure, args),
+                show_cell=effective_show_cell(structure, args),
                 include_boundary_replicas=include_boundary_replicas,
                 include_cross_boundary_bond_endpoints=(
                     include_cross_boundary_bond_endpoints
@@ -299,7 +305,7 @@ def _camera_spec(
         points=fit_points,
         radii=fit_radii,
         includes_cell=fit_mode != "isosurface_content"
-        and (display == "unit_cell" or _effective_show_cell(structure, args)),
+        and (display == "unit_cell" or effective_show_cell(structure, args)),
     )
     return CameraSpec.looking_along(
         direction,

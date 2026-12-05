@@ -11,27 +11,143 @@ import os
 from collections.abc import Mapping
 from typing import Any
 
-from ..effects.errors import RevisionConflict
+from ..effects.errors import OperationRejected, RevisionConflict
 from ..effects.materialize import loaded_crystal_from_crystal
+from ..effects.refs import StructureRef
 from ..effects.session import CandidateView, CommitResult, EffectSession
 
 
 class _OperateBackendMixin:
+    def scientific_jobs(self):
+        from .scientific_jobs import ScientificJobs
+
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("scientific worker is closed")
+            if getattr(self, "_scientific_jobs", None) is None:
+                self._scientific_jobs = ScientificJobs()
+            return self._scientific_jobs
+
+    def scientific_scene_ref(
+        self, scene_id, *, structure_id=None, expected_revision=None, frame_ref=None,
+    ) -> StructureRef:
+        """Pin the revision actually displayed by this scene, including historical scenes."""
+        state = self.get_state(scene_id)
+        bundle = self.get_bundle(str(state.get("structure") or ""))
+        target = str(getattr(bundle, "scientific_structure_id", None) or bundle.name)
+        frame = str(getattr(bundle, "scientific_frame", "0"))
+        revision = int(getattr(bundle, "scientific_revision", None) or 1)
+        ref = StructureRef(target, revision, frame)
+        if (
+            (structure_id is not None and str(structure_id) != target)
+            or (expected_revision is not None and expected_revision != revision)
+            or (frame_ref is not None and str(frame_ref) != frame)
+        ):
+            raise RevisionConflict(f"scene {scene_id} displays {target}@{revision} frame {frame}")
+        self._register_scientific_source(bundle, target, frame)
+        return ref
+
+    def _register_scientific_source(self, bundle, structure_id, frame):
+        session = self.effect_session()
+        if session.has(structure_id, frame):
+            return
+        crystal = getattr(bundle, "crystal", None)
+        if crystal is None:
+            raise ValueError(f"{bundle.name} has no molecular crystal to edit")
+        source_sha = getattr(bundle, "source_sha256", None)
+        if source_sha is None and getattr(bundle, "source", "") == "upload":
+            # Older loaded bundles can still carry their intake byte digest
+            # in the content-addressed upload manifest.
+            with self._lock:
+                uploads = self.upload_manifest.get("uploads", {})
+                source_sha = next((
+                    digest for digest, record in uploads.items()
+                    if record.get("name") == bundle.name and record.get("path") == bundle.cif_path
+                ), None)
+        ref = session.register(
+            crystal, structure_id=structure_id, frame_ref=frame, viewer_name=bundle.name,
+            properties=getattr(bundle, "frame_info", {}).get("scientific_properties"),
+            provenance={
+                "viewer_bundle": bundle.name,
+                "cif_path": getattr(bundle, "cif_path", ""),
+                "source_format": getattr(bundle, "scene", {}).get("input_format"),
+                "source_sha256": source_sha,
+            },
+        )
+        bundle.scientific_structure_id = ref.id
+        bundle.scientific_revision = ref.revision
+        bundle.scientific_frame = ref.frame_ref
+
+    def scientific_workbench(self):
+        from .disorder_artifacts import scientific_workbench
+
+        return scientific_workbench(self)
+
+    def start_disorder_candidates(
+        self, scene_id, *, structure_id, expected_revision, method="enumerate", count=5,
+        seed=None, coupled=False, independent_assemblies=False, property_policy=None, frame_ref=None,
+    ) -> dict:
+        from ..operations.disorder_ensemble import disorder_request
+        from .disorder_artifacts import project_disorder_artifact
+
+        if not scene_id or not structure_id or type(expected_revision) is not int:
+            raise ValueError("scene_id, structure_id and an integer expected_revision are required")
+        params = disorder_request(method, count, seed, coupled, independent_assemblies)
+        ref = self.scientific_scene_ref(
+            scene_id, structure_id=structure_id, expected_revision=expected_revision, frame_ref=frame_ref,
+        )
+        session = self.effect_session()
+        if session.current_ref(ref.id, ref.frame_ref) != ref:
+            raise RevisionConflict("the displayed structure is a historical revision")
+        board = self.scientific_workbench()
+        heads = [session.current_ref(ref.id, ref.frame_ref)]
+
+        def generate(cancelled):
+            staged = board.stage(
+                "disorder_candidates",
+                ref,
+                parameters=params,
+                cancelled=cancelled,
+                expected_heads=heads,
+            )
+            manifest = board.artifacts.publish(staged)
+            if cancelled():
+                raise OperationRejected("scientific job was cancelled")
+            return project_disorder_artifact(
+                board, manifest, property_policy=property_policy, cancelled=cancelled,
+            )
+
+        def discard(result):
+            if isinstance(result, dict):
+                session.release_previews(row["candidate_id"] for row in result.get("candidates", ()))
+
+        return self.scientific_jobs().submit(generate, discard=discard, capability="disorder_candidates")
+
+    def disorder_candidate_job(self, job_id):
+        return self.scientific_jobs().status(job_id)
+
+    def cancel_disorder_candidates(self, job_id):
+        return self.scientific_jobs().cancel(job_id)
+
+    def export_scientific_revision(self, structure_id, revision, frame_ref="0"):
+        return self.effect_session().export_scientific_revision(StructureRef(structure_id, revision, frame_ref))
+
     def _effect_session_path(self) -> str:
         return os.path.join(self.root_dir, ".local", "effect-session.json")
 
     def effect_session(self) -> EffectSession:
-        session = getattr(self, "_effect_session", None)
-        if session is None:
-            path = self._effect_session_path()
-            if os.path.exists(path):
-                from ..effects.persistence import load_session
+        with self._lock:
+            session = getattr(self, "_effect_session", None)
+            if session is None:
+                path = self._effect_session_path()
+                if os.path.exists(path):
+                    from ..effects.persistence import load_session
 
-                session = load_session(path)
-            else:
-                session = EffectSession()
-            self._effect_session = session
-        return session
+                    session = load_session(path)
+                else:
+                    session = EffectSession()
+                self._effect_session = session
+            return session
 
     def _flush_effect_session(self) -> None:
         session = getattr(self, "_effect_session", None)
@@ -181,20 +297,7 @@ class _OperateBackendMixin:
             )
         structure_id = resolved_structure_id
         frame = str(frame_ref if frame_ref is not None else getattr(bundle, "scientific_frame", "0"))
-        if not session.has(structure_id, frame):
-            crystal = getattr(bundle, "crystal", None)
-            if crystal is None:
-                raise ValueError(f"{bundle_name} has no molecular crystal to edit")
-            session.register(
-                crystal,
-                structure_id=structure_id,
-                frame_ref=frame,
-                provenance={"viewer_bundle": bundle.name, "cif_path": getattr(bundle, "cif_path", "")},
-                viewer_name=bundle.name,
-            )
-            bundle.scientific_structure_id = structure_id
-            bundle.scientific_revision = 1
-            bundle.scientific_frame = frame
+        self._register_scientific_source(bundle, structure_id, frame)
         pinned_revision = int(
             expected_revision
             if expected_revision is not None
@@ -255,6 +358,7 @@ class _OperateBackendMixin:
         except Exception:
             session.cancel(view.candidate_id)
             raise
+        checkpoint = session.publication_checkpoint(view.candidate_id)
         outcome = session.commit_candidate(
             view.candidate_id,
             expected_revision=pinned_revision,
@@ -264,8 +368,9 @@ class _OperateBackendMixin:
         try:
             scene = self._install_published_bundle(staged, outcome, source_label=source_label)
         except Exception:
-            self._discard_unpublished_bundle(str(outcome.viewer_name or ""))
-            session.rollback_commit(outcome)
+            if not outcome.idempotent_replay:
+                self._discard_unpublished_bundle(str(outcome.viewer_name or ""))
+                session.rollback_commit(outcome, checkpoint)
             raise
         payload = outcome.to_dict()
         payload["source_scene_id"] = pinned_scene
@@ -300,6 +405,11 @@ class _OperateBackendMixin:
         pinned_scene = scene_id or self.active_scene_id()
         state = self.get_state(pinned_scene)
         session = self.effect_session()
+        if scene_id is not None:
+            parent = session.candidate_parent(candidate_id)
+            self.scientific_scene_ref(
+                scene_id, structure_id=parent.id, expected_revision=parent.revision, frame_ref=parent.frame_ref,
+            )
         source_label = str(state.get("scene_label") or candidate_id)
         try:
             staged = loaded_crystal_from_crystal(
@@ -310,6 +420,7 @@ class _OperateBackendMixin:
         except Exception:
             session.cancel(candidate_id)
             raise
+        checkpoint = session.publication_checkpoint(candidate_id)
         outcome = session.commit_candidate(
             candidate_id,
             expected_revision=int(expected_revision),
@@ -318,43 +429,37 @@ class _OperateBackendMixin:
         try:
             scene = self._install_published_bundle(staged, outcome, source_label=source_label)
         except Exception:
-            self._discard_unpublished_bundle(str(outcome.viewer_name or ""))
-            session.rollback_commit(outcome)
+            if not outcome.idempotent_replay:
+                self._discard_unpublished_bundle(str(outcome.viewer_name or ""))
+                session.rollback_commit(outcome, checkpoint)
             raise
         payload = outcome.to_dict()
         payload["source_scene_id"] = pinned_scene
         payload["scene_id"] = scene["id"]
         return payload
 
-    def undo_structure(self, structure_id: str | None = None, *, scene_id: str | None = None) -> dict[str, Any]:
-        return self._commit_effect(
-            lambda: self._undo_structure_unlocked(structure_id, scene_id=scene_id)
-        )
+    def undo_structure(self, structure_id: str | None = None, *, scene_id: str | None = None,
+                       expected_revision: int | None = None) -> dict[str, Any]:
+        return self._commit_effect(lambda: self._move_structure_history("undo", structure_id, scene_id, expected_revision))
 
-    def _undo_structure_unlocked(self, structure_id: str | None = None, *, scene_id: str | None = None) -> dict[str, Any]:
+    def redo_structure(self, structure_id: str | None = None, *, scene_id: str | None = None,
+                       expected_revision: int | None = None) -> dict[str, Any]:
+        return self._commit_effect(lambda: self._move_structure_history("redo", structure_id, scene_id, expected_revision))
+
+    def _move_structure_history(self, direction, structure_id, scene_id, expected_revision):
         pinned_scene = scene_id or self.active_scene_id()
         state = self.get_state(pinned_scene)
         bundle = self.get_bundle(str(state.get("structure") or ""))
-        target = structure_id or str(getattr(bundle, "scientific_structure_id", None) or bundle.name)
+        displayed = str(getattr(bundle, "scientific_structure_id", None) or bundle.name)
+        target = structure_id or displayed
         frame = str(getattr(bundle, "scientific_frame", "0"))
-        ref = self.effect_session().undo(target, frame)
+        if expected_revision is not None:
+            self.scientific_scene_ref(pinned_scene, structure_id=target, expected_revision=expected_revision, frame_ref=frame)
+        session = self.effect_session()
+        action = session.undo if direction == "undo" else session.redo
+        ref = action(target, frame, expected_revision=expected_revision)
         focused = self._focus_revision(ref, source_label=str(state.get("scene_label") or target))
-        return {"structure": ref.to_dict(), "scene_id": focused, "effect": "undo"}
-
-    def redo_structure(self, structure_id: str | None = None, *, scene_id: str | None = None) -> dict[str, Any]:
-        return self._commit_effect(
-            lambda: self._redo_structure_unlocked(structure_id, scene_id=scene_id)
-        )
-
-    def _redo_structure_unlocked(self, structure_id: str | None = None, *, scene_id: str | None = None) -> dict[str, Any]:
-        pinned_scene = scene_id or self.active_scene_id()
-        state = self.get_state(pinned_scene)
-        bundle = self.get_bundle(str(state.get("structure") or ""))
-        target = structure_id or str(getattr(bundle, "scientific_structure_id", None) or bundle.name)
-        frame = str(getattr(bundle, "scientific_frame", "0"))
-        ref = self.effect_session().redo(target, frame)
-        focused = self._focus_revision(ref, source_label=str(state.get("scene_label") or target))
-        return {"structure": ref.to_dict(), "scene_id": focused, "effect": "redo"}
+        return {"structure": ref.to_dict(), "scene_id": focused, "effect": direction}
 
     def _focus_revision(self, ref, *, source_label: str) -> str:
         """Show the scene already bound to this revision, without touching its camera."""

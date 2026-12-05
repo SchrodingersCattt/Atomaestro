@@ -1,25 +1,35 @@
 from __future__ import annotations
 
-# ruff: noqa: F401
 import atexit
+import copy
+import json
+import os
+import sys
+import threading
+import time
+from typing import Any, Dict, Iterable, Optional
 
 from ..cache_keys import figure_state_cache_key
 from ..config import current_config
 from ..presets import resolved_show_hydrogen
 from ..render.retention import (
-    FIGURE_CACHE_MAX_ENTRIES as FIGURE_CACHE_MAX,
+    FIGURE_CACHE_MAX_ENTRIES as FIGURE_CACHE_MAX,  # noqa: F401 - compatibility export
     BudgetedCache,
 )
 from ..structure.bonds import inorganic_solid_profile
 from ..topology.analysis import _MAX_REGISTERED_CN
-from .camera_helpers import *
-from .normalizers import *
+from .camera_helpers import StaleCameraWrite, _coerce_projection, _display_options_from_style, _structure_summary
 from .reducer import LEGACY_STYLE_STATE_FIELDS
 from .render_worker import AsyncRenderWorker
-from .rightclick import _normalize_polyhedron_specs
+from .rightclick import _normalize_polyhedron_specs as _normalize_polyhedron_specs
 from .selectors import scene_uirevision, show_hydrogen, viewport_signature
-from .shared import *
-from .style_helpers import *
+from .shared import (
+    ApiError, DEFAULT_CATALOG, DEFAULT_STYLE, LOCAL_STATE_DIRNAME, PLACEHOLDER_STRUCTURE,
+    WORKSPACE_DIR, LoadedCrystal, SceneStore, build_bundle_scene, build_empty_bundle,
+    build_loaded_crystal, default_preset, get_default_catalog, load_preset, scene_json,
+    style_from_controls,
+)
+from .style_helpers import _json_safe
 from .view_updates import (
     UpdateKind,
     classify_change,
@@ -30,11 +40,6 @@ from .view_updates import (
     update_applies,
 )
 from .wire import json_safe_wire
-
-# Entry cap for ``ViewerBackend._figure_cache``. The byte cap lives in
-# ``mat_viewer.render.retention``. Both are hard ceilings: a payload
-# larger than the byte budget is not retained. 16 entries still covers
-# a normal tab / display-mode / slider set of small figures.
 
 # Ionic and extended inorganic lattices are read more clearly with a thin
 # coordination stroke.  Keep the value in state construction so callers can
@@ -391,6 +396,7 @@ class _CoreBackendMixin:
             "transforms": [],
             "disorder_resolve": {"method": "enumerate", "count": 5, "seed": None},
             "disorder_replicas": [],
+            "scientific_artifact": None,
             # Manual 2D overlay placement overrides. Paper-anchored
             # entries move viewport components such as the compass; world-
             # anchored entries store a target plus pixel offset so labels
@@ -450,6 +456,7 @@ class _CoreBackendMixin:
                 "transforms",
                 "disorder_resolve",
                 "disorder_replicas",
+                "scientific_artifact",
                 "vector_overlays",
                 "cell_overlays",
                 "overlay_overrides",
@@ -1442,20 +1449,8 @@ class _CoreBackendMixin:
         for key in LEGACY_STYLE_STATE_FIELDS:
             if key in state:
                 style[key] = copy.deepcopy(state[key])
-        # Phase 2: per-scene atom-group rules ride along on the style
-        # dict so the renderer dispatcher can partition draw_atoms by
-        # (effective_material, effective_style) without touching the
-        # backend layer. Renderer reads ``style["atom_groups"]`` only
-        # if the list is non-empty; the legacy ``monochrome`` flag is
-        # otherwise honoured untouched.
+        # The renderer applies each scene's atom and bond rules when assembling its figure.
         style["atom_groups"] = list(state.get("atom_groups") or [])
-        # Phase 4: bond-group rules ride on the style dict so the
-        # renderer's bond pipeline (``_bond_segments``) can decorate
-        # each bond with ``_render_color`` / ``_render_visible`` /
-        # ``_render_opacity_scale`` / ``_render_radius_scale``. The
-        # tagging itself happens in ``figure_for_state`` (where the
-        # scene is mutable); this entry is the single source of truth
-        # for downstream callers.
         style["bond_groups"] = list(state.get("bond_groups") or [])
         style["atom_property_color"] = copy.deepcopy(
             scene.get("atom_property_color") or state.get("atom_property_color")

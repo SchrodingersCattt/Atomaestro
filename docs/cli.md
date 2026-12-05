@@ -71,6 +71,51 @@ See [MRYX entry points, dependency and limitations](mryx.md).
 | tui | Open a supported structure or trajectory frame in the terminal |
 | operate | Commit a structural operation. `operate build-supercell` builds a new lattice. There is no `operate supercell` alias. Display repeats stay on `tui --repeat` and `POST /api/v2/state` `supercell`. |
 
+### science — scientific reports and artifacts
+
+`mat-vis science apply_chemical_edit parent.cif --target replacement.cif --params-file edit.json -o frozen.zip`
+writes the mapped CF0 or its refusal evidence. Use `structure_inventory` to
+resolve stable molecule and site selectors. Parameters and measured comparison
+outputs are documented in [Frozen geometry edits and packing transfer](agents/scientific_counterfactual.md).
+
+`mat-vis science list --json` lists scientific capabilities and their parameter
+schemas. For example, `mat-vis science composition sample.cif -o composition.zip`
+writes a manifest with the source fingerprint, cell and species counts. Pass
+`--target other.cif` for a two-input capability and `--params-file params.json`
+for structured parameters. Pass `--repository DIRECTORY` on each call to retain
+artifacts across CLI processes. For example, run `science disorder_candidates`
+with that directory, then use the returned `artifact_id` as
+`ensemble_artifact_id` and chosen realization IDs in the next
+`assemble_replica_supercell` request. The frozen archive supplies its generation
+recipe and effective seed. A terminal viewer accepts `:science list` and
+`:science composition -o composition.zip` against its active structure.
+
+Scientific reports include `chemistry`, `validate`, `validate_against`,
+`interactions` and `polyhedron_network`. See the [scientific analysis
+examples and parameter guide](agents/scientific_analysis.md).
+
+The `science` command also runs revision-preserving construction. Use
+`mat-vis science surface_terminations structure.cif --params-file surfaces.json -o slabs.zip`
+to export a set of Miller terminations with their integrity reports.
+Shape, vacancy, cell, molecule and replica-supercell recipes use the same
+command. See the [construction reference](agents/scientific_construction.md).
+
+`mat-vis science interpolate_crystal start.cif --target end.cif -o path.zip`
+exports a mapped sequence of P1 frames and a multi-frame ExtXYZ trajectory.
+For variable cells, internal coordinates, symmetry operations and explicit
+reaction groups, see [geometric paths](agents/scientific_paths.md).
+
+Build a native periodic chain with `mat-vis science build_periodic_chains
+--params-file request.json -o chain.zip`. Read a matching structure/graph
+pair with `mat-vis science inspect_periodic_bundle structure.cif --sidecar
+structure.json -o checked.zip`. See the [symmetry and periodic construction
+examples](agents/scientific_construction_models.md) for true-ASU and P1 exports,
+statistical companions and explicit realization selection.
+
+Use `mat-vis science scientific_io input.cif --params-json '{"format":"extxyz"}'`
+to preflight an actual round trip. Add `"mode":"export"` to produce a projection
+with a native input companion. See the [scientific I/O matrix](agents/scientific_io.md).
+
 ### operate — structural commits
 
 ```bash
@@ -86,6 +131,23 @@ Other commands take `--params-json`: `build-slab`, `insert-molecule`,
 `rotate-molecule` takes `sites`, a 3-vector `axis`, and `angle` in degrees.
 `rotate-fragment` takes two ordered `sites` and `angle`; it does not take
 `axis`. `operate supercell` is not a command.
+
+List disorder candidates and use the returned `realization_id` to reproduce
+and commit one realization in a fresh offline session.
+
+```bash
+mat-vis operate disorder-candidates input.cif --method enumerate --count 4 --json
+mat-vis operate disorder-candidates input.cif --method enumerate --count 4 \
+  --select-realization ID_FROM_THE_LIST -o selected.zip --json
+```
+
+For random sampling, reuse the preview's effective `seed` when selecting a
+realization. `--coupled` and `--independent-assemblies` use the same
+MolCrysKit policies as the live service. The archive
+contains `structure.cif` and `provenance.json`, including the parent, selected
+site identities, scientific fingerprint and SHA-256 of the CIF bytes.
+`inspect --json` reports `partial_occupancy_sites` and `confirmed_disorder_sites`
+separately. The existing `has_disorder` field includes partial occupancy.
 
 ```bash
 mat-vis operate rotate-molecule structure.cif \
@@ -530,6 +592,7 @@ export requires `[plotly-export]`; a failure is reported without substitution.
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--show-hydrogen` / `--no-hydrogen` | on | Show/hide hydrogen atoms |
+| `--disorder opacity\|none` | scene style | Use occupancy opacity for confirmed disorder, or draw those atoms and bonds opaque |
 | `--include-boundary-replicas` / `--no-boundary-replicas` | periodic input on | Unit-cell fragment copies; see below |
 | `--show-cell` / `--no-cell` | auto | On for periodic input and off for nonperiodic or synthetic-cell input; explicit flags override |
 | `--show-labels` / `--no-labels` | off | Show/hide atom labels |

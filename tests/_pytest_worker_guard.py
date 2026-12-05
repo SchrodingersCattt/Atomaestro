@@ -79,6 +79,17 @@ def _state_path() -> Path:
     return _state_dir() / f"worker-{os.getpid()}.json"
 
 
+def _clear_state(path: Path) -> None:
+    try:
+        path.unlink(missing_ok=True)
+    except PermissionError as exc:
+        if getattr(exc, "winerror", None) != 32:
+            raise
+        # A concurrent controller read shares writes but can block deletion on
+        # Windows. Invalidate the completed test without waiting on that reader.
+        path.write_text("{}", encoding="utf-8")
+
+
 def _item_timeout(item: pytest.Item) -> float:
     marker = item.get_closest_marker("timeout")
     if marker is not None and marker.args:
@@ -237,7 +248,7 @@ def pytest_runtest_protocol(item: pytest.Item):
     try:
         yield
     finally:
-        path.unlink(missing_ok=True)
+        _clear_state(path)
 
 
 @pytest.hookimpl

@@ -552,6 +552,59 @@
   border-radius: 7px;
   cursor: pointer;
   padding: 8px 10px;
+  text-align: left;
+}
+
+#disorder-candidate-tools {
+  margin-top: 12px;
+}
+
+.disorder-comparison-pair {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 10px 0;
+}
+
+.disorder-comparison-pair figure {
+  margin: 0;
+}
+
+.disorder-comparison-pair img {
+  background: white;
+  border: 1px solid var(--mv-control-line);
+  border-radius: 6px;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+}
+
+.disorder-comparison-pair figcaption {
+  color: var(--mv-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-top: 4px;
+}
+
+.disorder-comparison-dialog {
+  background: var(--mv-control-bg, white);
+  border: 1px solid var(--mv-control-line);
+  border-radius: 10px;
+  max-width: min(900px, 90vw);
+}
+
+.disorder-comparison-dialog::backdrop {
+  background: rgba(20, 30, 43, 0.55);
+}
+
+#disorder-comparison:not(:empty), #revision-export {
+  margin: 7px 0;
+}
+
+.operation-button:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 .disorder-row:hover {

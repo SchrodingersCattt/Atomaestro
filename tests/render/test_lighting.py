@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 from pathlib import Path
+import sys
 
 import numpy as np
 import pytest
@@ -36,6 +37,8 @@ _BALL_STICK_PNG_SHA256 = (
 _ISOSURFACE_PNG_SHA256 = (
     "6f4d358d349a97a09fa1580cdb4e29d5f4290eb79952a7b052c320e7f5deb363"
 )
+_BALL_STICK_RGBA_SHA256 = "8744bddd77632c812cf08191897e36edeb6e8baab2ea4381b796c00826c892b3"
+_ISOSURFACE_RGBA_SHA256 = "48fdd0969af9d7caa2e3b5c0702ed009cd1a8327a0176ad8395828dbb1e54e0b"
 
 _ROOT = Path(__file__).resolve().parents[2]
 
@@ -141,9 +144,12 @@ def test_light_scale_is_not_a_surface_field() -> None:
         )
 
 
-def test_omitted_lighting_matches_explicit_studio_soft_bytes() -> None:
+def test_omitted_lighting_matches_explicit_studio_soft_bytes(request) -> None:
+    from _raster_golden import assert_decoded_png
+
     omitted = _png(_ball_stick_scene(), _render_spec())
     explicit = _png(_ball_stick_scene(), _render_spec(lighting="studio_soft"))
+    assert_decoded_png(request, "two-atom-studio", omitted, size=(64, 64), sha256_rgba=_BALL_STICK_RGBA_SHA256)
     assert hashlib.sha256(omitted).hexdigest() == _BALL_STICK_PNG_SHA256
     assert explicit == omitted
     omitted_plan = prepare_render(
@@ -177,7 +183,9 @@ def test_omitted_lighting_matches_explicit_studio_soft_bytes() -> None:
         ],
     }
     iso_png = _png(iso, {"width": 64, "height": 64, "scale": 1, "show_cell": False})
-    assert hashlib.sha256(iso_png).hexdigest() == _ISOSURFACE_PNG_SHA256
+    assert_decoded_png(request, "isosurface-studio", iso_png, size=(64, 64), sha256_rgba=_ISOSURFACE_RGBA_SHA256)
+    if sys.platform != "win32":
+        assert hashlib.sha256(iso_png).hexdigest() == _ISOSURFACE_PNG_SHA256
 
 
 def _foreground(rgba: np.ndarray) -> np.ndarray:

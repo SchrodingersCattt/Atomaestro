@@ -30,6 +30,26 @@ from ..render.retention import (
     scene_geometry_nbytes,
     touch_plain_lru,
 )
+# Preserve the original loader.core exports used by crystal loaders and callers.
+from .disorder import (  # noqa: F401
+    _PARTIAL_SOLVENT_LABEL,
+    _blank_disorder_tags,
+    _explicit_assembly_disorder_indices,
+    _explicit_group_disorder_indices,
+    _has_explicit_assembly_disorder,
+    _has_shelx_occupancy_disorder,
+    _has_shelx_part_disorder,
+    _mixed_occupancy_site_indices,
+    _normal_disorder_tag,
+    _occupancy_disorder_label_stem,
+    _occupancy_only_disorder_indices,
+    _partial_occupancy_value,
+    _site_label,
+    _simple_explicit_assembly_major_groups,
+    _tag_simple_explicit_assembly_disorder,
+    _tag_shelx_occupancy_disorder,
+    _tag_unresolved_partial_disorder,
+)
 
 
 @dataclass
@@ -72,6 +92,8 @@ class LoadedCrystal:
     _transformed_scene_cache: dict[tuple[Any, ...], Dict[str, Any]] = field(
         default_factory=dict
     )
+
+    source_sha256: str | None = None
 
     def metadata(self) -> Dict[str, Any]:
         meta = scene_metadata(self.scene)
@@ -203,29 +225,6 @@ def build_empty_bundle(
 
 DEFAULT_UNWRAP_MAX_ATOMS = 500
 
-
-
-from .disorder import (
-    _PARTIAL_SOLVENT_LABEL,
-    _blank_disorder_tags,
-    _explicit_assembly_disorder_indices,
-    _explicit_group_disorder_indices,
-    _has_explicit_assembly_disorder,
-    _has_shelx_occupancy_disorder,
-    _has_shelx_part_disorder,
-    _mixed_occupancy_site_indices,
-    _normal_disorder_tag,
-    _occupancy_disorder_label_stem,
-    _occupancy_only_disorder_indices,
-    _partial_occupancy_value,
-    _site_label,
-    _simple_explicit_assembly_major_groups,
-    _tag_simple_explicit_assembly_disorder,
-    _tag_shelx_occupancy_disorder,
-    _tag_unresolved_partial_disorder,
-    # Re-export the disorder helpers from their focused module for callers
-    # that historically imported them from ``loader.core``.
-)  # noqa: F401
 
 def _unwrapped_atoms_from_atoms(
     atoms,
@@ -567,6 +566,7 @@ def build_bundle_scene(
     include_boundary_replicas: bool = True,
     include_cross_boundary_bond_endpoints: bool = True,
     include_minor: bool = True,
+    ops=None,
 ) -> Dict[str, Any]:
     """Build the scene dict for ``bundle``.
 
@@ -612,7 +612,7 @@ def build_bundle_scene(
                 "hydrogens": bool(show_hydrogen),
             },
         )
-        ops = scene_ops()
+        ops = scene_ops() if ops is None else ops
         view_dir = np.array(bundle.view_direction, dtype=float)
         up = np.array(bundle.up, dtype=float)
         R = ops.view_rotation(view_dir, up)
@@ -864,8 +864,13 @@ def build_loaded_crystal(
     view_weights: Optional[Dict[str, float]] = None,
     bond_scale: float | None = None,
     bond_thresholds: dict[tuple[str, str], float] | dict[str, float] | None = None,
+    ops=None,
 ) -> LoadedCrystal:
     """Parse CIF (or the first stored MRYX structure) into the shared pipeline."""
+    from ..structure.cif_parse import load_cif
+    if str(cif_path).lower().endswith(".native.json"):
+        from .bundle_builder import native_bundle
+        return native_bundle(cif_path, name=name, title=title, source=source)
     if str(cif_path).lower().endswith(".mryx"):
         from .mryx_adapter import build_mryx_bundle
 
@@ -874,31 +879,32 @@ def build_loaded_crystal(
             view_weights=view_weights, bond_scale=bond_scale,
             bond_thresholds=bond_thresholds,
         )
-    ops = scene_ops()
     with perf_log.time_block(
         "loader:parse_asu",
         kind="event",
         structure=name,
         cif_path=cif_path,
     ):
-        raw_atoms, cell, legacy_M = ops.parse_asu(cif_path)
-        M = np.asarray(legacy_M, dtype=float).T
+        parsed = load_cif(cif_path)
     with perf_log.time_block(
         "loader:resolve_shelx_disorder",
         kind="event",
         structure=name,
         cif_path=cif_path,
     ):
-        raw_atoms = _tag_shelx_occupancy_disorder(raw_atoms, cif_path, M)
-        raw_atoms = _tag_unresolved_partial_disorder(raw_atoms)
+        from .disorder import crystal_disorder_atoms
+
+        raw_atoms = crystal_disorder_atoms(parsed.atoms, parsed.crystal)
     from .bundle_builder import build_loaded_crystal_from_atoms
 
-    return build_loaded_crystal_from_atoms(
+    bundle = build_loaded_crystal_from_atoms(
         name=name,
         source_path=cif_path,
         raw_atoms=raw_atoms,
-        cell=cell,
-        M=M,
+        cell=parsed.cell,
+        M=parsed.matrix,
+        source_crystal=parsed.crystal,
+        ops=ops,
         title=title,
         preset=preset,
         source=source,
@@ -906,3 +912,5 @@ def build_loaded_crystal(
         bond_scale=bond_scale,
         bond_thresholds=bond_thresholds,
     )
+    bundle.source_sha256 = parsed.source_sha256
+    return bundle

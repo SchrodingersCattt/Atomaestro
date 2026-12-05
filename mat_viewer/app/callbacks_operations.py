@@ -492,7 +492,7 @@ def register_operations_callbacks(app, backend):
 
     @app.callback(
         Output("operate-status", "children"),
-        Output("operate-scene-focus", "data"),
+        Output("operate-scene-focus", "data", allow_duplicate=True),
         Input("operate-supercell-btn", "n_clicks"),
         State("operate-supercell-a", "value"),
         State("operate-supercell-b", "value"),

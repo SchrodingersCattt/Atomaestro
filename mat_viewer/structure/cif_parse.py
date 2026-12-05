@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import shlex
 from dataclasses import dataclass
@@ -130,6 +131,7 @@ class ParsedCif:
     atoms: tuple[dict[str, Any], ...]
     cell: CellParameters
     matrix: np.ndarray
+    source_sha256: str
 
 
 def _angle(left: np.ndarray, right: np.ndarray) -> float:
@@ -195,6 +197,8 @@ def _raw_atoms_from_crystal(crystal) -> tuple[dict[str, Any], ...]:
             "cart": np.asarray(record.cartesian_position_A, dtype=float),
             "occ": float(record.occupancy),
             "uiso": record.uiso_A2,
+            "_mck_isotope": getattr(record, "isotope", None),
+            "_mck_formal_charge": getattr(record, "formal_charge", None),
             "dg": str(record.disorder_group),
             "da": record.disorder_assembly or ".",
             "U": (
@@ -203,6 +207,7 @@ def _raw_atoms_from_crystal(crystal) -> tuple[dict[str, Any], ...]:
                 else np.asarray(record.u_cart_A2, dtype=float)
             ),
             "_source_index": int(record.global_index),
+            "_mck_atom_id": record.site_id,
             "_molecule_index": int(record.molecule_index),
             "_molecule_local_index": int(record.local_index),
             "_asym_index": asym_index,
@@ -239,19 +244,13 @@ def load_cif(path: str | Path) -> ParsedCif:
     source = Path(path).expanduser().resolve()
     if not source.is_file():
         raise FileNotFoundError(f"CIF file not found: {source}")
-    MolecularCrystal = _require_contracts()
-    # ``MolecularCrystal.from_cif`` accepts paths only.  Use MolCrysKit's
-    # public text reader when an atom-site type token carries oxidation
-    # notation; this keeps the original upload untouched while avoiding ASE's
-    # ``KeyError('Fe3+')``.  The normal path remains the direct fast path.
-    text = source.read_text(encoding="utf-8")
-    normalised = _normalise_cif_text(text)
-    if normalised == text:
-        crystal = MolecularCrystal.from_cif(str(source), use_asu_first=False)
-    else:
-        from molcrys_kit.io.cif import read_mol_crystal
+    _require_contracts()
+    from molcrys_kit.io.cif import read_mol_crystal
 
-        crystal = read_mol_crystal(cif_text=normalised)
+    # Fingerprint the same bytes supplied to the parser, before any charge
+    # token normalization. A later file replacement cannot change the input.
+    data = source.read_bytes()
+    crystal = read_mol_crystal(cif_text=_normalise_cif_text(data.decode("utf-8")))
     matrix = np.asarray(crystal.lattice, dtype=float)
     return ParsedCif(
         path=source,
@@ -259,6 +258,7 @@ def load_cif(path: str | Path) -> ParsedCif:
         atoms=_raw_atoms_from_crystal(crystal),
         cell=cell_from_matrix(matrix),
         matrix=matrix,
+        source_sha256=hashlib.sha256(data).hexdigest(),
     )
 
 

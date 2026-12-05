@@ -39,6 +39,7 @@ _CHILD_STARTUP_TIMEOUT_SECONDS = 45.0
 # deadlines so that message is the failure the runner records.
 _CHILD_PYTEST_TIMEOUT_SECONDS = _CHILD_STARTUP_TIMEOUT_SECONDS + _CLOSE_DEADLINE_SECONDS + 10
 _PHASE_POLL_SECONDS = 0.05
+_PHASE_REPLACE_TIMEOUT_SECONDS = 1.0
 
 
 def _backend(tmp_path: Path) -> ViewerBackend:
@@ -195,7 +196,17 @@ def _phase_path(report_path: Path) -> Path:
 def _write_json(path: Path, payload: dict[str, object]) -> None:
     temporary = Path(str(path) + ".tmp")
     temporary.write_text(json.dumps(payload), encoding="utf-8")
-    os.replace(temporary, path)
+    deadline = time.monotonic() + _PHASE_REPLACE_TIMEOUT_SECONDS
+    while True:
+        try:
+            os.replace(temporary, path)
+            return
+        except PermissionError as exc:
+            # The Windows controller may be reading the old phase without
+            # delete sharing. Keep the rename atomic and let that reader close.
+            if getattr(exc, "winerror", None) not in (5, 32) or time.monotonic() >= deadline:
+                raise
+            time.sleep(_PHASE_POLL_SECONDS / 4)
 
 
 def _read_json(path: Path) -> dict[str, object]:
@@ -210,6 +221,31 @@ def _read_json(path: Path) -> dict[str, object]:
 
 def _publish_phase(report_path: Path, phase: str, **fields: object) -> None:
     _write_json(_phase_path(report_path), {"phase": phase, **fields})
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows delete sharing")
+def test_atomic_phase_publication_waits_for_an_open_reader(tmp_path, monkeypatch):
+    path = tmp_path / "phase.json"
+    _write_json(path, {"phase": "old"})
+    contested = threading.Event()
+    replace = os.replace
+
+    def note_contention(src, dst):
+        try:
+            return replace(src, dst)
+        except PermissionError:
+            contested.set()
+            raise
+
+    monkeypatch.setattr(os, "replace", note_contention)
+    writer = threading.Thread(target=_write_json, args=(path, {"phase": "new"}))
+    with path.open(encoding="utf-8") as reader:
+        writer.start()
+        assert contested.wait(timeout=2)
+        assert json.load(reader) == {"phase": "old"}
+    writer.join(timeout=2)
+    assert not writer.is_alive()
+    assert _read_json(path) == {"phase": "new"}
 
 
 def _read_stream(stream: object, sink: list[str]) -> None:

@@ -112,3 +112,17 @@ def test_property_arrays_survive_reload_for_both_frames(tmp_path):
     restored = load_session(str(path))
     assert restored._frames[("traj", "0")][0].properties["site"]["charges"] == (1.0, -1.0)
     assert restored._frames[("traj", "1")][0].properties["site"]["charges"] == (2.0, -2.0)
+
+
+def test_imported_chemistry_survives_two_session_saves(tmp_path):
+    from mat_viewer.agent import load_structure
+
+    crystal = load_structure("benchmarks/structures/ionic_nacl.cif").frames[0].bundle.crystal
+    session = EffectSession()
+    ref = session.register(crystal, structure_id="NaCl")
+    original = session.fingerprint(ref)
+    path = tmp_path / "session.json"
+    for _ in range(2):
+        save_session(session, str(path))
+        session = load_session(str(path))
+        assert session.fingerprint(ref) == original

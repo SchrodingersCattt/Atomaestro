@@ -143,6 +143,14 @@ remains the albedo.
 dependency resolver. No skill or installer maintains a second dependency
 table.
 
+`tests/architecture` resolves internal module imports, follows transitive
+dependencies and checks strongly connected components. Workbench modules and
+native structure codecs must remain acyclic across package boundaries.
+The loader owns in-memory crystal-to-bundle projection in
+`loader.bundle_builder`. Rendering can read a native structure through the
+loader. State changes belong to the effect session. The fast CI job checks
+these boundaries before running the rest of the suite.
+
 ## Live API session
 
 An already-open Dash page and an external script share one `SceneStore`.

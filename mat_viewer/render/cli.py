@@ -12,7 +12,7 @@ from typing import Any, Dict
 
 from .cli_controls import (
     add_isosurface_arguments,
-    add_polyhedron_disorder_argument,
+    add_disorder_arguments,
     bond_thresholds_from_args,
 )
 from .frame_selection import parse_frame_indices as _parse_frame_indices
@@ -420,7 +420,7 @@ def _build_render_parser(
             "edge_opacity, disorder_policy."
         ),
     )
-    add_polyhedron_disorder_argument(p)
+    add_disorder_arguments(p)
     p.add_argument(
         "--polyhedron-site",
         type=int,

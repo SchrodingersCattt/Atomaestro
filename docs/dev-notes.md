@@ -4,6 +4,31 @@ This file holds implementation-level details that were previously in
 AGENTS.md. They are important for developers working on specific
 modules but are too granular for the top-level developer contract.
 
+## Scientific layer imports
+
+The import graph in `tests/architecture/test_import_boundaries.py` includes
+relative imports, named package re-exports and statically identifiable
+`import_module` or `__import__` targets. Strongly connected components
+are checked across the full module graph for every scientific workbench
+module and the native codecs. Dynamic module names computed from runtime
+inputs require separate runtime tests. The loader projects MolCrysKit
+structures through `loader.bundle_builder.loaded_crystal_from_crystal`.
+The native codec restores scientific data before the loader builds a scene.
+
+Disorder realizations are generated only by
+`operations.disorder_ensemble`. `effects.disorder_candidates` registers
+previews. `workbench.replica_assembly` either calls the generator or loads
+a frozen `disorder_candidates` archive. The Dash resolve and candidate
+panels share `app.disorder_presenter` and do not import each other at
+module level. `callbacks_disorder.register_disorder_callbacks` still
+imports the candidate registration function inside that function so one
+panel can install the other.
+
+Artifact panels, path movies, and figure packages live in
+`workbench.artifact_projection`. `app.science_views` keeps scene context
+and passes `build_sha()` into those downloads. Benchmarks import the
+workbench module.
+
 ## TUI renderer dispatch
 
 `render_picture` is the only production path from `compose_static_frame` and
@@ -301,3 +326,23 @@ shorten those bounds in tests.
   and stores only the resulting mesh. The API is independent of chemistry and
   works for planes, spheres, toroids, signed-distance fields, and future shape
   factories.
+
+## MolCrysKit 0.9.0 compensations
+
+`mat_viewer/mck_compat` is the only place that papers over the pinned
+`molcrys-kit==0.9.0` gaps. Each `Workaround` records the pin, the defect,
+and the removal condition. No numbered upstream issue is recorded in this
+repository. Do not copy these helpers back into workbench adapters.
+
+- `cli-periodic-chain-request` calls `molcrys_kit.cli.periodic_chain_cmd.load_chain_request`.
+  Remove it when a public loader outside `molcrys_kit.cli` returns the same templates, rules, and chain spec.
+- `reorient-bond-records` rewrites declared bond vectors and integer images after `reorient_crystal`.
+  Remove it when that operation rotates those records and rejects a non-integer residual.
+- `graph-node-symbols` writes element symbols onto NetworkX nodes before the stoichiometry matcher.
+  Remove it when `molecule.get_graph()` already stores `symbol`.
+- `unique-symbol-isomorphism` requires one element-labelled graph isomorphism after molecule matching.
+  Remove it when the public matcher itself reports or refuses that uniqueness.
+
+Comparison and path generation both call `structure.correspondence.resolve_correspondence`.
+The request is `CorrespondenceRequest` (`site_map`, `match`). It does not depend on comparison options.
+`io_fidelity` still has its own round-trip alignment and is not a third correspondence matcher.

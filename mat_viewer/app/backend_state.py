@@ -7,15 +7,19 @@ from typing import Any, Optional
 
 from ..config import current_config
 from ..presets import deep_merge
-from .camera_helpers import *
-from .camera_helpers import _plotly_camera
-from .normalizers import *
-from .normalizers import _normalize_selection
+from .camera_helpers import (
+    StaleCameraWrite, _coerce_projection, _plotly_camera, accepted_aspect_scale,
+    accepted_fit_axis_ranges, fitted_camera_payload, framed_aspectratio,
+)
+from .normalizers import (
+    _legacy_monochrome_group, _normalize_atom_groups, _normalize_atom_property_color,
+    _normalize_bond_groups, _normalize_disorder_resolve, _normalize_selection,
+    _normalize_transform, _normalize_transforms, normalize_style_overrides,
+)
 from .reducer import LEGACY_STYLE_STATE_FIELDS
 from .rightclick import _normalize_polyhedron_specs
 from .selectors import scene_uirevision, show_hydrogen, viewport_signature
-from .shared import *
-from .style_helpers import *
+from .shared import build_bundle_scene, style_from_controls
 from .view_updates import (
     UpdateKind,
     classify_change,
@@ -221,6 +225,8 @@ class _StateBackendMixin:
         if "disorder_replicas" in patch:
             replicas = patch.get("disorder_replicas") or []
             state["disorder_replicas"] = replicas if isinstance(replicas, list) else []
+        if "scientific_artifact" in patch:
+            state["scientific_artifact"] = patch["scientific_artifact"]
         # ``supercell`` is a v2 shorthand: ``{"a": Na, "b": Nb, "c": Nc}``
         # replaces any existing display ``repeat``. It does not stack and
         # it does not commit a structure. Keeps the AI scripting path one-line for the

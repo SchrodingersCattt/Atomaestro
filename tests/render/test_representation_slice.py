@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import sys
 
 import numpy as np
 import pytest
@@ -28,6 +29,8 @@ from mat_viewer.renderer import validate_style_schema
 _DEFAULT_BALL_STICK_PNG_SHA256 = (
     "affb411dadc5f5e8d9fb14b89774ac42ad9eeb6ad1cd5aba49e92d58fbf29b00"
 )
+# The pinned Windows zlib-ng and Linux zlib builds encode the same scanlines differently.
+_DEFAULT_BALL_STICK_RGBA_SHA256 = "7675fe51b48fcc8a89be9469855f893b975ddc3b6960d9bfc8b8a7e826c5b2dc"
 
 
 def _water() -> dict:
@@ -278,7 +281,9 @@ def test_flat_illustration_is_not_the_flat_material_or_shading_flag():
     assert stick["material"] == "flat"
 
 
-def test_default_ball_stick_png_matches_main():
+def test_default_ball_stick_png_matches_main(request):
+    from _raster_golden import assert_decoded_png
+
     explicit = RenderSpec(
         show_cell=False,
         show_hydrogen=True,
@@ -301,8 +306,11 @@ def test_default_ball_stick_png_matches_main():
     assert explicit.representation == "ball_stick"
     first = render_png(prepare_render(_water(), render=explicit))
     second = render_png(prepare_render(_water(), render=omitted))
-    assert first.output_sha256 == _DEFAULT_BALL_STICK_PNG_SHA256
-    assert second.output_sha256 == _DEFAULT_BALL_STICK_PNG_SHA256
+    assert_decoded_png(request, "water-ball-stick", first.data, size=(96, 96), sha256_rgba=_DEFAULT_BALL_STICK_RGBA_SHA256)
+    assert first.data == second.data
+    if sys.platform != "win32":
+        assert first.output_sha256 == _DEFAULT_BALL_STICK_PNG_SHA256
+        assert second.output_sha256 == _DEFAULT_BALL_STICK_PNG_SHA256
 
     from mat_viewer.render.radius import atom_visual_radius
 

@@ -36,11 +36,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
-import threading
-import warnings
 from pathlib import Path
 from typing import Any
+
+from ..operations.disorder import MAX_CANDIDATES_PER_SET, MAX_DISORDER_SEED
+from ..operations.scientific_warnings import capture_scientific_warnings
 
 SCHEMA_VERSION = 1
 METHODS = ("enumerate", "random")
@@ -53,16 +53,10 @@ METHODS = ("enumerate", "random")
 MAX_CANDIDATES = 16
 MAX_SOURCE_BYTES = 2 * 1024 * 1024
 MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
-HARD_MAX_CANDIDATES = 64
+HARD_MAX_CANDIDATES = MAX_CANDIDATES_PER_SET
 HARD_MAX_SOURCE_BYTES = 64 * 1024 * 1024
 HARD_MAX_PAYLOAD_BYTES = 64 * 1024 * 1024
-MAX_SEED = 2**32 - 1
-_MCK_LOGGER = "molcrys_kit"
-_NOISE_WARNINGS = (DeprecationWarning, PendingDeprecationWarning, FutureWarning)
-# ``warnings.catch_warnings`` swaps process-global state, so concurrent
-# enter/exit pairs can leave a stale "always" filter behind. Calls are
-# serialized around that window only; commit/CIF work runs outside it.
-_CAPTURE_LOCK = threading.RLock()
+MAX_SEED = MAX_DISORDER_SEED
 
 
 class CandidateRequestError(ValueError):
@@ -71,41 +65,6 @@ class CandidateRequestError(ValueError):
 
 class CandidatePayloadError(CandidateRequestError):
     """The serialized result would exceed ``max_payload_bytes``."""
-
-
-class _LogCapture(logging.Handler):
-    """Collect WARNING+ records emitted by the thread that owns this capture.
-
-    A record from any other thread is not attributed to this request.
-    """
-
-    def __init__(self, thread_id: int) -> None:
-        super().__init__(level=logging.WARNING)
-        self.thread_id = thread_id
-        self.records: list[logging.LogRecord] = []
-
-    def emit(self, record: logging.LogRecord) -> None:
-        if record.thread == self.thread_id:
-            self.records.append(record)
-
-
-class _WarningCapture:
-    """Record warnings raised by the owning thread; pass others through.
-
-    Installed as ``warnings.showwarning`` inside ``catch_warnings``. Warnings
-    from other threads go to the previous handler unchanged.
-    """
-
-    def __init__(self, thread_id: int, previous) -> None:
-        self.thread_id = thread_id
-        self.previous = previous
-        self.items: list[warnings.WarningMessage] = []
-
-    def __call__(self, message, category, filename, lineno, file=None, line=None) -> None:
-        if threading.get_ident() == self.thread_id:
-            self.items.append(warnings.WarningMessage(message, category, filename, lineno, file, line))
-        else:
-            self.previous(message, category, filename, lineno, file, line)
 
 
 def generate_disorder_candidates(
@@ -182,39 +141,17 @@ def generate_disorder_candidates(
 
     from mat_viewer.phone.snapshot import _read
 
-    captured: list[dict[str, str]] = []
-    thread_id = threading.get_ident()
-    handler = _LogCapture(thread_id)
-    logger = logging.getLogger(_MCK_LOGGER)
-    with _CAPTURE_LOCK:
-        logger.addHandler(handler)
-        try:
-            with warnings.catch_warnings():
-                recorder = _WarningCapture(thread_id, warnings.showwarning)
-                warnings.showwarning = recorder
-                warnings.simplefilter("always")
-                source = _read(source_path)
-                replicas = generate_ordered_replicas_from_disordered_sites(
-                    str(source_path),
-                    method=method,
-                    generate_count=count,
-                    random_seed=seed,
-                    return_kept_indices=True,
-                    coupled=coupled,
-                    independent_assemblies=independent_assemblies,
-                )
-        finally:
-            logger.removeHandler(handler)
-    caught = recorder.items
-    captured.extend(
-        {"source": "molcrys_kit", "category": record.levelname, "message": record.getMessage()}
-        for record in handler.records
-    )
-    captured.extend(
-        {"source": "molcrys_kit", "category": item.category.__name__, "message": str(item.message)}
-        for item in caught
-        if not issubclass(item.category, _NOISE_WARNINGS)
-    )
+    with capture_scientific_warnings() as captured:
+        source = _read(source_path)
+        replicas = generate_ordered_replicas_from_disordered_sites(
+            str(source_path),
+            method=method,
+            generate_count=count,
+            random_seed=seed,
+            return_kept_indices=True,
+            coupled=coupled,
+            independent_assemblies=independent_assemblies,
+        )
 
     if not replicas:
         raise CandidateRequestError("disorder generation produced no candidate")

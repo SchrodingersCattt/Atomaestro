@@ -6,10 +6,25 @@ Display repetition stays on those legacy resources.
 
 from __future__ import annotations
 
-from .shared import *
+from flask import jsonify, request
+
+from .shared import _scene_id_from_request
 
 
 def register_operate_routes(v2, backend) -> dict:
+    @v2.post("/operate/disorder-candidates")
+    def generate_disorder_set():
+        payload = request.get_json(force=True, silent=True) or {}
+        return jsonify(backend.start_disorder_candidates(**payload)), 202
+
+    @v2.get("/operate/disorder-candidates/<job_id>")
+    def disorder_job_status(job_id):
+        return jsonify(backend.disorder_candidate_job(job_id))
+
+    @v2.delete("/operate/disorder-candidates/<job_id>")
+    def cancel_disorder_job(job_id):
+        return jsonify(backend.cancel_disorder_candidates(job_id))
+
     @v2.get("/operate/capabilities")
     def operate_capabilities():
         return jsonify(backend.effect_session().capabilities())
@@ -82,6 +97,7 @@ def register_operate_routes(v2, backend) -> dict:
             backend.undo_structure(
                 payload.get("structure_id"),
                 scene_id=_scene_id_from_request(),
+                **({"expected_revision": payload["expected_revision"]} if "expected_revision" in payload else {}),
             )
         )
 
@@ -92,6 +108,7 @@ def register_operate_routes(v2, backend) -> dict:
             backend.redo_structure(
                 payload.get("structure_id"),
                 scene_id=_scene_id_from_request(),
+                **({"expected_revision": payload["expected_revision"]} if "expected_revision" in payload else {}),
             )
         )
 

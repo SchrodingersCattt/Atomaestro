@@ -1,0 +1,367 @@
+{
+  "schema": "atomaestro.scientific-performance/v1",
+  "python": "3.12.8",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "molcryskit": "0.9.0",
+  "git_commit": "c516c5ab23905b11e99c2ad73468f7671076c4cb",
+  "source": {
+    "name": "scientific_contacts.cif",
+    "sha256": "cbfd02a4a3c0c3a77ea66c0d16701605e9e7bdc6b86598f516b826d19b1093ff",
+    "bytes": 1763
+  },
+  "threads": {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1"
+  },
+  "cells": [
+    {
+      "repeat": [
+        1,
+        1,
+        1
+      ],
+      "load": {
+        "wall_seconds": 4.1649885000661016,
+        "peak_traced_bytes": 6833467
+      },
+      "reports": {
+        "composition": {
+          "status": "reported",
+          "parameters": {},
+          "artifact_id": "ff617438e5169ba557468d490ee8e79a49f6ad0b9bcabb6508eaf3f80f420ceb",
+          "archive_bytes": 7071,
+          "first_run": {
+            "wall_seconds": 0.3098911000415683,
+            "peak_traced_bytes": 1203511
+          },
+          "second_run": {
+            "wall_seconds": 0.00987039995379746,
+            "peak_traced_bytes": 158355
+          },
+          "same_result": true,
+          "reused_archive": true
+        },
+        "validate": {
+          "status": "reported",
+          "parameters": {
+            "profile": null,
+            "reference_formula": null,
+            "hard_clash_scale": null,
+            "hard_clash_tolerance": null,
+            "intermolecular_clash_scale": null,
+            "intermolecular_clash_tolerance": null,
+            "bond_distance_min_factor": null,
+            "bond_distance_max_factor": null,
+            "max_clashes": null,
+            "ignore_hh": null
+          },
+          "artifact_id": "d9da080bb53a0999672491f8172c50e6e01ea9b51805b7b276f10d3267f44180",
+          "archive_bytes": 7726,
+          "first_run": {
+            "wall_seconds": 0.21009579999372363,
+            "peak_traced_bytes": 1217012
+          },
+          "second_run": {
+            "wall_seconds": 0.0034189000725746155,
+            "peak_traced_bytes": 141019
+          },
+          "same_result": true,
+          "reused_archive": true
+        },
+        "interactions": {
+          "status": "reported",
+          "parameters": {
+            "hydrogen_bond": {
+              "max_h_acceptor_distance_A": null,
+              "min_dha_angle_deg": null
+            },
+            "halogen_bond": {
+              "max_x_acceptor_distance_A": null,
+              "min_dxa_angle_deg": null
+            },
+            "pi_stacking": {
+              "max_centroid_distance_A": null,
+              "max_t_shape_centroid_distance_A": null,
+              "max_interplane_distance_A": null,
+              "max_parallel_normal_angle_deg": null,
+              "min_t_shape_normal_angle_deg": null,
+              "aromatic_only": null
+            },
+            "molecule_site_ids": [],
+            "image": null
+          },
+          "artifact_id": "c5769f75ecf3e330fe3b982d8a14e258d2b1f9b58c639516e870f46a7a518478",
+          "archive_bytes": 8512,
+          "first_run": {
+            "wall_seconds": 0.21589660015888512,
+            "peak_traced_bytes": 1255096
+          },
+          "second_run": {
+            "wall_seconds": 0.0060987998731434345,
+            "peak_traced_bytes": 142389
+          },
+          "same_result": true,
+          "reused_archive": true
+        }
+      },
+      "n_sites": 30,
+      "input_fingerprint": "ad640f9c63cab696b68d437abca7a6d2daaaed6c75a68e352ecdc7ea900ac920"
+    },
+    {
+      "repeat": [
+        2,
+        2,
+        2
+      ],
+      "load": {
+        "wall_seconds": 0.33099410007707775,
+        "peak_traced_bytes": 1363243
+      },
+      "reports": {
+        "composition": {
+          "status": "reported",
+          "parameters": {},
+          "artifact_id": "b479c8cab35bd522faea4879202a8812447f7bb05cc3e78763b8a824da28cc77",
+          "archive_bytes": 13482,
+          "first_run": {
+            "wall_seconds": 0.7199408998712897,
+            "peak_traced_bytes": 4645141
+          },
+          "second_run": {
+            "wall_seconds": 0.00409690011292696,
+            "peak_traced_bytes": 140601
+          },
+          "same_result": true,
+          "reused_archive": true
+        },
+        "validate": {
+          "status": "reported",
+          "parameters": {
+            "profile": null,
+            "reference_formula": null,
+            "hard_clash_scale": null,
+            "hard_clash_tolerance": null,
+            "intermolecular_clash_scale": null,
+            "intermolecular_clash_tolerance": null,
+            "bond_distance_min_factor": null,
+            "bond_distance_max_factor": null,
+            "max_clashes": null,
+            "ignore_hh": null
+          },
+          "artifact_id": "da4c4329b734f704c70adfeaf4b8839e01b021d6a96f88d696d88577f5a30ae3",
+          "archive_bytes": 14286,
+          "first_run": {
+            "wall_seconds": 0.7525726000312716,
+            "peak_traced_bytes": 5272530
+          },
+          "second_run": {
+            "wall_seconds": 0.005304399877786636,
+            "peak_traced_bytes": 140875
+          },
+          "same_result": true,
+          "reused_archive": true
+        },
+        "interactions": {
+          "status": "reported",
+          "parameters": {
+            "hydrogen_bond": {
+              "max_h_acceptor_distance_A": null,
+              "min_dha_angle_deg": null
+            },
+            "halogen_bond": {
+              "max_x_acceptor_distance_A": null,
+              "min_dxa_angle_deg": null
+            },
+            "pi_stacking": {
+              "max_centroid_distance_A": null,
+              "max_t_shape_centroid_distance_A": null,
+              "max_interplane_distance_A": null,
+              "max_parallel_normal_angle_deg": null,
+              "min_t_shape_normal_angle_deg": null,
+              "aromatic_only": null
+            },
+            "molecule_site_ids": [],
+            "image": null
+          },
+          "artifact_id": "d1dbfffbe033c084b9debc3c0deec9ca364a8d6edf83fc922284f59b02209250",
+          "archive_bytes": 18138,
+          "first_run": {
+            "wall_seconds": 7.147444800008088,
+            "peak_traced_bytes": 5874683
+          },
+          "second_run": {
+            "wall_seconds": 0.012651699827983975,
+            "peak_traced_bytes": 299083
+          },
+          "same_result": true,
+          "reused_archive": true
+        }
+      },
+      "build_supercell": {
+        "wall_seconds": 1.2592372000217438,
+        "peak_traced_bytes": 3950369
+      },
+      "n_sites": 240,
+      "input_fingerprint": "b01e266b0f8865ecdfe00b0e96c32863f72822c55d176058a712e70a1ce18a09"
+    },
+    {
+      "repeat": [
+        3,
+        3,
+        3
+      ],
+      "load": {
+        "wall_seconds": 0.3268010998144746,
+        "peak_traced_bytes": 1362240
+      },
+      "reports": {
+        "composition": {
+          "status": "reported",
+          "parameters": {},
+          "artifact_id": "cab894a31a6474aba8f0736b0174829b1a70d43b733e6a41e94be679c7b4980b",
+          "archive_bytes": 36843,
+          "first_run": {
+            "wall_seconds": 2.0749019999057055,
+            "peak_traced_bytes": 15396470
+          },
+          "second_run": {
+            "wall_seconds": 0.005013699876144528,
+            "peak_traced_bytes": 140433
+          },
+          "same_result": true,
+          "reused_archive": true
+        },
+        "validate": {
+          "status": "reported",
+          "parameters": {
+            "profile": null,
+            "reference_formula": null,
+            "hard_clash_scale": null,
+            "hard_clash_tolerance": null,
+            "intermolecular_clash_scale": null,
+            "intermolecular_clash_tolerance": null,
+            "bond_distance_min_factor": null,
+            "bond_distance_max_factor": null,
+            "max_clashes": null,
+            "ignore_hh": null
+          },
+          "artifact_id": "82983f60df75ccd1f53ba315b3dc08507405e7e0d1026e8a1ddc16e44c8582db",
+          "archive_bytes": 38031,
+          "first_run": {
+            "wall_seconds": 3.9123789998702705,
+            "peak_traced_bytes": 16245193
+          },
+          "second_run": {
+            "wall_seconds": 0.006766199832782149,
+            "peak_traced_bytes": 140707
+          },
+          "same_result": true,
+          "reused_archive": true
+        },
+        "interactions": {
+          "status": "reported",
+          "parameters": {
+            "hydrogen_bond": {
+              "max_h_acceptor_distance_A": null,
+              "min_dha_angle_deg": null
+            },
+            "halogen_bond": {
+              "max_x_acceptor_distance_A": null,
+              "min_dxa_angle_deg": null
+            },
+            "pi_stacking": {
+              "max_centroid_distance_A": null,
+              "max_t_shape_centroid_distance_A": null,
+              "max_interplane_distance_A": null,
+              "max_parallel_normal_angle_deg": null,
+              "min_t_shape_normal_angle_deg": null,
+              "aromatic_only": null
+            },
+            "molecule_site_ids": [],
+            "image": null
+          },
+          "artifact_id": "f90156c392cfbfbaa68e36cadddfc034b7a7b7df12e3be2ca4d4ba5419bc5ca2",
+          "archive_bytes": 50250,
+          "first_run": {
+            "wall_seconds": 57.09371459996328,
+            "peak_traced_bytes": 16806052
+          },
+          "second_run": {
+            "wall_seconds": 0.03735930006951094,
+            "peak_traced_bytes": 915838
+          },
+          "same_result": true,
+          "reused_archive": true
+        }
+      },
+      "build_supercell": {
+        "wall_seconds": 2.723100599832833,
+        "peak_traced_bytes": 11448341
+      },
+      "n_sites": 810,
+      "input_fingerprint": "fcad3d3f10455f58d3038364e08d68c7403b523d645a1138938162d57f5d7a57"
+    }
+  ],
+  "endpoints": [
+    {
+      "name": "scientific_path_start.cif",
+      "sha256": "39448d46041ec1b8612f518679773f682ff94ec600477e7a7d215f2e36eece4f",
+      "bytes": 366
+    },
+    {
+      "name": "scientific_path_end.cif",
+      "sha256": "76363989e7bb2dfe25297c8bfca16aa5ae14d79bbadbdb3ed29527a1729f3f53",
+      "bytes": 364
+    }
+  ],
+  "paths": [
+    {
+      "frame_count": 9,
+      "generation": {
+        "wall_seconds": 0.40423039998859167,
+        "peak_traced_bytes": 987675
+      },
+      "status": "constructed",
+      "artifact_id": "7bf7ebc26acb0f61c743ddb596e305a479fc3693e908b5eff8e8b8de9c1f4cde",
+      "frame_index": 4,
+      "frame_member": "frames/0004.extxyz",
+      "archive_bytes": 18575,
+      "read_one_frame": {
+        "wall_seconds": 0.0013101999647915363,
+        "peak_traced_bytes": 100708
+      },
+      "preview": {
+        "wall_seconds": 0.5089903001207858,
+        "peak_traced_bytes": 25930032,
+        "members_read": [
+          "frames/0004.extxyz"
+        ],
+        "png_sha256": "cc6a0672eeae66d5a2812f166436063a5049c65a5261f458fb177ed8c6d5d3f4"
+      }
+    },
+    {
+      "frame_count": 65,
+      "generation": {
+        "wall_seconds": 1.2241529000457376,
+        "peak_traced_bytes": 2063966
+      },
+      "status": "constructed",
+      "artifact_id": "fb3ba9fe49241dffe0d54beb16c046c57485b7c030efcd10219802b343972c8e",
+      "frame_index": 32,
+      "frame_member": "frames/0032.extxyz",
+      "archive_bytes": 92385,
+      "read_one_frame": {
+        "wall_seconds": 0.004127599997445941,
+        "peak_traced_bytes": 162882
+      },
+      "preview": {
+        "wall_seconds": 0.12286219978705049,
+        "peak_traced_bytes": 24325272,
+        "members_read": [
+          "frames/0032.extxyz"
+        ],
+        "png_sha256": "58567e5993fe9cf56174d994a83765997566b4a121fda42bf772ae68d593964e"
+      }
+    }
+  ]
+}

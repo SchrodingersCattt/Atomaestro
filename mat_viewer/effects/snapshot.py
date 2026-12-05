@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
+from copy import deepcopy
 from dataclasses import dataclass, fields, is_dataclass
 from enum import Enum
 from typing import Any
@@ -34,6 +35,13 @@ class SiteView:
     disorder_group: int
     disorder_assembly: str
     image_shift: tuple[int, int, int]
+    isotope: int | None = None
+    formal_charge: int | None = None
+    uiso_A2: float | None = None
+    u_cart_A2: tuple | None = None
+    asym_index: int | None = None
+    sym_op_index: int | None = None
+    site_symmetry_order: int | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -49,6 +57,14 @@ class SiteView:
             "disorder_group": self.disorder_group,
             "disorder_assembly": self.disorder_assembly,
             "image_shift": list(self.image_shift),
+            "isotope": self.isotope,
+            "formal_charge": self.formal_charge,
+            "formal_charge_known": self.formal_charge is not None,
+            "uiso_A2": self.uiso_A2,
+            "u_cart_A2": None if self.u_cart_A2 is None else [list(row) for row in self.u_cart_A2],
+            "asym_index": self.asym_index,
+            "sym_op_index": self.sym_op_index,
+            "site_symmetry_order": self.site_symmetry_order,
         }
 
 
@@ -61,6 +77,7 @@ class BondView:
     distance_A: float
     role: str
     vector_A: tuple[float, float, float]
+    right_image_shift: tuple[int, int, int]
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -71,6 +88,7 @@ class BondView:
             "distance_A": self.distance_A,
             "role": self.role,
             "vector_A": list(self.vector_A),
+            "right_image_shift": list(self.right_image_shift),
         }
 
 
@@ -100,11 +118,13 @@ class ScientificSnapshot:
     def volume(self) -> float:
         return float(abs(np.linalg.det(np.asarray(self.lattice, dtype=float))))
 
-    def lattice_parameters(self) -> dict[str, float]:
+    def lattice_parameters(self) -> dict[str, float | None]:
         matrix = np.asarray(self.lattice, dtype=float)
         lengths = np.linalg.norm(matrix, axis=1)
 
-        def angle(first: int, second: int) -> float:
+        def angle(first: int, second: int) -> float | None:
+            if lengths[first] == 0 or lengths[second] == 0:
+                return None
             cosine = float(np.dot(matrix[first], matrix[second]) / (lengths[first] * lengths[second]))
             return float(np.degrees(np.arccos(float(np.clip(cosine, -1.0, 1.0)))))
 
@@ -132,7 +152,7 @@ class ScientificSnapshot:
             "sites": [site.to_dict() for site in self.sites],
             "bonds": [bond.to_dict() for bond in self.bonds],
             "properties": properties_from_fingerprint(self.properties),
-            "provenance": dict(self.provenance),
+            "provenance": deepcopy(dict(self.provenance)),
             "fingerprint": self.fingerprint,
             "n_sites": self.n_sites,
             "species_counts": self.species_counts,
@@ -151,6 +171,7 @@ def snapshot_from_crystal(
     ref: StructureRef,
     properties: Mapping[str, Any] | None = None,
     provenance: Mapping[str, Any] | None = None,
+    _legacy_bonds: bool = False,
 ) -> ScientificSnapshot:
     """Project MolCrysKit site and bond records into an immutable snapshot."""
 
@@ -168,6 +189,7 @@ def snapshot_from_crystal(
             distance_A=float(record.distance_A),
             role=str(record.role),
             vector_A=_vector(record.vector_A),
+            right_image_shift=tuple(int(value) for value in record.right_image_shift),
         )
         for record in crystal.get_bond_records()
     )
@@ -177,7 +199,7 @@ def snapshot_from_crystal(
         "lattice": lattice,
         "pbc": pbc,
         "sites": [_site_fingerprint(site) for site in sites],
-        "bonds": [_bond_fingerprint(bond) for bond in bonds],
+        "bonds": [_bond_fingerprint(bond, legacy=_legacy_bonds) for bond in bonds],
         "properties": property_payload,
         "frame_ref": ref.frame_ref,
         "metadata": canonical_metadata(getattr(crystal, "metadata", None)),
@@ -209,6 +231,7 @@ def content_equal(left: ScientificSnapshot, right: ScientificSnapshot) -> bool:
 
 def _site_view(record) -> SiteView:
     image = getattr(record, "image_shift", (0, 0, 0)) or (0, 0, 0)
+    u_cart = getattr(record, "u_cart_A2", None)
     return SiteView(
         site_id=str(record.site_id),
         symbol=str(record.symbol),
@@ -222,6 +245,13 @@ def _site_view(record) -> SiteView:
         disorder_group=int(record.disorder_group or 0),
         disorder_assembly="" if record.disorder_assembly in (None, ".") else str(record.disorder_assembly),
         image_shift=tuple(int(value) for value in image),
+        isotope=getattr(record, "isotope", None),
+        formal_charge=getattr(record, "formal_charge", None),
+        uiso_A2=getattr(record, "uiso_A2", None),
+        u_cart_A2=None if u_cart is None else tuple(tuple(float(x) for x in row) for row in u_cart),
+        asym_index=getattr(record, "asym_index", None),
+        sym_op_index=getattr(record, "sym_op_index", None),
+        site_symmetry_order=getattr(record, "site_symmetry_order", None),
     )
 
 
@@ -305,9 +335,13 @@ def _site_fingerprint(site: SiteView) -> list:
     ]
 
 
-def _bond_fingerprint(bond: BondView) -> list:
+def _bond_fingerprint(bond: BondView, *, legacy: bool) -> list:
     pair = tuple(sorted((bond.left_site_id, bond.right_site_id)))
-    return [pair[0], pair[1], round(bond.distance_A, 6), bond.role]
+    fields = [pair[0], pair[1], round(bond.distance_A, 6), bond.role]
+    if not legacy:
+        sign = 1 if pair[0] == bond.left_site_id else -1
+        fields.append([sign * v for v in bond.right_image_shift])
+    return fields
 
 
 def _matrix(value) -> tuple[tuple[float, float, float], ...]:

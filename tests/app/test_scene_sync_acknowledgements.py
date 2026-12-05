@@ -202,6 +202,71 @@ def test_capture_acknowledges_its_control_values_before_the_next_edit(
     assert response[5] == 0.61
 
 
+@pytest.mark.parametrize("edit_scale", [False, True])
+def test_delayed_sidebar_capture_keeps_a_newer_rest_edit(
+    scene_sync, monkeypatch, edit_scale,
+):
+    backend, scene_id, callbacks, browser = scene_sync
+    backend.patch_state(
+        {"display_mode": "unit_cell", "display_options": ["axes", "hydrogens", "unit_cell_box"]},
+        scene_id=scene_id, broadcast=True,
+    )
+    sync = callbacks["sync_agent_state"]
+    stamp, label, controls = _apply(browser, _poll(sync, scene_id, browser, monkeypatch))
+    rest = backend.patch_state(
+        {"display_options": ["unit_cell_box"], "projection": "orthographic"},
+        scene_id=scene_id, broadcast=True,
+    )
+    # Dash echoes all inputs after delivering a previous poll response.
+    # A real edit may share that request with acknowledged sidebar values.
+    monkeypatch.setattr(callbacks_state, "callback_context", SimpleNamespace(triggered=[
+        {"prop_id": control + ".value"}
+        for control in ("display-mode-selector", "display-options", "axis-scale-slider")
+    ]))
+    if edit_scale:
+        controls[9] = 0.24
+    captured = callbacks["capture_state"](scene_id, *controls, stamp)
+    current = backend.get_state(scene_id)
+    assert current["display_options"] == ["unit_cell_box"]
+    assert current["projection"] == "orthographic"
+    if edit_scale:
+        assert current["axis_scale"] == 0.24
+        assert captured[0]["axis_scale"] == 0.24
+    else:
+        assert current["render_revision"] == rest["render_revision"]
+        assert captured == (no_update, no_update, no_update)
+
+    # Capture publishes no checklist when its browser did not edit it.
+    # The outstanding server controls must still reach that browser.
+    assert captured[1] is no_update
+    browser = stamp if captured[2] is no_update else captured[2], label, controls
+    response = _poll(sync, scene_id, browser, monkeypatch)
+    assert response[2] == ["unit_cell_box"]
+    stamp, _label, controls = _apply(browser, response)
+    controls[1] = ["axes", "unit_cell_box"]
+    _trigger(monkeypatch, "display-options.value")
+    assert callbacks["capture_state"](scene_id, *controls, stamp)[0]["display_options"] == controls[1]
+
+
+def test_sidebar_edit_only_writes_its_delta_when_a_rest_edit_commits_first(
+    scene_sync, monkeypatch,
+):
+    backend, scene_id, callbacks, (stamp, _label, controls) = scene_sync
+    submit = backend.apply_intent
+
+    def commit_after_rest(intent):
+        assert intent["payload"] == {"axis_scale": 0.25}
+        backend.patch_state({"minor_opacity": 0.61}, scene_id=scene_id, broadcast=True)
+        return submit(intent)
+
+    monkeypatch.setattr(backend, "apply_intent", commit_after_rest)
+    controls[9] = 0.25
+    _trigger(monkeypatch, "axis-scale-slider.value")
+    capture = callbacks["capture_state"](scene_id, *controls, stamp)
+    assert capture[0]["axis_scale"] == 0.25
+    assert capture[0]["minor_opacity"] == 0.61
+
+
 def test_capture_does_not_acknowledge_an_undelivered_server_label(
     scene_sync, monkeypatch
 ):

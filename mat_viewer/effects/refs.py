@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..structure.connectivity import integer_image
+
 
 @dataclass(frozen=True, slots=True)
 class StructureRef:
@@ -81,11 +83,8 @@ def parse_image(value) -> tuple[int, int, int]:
         return (0, 0, 0)
     if not isinstance(value, (list, tuple)) or len(value) != 3:
         raise ValueError("image shift must be three integers")
-    try:
-        image = tuple(int(item) for item in value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError("image shift must be three integers") from exc
-    return image  # type: ignore[return-value]
+    x, y, z = integer_image(value, what="site image shift")
+    return int(x), int(y), int(z)
 
 
 __all__ = [

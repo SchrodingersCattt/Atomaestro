@@ -58,12 +58,17 @@ not silently copied onto a supercell. For a rotation, `transform` rotates
 Cartesian `forces` and `velocities` and replaces `adp` with `R U R^T`.
 That rotation applies to the moving rigid body, including a bond-axis
 atom whose position stays put. The fixed side keeps its original tensor.
-`copy` keeps the stored numbers. Preview candidates are readable at
+`copy` keeps the stored numbers only when the output site order is the
+input site order. A count-preserving reorder is rejected. One-to-many
+construction records a separate lineage edge, with its own Cartesian
+transform, for each output site. Preview candidates are readable at
 `GET /api/v2/operate/candidates/<candidate_id>` before commit.
 
 ## Persistence
 
-Internal sessions use schema `mattervis.effects/v1` and rebuild the
+Internal sessions use schema `mattervis.effects/v2`. The reader verifies v1
+fingerprints before migrating saved revisions and request IDs. V2 includes
+the signed lattice image of each bond endpoint. Both versions rebuild the
 crystal from stored molecules, occupancies, and site ids. Legacy scene
 files migrate to view configuration, copy a `.bak` once, and commit
 zero structures. Unknown schemas and unknown structure names fail.
@@ -133,7 +138,11 @@ Each entry of `bonds` is a pass-through of one MolCrysKit `BondRecord`:
 | `right_image_shift` | Integer lattice translation of the right site relative to the left site |
 
 `vector_A` and `right_image_shift` were added to the original
-`left`/`right`/`role` keys; existing keys are unchanged. A client must draw
+`left`/`right`/`role` keys; existing keys are unchanged. Projecting a
+MolCrysKit bond into the stored-site frame keeps that image only when the
+fractional residual is already an integer lattice translation within
+`1e-7`. A larger residual is rejected. The loader does not round it onto
+a neighbouring cell. A client must draw
 a bond as `position[left]` to `position[left] + vector_A`. Connecting the
 two displayed endpoints is wrong for periodic-image bonds, where
 `position[right] - position[left]` differs from `vector_A`. Self-image bonds

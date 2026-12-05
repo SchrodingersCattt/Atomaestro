@@ -330,7 +330,13 @@ def _tag_simple_explicit_assembly_disorder(
     return out
 
 
-def _tag_shelx_occupancy_disorder(raw_atoms, cif_path: str, M):
+def crystal_disorder_atoms(raw_atoms, crystal):
+    """Apply the same display provenance to CIF and in-memory site records."""
+    atoms = _tag_shelx_occupancy_disorder(raw_atoms, None, crystal.lattice, crystal=crystal)
+    return _tag_unresolved_partial_disorder(atoms)
+
+
+def _tag_shelx_occupancy_disorder(raw_atoms, cif_path: str | None, M, *, crystal=None):
     """If ``raw_atoms`` contains SHELX-style occupancy disorder,
     consult :func:`molcrys_kit.analysis.disorder.\
 generate_ordered_replicas_from_disordered_sites` for the optimal
@@ -361,56 +367,24 @@ generate_ordered_replicas_from_disordered_sites` for the optimal
         return _tag_simple_explicit_assembly_disorder(raw_atoms, simple_major_groups)
 
     try:
-        try:
-            from molcrys_kit.analysis.disorder import (
-                generate_ordered_replicas_from_disordered_sites,
-            )
+        from molcrys_kit.analysis.disorder import generate_ordered_replicas_from_disordered_sites
 
-            try:
-                replicas = generate_ordered_replicas_from_disordered_sites(
-                    cif_path, method="optimal", return_kept_indices=True
-                )
-            except Exception:
-                # Ionic type symbols (Fe3+, O2-, …) are normalised by the
-                # CIF adapter through MolCrysKit's public in-memory reader.
-                # Retry disorder resolution with that canonical crystal so a
-                # charged CIF does not silently lose its disorder metadata.
-                from ..structure.cif_parse import load_cif
+        if crystal is None:
+            from ..structure.cif_parse import load_cif
 
-                parsed = load_cif(cif_path)
-                replicas = generate_ordered_replicas_from_disordered_sites(
-                    method="optimal",
-                    crystal=parsed.crystal,
-                    return_kept_indices=True,
-                )
-        except Exception:
-            return raw_atoms
+            crystal = load_cif(cif_path).crystal
+        replicas = generate_ordered_replicas_from_disordered_sites(
+            method="optimal", crystal=crystal, return_kept_indices=True
+        )
         if not replicas:
             return raw_atoms
         first = replicas[0]
         if not isinstance(first, tuple) or len(first) != 2:
             return raw_atoms
         _crystal, kept_indices = first
-        # Bridge MCK's DisorderInfo index space → raw_atoms via geometric
-        # matching.  The two CIF parsers expand symmetry independently,
-        # so their index spaces are NOT aligned (see disorder_index.py).
-        from ..structure.disorder_index import map_mck_indices_to_raw
-
-        idx_map = map_mck_indices_to_raw(cif_path, raw_atoms, kept_indices)
-        kept_raw = set(idx_map.values())
-
-        if not kept_raw and kept_indices:
-            import logging
-
-            logging.getLogger(__name__).error(
-                "map_mck_indices_to_raw returned empty for %s "
-                "(%d kept_indices could not be matched to raw_atoms). "
-                "Disorder tagging will be skipped to avoid marking all "
-                "atoms as minor.",
-                cif_path,
-                len(kept_indices),
-            )
-            return raw_atoms
+        # DisorderInfo.from_crystal and the loader projection both preserve
+        # the public global site order. No second CIF scan or spatial match.
+        kept_raw = set(kept_indices)
 
         out = [dict(atom) for atom in raw_atoms]
 

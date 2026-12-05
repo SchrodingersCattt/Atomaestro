@@ -47,6 +47,14 @@ The same routing as a quick table:
 | If you want to… | Read |
 |---|---|
 | Drive the running Dash viewer over HTTP/WebSocket | [`dash_service.md`](dash_service.md) |
+| Build a mapped CF0 geometry, transfer molecules to a packing template, or compare two scientific revisions | [`scientific_counterfactual.md`](scientific_counterfactual.md) |
+| Inspect scientific capabilities, run jobs on revisions and typed archive operands, and export their structures and evidence | [`scientific_workbench.md`](scientific_workbench.md) |
+| Generate, scrub and export a mapped rigid, variable-cell, conformational, symmetry or reactive path | [`scientific_paths.md`](scientific_paths.md) |
+| Inspect chemistry, validate structure revisions, link interactions and periodic coordination networks to source sites | [`scientific_analysis.md`](scientific_analysis.md) |
+| Open the scientific workbench drawer, inspect source-linked contacts or path frames, compare outputs and download a figure with its evidence | [`scientific_workbench_gui.md`](scientific_workbench_gui.md) |
+| Carve complete molecules, compare Miller terminations, edit the cell, or assemble chosen disorder realizations | [`scientific_construction.md`](scientific_construction.md) |
+| Construct symmetry mates or a statistical disorder model, choose an ordered realization, or open a periodic fragment graph with its sidecar | [`scientific_construction_models.md`](scientific_construction_models.md) |
+| Preflight CIF, ExtXYZ, POSCAR or XYZ exports and recover the original native scientific operand | [`scientific_io.md`](scientific_io.md) |
 | Fit the camera to unit-cell corners or atom extents in either projection | [`dash_service.md`](dash_service.md) |
 | Update an already-open viewer from an external script without reloading the page | [`dash_service.md`](dash_service.md) |
 | Download the active loaded source structure as CIF | [`dash_service.md#rest-endpoints`](dash_service.md) |
@@ -88,8 +96,10 @@ The same routing as a quick table:
 | Commit a structural supercell, slab, insertion, deletion, substitution, hydrogen, solvent, cluster, or disorder candidate. The committing page selects the supercell result from the typed commit payload once the catalog lists it | [`effects_api.md`](effects_api.md) |
 | Feed an Android/phone client a transport snapshot (`schema` `mattervis.phone.snapshot.v1`), choose disorder with assembly-aware `disorder_selection` or the global display filter `disorder_group`, or commit the major component and get its P1 CIF | [`../architecture/display-operate-analysis.md#phone-snapshots`](../architecture/display-operate-analysis.md#phone-snapshots) |
 | Generate a bounded, ordered set of disorder candidates (enumerate or seeded random), each with a transport snapshot and P1 CIF, for Android preview/export | [`../architecture/display-operate-analysis.md#multiple-ordered-disorder-candidates`](../architecture/display-operate-analysis.md#multiple-ordered-disorder-candidates) |
+| Compare retained disorder candidates at the same camera and scale in Dash, commit one and download its CIF and provenance | [Dash candidate comparison](dash_service.md#compare-and-commit-disorder-candidates) |
 | Preview and commit atom/molecule coordinate edits or revision-local bond perception | [`effects_api.md`](effects_api.md) |
 | Inspect a preview candidate's coordinates, bonds, and molecule grouping before commit | [`effects_api.md`](effects_api.md) |
+| Review a set of disorder candidates, commit one realization and export its P1 CIF and provenance | [`effects_api.md#disorder-candidate-sets`](effects_api.md#disorder-candidate-sets) |
 | Wrap displayed unit-cell atoms into the home cell, including bond-context images that stay aligned across lattice translations, without changing source coordinates | [`scene_api.md`](scene_api.md) |
 | Keep each finite molecule in one piece in the default unit-cell and formula-unit packing of an extended or mixed crystal | [`scene_api.md`](scene_api.md) |
 | Draw unit-cell ball-and-stick sticks from MolCrysKit bond role and connectivity regime | [`scene_api.md`](scene_api.md) |

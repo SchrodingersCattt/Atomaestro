@@ -14,13 +14,25 @@ import socket
 import threading
 from dataclasses import dataclass
 
-from werkzeug.serving import make_server
+from werkzeug.serving import ThreadedWSGIServer
 
 from mat_viewer.app.factory import create_app
 
 # The HTTP thread is joined before the backend workers. Five seconds is enough
 # for ``serve_forever`` to leave ``shutdown``; it is not a readiness sleep.
 _HTTP_THREAD_JOIN_SECONDS = 5.0
+
+
+class _LoopbackServer(ThreadedWSGIServer):
+    """Only one test app may own a live port, including a fixed restart port."""
+
+    def server_bind(self) -> None:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            # Windows SO_REUSEADDR even permits two live listeners for one address.
+            self.allow_reuse_address = False
+            self.allow_reuse_port = False
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 @dataclass
@@ -119,7 +131,7 @@ def start_mattervis(
         def render_status():
             return _render_status(app)
 
-        server = make_server("127.0.0.1", port, app.server, threaded=True)
+        server = _LoopbackServer("127.0.0.1", port, app.server)
     except BaseException:
         backend = getattr(app, "crystal_backend", None)
         if backend is not None:

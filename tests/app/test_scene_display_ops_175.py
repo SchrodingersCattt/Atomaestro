@@ -296,7 +296,7 @@ def test_scope_capture_does_not_write_another_scene(tmp_path: Path, monkeypatch)
         backend.close()
 
 
-def test_tab_switch_restores_that_scenes_resolve_rows(tmp_path: Path, monkeypatch):
+def test_tab_switch_restores_that_scenes_resolve_rows(tmp_path: Path):
     backend = _backend(tmp_path, DAP4, "DAP-4")
     try:
         first = backend.active_scene_id()
@@ -312,11 +312,6 @@ def test_tab_switch_restores_that_scenes_resolve_rows(tmp_path: Path, monkeypatc
         second = backend.create_scene(structure="DAP-4", label="Second")["id"]
         registry = _Registry()
         callbacks_disorder.register_disorder_callbacks(registry, backend)
-        monkeypatch.setattr(
-            callbacks_disorder,
-            "callback_context",
-            SimpleNamespace(triggered=[{"prop_id": "scene-tabs.value"}]),
-        )
         switched = registry.callbacks["clear_disorder_rows_on_scene_change"](
             second,
             {"scene_id": first, "replicas": [replica]},
@@ -338,6 +333,13 @@ def test_tab_switch_restores_that_scenes_resolve_rows(tmp_path: Path, monkeypatc
         )
         assert leaked is no_update
         assert backend.get_state(second).get("disorder_resolve", {}).get("method") != "optimal"
+        persist = registry.callbacks["persist_resolve_inputs"]
+        for raw_seed, expected_seed in (("0", 0), ("", None)):
+            assert persist("random", "4", raw_seed, second, switched[0]) is no_update
+            assert backend.get_state(second)["disorder_resolve"] == {
+                "method": "random", "count": 4, "seed": expected_seed,
+            }
+        assert backend.get_state(first)["disorder_resolve"]["seed"] == 7
     finally:
         backend.close()
 

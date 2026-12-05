@@ -11,9 +11,9 @@ from ..config.colors import (
 )
 from ..config import element_color as configured_element_color
 from .annotations import (
-    axis_indicator_traces,
+    axis_indicator_traces as axis_indicator_traces,
     cell_box_trace,
-    sign_legend_annotations,
+    sign_legend_annotations as sign_legend_annotations,
 )
 from .io import (
     CubeAtom,

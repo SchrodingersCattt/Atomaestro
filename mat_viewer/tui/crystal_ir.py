@@ -154,6 +154,7 @@ class CrystalIR:
     metadata: dict[str, Any] = field(default_factory=dict)
     per_formula_unit: dict[str, int] = field(default_factory=dict)
     chemistry: Any | None = None
+    scientific_source: Any | None = field(default=None, repr=False, compare=False)
 
     # ── Derived properties ──────────────────────────────────────────────
 
@@ -312,6 +313,7 @@ def filter_crystal(
         per_formula_unit=dict(crystal.per_formula_unit),
         metadata=metadata,
         chemistry=crystal.chemistry,
+        scientific_source=crystal.scientific_source,
     )
 
 

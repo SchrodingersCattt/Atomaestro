@@ -12,6 +12,8 @@ from .v2_operate import register_operate_routes
 from .v2_perf import register_perf_routes
 from .v2_preview import register_preview_routes
 from .v2_scenes import register_scene_routes
+from .v2_science import register_science_routes
+from .v2_science_views import register_science_view_routes
 from .v2_selection import register_selection_routes
 from .v2_state import register_state_routes
 from .ws import handle_ws_message, register_ws_routes
@@ -34,6 +36,8 @@ def register_api(dash_app, backend) -> None:
         register_intent_routes,
         register_overlay_routes,
         register_operate_routes,
+        register_science_routes,
+        register_science_view_routes,
         register_perf_routes,
     ):
         handlers.update(register(v2, backend))

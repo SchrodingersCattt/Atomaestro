@@ -239,6 +239,7 @@ class RenderSpec:
     isosurface_density_mask: bool = False
     isosurface_density_cube: str | None = None
     isosurface_density_cutoff: float | None = None
+    disorder: Literal["opacity", "none"] | None = None
 
     def __post_init__(self) -> None:
         if self.backend not in ("cpu", "matplotlib", "plotly", "gpu"):
@@ -252,6 +253,8 @@ class RenderSpec:
             raise ValueError("width, height, and scale must be positive integers")
         if self.representation not in REPRESENTATIONS:
             raise ValueError("unknown representation")
+        if self.disorder not in {None, "opacity", "none"}:
+            raise ValueError("disorder must be opacity or none")
         if self.shading not in {"smooth", "flat"}:
             raise ValueError("unknown shading")
         if self.ortep_mode not in {"solid", "axes", "hatch"}:

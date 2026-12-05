@@ -18,11 +18,12 @@ from .callbacks_view import register_view_callbacks
 from .backend import ViewerBackend
 from .layout_left_panel import build_left_panel
 from .layout_workbench import assemble_workbench
+from .science_panel import register_science_panel
 from .panel_status import canvas_status_bar, render_atom_list, status_bar_parts
 from .rightclick import _closed_rightclick_items
 from ..extensions import _ExtensionHost
 from .extension_structures import create_extension_context
-from .build_info import asset_url_token, install_index_identity
+from .build_info import asset_url_token, frontend_asset_dir, install_index_identity
 
 
 def create_app(
@@ -142,7 +143,7 @@ def _create_app(
         )
     app = Dash(
         __name__,
-        assets_folder=os.path.join(WORKSPACE_DIR, "frontend", "assets"),
+        assets_folder=frontend_asset_dir(),
         assets_url_path=f"assets/{asset_url_token()}",
         # Background polls are not page navigations or user-visible loading.
         update_title=None,
@@ -1030,6 +1031,7 @@ def _create_app(
     register_analysis_callbacks(app, backend)
     register_operations_callbacks(app, backend)
     register_disorder_callbacks(app, backend)
+    register_science_panel(app)
     register_view_callbacks(app, backend)
     register_api(app, backend)
     for extension in extension_host.extensions:

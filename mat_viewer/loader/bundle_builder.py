@@ -37,13 +37,16 @@ def build_loaded_crystal_from_atoms(
     bond_thresholds: dict[tuple[str, str], float] | None = None,
     scene_metadata_extra: Optional[Dict[str, Any]] = None,
     molecule_indices=None,
+    source_crystal=None,
+    ops=None,
+    ase_source=None,
 ) -> LoadedCrystal:
     """Build the canonical render bundle from parsed atoms and a lattice.
 
     File-format adapters own parsing only. CIF, Cube, ASE, VASP and trajectory
     readers all converge here before scene construction and rendering.
     """
-    ops = scene_ops()
+    ops = scene_ops() if ops is None else ops
     preset = preset or {}
     M = np.asarray(M, dtype=float)
     raw_atoms = [dict(atom) for atom in raw_atoms]
@@ -67,6 +70,17 @@ def build_loaded_crystal_from_atoms(
     if bond_thresholds is not None:
         bond_thresholds = normalize_bond_thresholds(bond_thresholds)
 
+    if source_crystal is not None and bond_scale in (None, 1.0) and not bond_thresholds:
+        # A group-zero rotamer recognized by the loader needs the existing
+        # synthetic PART adapter for MCK molecule identification.
+        needs_parts = any(
+            "_is_minor" in atom and str(atom.get("dg")) in ("0", ".", "?", "")
+            for atom in raw_atoms
+        )
+        if not needs_parts:
+            molcrys_analysis = molcrys_bridge.analyze_crystal(
+                source_crystal, source_atoms=raw_atoms
+            )
     if molcrys_analysis is None:
         with perf_log.time_block(
             "loader:molcrys_analyze",
@@ -81,6 +95,8 @@ def build_loaded_crystal_from_atoms(
                 analyze_kwargs["bond_thresholds"] = bond_thresholds
             if molecule_indices is not None:
                 analyze_kwargs["molecule_indices"] = molecule_indices
+            if ase_source is not None:
+                analyze_kwargs["ase_source"] = ase_source
             molcrys_analysis = molcrys_bridge.analyze(
                 raw_atoms,
                 M,
@@ -240,4 +256,73 @@ def build_loaded_crystal_from_atoms(
         bond_scale=bond_scale,
         bond_thresholds=copy.deepcopy(bond_thresholds),
     )
+    return bundle
+
+
+def loaded_crystal_from_crystal(
+    crystal,
+    *,
+    name: str,
+    title: str | None = None,
+    source: str = "operation",
+):
+    """Build a render bundle from an existing crystal without a CIF round-trip."""
+
+    from .disorder import crystal_disorder_atoms
+    from ..structure.cif_parse import _raw_atoms_from_crystal, cell_from_matrix
+    from ..structure.molcrys_bridge import analyze_crystal
+
+    matrix = np.asarray(crystal.lattice, dtype=float).copy()
+    scientific_source = crystal
+    embedding = {}
+    if np.linalg.matrix_rank(matrix) < 3:
+        from ..structure.ase_source import display_embedding
+
+        _, matrix, origin, _ = display_embedding(crystal.to_ase())
+        crystal = crystal.copy()
+        crystal.lattice = matrix
+        for molecule in crystal.molecules:
+            molecule.positions -= origin
+            molecule.set_cell(matrix, scale_atoms=False)
+            for key in ("frac_x", "frac_y", "frac_z"):
+                molecule.set_array(key, None)
+        embedding = {"has_lattice": False, "synthetic_cell": True, "origin_shift": origin.tolist()}
+    raw_atoms = crystal_disorder_atoms(
+        [dict(atom) for atom in _raw_atoms_from_crystal(crystal)], crystal
+    )
+    analysis = analyze_crystal(crystal, source_atoms=raw_atoms)
+    bundle = build_loaded_crystal_from_atoms(
+        name=name,
+        source_path="",
+        raw_atoms=raw_atoms,
+        cell=cell_from_matrix(matrix),
+        M=matrix,
+        title=title or name,
+        source=source,
+        molcrys_analysis=analysis,
+    )
+    pbc = [bool(value) for value in crystal.pbc]
+    bundle.scene = dict(bundle.scene)
+    bundle.scene.update(embedding)
+    bundle.crystal = scientific_source
+    bundle.scene["pbc"] = list(pbc)
+    bundle.scene["scientific_source"] = "molecular-crystal"
+    return bundle
+
+
+def native_bundle(path, *, name, title=None, source="native"):
+    from pathlib import Path
+
+    from ..effects.native_io import native_file, read_native
+    from ..effects.crystal_codec import content_digest
+
+    path = Path(path)
+    content = native_file(path, required=True)
+    crystal, properties, evidence = read_native(content)
+    bundle = loaded_crystal_from_crystal(crystal, name=name, title=title or name, source=source)
+    bundle.cif_path = str(path)
+    bundle.source_sha256 = content_digest(content)
+    bundle.scientific_frame = evidence["frame_ref"]
+    bundle.frame_info["scientific_properties"] = properties
+    bundle.scene.update(cif_path=str(path), input_format="native")
     return bundle

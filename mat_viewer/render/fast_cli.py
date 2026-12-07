@@ -260,6 +260,16 @@ def render_batch_if_selected(
         flag
         for flag, present in (
             (
+                "--asset-config/--bare-asset/--projection-json/--px-per-angstrom/--hkl",
+                any((
+                    getattr(args, "asset_config", None) is not None,
+                    getattr(args, "bare_asset", False),
+                    getattr(args, "projection_json", None) is not None,
+                    getattr(args, "px_per_angstrom", None) is not None,
+                    getattr(args, "hkl", None) is not None,
+                )),
+            ),
+            (
                 "--bond-scale",
                 getattr(args, "bond_scale", None) is not None,
             ),

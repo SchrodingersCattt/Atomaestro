@@ -209,6 +209,11 @@ class SourcePropertyContext:
         return self.frames[ordinal]
 
 
+@dataclass(frozen=True, slots=True)
+class DisplayPropertyContext(SourcePropertyContext):
+    """Resolved values keyed by the final displayed atom index, not source indices."""
+
+
 def catalog_from_arrays(
     arrays: Mapping[str, Any],
     *,
@@ -976,7 +981,7 @@ __all__ = [
     "PropertyDescriptor",
     "PropertyReduction",
     "ReducedProperty",
-    "ResolvedPropertyScale",
+    "DisplayPropertyContext",    "ResolvedPropertyScale",
     "SourcePropertyContext",
     "build_color_lut",
     "available_colormaps",

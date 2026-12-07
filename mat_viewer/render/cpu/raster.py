@@ -118,6 +118,8 @@ def render_rgba(plan: RenderPlan, *, scale: int = 1) -> np.ndarray:
         depth_buffers[viewport.semantic_id] = z_buffer
         canvas[top:bottom, left:right] = local[: bottom - top, : right - left]
     canvas = np.clip(np.rint(canvas * 255.0), 0.0, 255.0).astype(np.uint8)
+    if plan.metadata.get("bare_asset", False):
+        return canvas
     _draw_text(canvas, plan, depth_buffers, scale=scale)
     from PIL import Image
 

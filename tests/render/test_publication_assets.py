@@ -1,0 +1,279 @@
+"""Generic bare-asset, camera-sidecar and geometry primitive contracts."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from mat_viewer.render.camera import CameraTransform
+from mat_viewer.render.contracts import (
+    CameraSpec, RenderPlan, RenderSpec, TextPrimitive, ViewportPlan,
+)
+from mat_viewer.render.geometry import sphere_primitive
+from mat_viewer.render.publication_assets import (
+    bare_asset_plan, build_publication_plan, hkl_direction,
+    materialise_asset_scene, projection_payload, render_publication_asset,
+)
+
+
+FIXTURE = Path(__file__).parents[1] / "fixtures" / "structures" / "synthetic_nacl.cif"
+
+
+def simple_plan() -> RenderPlan:
+    camera = CameraSpec.looking_along([1, -2, 8], target=[0.2, 0.1, 0.3], ortho_scale=4)
+    return RenderPlan(
+        width=321, height=240, background=(1, 1, 1, 1),
+        viewports=(ViewportPlan(
+            semantic_id="main", camera=camera,
+            primitives=(
+                sphere_primitive("one", [0, 0, 0], 1.0, "#226699"),
+                TextPrimitive("title", (0, 0, 0), "decorative text"),
+            ),
+        ),),
+        metadata={"atom_property_color": {"show_colorbar": True}, "show_compass": True},
+    )
+
+
+def test_bare_asset_removes_text_and_decoration_metadata():
+    plan = bare_asset_plan(simple_plan())
+    assert plan.background == (0, 0, 0, 0)
+    assert plan.viewports[0].primitives[0].__class__ is not TextPrimitive
+    assert all(p.__class__ is not TextPrimitive for p in plan.viewports[0].primitives)
+    assert "atom_property_color" not in plan.metadata
+    assert "show_compass" not in plan.metadata
+    assert plan.viewports[0].rect == (0, 0, 1, 1)
+    from mat_viewer.render.cpu.raster import render_rgba
+    image = render_rgba(plan)
+    assert image.shape == (240, 321, 4)
+    assert image[0, 0].tolist() == [0, 0, 0, 0]
+
+
+def test_projection_sidecar_matches_camera_exactly():
+    plan = simple_plan()
+    payload = projection_payload(plan)
+    expected_pp = plan.height / (2 * plan.viewports[0].camera.ortho_scale)
+    assert np.isclose(payload["px_per_angstrom"], expected_pp)
+    transform = CameraTransform(plan.viewports[0].camera, plan.width, plan.height)
+    points = np.array([[0.1, -0.2, 0.4], [1.0, 2.0, -3.0], [-3.0, 0.0, 5.0]])
+    expected = transform.project_world(points).xy
+    clip = np.column_stack([points, np.ones(len(points))]) @ np.asarray(payload["world_to_pixel"]).T
+    actual = clip[:, :2] / clip[:, 3:]
+    assert np.allclose(actual, expected, atol=1e-10)
+    assert payload["image_size_px"] == [321, 240]
+    assert payload["viewport_size_px"] == [321, 240]
+
+
+def test_hkl_normal_is_not_a_real_lattice_uvw_direction():
+    lattice = np.asarray([[3.0, 0.5, 0.0], [0.0, 4.0, 0.5], [0.0, 0.0, 7.0]])
+    hkl = np.array([1, 1, 0])
+    expected = np.linalg.inv(lattice) @ hkl
+    expected /= np.linalg.norm(expected)
+    assert np.allclose(hkl_direction(lattice, hkl), expected)
+    real_lattice_direction = hkl @ lattice
+    assert not np.allclose(hkl_direction(lattice, hkl), real_lattice_direction / np.linalg.norm(real_lattice_direction))
+
+
+def test_physical_scale_lock_is_reproducible_across_image_sizes():
+    first = build_publication_plan(
+        FIXTURE,
+        render=RenderSpec(width=240, height=180, show_axes=False, show_labels=False),
+        px_per_angstrom=12.0,
+    )
+    second = build_publication_plan(
+        FIXTURE,
+        render=RenderSpec(width=480, height=360, show_axes=False, show_labels=False),
+        px_per_angstrom=24.0,
+    )
+    assert projection_payload(first)["px_per_angstrom"] == 12.0
+    assert projection_payload(second)["px_per_angstrom"] == 24.0
+    a = first.viewports[0].camera
+    b = second.viewports[0].camera
+    assert np.allclose(a.position, b.position)
+    assert np.allclose(a.target, b.target)
+
+
+def test_semantic_groups_scalar_values_edges_and_contacts():
+    nodes = [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0]]
+    plan = build_publication_plan(
+        FIXTURE,
+        atom_groups=({"atom_indices": [0], "color_override": "#123456", "alpha": 0.37},),
+        scalar_values=[0.0] * len(materialise_asset_scene(FIXTURE)["atoms"]),
+        cmap="viridis",
+        render=RenderSpec(width=200, height=180, shading="flat", lighting="unlit"),
+        net_edges={"nodes": nodes, "edges": [[0, 1]], "radius": 0.05, "color": "#357890"},
+        dashed_contacts=[{"start": nodes[0], "end": nodes[1], "dash": [3.0, 2.0]}],
+    )
+    primitives = plan.viewports[0].primitives
+    assert any(p.metadata.get("kind") == "net_edge" for p in primitives)
+    contact = next(p for p in primitives if p.metadata.get("display_only") and p.semantic_id == "bond-annotation:contact:0")
+    assert contact.dash == (3.0, 2.0)
+    assert plan.metadata["atom_property_color"]
+    assert any(p.metadata.get("kind") == "atom" and p.metadata.get("atom_index") == 0 and p.rgba[3] == 0.37 for p in primitives)
+
+
+def test_repeat_fractional_crop_and_component_completion():
+    original = materialise_asset_scene(FIXTURE)["atoms"]
+    repeated = materialise_asset_scene(FIXTURE, supercell=(2, 1, 1))["atoms"]
+    assert len(repeated) > len(original)
+    cropped = materialise_asset_scene(
+        FIXTURE,
+        supercell=(2, 1, 1),
+        plane_bounds={"hkl": (1, 0, 0), "range": (0.0, 0.50)},
+        complete_molecules=True,
+    )["atoms"]
+    assert 0 < len(cropped) <= len(repeated)
+
+
+def test_direct_polyhedra_remain_geometry_primitives():
+    scene = materialise_asset_scene(FIXTURE)
+    scene["polyhedra"] = [{
+        "vertices": [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]],
+        "faces": [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3]],
+        "color": "#5A7080", "opacity": 0.20, "edge_opacity": 0.65,
+    }]
+    from mat_viewer.render.planning import prepare_render
+    plan = prepare_render(scene, render=RenderSpec(shading="flat", lighting="unlit"))
+    assert any(p.metadata.get("kind") == "polyhedron" and p.vertex_normals is None for p in plan.viewports[0].primitives)
+
+
+def test_asset_and_sidecar_written_together(tmp_path):
+    output = tmp_path / "asset.png"
+    result = render_publication_asset(FIXTURE, output, px_per_angstrom=15.0)
+    assert result["ok"]
+    image = Image.open(output)
+    assert image.mode == "RGBA"
+    assert image.getpixel((0, 0)) == (0, 0, 0, 0)
+    sidecar = json.loads(output.with_suffix(".projection.json").read_text())
+    assert sidecar["schema"] == "atomaestro.projection/v1"
+    assert sidecar["image_size_px"] == list(image.size)
+    assert sidecar["px_per_angstrom"] == 15.0
+
+
+def _assert_display_colours(plan, values):
+    from mat_viewer.properties import (
+        AtomPropertyColorSpec, map_property_colors, resolve_property_scale,
+    )
+    spec = AtomPropertyColorSpec(fields=("asset_scalar",), colormap="viridis", show_colorbar=False)
+    expected = map_property_colors(values, resolve_property_scale([values], spec), nan_color=spec.nan_color)
+    for primitive in plan.viewports[0].primitives:
+        if primitive.metadata.get("kind") != "atom":
+            continue
+        index = primitive.metadata["atom_index"]
+        expected_rgb = tuple(float(v) / 255.0 for v in expected[index][:3])
+        assert np.allclose(primitive.rgba[:3], expected_rgb, atol=1e-5)
+
+
+def test_display_scalar_channel_not_confused_with_source_indices():
+    from mat_viewer.properties import DisplayPropertyContext
+
+    assert issubclass(DisplayPropertyContext, __import__("mat_viewer.properties", fromlist=["SourcePropertyContext"]).SourcePropertyContext)
+    values = np.linspace(0.0, 1.0, len(materialise_asset_scene(FIXTURE)["atoms"]))
+    base = build_publication_plan(FIXTURE, scalar_values=values)
+    _assert_display_colours(base, values)
+
+
+def test_display_scalar_channel_repeat_and_crop():
+    repeated_atoms = materialise_asset_scene(FIXTURE, supercell=(2, 1, 1))["atoms"]
+    values = np.linspace(0.0, 1.0, len(repeated_atoms))
+    repeated = build_publication_plan(
+        FIXTURE, scalar_values=values, supercell=(2, 1, 1),
+    )
+    _assert_display_colours(repeated, values)
+    cropped_atoms = materialise_asset_scene(
+        FIXTURE,
+        plane_bounds={"hkl": (1, 0, 0), "range": (0.0, 0.49)},
+        complete_molecules=True,
+    )["atoms"]
+    cropped = build_publication_plan(
+        FIXTURE, scalar_values=np.linspace(0, 1, len(cropped_atoms)),
+        plane_bounds={"hkl": (1, 0, 0), "range": (0.0, 0.49)},
+        complete_molecules=True,
+    )
+    _assert_display_colours(cropped, np.linspace(0, 1, len(cropped_atoms)))
+
+
+
+def test_camera_point_filter_and_polyhedra():
+    hidden = {"label": "hidden", "elem": "H", "cart": [100, 0, 0], "frac": [10, 0, 0]}
+    visible = {"label": "visible", "elem": "C", "cart": [0, 0, 0], "frac": [0, 0, 0]}
+    scene = {"atoms": [visible, hidden], "bonds": [], "matrix": np.eye(3) * 10, "M": np.eye(3) * 10}
+    plan = build_publication_plan(
+        scene,
+        render=RenderSpec(show_hydrogen=False, show_cell=False, shading="flat"),
+        polyhedra=[{"vertices": [[90, 0, 0], [100, 0, 0], [90, 1, 0], [90, 0, 1]],
+                    "faces": [[0, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]]}],
+        net_edges={"nodes": [[0, 0, 0], [200, 0, 0]], "edges": [[0, 1]], "radius": 0.05},
+        dashed_contacts=[],
+    )
+    assert plan.viewports[0].camera.target[0] > 50
+    assert any(p.metadata.get("kind") == "net_edge" and p.vertex_normals is None for p in plan.viewports[0].primitives)
+
+
+def test_camera_ignores_atom_level_visibility_override():
+    atoms = [
+        {"label": "near", "elem": "He", "cart": [0, 0, 0], "frac": [0, 0, 0]},
+        {"label": "far", "elem": "He", "cart": [100, 0, 0], "frac": [10, 0, 0]},
+    ]
+    plan = build_publication_plan(
+        {"atoms": atoms, "bonds": [], "matrix": np.eye(3) * 10, "M": np.eye(3) * 10},
+        atom_groups=[{"selector": {"labels": ["far"]}, "visible": False}],
+    )
+    assert abs(plan.viewports[0].camera.target[0]) < 1e-8
+
+
+def test_complete_graph_convergence_is_explicit():
+    from mat_viewer.transforms.core import atoms_completing_fragment
+    atoms = [
+        {"label": "A", "cart": [0, 0, 0], "frac": [0, 0, 0]},
+        {"label": "B", "cart": [0.5, 0, 0], "frac": [0.5, 0, 0]},
+    ]
+    bonds = [{"left": 0, "right": 1, "right_image_shift": (1, 0, 0)}]
+    sites = [{"global_index": 0}, {"global_index": 1}]
+    with __import__("pytest").raises(ValueError, match="did not converge"):
+        atoms_completing_fragment(
+            atoms, np.eye(3), seed_indices=[0], source_atoms=atoms,
+            site_records=sites, bond_records=bonds, max_hops=1,
+            require_convergence=True,
+        )
+    completed = atoms_completing_fragment(
+        atoms, np.eye(3), seed_indices=[0], source_atoms=atoms,
+        site_records=sites, bond_records=bonds, max_hops=2,
+        require_convergence=True,
+    )
+    assert len(completed) == 2
+
+
+def test_partial_viewport_sidecar_uses_raster_bounds():
+    plan = simple_plan()
+    viewport = plan.viewports[0]
+    fraction = (0.125, 0.125, 0.5, 0.5)
+    partial = __import__("dataclasses").replace(
+        plan,
+        viewports=(__import__("dataclasses").replace(viewport, rect=fraction),),
+    )
+    payload = projection_payload(partial)
+    assert payload["viewport_size_px"] == [161, 120]
+
+
+def test_real_cli_honours_source_frame_size_and_topology(tmp_path, monkeypatch):
+    monkeypatch.chdir(Path(__file__).parents[2])
+    config = tmp_path / "options.json"
+    config.write_text(json.dumps({
+        "render_spec": {"width": 213, "height": 149},
+        "complete_molecules": True,
+    }))
+    from PIL import Image
+    from mat_viewer.cli import main
+    output = tmp_path / "cli.png"
+    result = main([
+        "render", str(FIXTURE), "-o", str(output), "--backend", "cpu",
+        "--frame", "0", "--bare-asset", "--asset-config", str(config),
+        "--polyhedron", '{"center":"Na","ligand":"Cl","level":"atom"}',
+        "--json",
+    ])
+    assert result is None
+    with Image.open(output) as image:
+        assert image.size == (213, 149)
+    assert output.with_suffix(".projection.json").is_file()

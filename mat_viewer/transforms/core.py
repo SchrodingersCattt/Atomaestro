@@ -438,6 +438,7 @@ def _walk_record_graph(
     source_atoms,
     site_records,
     bond_records,
+    require_convergence: bool = False,
 ):
     sources, _sites, bonds = _require_record_payload(
         source_atoms,
@@ -464,6 +465,7 @@ def _walk_record_graph(
     adjacency = _record_adjacency(display_bond_records(sources, bonds))
     visited = set(seeds)
     frontier = set(seeds)
+    reached_hop_limit = True
     for _ in range(int(max_hops)):
         next_frontier: set[tuple[int, tuple[int, int, int]]] = set()
         for source, image in frontier:
@@ -475,9 +477,12 @@ def _walk_record_graph(
                 if target not in visited:
                     next_frontier.add(target)
         if not next_frontier:
+            reached_hop_limit = False
             break
         visited.update(next_frontier)
         frontier = next_frontier
+    if require_convergence and reached_hop_limit and int(max_hops) > 0:
+        raise ValueError("fragment graph walk did not converge before max_hops; no complete molecule is asserted")
 
     out = []
     for identity in sorted(visited, key=lambda item: (item[1], item[0])):
@@ -527,6 +532,7 @@ def atoms_completing_fragment(
     site_records,
     bond_records,
     max_hops: int = 64,
+    require_convergence: bool = False,
 ) -> List[Dict[str, Any]]:
     """Pull in every atom bonded (transitively) to any seed across cells.
 
@@ -545,6 +551,7 @@ def atoms_completing_fragment(
         source_atoms=source_atoms,
         site_records=site_records,
         bond_records=bond_records,
+        require_convergence=require_convergence,
     )
 
 

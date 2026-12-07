@@ -1,0 +1,721 @@
+"""Generic, annotation-free render assets and exact projection sidecars.
+
+The helpers in this module accept geometry and render intent only. They do not
+infer chemical networks, labels or journal-specific colours. Callers construct
+atoms, topology edges, polyhedra and scalar fields explicitly; the existing
+backend-neutral planner and CPU depth compositor consume those records.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from pathlib import Path
+from typing import Any, Iterable, Mapping, Sequence
+
+import numpy as np
+
+from .camera import CameraTransform
+from .contracts import CameraSpec, ViewSpec
+from .geometry import bond_primitives
+from .planning import _coerce_dataclass, _normalise_source, prepare_render
+
+
+_PROJECTION_SCHEMA = "atomaestro.projection/v1"
+_DEFAULT_DASH = (3.0, 2.0)
+_COMPLETE_FRAGMENT_MAX_HOPS = 64
+
+
+def semantic_style_groups(groups: Any) -> list[dict[str, Any]]:
+    """Convert small selector records to the existing atom-group contract.
+
+    ``atom_indices`` and ``molecule_indices`` may be given directly at the top
+    level. Colour and alpha aliases are deliberately converted *before* plan
+    compilation; the immutable RenderPlan contains resolved primitives only.
+    """
+    output = []
+    for item in groups or ():
+        if not isinstance(item, Mapping):
+            raise TypeError("each semantic style group must be a mapping")
+        rule = dict(item)
+        selector = dict(rule.pop("selector", {}) or {})
+        for key in ("atom_indices", "molecule_indices", "labels", "elements"):
+            if key in rule:
+                selector[key] = tuple(int(v) if "indices" in key else str(v)
+                                      for v in rule.pop(key))
+        colour = rule.pop("color_override", rule.pop("color", None))
+        if colour is not None:
+            rule["color"] = colour
+        alpha = rule.pop("alpha", rule.pop("opacity", None))
+        if alpha is not None:
+            if not np.isfinite(alpha) or not 0.0 <= float(alpha) <= 1.0:
+                raise ValueError("semantic alpha must lie in [0, 1]")
+            rule["opacity"] = float(alpha)
+        rule["selector"] = selector
+        output.append(rule)
+    return output
+
+
+def _load_source(source: Any) -> Any:
+    if isinstance(source, (str, Path)):
+        from ..agent import load_structure
+
+        return load_structure(Path(source), frame=0)
+    return source
+
+
+def _scene_for_asset(source: Any, view: ViewSpec) -> tuple[dict[str, Any], Any]:
+    loaded = _load_source(source)
+    bundle = getattr(loaded, "bundle", None)
+    if bundle is None and hasattr(loaded, "frames") and loaded.frames:
+        frame = loaded.frames[0]
+        bundle = getattr(frame, "bundle", None)
+    scene = _normalise_source(
+        loaded,
+        display_mode=view.display,
+        show_hydrogen=True,
+        include_boundary_replicas=view.include_boundary_replicas,
+        include_cross_boundary_bond_endpoints=True,
+    )
+    return scene, bundle
+
+
+def _lattice_matrix(scene: Mapping[str, Any]) -> np.ndarray:
+    matrix = scene.get("matrix")
+    if matrix is None:
+        matrix = scene.get("M")
+    return np.asarray(matrix, dtype=float)
+
+
+def _fractions(atoms: Sequence[Mapping[str, Any]], matrix: np.ndarray) -> np.ndarray:
+    positions = np.asarray([a.get("frac") if a.get("frac") is not None
+                            else np.asarray(a["cart"], dtype=float) @ np.linalg.inv(matrix)
+                            for a in atoms], dtype=float)
+    return positions
+
+
+def _crop_scene(
+    scene: dict[str, Any],
+    *,
+    fractional_bounds: tuple[Iterable[float], Iterable[float]] | None,
+    plane_bounds: Mapping[str, Any] | None,
+    complete_molecules: bool,
+) -> dict[str, Any]:
+    """Apply explicit index-free fractional selection and optional graph completion."""
+    if fractional_bounds is None and plane_bounds is None:
+        return scene
+    from ..transforms.core import rebuild_scene_with_atoms
+
+    atoms = list(scene.get("draw_atoms") or scene.get("atoms") or [])
+    if not atoms:
+        raise ValueError("cannot crop an empty structure")
+    matrix = _lattice_matrix(scene)
+    scene.setdefault("M", matrix)
+    frac = _fractions(atoms, matrix)
+    selected = np.ones(len(atoms), dtype=bool)
+    if fractional_bounds is not None:
+        lower = np.broadcast_to(np.asarray(fractional_bounds[0], dtype=float), (3,))
+        upper = np.broadcast_to(np.asarray(fractional_bounds[1], dtype=float), (3,))
+        if np.any(upper < lower):
+            raise ValueError("fractional upper bounds must not be below lower bounds")
+        selected &= np.all((frac >= lower) & (frac <= upper), axis=1)
+    if plane_bounds is not None:
+        hkl = np.asarray(plane_bounds["hkl"], dtype=float)
+        if hkl.shape != (3,) or not np.any(hkl):
+            raise ValueError("plane_bounds.hkl must contain a non-zero three-vector")
+        lo, hi = (float(v) for v in plane_bounds.get("range", (0.0, 1.0)))
+        coordinate = frac @ hkl
+        selected &= (coordinate >= lo) & (coordinate <= hi)
+    if not selected.any():
+        raise ValueError("the requested fractional selection contains no atoms")
+    scene = rebuild_scene_with_atoms(scene, [a for a, keep in zip(atoms, selected) if keep])
+    if complete_molecules:
+        from ..transforms.core import atoms_completing_fragment
+
+        remaining = list(scene.get("draw_atoms") or [])
+        finite_seeds = [
+            index for index, atom in enumerate(remaining)
+            if atom.get("_periodic_component_rank") == 0
+        ]
+        if not finite_seeds:
+            scene["asset_warnings"] = [
+                "the selected geometry intersects extended topology or lacks "
+                "finite-component rank metadata; no unbounded fragment expansion was attempted"
+            ]
+            return scene
+        extras = atoms_completing_fragment(
+            remaining,
+            _lattice_matrix(scene),
+            seed_indices=finite_seeds,
+            source_atoms=scene.get("_canonical_source_atoms"),
+            site_records=scene.get("_canonical_site_records"),
+            bond_records=scene.get("_canonical_bond_records"),
+            max_hops=_COMPLETE_FRAGMENT_MAX_HOPS,
+            require_convergence=True,
+        )
+        identities = {
+            (str(atom.get("_raw_instance_id") or atom.get("label")), tuple(atom.get("_image_shift", (0, 0, 0))))
+            for atom in remaining
+        }
+        merged = remaining + [
+            atom for atom in extras
+            if (str(atom.get("_raw_instance_id") or atom.get("label")),
+                tuple(atom.get("_image_shift", (0, 0, 0)))) not in identities
+        ]
+        scene = rebuild_scene_with_atoms(scene, merged)
+    return scene
+
+
+def materialise_asset_scene(
+    source: Any,
+    *,
+    view: ViewSpec | Mapping[str, Any] | None = None,
+    supercell: Iterable[int] = (1, 1, 1),
+    slab: Mapping[str, Any] | None = None,
+    fractional_bounds: tuple[Iterable[float], Iterable[float]] | None = None,
+    plane_bounds: Mapping[str, Any] | None = None,
+    complete_molecules: bool = True,
+) -> dict[str, Any]:
+    """Reuse the established repeat/slab/scene pipeline for publication inputs."""
+    view_spec = _coerce_dataclass(ViewSpec, view)
+    view_spec = replace(view_spec, include_boundary_replicas=bool(complete_molecules))
+    scene, bundle = _scene_for_asset(source, view_spec)
+    if not isinstance(complete_molecules, bool):
+        raise TypeError("complete_molecules must be a bool")
+    from ..transforms.pipeline import apply_one_transform
+
+    counts = tuple(int(v) for v in supercell)
+    if len(counts) != 3 or any(v < 1 for v in counts):
+        raise ValueError("supercell must contain three positive integers")
+    if counts != (1, 1, 1):
+        scene = apply_one_transform(
+            scene,
+            {"kind": "repeat", "params": dict(zip("abc", counts))},
+            bundle=bundle,
+        )
+    if slab is not None:
+        if bundle is None:
+            raise ValueError("slab requires a source with a crystal bundle")
+        scene = apply_one_transform(
+            scene,
+            {"kind": "slab", "params": dict(slab)},
+            bundle=bundle,
+        )
+    result = _crop_scene(
+        scene,
+        fractional_bounds=fractional_bounds,
+        plane_bounds=plane_bounds,
+        complete_molecules=complete_molecules,
+    )
+    result["atoms"] = list(result.get("draw_atoms") or result.get("atoms") or [])
+    return result
+
+
+def hkl_direction(matrix: Any, hkl: Iterable[float]) -> np.ndarray:
+    """Return the physical normal of the indexed plane for a row-vector lattice."""
+    matrix = np.asarray(matrix, dtype=float)
+    indices = np.asarray(tuple(hkl), dtype=float)
+    if matrix.shape != (3, 3) or indices.shape != (3,) or not np.any(indices):
+        raise ValueError("hkl requires a non-zero three-vector and a 3x3 lattice")
+    result = np.linalg.inv(matrix) @ indices
+    return result / np.linalg.norm(result)
+
+
+def publication_camera(
+    scene: Mapping[str, Any],
+    *,
+    camera: CameraSpec | Mapping[str, Any] | None = None,
+    projection: str = "orthographic",
+    view_axis: str | None = None,
+    hkl: Iterable[float] | None = None,
+    px_per_angstrom: float | None = None,
+    height: int = 720,
+    width: int = 900,
+    frame_points: Any = None,
+) -> CameraSpec:
+    """Resolve a final camera, optionally locking its physical pixel scale."""
+    if projection != "orthographic" and px_per_angstrom is not None:
+        raise ValueError("px_per_angstrom requires an orthographic projection")
+    if camera is not None:
+        result = _coerce_dataclass(CameraSpec, camera)
+    else:
+        raw_points = (
+            [a["cart"] for a in scene.get("atoms") or scene.get("draw_atoms") or []]
+            if frame_points is None else frame_points
+        )
+        positions = np.asarray(raw_points, dtype=float)
+        if not len(positions):
+            raise ValueError("cannot fit a camera to an empty visible geometry set")
+        matrix = _lattice_matrix(scene)
+        from ..math.rotation import axis_camera_basis
+
+        direction = hkl_direction(matrix, hkl) if hkl is not None else None
+        if direction is None:
+            basis = axis_camera_basis(np.asarray(matrix, dtype=float), view_axis or "c")
+            right, up, direction = basis
+        else:
+            from ..math.rotation import normalize_vector
+
+            hint = np.asarray([1.0, 0.0, 0.0])
+            if abs(float(np.dot(hint, direction))) > 0.98:
+                hint = np.asarray([0.0, 1.0, 0.0])
+            right = normalize_vector(np.cross(hint, direction), name="camera right")
+            up = normalize_vector(np.cross(direction, right), name="camera up")
+        rel = positions - positions.mean(axis=0)
+        right_coords = rel @ right
+        up_coords = rel @ up
+        half_w = max(float(np.abs(right_coords).max()), 0.5)
+        half_h = max(float(np.abs(up_coords).max()), 0.5)
+        target = (
+            positions.mean(axis=0)
+            + right * float((right_coords.min() + right_coords.max()) / 2.0)
+            + up * float((up_coords.min() + up_coords.max()) / 2.0)
+        )
+        from .isosurface_framing import DEFAULT_FRAMING_MARGIN
+
+        half_height = max(half_h, half_w * height / width) * DEFAULT_FRAMING_MARGIN
+        result = CameraSpec.looking_along(
+            direction, target=target, up=up, distance=1000.0,
+            projection=projection, ortho_scale=half_height,
+        )
+    if px_per_angstrom is not None:
+        if not np.isfinite(px_per_angstrom) or float(px_per_angstrom) <= 0:
+            raise ValueError("px_per_angstrom must be finite and greater than zero")
+        result = replace(
+            result,
+            projection="orthographic",
+            ortho_scale=float(height) / (2.0 * float(px_per_angstrom)),
+        )
+    return result
+
+
+
+def _asset_frame_points(
+    scene: Mapping[str, Any],
+    groups: Sequence[Mapping[str, Any]],
+    render_spec: Any,
+    net_edges: Any,
+    dashed_contacts: Any,
+    topology_data: Any,
+) -> np.ndarray:
+    """Collect the visible geometry, including lines and optional shell overlays."""
+    from ..style.atom_groups import tag_atoms_with_groups
+
+    atoms = list(scene.get("atoms") or scene.get("draw_atoms") or [])
+    if groups:
+        atoms = tag_atoms_with_groups(atoms, list(groups))
+    points = [
+        np.asarray(atom["cart"], dtype=float)
+        for atom in atoms
+        if atom.get("_render_visible", True)
+        and (render_spec.show_hydrogen or str(atom.get("elem", atom.get("symbol", ""))).capitalize() not in {"H", "D"})
+    ]
+    for item in scene.get("polyhedra") or []:
+        points.extend(np.asarray(item.get("vertices", []), dtype=float))
+    for result in (topology_data or {}).get("spec_results", []):
+        for overlay in result.get("overlays", []):
+            if overlay.get("visible", True):
+                points.extend(np.asarray(overlay.get("shell_coords", []), dtype=float))
+    annotations = []
+    if net_edges is not None:
+        line_items, cylinders = _edge_layer(net_edges)
+        for item in line_items:
+            annotations.extend([item["start"], item["end"]])
+        for primitive in cylinders:
+            points.extend(primitive.vertices)
+    for item in dashed_contacts or []:
+        annotations.extend([item["start"], item["end"]])
+    points.extend(np.asarray(point, dtype=float) for point in annotations)
+    return np.asarray(points, dtype=float)
+
+
+def projection_payload(plan: Any) -> dict[str, Any]:
+    """Serialize final-PNG camera and projection matrices, without sampling scale."""
+    viewports = list(plan.viewports)
+    if len(viewports) != 1:
+        raise ValueError("a publication sidecar requires exactly one viewport")
+    vp = viewports[0]
+    from .cpu.raster import _viewport_bounds
+
+    x, y, rw, rh = vp.rect
+    left, top, right, bottom = _viewport_bounds(vp, plan.width, plan.height)
+    width, height = right - left, bottom - top
+    transform = CameraTransform(vp.camera, width, height)
+    px_clip = np.array([
+        [width / 2, 0.0, 0.0, width / 2 + left],
+        [0.0, -height / 2, 0.0, height / 2 + top],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ])
+    world_clip = transform.view_projection_matrix
+    ortho = vp.camera.projection == "orthographic"
+    ppa = float(height / (2.0 * vp.camera.ortho_scale)) if ortho else None
+    return {
+        "schema": _PROJECTION_SCHEMA,
+        "units": "angstrom",
+        "coordinate_convention": "column homogeneous coordinates, row-vector matrix multiplication on the left",
+        "pixel_centres": "integer pixel indices identify centres; y increases downward",
+        "image_size_px": [int(plan.width), int(plan.height)],
+        "viewport_rect": list(vp.rect),
+        "viewport_size_px": [width, height],
+        "viewport_offset_px": [int(round(plan.width * x)), int(round(plan.height * y))],
+        "world_to_camera": transform.view_matrix.tolist(),
+        "world_to_clip": world_clip.tolist(),
+        "world_to_pixel": (px_clip @ world_clip).tolist(),
+        "pixel_from_ndc": px_clip.tolist(),
+        "projection": vp.camera.projection,
+        "px_per_angstrom": ppa,
+        "angstrom_per_pixel": None if ppa is None else 1.0 / ppa,
+        "camera_basis": {
+            "right": transform.right.tolist(),
+            "up": transform.up.tolist(),
+            "forward": transform.forward.tolist(),
+            "toward_camera": (-transform.forward).tolist(),
+        },
+        "camera": {
+            "position": list(vp.camera.position),
+            "target": list(vp.camera.target),
+            "up": list(vp.camera.up),
+            "ortho_scale": float(vp.camera.ortho_scale),
+            "near": float(vp.camera.near),
+            "far": float(vp.camera.far),
+        },
+        "plan_sha256": plan.fingerprint(),
+    }
+
+
+def bare_asset_plan(plan: Any) -> Any:
+    """Keep only geometry and remove every label/decoration from a plan."""
+    metadata = dict(plan.metadata)
+    metadata.pop("atom_property_color", None)
+    for key in list(metadata):
+        if any(token in key for token in ("label", "compass", "colorbar", "title", "legend")):
+            metadata.pop(key, None)
+    metadata["bare_asset"] = True
+    metadata["scale"] = 1
+    viewports = []
+    for vp in plan.viewports:
+        primitives = tuple(
+            primitive for primitive in vp.primitives
+            if primitive.__class__.__name__ not in {"TextPrimitive"}
+        )
+        viewports.append(replace(vp, primitives=primitives, rect=(0.0, 0.0, 1.0, 1.0)))
+    return replace(plan, background=(0.0, 0.0, 0.0, 0.0),
+                   viewports=tuple(viewports), metadata=metadata)
+
+
+def _contact_annotation(entry: Mapping[str, Any], index: int) -> dict[str, Any]:
+    style = dict(entry.get("style", {}) or {})
+    style.setdefault("dash", tuple(entry.get("dash", _DEFAULT_DASH)))
+    line_width = entry.get("line_width", entry.get("width", style.get("width_px", 1.5)))
+    color = entry.get("color", style.get("color", "#4A4A4A"))
+    alpha = float(entry.get("alpha", style.get("opacity", 1.0)))
+    depth_test = entry.get("depth_test", style.get("depth_test", True))
+    def half_style(end_color):
+        return {
+            "color": end_color,
+            "width_px": float(line_width),
+            "opacity": alpha,
+            "dash": tuple(style["dash"]),
+            "depth_test": depth_test,
+        }
+    start = entry["start"]
+    end = entry["end"]
+    end_color = entry.get("end_color")
+    if end_color is None or end_color == color:
+        return {"id": f"contact:{entry.get('id', index)}",
+                "start": start, "end": end, "style": half_style(color)}
+    raise ValueError("two-colour dashed contacts require separate continuous-colour entries")
+
+
+def _edge_layer(net_edges: Any):
+    """Return display-only annotations and optional physical-radius cylinders."""
+    entries = net_edges.get("edges", net_edges) if isinstance(net_edges, Mapping) else net_edges
+    annotations, cylinders = [], []
+    nodes = np.asarray(net_edges["nodes"], dtype=float) if isinstance(net_edges, Mapping) and "nodes" in net_edges else None
+    for index, edge in enumerate(entries):
+        record = {} if nodes is not None else dict(edge)
+        if nodes is not None:
+            first, second = edge
+            record = dict(net_edges)
+            record.pop("nodes", None)
+            record.pop("edges", None)
+            record["start"] = nodes[int(first)]
+            record["end"] = nodes[int(second)]
+        radius = record.get("radius")
+        if radius is None:
+            annotations.append(_contact_annotation(record, index))
+            continue
+        if not np.isfinite(radius) or float(radius) <= 0:
+            raise ValueError("net-edge radius must be positive and finite")
+        cylinders.extend(bond_primitives(
+            f"net-edge:{record.get('id', index)}",
+            record["start"], record["end"], float(radius),
+            record.get("color", "#777777"),
+            alpha=float(record.get("alpha", 1.0)),
+            metadata={"kind": "net_edge", "display_only": True},
+        ))
+    return annotations, cylinders
+
+
+def build_publication_plan(
+    source: Any,
+    *,
+    render: Any = None,
+    view: ViewSpec | Mapping[str, Any] | None = None,
+    camera: Any = None,
+    projection: str = "orthographic",
+    view_axis: str | None = None,
+    hkl: Iterable[float] | None = None,
+    px_per_angstrom: float | None = None,
+    supercell: Iterable[int] = (1, 1, 1),
+    slab: Mapping[str, Any] | None = None,
+    fractional_bounds: tuple[Iterable[float], Iterable[float]] | None = None,
+    plane_bounds: Mapping[str, Any] | None = None,
+    complete_molecules: bool = True,
+    polyhedra: Any = None,
+    atom_groups: Any = None,
+    net_edges: Any = None,
+    dashed_contacts: Any = None,
+    scalar_values: Any = None,
+    cmap: str = "viridis",
+    topology_data: Mapping[str, Any] | None = None,
+    bond_groups: Any = None,
+) -> Any:
+    """Compile geometry-only publication intent into a backend-neutral plan."""
+    scene = materialise_asset_scene(
+        source, view=view, supercell=supercell, slab=slab,
+        fractional_bounds=fractional_bounds, plane_bounds=plane_bounds,
+        complete_molecules=complete_molecules,
+    )
+    if isinstance(render, Mapping):
+        render = render.get("render_spec", render)
+    render_spec = _coerce_render_spec(render)
+    if polyhedra is not None:
+        scene["polyhedra"] = list(polyhedra)
+    groups = list(scene.get("atom_groups") or []) + semantic_style_groups(atom_groups)
+    camera_spec = publication_camera(
+        scene, camera=camera, projection=projection, view_axis=view_axis,
+        hkl=hkl, px_per_angstrom=px_per_angstrom,
+        height=render_spec.height, width=render_spec.width,
+        frame_points=_asset_frame_points(
+            scene, groups, render_spec, net_edges, dashed_contacts, topology_data,
+        ),
+    )
+    # ``bond_annotations`` is display-only geometry, never a chemical graph edit.
+    edge_cylinders = ()
+    if net_edges is not None:
+        annotation, edge_cylinders = _edge_layer(net_edges)
+        scene.setdefault("bond_annotations", []).extend(annotation)
+    if dashed_contacts is not None:
+        scene.setdefault("bond_annotations", []).extend(
+            _contact_annotation(dict(item), index)
+            for index, item in enumerate(dashed_contacts)
+        )
+    kwargs = {}
+    if scalar_values is not None:
+        raw = np.asarray(list(scene.get("atoms") or scene.get("draw_atoms") or []), dtype=object)
+        count = len(raw)
+        values = np.asarray(scalar_values, dtype=float)
+        if values.ndim == 1 and len(values) != count:
+            labels = [a.get("_source_molecule_index", a.get("_molecule_index")) for a in raw]
+            unique = list(dict.fromkeys(labels))
+            if all(label is not None for label in labels) and len(values) == len(unique):
+                values = np.asarray([values[unique.index(label)] for label in labels])
+        if values.ndim != 1 or len(values) != count:
+            raise ValueError("scalar_values needs one value per atom or per connected molecule")
+        from ..properties import (
+            AtomPropertyColorSpec, DisplayPropertyContext, ReducedProperty,
+            resolve_property_scale,
+        )
+        reduced = ReducedProperty(values=values, reduction="scalar", fields=("asset_scalar",))
+        spec = AtomPropertyColorSpec(fields=("asset_scalar",), colormap=cmap, show_colorbar=False)
+        kwargs["display_property_color"] = DisplayPropertyContext(
+            spec=spec, frames=(reduced,), source_frame_indices=(int(scene.get("frame_index", 0)),),
+            scale=resolve_property_scale([reduced.values], spec),
+        )
+    plan = prepare_render(
+        scene,
+        view=ViewSpec(display=scene.get("display_mode", _coerce_dataclass(ViewSpec, view).display),
+                      include_boundary_replicas=bool(complete_molecules)),
+        camera=camera_spec,
+        render=render_spec,
+        topology_data=topology_data,
+        atom_groups=groups,
+        bond_groups=bond_groups,
+        **kwargs,
+    )
+    if edge_cylinders:
+        from .surface_material import attach_surface_material
+
+        edge_cylinders = attach_surface_material(
+            tuple(edge_cylinders), render_spec.surface_material,
+        )
+        if render_spec.shading == "flat":
+            edge_cylinders = tuple(
+                replace(primitive, vertex_normals=None) for primitive in edge_cylinders
+            )
+        vp = plan.viewports[0]
+        primitives = tuple(sorted(
+            tuple(vp.primitives) + tuple(edge_cylinders),
+            key=lambda primitive: primitive.semantic_id,
+        ))
+        plan = replace(plan, viewports=(replace(vp, primitives=primitives), *plan.viewports[1:]))
+    return replace(plan, warnings=tuple(plan.warnings) + tuple(scene.get("asset_warnings", [])))
+
+
+def _coerce_render_spec(render: Any):
+    from .contracts import RenderSpec
+
+    if render is None:
+        return RenderSpec(show_axes=False, show_labels=False, show_cell=False)
+    if isinstance(render, RenderSpec):
+        return render
+    allowed = {field.name for field in __import__("dataclasses").fields(RenderSpec)}
+    values = dict(render.get("render_spec", render)) if isinstance(render, Mapping) else render
+    unknown = sorted(set(values) - allowed)
+    if unknown:
+        raise ValueError(f"unknown RenderSpec fields: {', '.join(unknown)}")
+    return RenderSpec(**values)
+
+
+def write_projection_sidecar(plan: Any, output: str | Path) -> Path:
+    """Write exact final-image camera math as UTF-8 JSON beside one asset."""
+    path = Path(output)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(projection_payload(plan), ensure_ascii=False, indent=2) + "\n",
+                    encoding="utf-8")
+    return path
+
+
+def render_publication_asset(
+    source: Any,
+    output: str | Path,
+    *,
+    output_format: str | None = None,
+    bare_asset: bool = True,
+    projection_sidecar: bool = True,
+    **kwargs: Any,
+) -> dict[str, Any]:
+    """Render a transparent, optionally labelled-free asset and its projection."""
+    output = Path(output)
+    format_name = output_format or output.suffix.lstrip(".")
+    if "render_spec" in kwargs:
+        kwargs["render"] = kwargs.pop("render_spec")
+    plan = build_publication_plan(source, **kwargs)
+    if bare_asset:
+        plan = bare_asset_plan(plan)
+    fmt = str(format_name).lower()
+    from .cpu.raster import render_png
+    from .cpu.vector import render_vector
+
+    if fmt == "png":
+        result = render_png(plan, output)
+    elif fmt in {"svg", "pdf"}:
+        result = render_vector(plan, output, format=fmt)
+    else:
+        raise ValueError("publication asset output must be PNG, SVG or PDF")
+    if projection_sidecar:
+        target = output.with_suffix(".projection.json")
+        write_projection_sidecar(plan, target)
+    return {
+        "ok": True,
+        "backend": "cpu",
+        "format": fmt,
+        "width": result.width,
+        "height": result.height,
+        "plan_sha256": plan.fingerprint(),
+        "output_sha256": result.output_sha256,
+        "output": str(output.resolve()),
+        "projection": str(output.with_suffix(".projection.json").resolve()) if projection_sidecar else None,
+        "warnings": list(plan.warnings),
+    }
+
+
+def render_asset_from_cli(
+    args: Any,
+    *,
+    source: Any = None,
+    view: Any = None,
+    camera: Any = None,
+    topology_data: Any = None,
+    atom_groups: Any = None,
+    bond_groups: Any = None,
+) -> dict[str, Any]:
+    """Adapt shared CLI parsing/loading to the asset builder without duplicating it."""
+    if getattr(args, "backend", "cpu") != "cpu":
+        raise ValueError("asset rendering requires the CPU backend")
+    for name in ("vector_overlays", "cell_overlays"):
+        if getattr(args, name, None) is not None:
+            raise ValueError(f"--{name.replace('_', '-')} is not supported by asset rendering")
+    config: dict[str, Any] = {}
+    path = getattr(args, "asset_config", None)
+    if path is not None:
+        config = json.loads(Path(path).read_text(encoding="utf-8"))
+    if view is not None:
+        config["view"] = view
+    else:
+        config.setdefault("view", {
+            "display": "cluster" if args.view == "cluster" else "unit_cell",
+            "include_boundary_replicas": True,
+        })
+    if camera is not None:
+        config["camera"] = camera
+    if topology_data is not None:
+        config["topology_data"] = topology_data
+    if bond_groups is not None:
+        config["bond_groups"] = bond_groups
+    config["atom_groups"] = list(atom_groups or []) + list(config.get("atom_groups", []))
+    for source_name, destination in {
+        "camera_axis": "view_axis", "repeat": "supercell",
+        "px_per_angstrom": "px_per_angstrom",
+    }.items():
+        value = getattr(args, source_name, None)
+        if value is not None and tuple(value or ()) != (1, 1, 1):
+            config.setdefault(destination, value)
+    bare = bool(getattr(args, "bare_asset", False) or config.pop("bare_asset", False))
+    if getattr(args, "hkl", None) is not None:
+        config["hkl"] = args.hkl
+    background = (0.0, 0.0, 0.0, 0.0)
+    if not bare:
+        from .geometry import color_to_rgba
+
+        background = color_to_rgba(args.background)
+    supplied = dict(config.get("render_spec", config.get("render", {})) or {})
+    supplied = {
+        "representation": args.style, "backend": "cpu",
+        "width": args.width, "height": args.height,
+        "show_hydrogen": args.show_hydrogen,
+        "show_cell": bool(args.show_unit_cell) and not bare,
+        **supplied,
+    }
+    supplied["background"] = background
+    if bare:
+        supplied.update({"scale": 1, "show_axes": False, "show_labels": False, "show_cell": False})
+    else:
+        supplied.setdefault("show_axes", bool(args.show_axes))
+        supplied.setdefault("show_labels", args.show_labels)
+    config["render_spec"] = supplied
+    result = render_publication_asset(
+        args.input if source is None else source,
+        args.output,
+        bare_asset=bare,
+        projection_sidecar=bool(getattr(args, "projection_json", None) or bare),
+        **config,
+    )
+    if getattr(args, "projection_json", None):
+        destination = Path(args.projection_json)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.resolve() != Path(result["projection"]).resolve():
+            from shutil import copyfile
+
+            copyfile(result["projection"], destination)
+        result["projection"] = str(destination.resolve())
+    return result
+
+
+__all__ = [
+    "bare_asset_plan", "build_publication_plan", "hkl_direction",
+    "materialise_asset_scene", "projection_payload", "publication_camera",
+    "render_asset_from_cli", "render_publication_asset", "semantic_style_groups",
+    "write_projection_sidecar",
+]

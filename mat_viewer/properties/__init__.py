@@ -207,12 +207,9 @@ class SourcePropertyContext:
                 f"atom property context has no source frame {source_frame_index}"
             ) from exc
         return self.frames[ordinal]
-
-
-@dataclass(frozen=True, slots=True)
-class DisplayPropertyContext(SourcePropertyContext):
-    """Resolved values keyed by the final displayed atom index, not source indices."""
-
+DisplayPropertyContext = dataclass(frozen=True, slots=True)(type(
+    "DisplayPropertyContext", (SourcePropertyContext,),
+    {"__doc__": "Property values indexed by final displayed atom positions."},))
 
 def catalog_from_arrays(
     arrays: Mapping[str, Any],
@@ -981,9 +978,9 @@ __all__ = [
     "PropertyDescriptor",
     "PropertyReduction",
     "ReducedProperty",
-    "DisplayPropertyContext",    "ResolvedPropertyScale",
+    "ResolvedPropertyScale",
     "SourcePropertyContext",
-    "build_color_lut",
+    "DisplayPropertyContext",    "build_color_lut",
     "available_colormaps",
     "catalog_from_arrays",
     "catalog_from_columns",
@@ -1000,5 +997,4 @@ __all__ = [
     "resolve_source_property_context",
     "rgba_to_hex",
     "web_colormaps",
-    "web_colormap_options",
-]
+    "web_colormap_options",]

@@ -107,7 +107,10 @@ A `net_edges` record can provide either explicit endpoints or indexed nodes.
 Use a world-space `radius` for cylinders. It is not converted to screen width.
 `polyhedra` is accepted in the source scene as `{vertices, faces, color,
 opacity, edge_opacity}` and follows the same flat/unlit material/depth path as
-existing coordination shells.
+existing coordination shells. Custom network-edge annotations receive a
+`net-edge:<index>` identifier by default (nonempty caller-provided identifiers
+are preserved), so they do not collide with the ordinary `contact:<index>`
+annotations on covalent bonds or hydrogen bonds.
 
 ```python
 render_publication_asset(

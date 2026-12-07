@@ -442,6 +442,10 @@ def _edge_layer(net_edges: Any):
             record.pop("edges", None)
             record["start"] = nodes[int(first)]
             record["end"] = nodes[int(second)]
+        # Keep custom network guides distinct from ordinary covalent/contact
+        # annotations, whose identifiers also default to ``contact:<index>``.
+        if not record.get("id"):
+            record["id"] = f"net-edge:{index}"
         radius = record.get("radius")
         if radius is None:
             annotations.append(_contact_annotation(record, index))

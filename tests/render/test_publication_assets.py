@@ -303,3 +303,21 @@ def test_real_cli_honours_source_frame_size_and_topology(tmp_path, monkeypatch):
     with Image.open(output) as image:
         assert image.size == (213, 149)
     assert output.with_suffix(".projection.json").is_file()
+
+
+def test_network_guides_do_not_reuse_contact_identifiers():
+    atoms = [
+        {"label": "alpha", "elem": "C", "cart": [0.0, 0.0, 0.0]},
+        {"label": "beta", "elem": "C", "cart": [2.0, 1.0, 1.0]},
+    ]
+    source = {
+        "atoms": atoms, "bonds": [], "matrix": np.eye(3) * 10, "M": np.eye(3) * 10,
+        "bond_annotations": [{"id": "contact:0", "start": atoms[0]["cart"],
+                              "end": atoms[1]["cart"], "style": {"width_px": 0.4}}],
+    }
+    plan = build_publication_plan(
+        source,
+        net_edges=[{"start": [0, 0, 1], "end": [1, 1, 1], "color": "#8A6F28"}],
+    )
+    ids = [p.semantic_id for p in plan.viewports[0].primitives]
+    assert len(ids) == len(set(ids))

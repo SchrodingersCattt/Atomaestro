@@ -162,8 +162,27 @@ def bond_effective_opacity(
         scale_f = max(0.0, min(1.0, float(scale)))
     except (TypeError, ValueError):
         scale_f = 1.0
-    if scale_f < 0.999 or _field(bond, "_render_opacity_group_id") is not None:
+    # A bond-specific rule wins over atom styling.  Otherwise propagate an
+    # explicit endpoint opacity: an opaque bond crossing a translucent atom
+    # group would hide the group's alpha in the final image.  Untagged
+    # endpoint records retain the historical disorder/minor-opacity path.
+    explicit_bond_opacity = _field(bond, "_render_opacity_group_id") is not None
+    if scale_f < 0.999 or explicit_bond_opacity:
         return scale_f
+    endpoint_scales = []
+    endpoint_has_explicit_opacity = False
+    for atom in (atom_i, atom_j):
+        if atom is None:
+            continue
+        endpoint_scales.append(_field(atom, "_render_opacity_scale", 1.0))
+        endpoint_has_explicit_opacity |= (
+            _field(atom, "_render_opacity_group_id") is not None
+        )
+    if endpoint_has_explicit_opacity:
+        try:
+            return max(0.0, min(1.0, *(float(value) for value in endpoint_scales)))
+        except (TypeError, ValueError):
+            return 1.0
 
     is_minor, is_disordered, occ = _resolve_bond_fields(
         bond,

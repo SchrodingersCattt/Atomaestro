@@ -11,7 +11,7 @@ from mat_viewer.render.camera import CameraTransform
 from mat_viewer.render.contracts import (
     CameraSpec, RenderPlan, RenderSpec, TextPrimitive, ViewportPlan,
 )
-from mat_viewer.render.geometry import sphere_primitive
+from mat_viewer.render.geometry import sphere_primitive, unit_cell_primitive
 from mat_viewer.render.publication_assets import (
     bare_asset_plan, build_publication_plan, hkl_direction,
     materialise_asset_scene, projection_payload, render_publication_asset,
@@ -29,6 +29,7 @@ def simple_plan() -> RenderPlan:
             semantic_id="main", camera=camera,
             primitives=(
                 sphere_primitive("one", [0, 0, 0], 1.0, "#226699"),
+                unit_cell_primitive("unit-cell", np.eye(3) * 3),
                 TextPrimitive("title", (0, 0, 0), "decorative text"),
             ),
         ),),
@@ -42,6 +43,7 @@ def test_bare_asset_removes_text_and_decoration_metadata():
     assert plan.viewports[0].primitives[0].__class__ is not TextPrimitive
     assert all(p.__class__ is not TextPrimitive for p in plan.viewports[0].primitives)
     assert "atom_property_color" not in plan.metadata
+    assert all(p.semantic_id != "unit-cell" for p in plan.viewports[0].primitives)
     assert "show_compass" not in plan.metadata
     assert plan.viewports[0].rect == (0, 0, 1, 1)
     from mat_viewer.render.cpu.raster import render_rgba
@@ -111,6 +113,30 @@ def test_semantic_groups_scalar_values_edges_and_contacts():
     assert contact.dash == (3.0, 2.0)
     assert plan.metadata["atom_property_color"]
     assert any(p.metadata.get("kind") == "atom" and p.metadata.get("atom_index") == 0 and p.rgba[3] == 0.37 for p in primitives)
+
+
+def test_semantic_atom_opacity_also_applies_to_ordinary_molecular_bonds():
+    scene = {
+        "atoms": [
+            {"label": "C1", "elem": "C", "cart": [0, 0, 0]},
+            {"label": "C2", "elem": "C", "cart": [1.4, 0, 0]},
+        ],
+        "bonds": [{"i": 0, "j": 1}],
+        "matrix": np.eye(3) * 10,
+    }
+    plan = build_publication_plan(
+        scene,
+        atom_groups=[{
+            "selector": {"labels": ["C1", "C2"]},
+            "color": "#006D77", "alpha": 0.27,
+        }],
+        render={"show_cell": False, "shading": "flat", "lighting": "unlit"},
+    )
+    atoms = [p for p in plan.primitives if p.metadata.get("kind") == "atom"]
+    bonds = [p for p in plan.primitives if p.metadata.get("kind") == "bond"]
+    assert len(atoms) == 2 and bonds
+    assert all(p.rgba[:3] == (0.0, 109 / 255, 119 / 255) for p in atoms + bonds)
+    assert all(p.rgba[3] == 0.27 for p in atoms + bonds)
 
 
 def test_repeat_fractional_crop_and_component_completion():

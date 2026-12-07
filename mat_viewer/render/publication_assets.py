@@ -397,6 +397,7 @@ def bare_asset_plan(plan: Any) -> Any:
         primitives = tuple(
             primitive for primitive in vp.primitives
             if primitive.__class__.__name__ not in {"TextPrimitive"}
+            and primitive.semantic_id != "unit-cell"
         )
         viewports.append(replace(vp, primitives=primitives, rect=(0.0, 0.0, 1.0, 1.0)))
     return replace(plan, background=(0.0, 0.0, 0.0, 0.0),

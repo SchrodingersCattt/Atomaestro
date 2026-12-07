@@ -97,7 +97,9 @@ source-index property contract. Scalar values and the existing `AtomPropertyColo
 share the same range handling and colormap implementation. Scalar arrays must
 contain one value per display atom, or one per connected molecule in a source
 that already provides molecule indices. Per-atom group colour overrides
-outrank scalar colours.
+outrank scalar colours. Endpoint atom-group opacity also propagates to an
+ordinary bond (using the smaller endpoint scale), unless an explicit bond-group
+opacity overrides it. Atom-specific `vdw` styling is independent of its opacity.
 
 ## Display-only geometry primitives
 

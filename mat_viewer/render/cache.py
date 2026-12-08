@@ -8,6 +8,7 @@ from .style import *
 from .traces_atoms import *
 from .traces_overlays import _minor_outline_traces
 from .serialize import _round_coord_arrays
+from .periodic_fade import plotly_periodic_fade_traces
 from .style.resolver import apply_scene_style_overrides
 
 
@@ -174,6 +175,8 @@ def _cached_atom_bond_meshes(scene: dict, style: dict, *, use_fast: bool):
         bool(style.get("ortep_silhouette_outline", False)),
         bool(style.get("ortep_octant_hatching", False)),
         str(style.get("force_bond_color", "")),
+        bool(style.get("fade_periodic_bonds", False)),
+        round(float(style.get("periodic_bond_opacity", 0.0) or 0.0), 3),
         str(style.get("ortep_atom_fill_color", "#FFFFFF")),
         # New mesh-quality keys (PR#50+)
         style.get("ortep_lat_steps"),
@@ -299,6 +302,14 @@ def _cached_atom_bond_meshes(scene: dict, style: dict, *, use_fast: bool):
                 bond_traces = _fast_bond_traces(scene, style)
             else:
                 bond_traces = _bond_mesh_traces(scene, style)
+            if bond_traces or effective_bond_style not in {"ball", "space_filling", "vdw"}:
+                bond_traces = list(bond_traces) + plotly_periodic_fade_traces(
+                    scene,
+                    style,
+                    lines=effective_bond_style in {"wireframe", "flat_illustration"}
+                    or (effective_bond_style == "ortep" and use_fast)
+                    or use_fast,
+                )
             minor_outline = _minor_outline_traces(scene, style)
             minor_bonds = _minor_bond_wireframe_traces(scene, style)
             payload = {
@@ -403,6 +414,12 @@ def _cached_atom_bond_meshes(scene: dict, style: dict, *, use_fast: bool):
         )
         bond_traces = (
             [] if style.get("style") == "ball" else _bond_mesh_traces(scene, style)
+        )
+    if scene_style not in {"vdw", "space_filling", "ball"}:
+        bond_traces = list(bond_traces) + plotly_periodic_fade_traces(
+            scene,
+            style,
+            lines=scene_style in {"wireframe", "flat_illustration"} or use_fast,
         )
     minor_outline = _minor_outline_traces(scene, style)
     minor_bonds = _minor_bond_wireframe_traces(scene, style)

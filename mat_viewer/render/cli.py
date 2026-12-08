@@ -335,18 +335,21 @@ def _build_render_parser(
         action="store_true",
         default=False,
         help=(
-            "Display-only: reduce opacity of bonds with a non-zero lattice "
-            "image shift (cross-cell partners). Intra-cell bonds stay opaque."
+            "Display-only: keep the drawn in-cell core unchanged and add the "
+            "outward periodic bond continuations that leave each cell face, "
+            "fading along the bond toward the outside (1D chains and 3D "
+            "frameworks alike)."
         ),
     )
     p.add_argument(
         "--periodic-bond-opacity",
         type=float,
-        default=0.35,
+        default=0.0,
         metavar="ALPHA",
         help=(
-            "Opacity multiplier in [0, 1] for faded periodic/image bonds when "
-            "--fade-periodic-bonds is set (default: 0.35)."
+            "Opacity in [0, 1] at the outer tip of each outward periodic "
+            "extension when --fade-periodic-bonds is set (default: 0.0, fully "
+            "transparent). The core-side end of each extension is opaque."
         ),
     )
     p.add_argument(

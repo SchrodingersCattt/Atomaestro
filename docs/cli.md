@@ -593,8 +593,8 @@ export requires `[plotly-export]`; a failure is reported without substitution.
 |------|---------|-------------|
 | `--show-hydrogen` / `--no-hydrogen` | on | Show/hide hydrogen atoms |
 | `--disorder opacity\|none` | scene style | Use occupancy opacity for confirmed disorder, or draw those atoms and bonds opaque |
-| `--fade-periodic-bonds` | off | Display-only fade for bonds with a non-zero lattice image shift |
-| `--periodic-bond-opacity ALPHA` | `0.35` | Opacity multiplier in `[0, 1]` applied to faded image-shift bonds |
+| `--fade-periodic-bonds` | off | Display-only: add outward periodic bond extensions leaving each cell face, fading along the bond toward the outside; the drawn in-cell core is unchanged |
+| `--periodic-bond-opacity ALPHA` | `0.0` | Opacity in `[0, 1]` at the outer tip of each outward periodic extension |
 | `--include-boundary-replicas` / `--no-boundary-replicas` | periodic input on | Unit-cell fragment copies; see below |
 | `--show-cell` / `--no-cell` | auto | On for periodic input and off for nonperiodic or synthetic-cell input; explicit flags override |
 | `--show-labels` / `--no-labels` | off | Show/hide atom labels |

@@ -240,9 +240,9 @@ class RenderSpec:
     isosurface_density_cube: str | None = None
     isosurface_density_cutoff: float | None = None
     disorder: Literal["opacity", "none"] | None = None
-    # Display-only fade for bonds with a non-zero lattice image shift.
+    # Display-only outward periodic bond extensions with an along-bond fade.
     fade_periodic_bonds: bool = False
-    periodic_bond_opacity: float = 0.35
+    periodic_bond_opacity: float = 0.0
 
     def __post_init__(self) -> None:
         if self.backend not in ("cpu", "matplotlib", "plotly", "gpu"):

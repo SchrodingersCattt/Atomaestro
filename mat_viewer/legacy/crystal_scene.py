@@ -30,7 +30,7 @@ DEFAULT_STYLE = {
     "show_minor_only": False,
     "depth_cue_enabled": False,
     "fade_periodic_bonds": False,
-    "periodic_bond_opacity": 0.35,
+    "periodic_bond_opacity": 0.0,
     "background": "#FFFFFF",
     "axis_scale": 0.14,
     "axis_color": "#666666",

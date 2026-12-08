@@ -27,18 +27,18 @@ ASSETS = HERE / "assets"
 ASSETS.mkdir(exist_ok=True)
 
 DEMOS = (
-    ("mof_pcu_framework.cif", "mof", (18.0, 14.0, 12.0)),
-    ("perovskite_1d_chain.cif", "perovskite_1d", (16.0, 10.0, 8.0)),
+    ("mof_pcu_framework.cif", "mof", (18.0, 14.0, 12.0), 14.0),
+    ("perovskite_1d_chain.cif", "perovskite_1d", (16.0, 10.0, 4.0), 16.0),
 )
 
 
-def _render(path: Path, *, fade: bool, camera_position) -> np.ndarray:
+def _render(path: Path, *, fade: bool, camera_position, ortho_scale: float) -> np.ndarray:
     loaded = load_structure_input(path)
     scene = build_bundle_scene(
         loaded.frames[0].bundle,
         display_mode="unit_cell",
         show_hydrogen=True,
-        include_boundary_replicas=False,
+        include_boundary_replicas=True,
     )
     center = np.mean([atom["cart"] for atom in scene["draw_atoms"]], axis=0)
     camera = CameraSpec(
@@ -46,7 +46,7 @@ def _render(path: Path, *, fade: bool, camera_position) -> np.ndarray:
         target=tuple(float(v) for v in center),
         up=(0.0, 0.0, 1.0),
         projection="orthographic",
-        ortho_scale=8.0,
+        ortho_scale=ortho_scale,
         near=0.1,
         far=80.0,
     )
@@ -63,20 +63,28 @@ def _render(path: Path, *, fade: bool, camera_position) -> np.ndarray:
             "show_labels": False,
             "background": (1.0, 1.0, 1.0, 1.0),
             "fade_periodic_bonds": fade,
-            "periodic_bond_opacity": 0.35,
+            "periodic_bond_opacity": 0.0,
         },
     )
     return render_rgba(plan)
 
 
 def main() -> None:
-    for filename, stem, camera in DEMOS:
+    for filename, stem, camera, ortho_scale in DEMOS:
         path = HERE / filename
+        panels = {}
         for fade, tag in ((False, "off"), (True, "on")):
-            rgba = _render(path, fade=fade, camera_position=camera)
+            rgba = _render(
+                path, fade=fade, camera_position=camera, ortho_scale=ortho_scale
+            )
+            panels[tag] = rgba
             out = ASSETS / f"{stem}_fade_{tag}.png"
             Image.fromarray(rgba, mode="RGBA").save(out)
             print(f"wrote {out} ({out.stat().st_size} bytes)")
+        compare = np.concatenate([panels["off"], panels["on"]], axis=1)
+        out = ASSETS / f"{stem}_fade_compare.png"
+        Image.fromarray(compare, mode="RGBA").save(out)
+        print(f"wrote {out} ({out.stat().st_size} bytes)")
 
 
 if __name__ == "__main__":

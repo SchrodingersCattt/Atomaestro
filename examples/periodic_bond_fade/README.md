@@ -1,32 +1,57 @@
 # Periodic bond fade (display-only)
 
-Preview a display-only opacity fade for bonds whose MolCrysKit
-`right_image_shift` is non-zero (cross-cell / lattice-image partners).
-Intra-cell bonds stay at full opacity. Chemistry, connectivity, and
-BondRecord semantics are unchanged.
+With `--fade-periodic-bonds`, the structure drawn by `main` (the in-cell core,
+including boundary replicas on the cell faces) is left unchanged and fully
+opaque. The renderer adds only the outward periodic continuations: canonical
+MolCrysKit bonds from a drawn atom to an image partner that lies outside the
+reference cell `[0, 1]^3` and is not already drawn. Each added continuation
+("outward stub") is opaque where it leaves the drawn core and fades along the
+bond toward the outside.
+
+The same rule is used in every periodic dimension:
+
+- 1D chain: `-(fade left outward)-A-B-A-B-(fade right outward)-`
+- 3D framework / MOF: outward stubs leave each cell face at the face-crossing
+  termini (for the pcu mock, three stubs per corner node).
+
+No existing bond is dimmed. MolCrysKit chemistry, connectivity, BondRecord
+semantics, and scene site selection are unchanged.
 
 ## Toggle
 
 Style / API keys (defaults keep today's look):
 
-- `fade_periodic_bonds` (bool, default `false`) — turn the fade on
-- `periodic_bond_opacity` (float in `[0, 1]`, default `0.35`) — multiplier for image-shift bonds
+- `fade_periodic_bonds` (bool, default `false`) — add the outward extensions
+- `periodic_bond_opacity` (float in `[0, 1]`, default `0.0`) — opacity at the
+  outer tip of each outward extension; the core-side end is opaque
+
+`RenderSpec` accepts the same two fields for the CPU raster path.
 
 CLI:
 
 ```bash
 mat-vis render structure.cif -o out.html --view unit_cell --fade-periodic-bonds
-mat-vis render structure.cif -o out.html --view unit_cell --fade-periodic-bonds --periodic-bond-opacity 0.25
+mat-vis render structure.cif -o out.html --view unit_cell --fade-periodic-bonds --periodic-bond-opacity 0.2
 ```
+
+## Backends
+
+- CPU raster: continuous per-pixel alpha ramp along each stub cylinder.
+- Plotly (HTML): stepped approximation (short pieces grouped by opacity),
+  because Plotly traces carry one opacity each.
+- Wireframe / line strokes on the CPU: stepped approximation.
+- GPU and Matplotlib backends do not apply the alpha ramp; they would draw the
+  added stubs opaque.
 
 ## Demo structures
 
 | File | Role |
 |------|------|
-| `mof_pcu_framework.cif` | Synthetic cubic framework with face-crossing Zn–O contacts (rank ~3) |
-| `perovskite_1d_chain.cif` | Synthetic 1D Pb–I chain with a cross-face link along *c* |
+| `mof_pcu_framework.cif` | Synthetic cubic pcu framework: Zn nodes at the cell corners, O–C–C–O linkers along the 12 cube edges (rank 3) |
+| `perovskite_1d_chain.cif` | Synthetic corner-sharing PbI6 octahedral chain along *c*; the cross-cell Pb–I–Pb link closes the chain through the periodic boundary (rank 1) |
 
-Both are geometric fixtures, not published crystal structures.
+Both are geometric fixtures, not published crystal structures. The stills use
+`unit_cell` with boundary replicas (the default for periodic input).
 
 ## Reproduce stills (CPU raster, no Kaleido)
 
@@ -36,16 +61,7 @@ From the repository root:
 python examples/periodic_bond_fade/render_demos.py
 ```
 
-Writes before/after (fade off / on) PNGs under `examples/periodic_bond_fade/assets/`:
+Writes fade off / on / side-by-side PNGs under `examples/periodic_bond_fade/assets/`:
 
-- `mof_fade_off.png` / `mof_fade_on.png`
-- `perovskite_1d_fade_off.png` / `perovskite_1d_fade_on.png`
-
-Optional HTML previews via the CLI (requires a Plotly HTML write, no Kaleido):
-
-```bash
-mat-vis render examples/periodic_bond_fade/mof_pcu_framework.cif \
-  -o /tmp/mof_fade_on.html --view unit_cell --fade-periodic-bonds --no-axes
-mat-vis render examples/periodic_bond_fade/perovskite_1d_chain.cif \
-  -o /tmp/perov_fade_on.html --view unit_cell --fade-periodic-bonds --no-axes
-```
+- `mof_fade_off.png` / `mof_fade_on.png` / `mof_fade_compare.png`
+- `perovskite_1d_fade_off.png` / `perovskite_1d_fade_on.png` / `perovskite_1d_fade_compare.png`

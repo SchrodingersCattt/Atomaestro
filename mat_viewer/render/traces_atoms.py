@@ -97,12 +97,11 @@ def _bond_segments(scene: dict, style: dict, *, with_scales: bool = False):
     """Yield ``(color, is_minor, start, end)`` tuples for every bond half.
 
     When ``with_scales=True`` each yield is extended with
-    ``(is_disordered, radius_scale, opacity_scale, opacity_group,
-    bond_occ, right_image_shift)`` so callers that build mesh traces can
-    bucket on the bond_groups radius/opacity overrides and apply
-    display-only periodic-bond fade. Default ``False`` keeps the legacy
-    4-tuple API for the other callers (cylinder schematic / line traces)
-    that don't need per-bond cosmetics.
+    ``(is_disordered, radius_scale, opacity_scale)`` so callers
+    that build mesh traces can bucket on the bond_groups radius/opacity
+    overrides. Default ``False`` keeps the legacy 4-tuple API for the
+    other callers (cylinder schematic / line traces) that don't need
+    per-bond cosmetics.
 
     A ``style["force_bond_color"]`` (hex string) overrides per-atom bond
     colouring without touching any other colour in the scene.  This is the
@@ -173,9 +172,6 @@ def _bond_segments(scene: dict, style: dict, *, with_scales: bool = False):
         # depth-test and show non-empty geometry when a trace merely carries
         # ``opacity=0``.  This also keeps the mesh, scatter, and wireframe
         # paths consistent with the minor-wireframe guard below.
-        image_shift = _field(bond, "right_image_shift", None)
-        if image_shift is None:
-            image_shift = _field(bond, "source_right_image_shift", (0, 0, 0))
         effective_opacity = bond_effective_opacity(
             {
                 "is_minor": is_minor,
@@ -183,7 +179,6 @@ def _bond_segments(scene: dict, style: dict, *, with_scales: bool = False):
                 "_render_opacity_scale": opacity_scale,
                 "_render_opacity_group_id": opacity_group,
                 "occ": bond_occ,
-                "right_image_shift": image_shift,
             },
             style,
         )
@@ -218,7 +213,6 @@ def _bond_segments(scene: dict, style: dict, *, with_scales: bool = False):
                             opacity_scale,
                             opacity_group,
                             bond_occ,
-                            image_shift,
                         )
                     else:
                         yield color, is_minor, dash_start, dash_end
@@ -234,7 +228,6 @@ def _bond_segments(scene: dict, style: dict, *, with_scales: bool = False):
                         opacity_scale,
                         opacity_group,
                         bond_occ,
-                        image_shift,
                     )
                 else:
                     yield color, is_minor, seg_start, seg_end
@@ -258,7 +251,6 @@ def _bond_mesh_traces(scene: dict, style: dict, *, flatshading: bool = False):
         opacity_scale,
         opacity_group,
         bond_occ,
-        image_shift,
     ) in _bond_segments(scene, style, with_scales=True):
         # Bin to two decimals so e.g. a 1.50 vs 1.51 slider tick doesn't
         # fragment the trace list. Same trick is used in _atom_mesh_traces.
@@ -270,7 +262,6 @@ def _bond_mesh_traces(scene: dict, style: dict, *, flatshading: bool = False):
                 "_render_opacity_scale": opacity_scale,
                 "_render_opacity_group_id": opacity_group,
                 "occ": bond_occ,
-                "right_image_shift": image_shift,
             },
             style,
         )
@@ -513,7 +504,6 @@ def _bond_scatter_traces(scene: dict, style: dict):
         opacity_scale,
         opacity_group,
         bond_occ,
-        image_shift,
     ) in _bond_segments(scene, style, with_scales=True):
         color = _contrast_safe_scatter_bond_color(color, style)
         eff_opacity = bond_effective_opacity(
@@ -523,7 +513,6 @@ def _bond_scatter_traces(scene: dict, style: dict):
                 "_render_opacity_scale": opacity_scale,
                 "_render_opacity_group_id": opacity_group,
                 "occ": bond_occ,
-                "right_image_shift": image_shift,
             },
             style,
         )
@@ -863,7 +852,6 @@ def _wireframe_bond_traces(scene: dict, style: dict):
         opacity_scale,
         opacity_group,
         bond_occ,
-        image_shift,
     ) in _bond_segments(scene, style, with_scales=True):
         eff_opacity = bond_effective_opacity(
             {
@@ -871,7 +859,6 @@ def _wireframe_bond_traces(scene: dict, style: dict):
                 "is_disordered": is_disordered,
                 "_render_opacity_scale": opacity_scale,
                 "occ": bond_occ,
-                "right_image_shift": image_shift,
             },
             style,
         )

@@ -689,3 +689,90 @@ def test_occupancy_zero_disordered_start_emits_no_stub():
         render={"fade_periodic_bonds": True, "disorder": "opacity"},
     )
     assert _stub_primitives(plan) == []
+
+
+# ── Re-redteam @ 32940c7: RenderPlan→Plotly stub meta, atom_groups ──
+
+
+def _plotly_trace_dicts(plan):
+    from mat_viewer.render.plotly import build_figure
+
+    figure = build_figure(plan)
+    return [trace.to_plotly_json() for trace in figure.data]
+
+
+def _is_stub_trace(trace):
+    return "periodic_fade" in str(trace.get("name", ""))
+
+
+@pytest.mark.parametrize("minor_elem,expect_stub_visible", [("O", False), ("Zn", True)])
+def test_renderplan_plotly_show_minor_only_stub_visibility(minor_elem, expect_stub_visible):
+    from mat_viewer.render.style.core import _style_trace_dicts
+
+    scene = _scene(MOF)
+    for atom in scene["draw_atoms"]:
+        atom["is_minor"] = atom.get("elem") == minor_elem
+    plan = prepare_render(
+        scene,
+        camera=_camera_for(scene),
+        render={"backend": "plotly", "fade_periodic_bonds": True},
+    )
+    traces = _plotly_trace_dicts(plan)
+    stubs = [trace for trace in traces if _is_stub_trace(trace)]
+    assert stubs
+    for trace in stubs:
+        assert trace["meta"]["mv_role"] == "bond"
+        assert trace["meta"]["mv_minor"] is (minor_elem == "Zn")
+        assert str(trace["meta"]["mv_id"]).startswith("mv:periodic_fade:")
+    minor_marker = {"type": "mesh3d", "meta": {"mv_role": "atom", "mv_minor": True}}
+    styled = _style_trace_dicts(traces + [minor_marker], {"show_minor_only": True})
+    visible = [t.get("visible", True) for t in styled if _is_stub_trace(t)]
+    assert visible == [expect_stub_visible] * len(stubs)
+
+
+def _pb_group(**overrides):
+    return [{"id": "pb", "selector": {"elements": ["Pb"]}, **overrides}]
+
+
+def test_atom_group_opacity_zero_removes_stubs():
+    scene = _scene(CHAIN)
+    plan = prepare_render(
+        scene,
+        camera=_camera_for(scene),
+        render={"fade_periodic_bonds": True},
+        atom_groups=_pb_group(opacity=0.0),
+    )
+    assert _stub_primitives(plan) == []
+
+
+def test_atom_group_opacity_scales_stub_ramp():
+    scene = _scene(CHAIN)
+    plan = prepare_render(
+        scene,
+        camera=_camera_for(scene),
+        render={"fade_periodic_bonds": True, "periodic_bond_opacity": 0.2},
+        atom_groups=_pb_group(opacity=0.5),
+    )
+    ramps = [p.metadata[PERIODIC_FADE_RAMP] for p in _stub_primitives(plan)]
+    assert ramps
+    for start_a, end_a in ramps:
+        assert start_a == pytest.approx(0.5)
+        assert end_a == pytest.approx(0.1)
+
+
+def test_atom_group_radius_scale_scales_stub_radius():
+    scene = _scene(CHAIN)
+    plain = prepare_render(
+        scene, camera=_camera_for(scene), render={"fade_periodic_bonds": True}
+    )
+    scaled = prepare_render(
+        scene,
+        camera=_camera_for(scene),
+        render={"fade_periodic_bonds": True},
+        atom_groups=_pb_group(radius_scale=3.0),
+    )
+    plain_r = [p.metadata["_raster_radius"] for p in _stub_primitives(plain)]
+    scaled_r = [p.metadata["_raster_radius"] for p in _stub_primitives(scaled)]
+    assert plain_r and len(plain_r) == len(scaled_r)
+    for base, big in zip(plain_r, scaled_r):
+        assert big == pytest.approx(3.0 * base)

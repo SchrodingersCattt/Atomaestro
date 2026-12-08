@@ -58,8 +58,14 @@ def _tag_trace(trace, primitive):
     meta = dict(getattr(trace, "meta", None) or {})
     metadata = getattr(primitive, "metadata", {}) or {}
     meta["mv_id"] = semantic_uid
-    if metadata.get("kind"):
+    if metadata.get("mv_role"):
+        # Explicit latency role (e.g. periodic fade stubs act as bonds for
+        # show_minor_only) wins over the primitive kind.
+        meta["mv_role"] = str(metadata["mv_role"])
+    elif metadata.get("kind"):
         meta["mv_role"] = str(metadata["kind"])
+    if "mv_minor" in metadata:
+        meta["mv_minor"] = bool(metadata["mv_minor"])
     trace.meta = meta
     return trace
 

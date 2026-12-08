@@ -169,6 +169,20 @@ def _visible_atom_indices(
     return allowed
 
 
+def _scene_atoms(
+    scene: Mapping[str, Any], atoms: Sequence[Mapping[str, Any]] | None = None
+) -> Sequence[Mapping[str, Any]]:
+    """Drawn atoms, preferring the caller's render-tagged list.
+
+    ``prepare_render`` applies ``atom_groups`` to a local copy of the atom
+    list (same order and indices), so stubs must read that list to see
+    ``_render_opacity_scale`` / ``_render_radius_scale`` / ``_render_color``.
+    """
+    if atoms is not None:
+        return atoms
+    return scene.get("draw_atoms") or scene.get("atoms") or []
+
+
 def _atom_topology(
     atom: Mapping[str, Any],
 ) -> tuple[int, tuple[int, int, int]] | None:
@@ -187,6 +201,7 @@ def outward_periodic_stubs(
     *,
     visible_atom_indices: set[int] | None = None,
     style: Mapping[str, Any] | None = None,
+    atoms: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[OutwardStub]:
     """Return outward periodic continuations that the scene does not draw.
 
@@ -200,7 +215,7 @@ def outward_periodic_stubs(
         return []
     lattice = scene.get("M")
     records = scene.get("_canonical_bond_records") or []
-    atoms = scene.get("draw_atoms") or scene.get("atoms") or []
+    atoms = _scene_atoms(scene, atoms)
     if lattice is None or not records or not atoms:
         return []
     try:
@@ -398,6 +413,7 @@ def _partner_color(
     scene: Mapping[str, Any],
     stub: OutwardStub,
     atom_colors: Mapping[int, Any] | None = None,
+    atoms: Sequence[Mapping[str, Any]] | None = None,
 ) -> Any:
     """Colour of the stub's outer half from the partner's drawn replica.
 
@@ -407,7 +423,7 @@ def _partner_color(
     """
     from ..config import element_color
 
-    atoms = scene.get("draw_atoms") or scene.get("atoms") or []
+    atoms = _scene_atoms(scene, atoms)
     sources = scene.get("_canonical_source_atoms") or []
     fallback = None
     for index, other in enumerate(atoms):
@@ -445,6 +461,7 @@ def _resolve_stub_style(
     stub: OutwardStub,
     render_spec: RenderSpec,
     atom_colors: Mapping[int, Any] | None,
+    atoms: Sequence[Mapping[str, Any]] | None = None,
 ) -> tuple[Any, Any, float, float]:
     """Return ``(start_color, end_color, base_alpha, radius)`` for one stub.
 
@@ -458,7 +475,7 @@ def _resolve_stub_style(
     from ..config import element_color
     from ..style.disorder import bond_effective_opacity
 
-    atoms = scene.get("draw_atoms") or scene.get("atoms") or []
+    atoms = _scene_atoms(scene, atoms)
     atom = atoms[stub.start_atom_index]
     if atom_colors is not None and stub.start_atom_index in atom_colors:
         start_color = atom_colors[stub.start_atom_index]
@@ -469,7 +486,7 @@ def _resolve_stub_style(
             or atom.get("color")
             or element_color(str(atom.get("elem", "C")))
         )
-    end_color = _partner_color(scene, stub, atom_colors)
+    end_color = _partner_color(scene, stub, atom_colors, atoms)
     disorder_style = render_spec.disorder
     base_alpha = bond_effective_opacity(
         {
@@ -634,6 +651,7 @@ def periodic_fade_primitives(
     default_representation: str,
     *,
     atom_colors: Mapping[int, Any] | None = None,
+    atoms: Sequence[Mapping[str, Any]] | None = None,
 ) -> tuple[list[Primitive], list[str]]:
     """Build render-only outward stubs; return ``(primitives, warnings)``."""
     from .geometry import bond_line_primitives, cylinder_primitive
@@ -641,7 +659,7 @@ def periodic_fade_primitives(
 
     warnings: list[str] = []
     visible = set(atom_reps)
-    stubs = outward_periodic_stubs(scene, visible_atom_indices=visible)
+    stubs = outward_periodic_stubs(scene, visible_atom_indices=visible, atoms=atoms)
     if not stubs:
         return [], warnings
     outer = periodic_fade_outer_opacity(
@@ -665,8 +683,10 @@ def periodic_fade_primitives(
             omitted = True
             continue
         start_color, end_color, base_alpha, radius = _resolve_stub_style(
-            scene, stub, render_spec, atom_colors
+            scene, stub, render_spec, atom_colors, atoms
         )
+        style_atoms = _scene_atoms(scene, atoms)
+        stub_minor = bool(style_atoms[stub.start_atom_index].get("is_minor", False))
         if base_alpha <= 1.0e-12:
             continue
         start = np.asarray(stub.start, dtype=float)
@@ -688,6 +708,8 @@ def periodic_fade_primitives(
                     alpha=1.0,
                     metadata={
                         "kind": "periodic_fade_stub",
+                        "mv_role": "bond",
+                        "mv_minor": stub_minor,
                         "atom_indices": [stub.start_atom_index],
                         PERIODIC_FADE_SOURCE: source_id,
                         PERIODIC_FADE_RAMP: (
@@ -720,6 +742,8 @@ def periodic_fade_primitives(
                         alpha=opacity,
                         metadata={
                             "kind": "periodic_fade_stub",
+                            "mv_role": "bond",
+                            "mv_minor": stub_minor,
                             "atom_indices": [stub.start_atom_index],
                             PERIODIC_FADE_SOURCE: source_id,
                         },
@@ -737,6 +761,8 @@ def periodic_fade_primitives(
                         alpha=opacity,
                         metadata={
                             "kind": "periodic_fade_stub",
+                            "mv_role": "bond",
+                            "mv_minor": stub_minor,
                             "atom_indices": [stub.start_atom_index],
                             PERIODIC_FADE_SOURCE: source_id,
                         },

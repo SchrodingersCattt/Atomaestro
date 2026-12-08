@@ -242,6 +242,11 @@ def tag_atoms_with_groups(
             sty = group.get("style")
             if sty:
                 decorated["_render_style"] = sty
+            radius_scale = group.get("radius_scale")
+            if radius_scale is not None:
+                # Bond-thickness multiplier consumed by display-only periodic
+                # fade stubs (ordinary bonds take radius from bond_groups).
+                decorated["_render_radius_scale"] = max(0.0, float(radius_scale))
         tagged.append(decorated)
     return tagged
 

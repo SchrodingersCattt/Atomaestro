@@ -512,6 +512,7 @@ def prepare_render(
             atom_representations,
             default_representation,
             atom_colors=atom_colors,
+            atoms=atoms,
         )
         primitives.extend(_fp)
         warnings.extend(_fw)

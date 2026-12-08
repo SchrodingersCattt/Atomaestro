@@ -820,3 +820,87 @@ def test_renderplan_plotly_minor_only_without_injected_marker(minor_elem, fade):
         assert seen["stub"] == ({(True, True)} if minor_elem == "Zn" else {(False, False)})
     else:
         assert seen["stub"] == set()
+
+
+# ── Re-redteam @ 11f84250: Plotly property-colour atom batching ──────
+
+
+def _mof_extxyz_with_charges(tmp_path: Path, minor_elem: str):
+    """MOF loaded from extxyz carrying an ``array:charges`` atom property.
+
+    The display minor flag is written on the bundle's raw atoms (loader
+    disorder provenance ``_is_minor``), so the public ``prepare_render`` +
+    ``AtomPropertyColorSpec`` path resolves both the property colours and the
+    mixed major/minor atom set.
+    """
+    ase_io = pytest.importorskip("ase.io")
+    atoms = ase_io.read(MOF)
+    atoms.arrays["charge"] = np.linspace(-1.0, 1.0, len(atoms))
+    path = tmp_path / "mof_charges.extxyz"
+    ase_io.write(path, atoms, format="extxyz")
+    loaded = load_structure_input(path, frame_indices=[0])
+    bundle = loaded.frames[0].bundle
+    for atom in bundle.raw_atoms:
+        atom["_is_minor"] = atom.get("elem") == minor_elem
+    bundle.scene_cache.clear()
+    return loaded
+
+
+def _plotly_atom_visibility(plan, style):
+    from mat_viewer.render.style.core import _style_trace_dicts
+
+    traces = _plotly_trace_dicts(plan)
+    styled = _style_trace_dicts(traces, style)
+    seen = {"atom": set(), "bond": set(), "stub": set()}
+    for trace in styled:
+        name = str(trace.get("name", ""))
+        if name.startswith("atom property") or name.startswith("atom group override"):
+            group = "atom"
+        else:
+            group = _trace_group(trace)
+        if group not in seen:
+            continue
+        meta = trace.get("meta") or {}
+        assert "mv_minor" in meta, (group, meta)
+        assert meta.get("mv_role") == ("bond" if group in {"bond", "stub"} else "atom")
+        seen[group].add((bool(meta["mv_minor"]), trace.get("visible", True)))
+    return seen
+
+
+@pytest.mark.parametrize("minor_elem", ["Zn", "O"])
+@pytest.mark.parametrize(
+    "atom_groups",
+    [None, [{"selector": {"elements": ["O"]}, "color": "#FF00FF"}]],
+    ids=["property", "property+override"],
+)
+def test_plotly_property_colour_batches_keep_minor_atoms(
+    tmp_path, minor_elem, atom_groups
+):
+    """Property-coloured Plotly atom batches must not merge major and minor."""
+    pytest.importorskip("plotly")
+    from mat_viewer.properties import AtomPropertyColorSpec
+
+    loaded = _mof_extxyz_with_charges(tmp_path, minor_elem)
+    plan = prepare_render(
+        loaded,
+        view={"display": "unit_cell"},
+        render={"backend": "plotly", "fade_periodic_bonds": True},
+        atom_property_color=AtomPropertyColorSpec(fields=("array:charges",)),
+        atom_groups=atom_groups,
+    )
+    assert plan.metadata.get("atom_property_color")
+    atom_primitives = [
+        primitive
+        for primitive in plan.viewports[0].primitives
+        if primitive.metadata.get("kind") == "atom"
+    ]
+    assert {p.metadata.get("mv_minor") for p in atom_primitives} == {True, False}
+
+    seen = _plotly_atom_visibility(plan, {"show_minor_only": True})
+    # Minor atoms stay visible together with their minor bonds/stubs; major
+    # atoms are hidden. No empty cell with floating minor bonds/stubs.
+    assert seen["atom"] == {(True, True), (False, False)}, seen["atom"]
+    assert seen["bond"] == {(True, True), (False, False)}, seen["bond"]
+    assert seen["stub"] == (
+        {(True, True)} if minor_elem == "Zn" else {(False, False)}
+    ), seen["stub"]

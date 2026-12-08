@@ -167,12 +167,15 @@ def _viewport_traces(viewport, *, scene: str, property_active: bool):
                 "property" if property_fill else "override",
                 round(float(primitive.rgba[3]), 6),
                 None if property_fill else tuple(primitive.rgba[:3]),
+                # Never merge major and minor atoms: the runtime
+                # show_minor_only restyle hides whole traces by mv_minor.
+                bool(primitive.metadata.get("mv_minor", False)),
             )
             groups.setdefault(key, []).append(primitive)
         else:
             others.append(_primitive_trace(primitive, scene=scene))
     atom_traces = []
-    for (kind, opacity, solid_rgb), primitives in groups.items():
+    for (kind, opacity, solid_rgb, is_minor), primitives in groups.items():
         vertices = []
         triangles = []
         vertex_colors = []
@@ -187,6 +190,10 @@ def _viewport_traces(viewport, *, scene: str, property_active: bool):
                 )
         joined_vertices = np.concatenate(vertices, axis=0)
         joined_triangles = np.concatenate(triangles, axis=0)
+        batch_id = f"mv:atom:{kind}:{opacity}:{solid_rgb}"
+        if is_minor:
+            # Keep the historical id for major batches; minors get a suffix.
+            batch_id += ":minor"
         payload = {
             "x": joined_vertices[:, 0],
             "y": joined_vertices[:, 1],
@@ -200,8 +207,8 @@ def _viewport_traces(viewport, *, scene: str, property_active: bool):
             "hoverinfo": "name",
             "showscale": False,
             "scene": scene,
-            "uid": plotly_trace_uid(f"mv:atom:{kind}:{opacity}:{solid_rgb}"),
-            "meta": {"mv_id": f"mv:atom:{kind}:{opacity}:{solid_rgb}", "mv_role": "atom"},
+            "uid": plotly_trace_uid(batch_id),
+            "meta": {"mv_id": batch_id, "mv_role": "atom", "mv_minor": is_minor},
         }
         if kind == "property":
             payload["vertexcolor"] = vertex_colors

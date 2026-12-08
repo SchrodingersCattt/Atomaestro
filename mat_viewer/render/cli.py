@@ -330,6 +330,26 @@ def _build_render_parser(
         help="Bond cylinder radius in Å (default: 0.15).",
     )
     p.add_argument(
+        "--fade-periodic-bonds",
+        dest="fade_periodic_bonds",
+        action="store_true",
+        default=False,
+        help=(
+            "Display-only: reduce opacity of bonds with a non-zero lattice "
+            "image shift (cross-cell partners). Intra-cell bonds stay opaque."
+        ),
+    )
+    p.add_argument(
+        "--periodic-bond-opacity",
+        type=float,
+        default=0.35,
+        metavar="ALPHA",
+        help=(
+            "Opacity multiplier in [0, 1] for faded periodic/image bonds when "
+            "--fade-periodic-bonds is set (default: 0.35)."
+        ),
+    )
+    p.add_argument(
         "--min-atom-radius",
         type=float,
         default=None,
@@ -684,6 +704,8 @@ def _build_style_overrides(args: argparse.Namespace) -> Dict[str, Any]:
     overrides["monochrome"] = args.monochrome
     overrides["atom_scale"] = args.atom_scale
     overrides["bond_radius"] = args.bond_radius
+    overrides["fade_periodic_bonds"] = bool(args.fade_periodic_bonds)
+    overrides["periodic_bond_opacity"] = float(args.periodic_bond_opacity)
     overrides["min_atom_radius"] = args.min_atom_radius
     if args.isovalue is not None:
         overrides["isosurface_isovalue"] = args.isovalue
@@ -912,6 +934,10 @@ def _render_main(args: argparse.Namespace) -> None:
         sys.exit("Error: --isosurface-opacity must be finite and in (0, 1].")
     if not math.isfinite(args.fps) or args.fps <= 0:
         sys.exit("Error: --fps must be finite and greater than zero.")
+    if not math.isfinite(args.periodic_bond_opacity) or not (
+        0.0 <= args.periodic_bond_opacity <= 1.0
+    ):
+        sys.exit("Error: --periodic-bond-opacity must be finite and in [0, 1].")
 
     from ..loader import count_structure_frames, load_structure_input
     from ..renderer import uniform_viewport

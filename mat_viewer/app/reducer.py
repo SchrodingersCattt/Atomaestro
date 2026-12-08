@@ -80,6 +80,7 @@ LEGACY_STYLE_FIELDS = frozenset(
         "scatter_bond_contrast_color", "flat_visual_pixel_scale", "show_labels",
         "label_selector", "show_element_legend", "show_axes", "show_title",
         "show_hydrogen", "show_unit_cell", "show_minor_only", "depth_cue_enabled",
+        "fade_periodic_bonds", "periodic_bond_opacity",
         "projection", "camera_eye_distance", "background", "label_color",
         "minor_label_color", "axis_scale", "axis_color", "axis_opacity",
         "axes_labels", "show_axis_key", "axis_key_anchor", "axis_key_row_gap",

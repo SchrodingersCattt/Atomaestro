@@ -448,8 +448,17 @@ def prepare_render(
                     "_render_opacity_group_id": _value(
                         bond, "_render_opacity_group_id", default=None
                     ),
+                    "right_image_shift": _value(
+                        bond, "right_image_shift", default=(0, 0, 0)
+                    ),
                 },
-                {"disorder": disorder_style},
+                {
+                    "disorder": disorder_style,
+                    "fade_periodic_bonds": bool(render_spec.fade_periodic_bonds),
+                    "periodic_bond_opacity": float(render_spec.periodic_bond_opacity),
+                    "major_opacity": 1.0,
+                    "minor_opacity": 0.35,
+                },
                 atom_i=atoms[first_index],
                 atom_j=atoms[second_index],
             )

@@ -143,6 +143,33 @@ def minor_opacity_for(style: Mapping[str, Any], is_minor: bool) -> float:
     return 1.0
 
 
+def bond_has_image_shift(bond: Any) -> bool:
+    """Return whether a bond targets a non-zero lattice image partner.
+
+    Display-only: MolCrysKit ``right_image_shift`` / ``source_right_image_shift``
+    identify cross-cell bonds. Intra-cell bonds keep the identity shift.
+    """
+    shift = _field(bond, "right_image_shift", _MISSING)
+    if shift is _MISSING or shift is None:
+        shift = _field(bond, "source_right_image_shift", (0, 0, 0))
+    try:
+        values = tuple(int(component) for component in shift)
+    except (TypeError, ValueError):
+        return False
+    if len(values) != 3:
+        return False
+    return any(component != 0 for component in values)
+
+
+def periodic_bond_fade_factor(style: Mapping[str, Any]) -> float:
+    """Clamp the display-only opacity multiplier for image-shift bonds."""
+    raw = style.get("periodic_bond_opacity", 0.35)
+    try:
+        return max(0.0, min(1.0, float(raw)))
+    except (TypeError, ValueError):
+        return 0.35
+
+
 def bond_effective_opacity(
     bond: Any,
     style: Mapping[str, Any],
@@ -156,6 +183,11 @@ def bond_effective_opacity(
     decorated bond records recover disorder provenance from their endpoints.
     Scene builders normally copy these fields onto the bond itself, but the
     endpoint fallback keeps CPU planning consistent for older/public inputs.
+
+    When ``style["fade_periodic_bonds"]`` is true, bonds with a non-zero
+    lattice image shift are multiplied by ``style["periodic_bond_opacity"]``
+    (default 0.35). This is display-only and does not change BondRecord
+    chemistry or connectivity.
     """
     scale = _field(bond, "_render_opacity_scale", 1.0)
     try:
@@ -163,22 +195,27 @@ def bond_effective_opacity(
     except (TypeError, ValueError):
         scale_f = 1.0
     if scale_f < 0.999 or _field(bond, "_render_opacity_group_id") is not None:
-        return scale_f
+        base = scale_f
+    else:
+        is_minor, is_disordered, occ = _resolve_bond_fields(
+            bond,
+            atom_i=atom_i,
+            atom_j=atom_j,
+        )
+        # Every loader-confirmed disorder component uses its crystallographic
+        # occupancy as visual weight unless disorder rendering is disabled.
+        if is_disordered and style.get("disorder") != "none":
+            try:
+                occ_f = float(occ)
+            except (TypeError, ValueError):
+                occ_f = 1.0
+            base = max(0.0, min(1.0, occ_f))
+        else:
+            base = minor_opacity_for(style, is_minor)
 
-    is_minor, is_disordered, occ = _resolve_bond_fields(
-        bond,
-        atom_i=atom_i,
-        atom_j=atom_j,
-    )
-    # Every loader-confirmed disorder component uses its crystallographic
-    # occupancy as visual weight unless disorder rendering is disabled.
-    if is_disordered and style.get("disorder") != "none":
-        try:
-            occ_f = float(occ)
-        except (TypeError, ValueError):
-            occ_f = 1.0
-        return max(0.0, min(1.0, occ_f))
-    return minor_opacity_for(style, is_minor)
+    if style.get("fade_periodic_bonds") and bond_has_image_shift(bond):
+        return max(0.0, min(1.0, base * periodic_bond_fade_factor(style)))
+    return base
 
 
 # ── Disorder helpers ────────────────────────────────────────────────────────

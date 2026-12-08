@@ -1,0 +1,35 @@
+data_image0
+_chemical_formula_structural       PbIPbI5Cs2
+_chemical_formula_sum              "Pb2 I6 Cs2"
+_cell_length_a       8.0
+_cell_length_b       8.0
+_cell_length_c       10.0
+_cell_angle_alpha    90.0
+_cell_angle_beta     90.0
+_cell_angle_gamma    90.0
+
+_space_group_name_H-M_alt    "P 1"
+_space_group_IT_number       1
+
+loop_
+  _space_group_symop_operation_xyz
+  'x, y, z'
+
+loop_
+  _atom_site_type_symbol
+  _atom_site_label
+  _atom_site_symmetry_multiplicity
+  _atom_site_fract_x
+  _atom_site_fract_y
+  _atom_site_fract_z
+  _atom_site_occupancy
+  Pb  Pb1       1.0  0.5  0.5  0.35000000000000003  1.0000
+  I   I1        1.0  0.5  0.5  0.54  1.0000
+  Pb  Pb2       1.0  0.5  0.5  0.04000000000000001  1.0000
+  I   I2        1.0  0.5  0.5  0.8500000000000001  1.0000
+  I   I3        1.0  0.7375  0.5  0.35000000000000003  1.0000
+  I   I4        1.0  0.2625  0.5  0.35000000000000003  1.0000
+  I   I5        1.0  0.5  0.7375  0.35000000000000003  1.0000
+  I   I6        1.0  0.5  0.2625  0.35000000000000003  1.0000
+  Cs  Cs1       1.0  0.1  0.1  0.25  1.0000
+  Cs  Cs2       1.0  0.1  0.1  0.75  1.0000

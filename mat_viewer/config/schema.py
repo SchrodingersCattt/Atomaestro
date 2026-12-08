@@ -93,6 +93,9 @@ BUILTIN_STYLE: dict[str, Any] = {
     "show_unit_cell": False,
     "show_minor_only": False,
     "depth_cue_enabled": False,
+    # Display-only: fade bonds whose right_image_shift is non-zero.
+    "fade_periodic_bonds": False,
+    "periodic_bond_opacity": 0.35,
     "projection": "perspective",
     "camera_eye_distance": 1.8,
     "background": "#FFFFFF",

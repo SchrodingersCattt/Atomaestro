@@ -504,13 +504,17 @@ def prepare_render(
                 )
 
     if render_spec.fade_periodic_bonds:
-        from .periodic_fade import periodic_fade_primitives
+        from .periodic_fade import periodic_fade_primitives as _fade_prims
 
-        primitives.extend(
-            periodic_fade_primitives(
-                scene, render_spec, atom_representations, default_representation
-            )
+        _fp, _fw = _fade_prims(
+            scene,
+            render_spec,
+            atom_representations,
+            default_representation,
+            atom_colors=atom_colors,
         )
+        primitives.extend(_fp)
+        warnings.extend(_fw)
 
     if render_spec.aromatic_rings != "bonds":
         for ring_index, ring in enumerate(scene.get("rings") or []):
@@ -583,6 +587,8 @@ def prepare_render(
     primitives.extend(vector_primitives(scene.get("vector_overlays"), lattice=scene.get("matrix")))
     primitives = attach_surface_material(primitives, render_spec.surface_material)
     if render_spec.shading == "flat":
+        from .periodic_fade import drop_unfadable_stub_primitives
+
         primitives = [
             (
                 replace(primitive, vertex_normals=None)
@@ -591,6 +597,8 @@ def prepare_render(
             )
             for primitive in primitives
         ]
+        primitives, fade_flat_warnings = drop_unfadable_stub_primitives(primitives)
+        warnings.extend(fade_flat_warnings)
     primitives = sorted(primitives, key=lambda primitive: primitive.semantic_id)
     _assert_unique_ids(primitives)
     viewport_width_fraction = reserve_property_colorbar(

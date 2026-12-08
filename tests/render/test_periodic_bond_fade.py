@@ -776,3 +776,47 @@ def test_atom_group_radius_scale_scales_stub_radius():
     assert plain_r and len(plain_r) == len(scaled_r)
     for base, big in zip(plain_r, scaled_r):
         assert big == pytest.approx(3.0 * base)
+
+
+# ── Re-redteam @ 28152de: atom/bond RenderPlan latency meta ──────────
+
+
+def _trace_group(trace):
+    name = str(trace.get("name", ""))
+    if "periodic_fade" in name:
+        return "stub"
+    return name.split(":")[0]
+
+
+@pytest.mark.parametrize("minor_elem", ["Zn", "O"])
+@pytest.mark.parametrize("fade", [True, False])
+def test_renderplan_plotly_minor_only_without_injected_marker(minor_elem, fade):
+    """End-to-end: real is_minor flags drive atom/bond/stub visibility."""
+    from mat_viewer.render.style.core import _style_trace_dicts
+
+    scene = _scene(MOF)
+    for atom in scene["draw_atoms"]:
+        atom["is_minor"] = atom.get("elem") == minor_elem
+    plan = prepare_render(
+        scene,
+        camera=_camera_for(scene),
+        render={"backend": "plotly", "fade_periodic_bonds": fade},
+    )
+    traces = _plotly_trace_dicts(plan)
+    styled = _style_trace_dicts(traces, {"show_minor_only": True})
+    seen = {"atom": set(), "bond": set(), "stub": set()}
+    for trace in styled:
+        group = _trace_group(trace)
+        if group not in seen:
+            continue
+        meta = trace.get("meta") or {}
+        assert "mv_minor" in meta, (group, meta)
+        seen[group].add((bool(meta["mv_minor"]), trace.get("visible", True)))
+    # Minor atoms/bonds/stubs stay visible; major ones are hidden.
+    for group in ("atom", "bond"):
+        assert seen[group] == {(True, True), (False, False)}, (group, seen[group])
+    if fade:
+        # Every MOF outward stub starts on a Zn corner node.
+        assert seen["stub"] == ({(True, True)} if minor_elem == "Zn" else {(False, False)})
+    else:
+        assert seen["stub"] == set()

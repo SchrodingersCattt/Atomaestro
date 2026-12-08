@@ -841,3 +841,47 @@ def apply_periodic_fade_overrides(args: Any, overrides: dict[str, Any]) -> None:
     if not math.isfinite(value) or not 0.0 <= value <= 1.0:
         sys.exit("Error: --periodic-bond-opacity must be finite and in [0, 1].")
     overrides["periodic_bond_opacity"] = value
+
+
+def _public_atom_minor(atom: Mapping[str, Any]) -> bool:
+    """Minor flag as legacy atom traces read it (public ``is_minor``)."""
+    if isinstance(atom, Mapping):
+        return bool(atom.get("is_minor", atom.get("_is_minor", False)))
+    return bool(getattr(atom, "is_minor", getattr(atom, "_is_minor", False)))
+
+
+def stamp_minor_latency_meta(
+    primitives: Sequence[Any], atoms: Sequence[Mapping[str, Any]]
+) -> list[Any]:
+    """Give RenderPlan atom/bond primitives the latency meta legacy traces carry.
+
+    Plotly ``_tag_trace`` copies ``mv_role``/``mv_minor`` from primitive
+    metadata. Without them, atom and bond traces look major to the runtime
+    ``show_minor_only`` restyle, so minor-origin fade stubs (which do carry
+    ``mv_minor``) would float over a hidden cell. A bond is minor when either
+    endpoint atom is minor.
+    """
+    from dataclasses import replace
+
+    def atom_minor(index: Any) -> bool:
+        try:
+            index = int(index)
+        except (TypeError, ValueError):
+            return False
+        return 0 <= index < len(atoms) and _public_atom_minor(atoms[index])
+
+    out: list[Any] = []
+    for primitive in primitives:
+        meta = getattr(primitive, "metadata", None) or {}
+        kind = meta.get("kind")
+        if kind not in {"atom", "bond"} or "mv_minor" in meta:
+            out.append(primitive)
+            continue
+        if kind == "atom":
+            is_minor = atom_minor(meta.get("atom_index"))
+        else:
+            is_minor = any(atom_minor(i) for i in (meta.get("atom_indices") or []))
+        out.append(
+            replace(primitive, metadata={**meta, "mv_role": kind, "mv_minor": is_minor})
+        )
+    return out

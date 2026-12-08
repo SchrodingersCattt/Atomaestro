@@ -169,6 +169,19 @@ def _visible_atom_indices(
     return allowed
 
 
+def _atom_topology(
+    atom: Mapping[str, Any],
+) -> tuple[int, tuple[int, int, int]] | None:
+    """``(source_site, display_image)`` of a drawn atom, or ``None``."""
+    source = atom.get("_source_index")
+    if source is None:
+        return None
+    try:
+        return int(source), _integer_triplet(atom.get("_image_shift") or (0, 0, 0))
+    except (TypeError, ValueError):
+        return None
+
+
 def outward_periodic_stubs(
     scene: Mapping[str, Any],
     *,
@@ -201,7 +214,13 @@ def outward_periodic_stubs(
     if not allowed:
         return []
 
-    drawn_by_atom: dict[int, list[np.ndarray]] = {}
+    # "Already drawn" suppression is topological: each drawn bond contributes
+    # the directed keys (source_i, image_i, source_j, image_j) of its drawn
+    # endpoints, the same key family used for stub dedup. Cartesian endpoint
+    # matching is only a fallback for drawn bonds whose endpoints carry no
+    # topological identity.
+    drawn_topology: set[tuple[int, tuple[int, int, int], int, tuple[int, int, int]]] = set()
+    unkeyed_drawn_by_atom: dict[int, list[np.ndarray]] = {}
     for bond in scene.get("bonds") or []:
         try:
             i = int(bond.get("i", -1))
@@ -210,10 +229,17 @@ def outward_periodic_stubs(
             continue
         if "start" not in bond or "end" not in bond:
             continue
+        if 0 <= i < len(atoms) and 0 <= j < len(atoms):
+            key_i = _atom_topology(atoms[i])
+            key_j = _atom_topology(atoms[j])
+            if key_i is not None and key_j is not None:
+                drawn_topology.add((*key_i, *key_j))
+                drawn_topology.add((*key_j, *key_i))
+                continue
         start = np.asarray(bond["start"], dtype=float)
         end = np.asarray(bond["end"], dtype=float)
-        drawn_by_atom.setdefault(i, []).append(end)
-        drawn_by_atom.setdefault(j, []).append(start)
+        unkeyed_drawn_by_atom.setdefault(i, []).append(end)
+        unkeyed_drawn_by_atom.setdefault(j, []).append(start)
 
     replicas: dict[int, list[int]] = {}
     for index, atom in enumerate(atoms):
@@ -267,16 +293,18 @@ def outward_periodic_stubs(
                 for axis, periodic in enumerate(pbc)
             ):
                 continue
-            if any(
-                float(np.linalg.norm(point - end)) < _MATCH_TOL
-                for point in drawn_by_atom.get(drawn_index, [])
-            ):
-                continue
             start_image = _integer_triplet(atom.get("_image_shift") or (0, 0, 0))
             partner_image = tuple(
                 start_image[axis] + delta[axis] for axis in range(3)
             )
             key = (source, start_image, partner, partner_image)
+            if key in drawn_topology:
+                continue
+            if any(
+                float(np.linalg.norm(point - end)) < _MATCH_TOL
+                for point in unkeyed_drawn_by_atom.get(drawn_index, [])
+            ):
+                continue
             if key in seen:
                 continue
             seen.add(key)
@@ -366,40 +394,82 @@ def cylinder_fade_scale(
     return alpha_ramp_grid(ramp, bounds, along_axis)
 
 
+def _partner_color(
+    scene: Mapping[str, Any],
+    stub: OutwardStub,
+    atom_colors: Mapping[int, Any] | None = None,
+) -> Any:
+    """Colour of the stub's outer half from the partner's drawn replica.
+
+    Prefers the drawn replica whose display image equals ``partner_image``;
+    otherwise any drawn replica of the partner source; finally the partner
+    source atom's own colour / element colour.
+    """
+    from ..config import element_color
+
+    atoms = scene.get("draw_atoms") or scene.get("atoms") or []
+    sources = scene.get("_canonical_source_atoms") or []
+    fallback = None
+    for index, other in enumerate(atoms):
+        try:
+            if int(other.get("_source_index", -1)) != stub.partner_source_index:
+                continue
+        except (TypeError, ValueError):
+            continue
+        if atom_colors is not None and index in atom_colors:
+            color = atom_colors[index]
+        else:
+            color = (
+                other.get("_render_color")
+                or other.get("_property_color")
+                or other.get("color")
+            )
+        if color is None:
+            continue
+        if _integer_triplet(other.get("_image_shift") or (0, 0, 0)) == tuple(
+            stub.partner_image
+        ):
+            return color
+        if fallback is None:
+            fallback = color
+    if fallback is not None:
+        return fallback
+    if 0 <= stub.partner_source_index < len(sources):
+        source = sources[stub.partner_source_index]
+        return source.get("color") or element_color(str(source.get("elem", "C")))
+    return element_color("C")
+
+
 def _resolve_stub_style(
     scene: Mapping[str, Any],
     stub: OutwardStub,
     render_spec: RenderSpec,
     atom_colors: Mapping[int, Any] | None,
 ) -> tuple[Any, Any, float, float]:
-    """Return ``(start_color, end_color, base_alpha, radius)`` for one stub."""
+    """Return ``(start_color, end_color, base_alpha, radius)`` for one stub.
+
+    Stub styling is atom-endpoint based: colours come from the start atom and
+    the partner's drawn replica, and base alpha / radius from the start atom's
+    occupancy and atom-group scales (the same inputs ordinary bond halves use).
+    ``bond_groups`` overrides are intentionally not applied to display-only
+    stubs: a stub is not a drawn bond record, so no bond-group rule is matched
+    against it.
+    """
     from ..config import element_color
     from ..style.disorder import bond_effective_opacity
 
     atoms = scene.get("draw_atoms") or scene.get("atoms") or []
-    sources = scene.get("_canonical_source_atoms") or []
     atom = atoms[stub.start_atom_index]
     if atom_colors is not None and stub.start_atom_index in atom_colors:
         start_color = atom_colors[stub.start_atom_index]
     else:
-        start_color = atom.get("_render_color") or atom.get("color") or element_color(
-            str(atom.get("elem", "C"))
+        start_color = (
+            atom.get("_render_color")
+            or atom.get("_property_color")
+            or atom.get("color")
+            or element_color(str(atom.get("elem", "C")))
         )
-    partner_elem = "C"
-    end_color = None
-    if 0 <= stub.partner_source_index < len(sources):
-        partner_elem = str(sources[stub.partner_source_index].get("elem", "C"))
-    for index, other in enumerate(atoms):
-        if int(other.get("_source_index", -1)) != stub.partner_source_index:
-            continue
-        if atom_colors is not None and index in atom_colors:
-            end_color = atom_colors[index]
-            break
-        end_color = other.get("_render_color") or other.get("color")
-        if end_color is not None:
-            break
-    if end_color is None:
-        end_color = element_color(partner_elem)
+    end_color = _partner_color(scene, stub, atom_colors)
     disorder_style = render_spec.disorder
     base_alpha = bond_effective_opacity(
         {
@@ -433,6 +503,15 @@ def _draw_mode(render_spec: RenderSpec, stroke: str) -> str:
     return "ramped_cylinder"
 
 
+def _stub_trace_meta(is_minor: bool) -> dict[str, Any]:
+    """Plotly meta for a stub trace: bond role + start-atom minor flag."""
+    from .style.core import _latency_meta
+
+    meta = dict(_latency_meta("bond", is_minor=bool(is_minor)))
+    meta["kind"] = "periodic_fade_stub"
+    return meta
+
+
 def plotly_periodic_fade_traces(
     scene: Mapping[str, Any],
     style: Mapping[str, Any],
@@ -451,8 +530,10 @@ def plotly_periodic_fade_traces(
     from ..style.disorder import bond_effective_opacity
 
     atoms = scene.get("draw_atoms") or scene.get("atoms") or []
-    sources = scene.get("_canonical_source_atoms") or []
-    groups: dict[tuple[str, str], list[tuple[np.ndarray, np.ndarray]]] = {}
+    # Group key carries the start atom's minor flag so each trace can be
+    # tagged mv_role="bond" + mv_minor and hidden together with major bonds by
+    # the runtime show_minor_only restyle (style/core._style_trace_dicts).
+    groups: dict[tuple[str, str, bool], list[tuple[np.ndarray, np.ndarray]]] = {}
     for stub in stubs:
         if stub.start_atom_index < 0 or stub.start_atom_index >= len(atoms):
             continue
@@ -462,13 +543,12 @@ def plotly_periodic_fade_traces(
         start_color = (
             forced
             or atom.get("_render_color")
+            or atom.get("_property_color")
             or atom.get("color")
             or element_color(str(atom.get("elem", "C")))
         )
-        partner_elem = "C"
-        if 0 <= stub.partner_source_index < len(sources):
-            partner_elem = str(sources[stub.partner_source_index].get("elem", "C"))
-        end_color = forced or element_color(partner_elem)
+        end_color = forced or _partner_color(scene, stub)
+        is_minor = bool(atom.get("is_minor", False))
         base_alpha = bond_effective_opacity(
             {
                 "is_minor": bool(atom.get("is_minor", False)),
@@ -489,12 +569,12 @@ def plotly_periodic_fade_traces(
         ):
             if opacity <= 1.0e-3:
                 continue
-            key = (str(color), f"{opacity:.2f}")
+            key = (str(color), f"{opacity:.2f}", is_minor)
             groups.setdefault(key, []).append((start, end))
     traces: list[dict[str, Any]] = []
     base_radius = max(0.04, float(style.get("bond_radius", 0.15)))
     if lines:
-        for (color, opacity_bin), segments in groups.items():
+        for (color, opacity_bin, is_minor), segments in groups.items():
             xs: list[float | None] = []
             ys: list[float | None] = []
             zs: list[float | None] = []
@@ -516,13 +596,13 @@ def plotly_periodic_fade_traces(
                     "opacity": float(opacity_bin),
                     "hoverinfo": "skip",
                     "showlegend": False,
-                    "meta": {"kind": "periodic_fade_stub"},
+                    "meta": _stub_trace_meta(is_minor),
                 }
             )
         return traces
     from .meshes import _cylinder_mesh_batch
 
-    for (color, opacity_bin), segments in groups.items():
+    for (color, opacity_bin, is_minor), segments in groups.items():
         vertices, triangles = _cylinder_mesh_batch(segments, base_radius, sides=6)
         if len(vertices) == 0:
             continue
@@ -541,7 +621,7 @@ def plotly_periodic_fade_traces(
                 "opacity": float(opacity_bin),
                 "hoverinfo": "skip",
                 "showlegend": False,
-                "meta": {"kind": "periodic_fade_stub"},
+                "meta": _stub_trace_meta(is_minor),
             }
         )
     return traces

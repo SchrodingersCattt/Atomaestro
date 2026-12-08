@@ -432,3 +432,260 @@ def test_gpu_backend_omits_stubs_with_warning():
     )
     assert _stub_primitives(plan) == []
     assert any("periodic bond fade" in w for w in (plan.warnings or []))
+
+
+# ── Re-redteam ACK: Plotly show_minor_only, topological suppression, ──
+# ── partner colour, bond_groups contract, and coverage gaps. ──────────
+
+
+def _loaded(path: Path):
+    return load_structure_input(path).frames[0].bundle
+
+
+def _stub_trace_visible(traces):
+    return [
+        trace.get("visible", True)
+        for trace in traces
+        if (trace.get("meta") or {}).get("kind") == "periodic_fade_stub"
+    ]
+
+
+@pytest.mark.parametrize("lines", [False, True])
+def test_plotly_show_minor_only_hides_major_origin_stubs(lines):
+    """Interactive Plotly: major hidden + minor visible → no major-start stubs."""
+    from mat_viewer.render.style.core import _style_trace_dicts
+
+    scene = _scene(MOF)
+    for atom in scene["draw_atoms"]:
+        atom["is_minor"] = atom.get("elem") == "O"
+    stubs = outward_periodic_stubs(scene)
+    assert stubs
+    assert all(not scene["draw_atoms"][s.start_atom_index]["is_minor"] for s in stubs)
+    traces = plotly_periodic_fade_traces(
+        scene, {"fade_periodic_bonds": True}, lines=lines
+    )
+    assert traces
+    for trace in traces:
+        assert trace["meta"]["mv_role"] == "bond"
+        assert trace["meta"]["mv_minor"] is False
+    # A minor atom trace makes the structure count as disordered, so the
+    # focus mode is active (otherwise show_minor_only is a no-op).
+    minor_marker = {"type": "mesh3d", "meta": {"mv_role": "atom", "mv_minor": True}}
+    styled = _style_trace_dicts([minor_marker] + traces, {"show_minor_only": True})
+    assert _stub_trace_visible(styled) == [False] * len(traces)
+    styled = _style_trace_dicts([minor_marker] + traces, {"show_minor_only": False})
+    assert _stub_trace_visible(styled) == [True] * len(traces)
+
+
+def test_plotly_show_minor_only_keeps_minor_origin_stubs():
+    from mat_viewer.render.style.core import _style_trace_dicts
+
+    scene = _scene(MOF)
+    for atom in scene["draw_atoms"]:
+        atom["is_minor"] = atom.get("elem") == "Zn"
+    traces = plotly_periodic_fade_traces(scene, {"fade_periodic_bonds": True})
+    assert traces
+    assert all(trace["meta"]["mv_minor"] is True for trace in traces)
+    styled = _style_trace_dicts(traces, {"show_minor_only": True})
+    assert all(_stub_trace_visible(styled))
+
+
+def test_drawn_suppression_prefers_topology_over_cartesian():
+    import copy
+
+    scene = _scene(CHAIN)
+    scene = build_bundle_scene(
+        _loaded(CHAIN), display_mode="unit_cell", include_boundary_replicas=False
+    )
+    stub = outward_periodic_stubs(scene)[0]
+
+    # Drawn bond whose endpoints are topologically the stub's pair but whose
+    # cartesian endpoints are elsewhere → suppressed by topology.
+    topo = copy.deepcopy(scene)
+    partner = copy.deepcopy(topo["draw_atoms"][2])
+    partner["_source_index"] = stub.partner_source_index
+    partner["_image_shift"] = tuple(stub.partner_image)
+    partner["_render_visible"] = False
+    topo["draw_atoms"].append(partner)
+    topo["bonds"].append(
+        {
+            "i": stub.start_atom_index,
+            "j": len(topo["draw_atoms"]) - 1,
+            "start": [99.0, 99.0, 99.0],
+            "end": [98.0, 98.0, 98.0],
+        }
+    )
+    assert outward_periodic_stubs(topo) == []
+
+    # Drawn bond whose cartesian endpoint coincides with the stub end but
+    # whose endpoints are a different topological pair → stub survives.
+    cart = copy.deepcopy(scene)
+    other = next(
+        i
+        for i, atom in enumerate(cart["draw_atoms"])
+        if atom["_source_index"] not in (stub.start_source_index, stub.partner_source_index)
+    )
+    cart["bonds"].append(
+        {
+            "i": stub.start_atom_index,
+            "j": other,
+            "start": list(stub.start),
+            "end": list(stub.end),
+        }
+    )
+    assert len(outward_periodic_stubs(cart)) == 1
+
+
+def test_drawn_suppression_cartesian_fallback_for_unkeyed_bonds():
+    import copy
+
+    scene = build_bundle_scene(
+        _loaded(CHAIN), display_mode="unit_cell", include_boundary_replicas=False
+    )
+    stub = outward_periodic_stubs(scene)[0]
+    unkeyed = copy.deepcopy(scene)
+    partner = copy.deepcopy(unkeyed["draw_atoms"][2])
+    partner.pop("_source_index", None)
+    partner["_render_visible"] = False
+    unkeyed["draw_atoms"].append(partner)
+    unkeyed["bonds"].append(
+        {
+            "i": stub.start_atom_index,
+            "j": len(unkeyed["draw_atoms"]) - 1,
+            "start": list(stub.start),
+            "end": list(stub.end),
+        }
+    )
+    assert outward_periodic_stubs(unkeyed) == []
+
+
+def test_plotly_partner_colour_uses_drawn_replica_render_colour():
+    scene = _scene(MOF)
+    for atom in scene["draw_atoms"]:
+        if atom.get("elem") == "O":
+            atom["_render_color"] = "#123456"
+    traces = plotly_periodic_fade_traces(scene, {"fade_periodic_bonds": True})
+    colors = {str(trace["color"]).lower() for trace in traces}
+    assert "#123456" in colors
+
+
+def test_bond_groups_do_not_restyle_display_only_stubs():
+    """Contract: stubs are atom-endpoint styled; bond_groups style drawn bonds."""
+    scene = _scene(MOF)
+    groups = [
+        {
+            "id": "all",
+            "selector": {"all": True},
+            "color": "#00ff00",
+            "opacity": 0.3,
+            "radius_scale": 3.0,
+        }
+    ]
+
+    def _split(plan):
+        prims = [p for vp in plan.viewports for p in vp.primitives]
+        stubs = [p for p in prims if str(p.semantic_id).startswith("periodic_fade:")]
+        bonds = [p for p in prims if str(p.semantic_id).startswith("bond:")]
+        return stubs, bonds
+
+    plain_stubs, plain_bonds = _split(
+        prepare_render(scene, camera=_camera_for(scene), render={"fade_periodic_bonds": True})
+    )
+    grouped_stubs, grouped_bonds = _split(
+        prepare_render(
+            scene,
+            camera=_camera_for(scene),
+            render={"fade_periodic_bonds": True},
+            bond_groups=groups,
+        )
+    )
+    assert plain_stubs and len(plain_stubs) == len(grouped_stubs)
+    assert [tuple(p.rgba) for p in plain_stubs] == [tuple(p.rgba) for p in grouped_stubs]
+    assert [tuple(p.rgba) for p in plain_bonds] != [tuple(p.rgba) for p in grouped_bonds]
+
+
+@pytest.mark.parametrize(
+    "path,expected",
+    [
+        (CHAIN, {"unit_cell": {True: 2, False: 1}, "formula_unit": {True: 1, False: 1}}),
+        (MOF, {"unit_cell": {True: 24, False: 3}, "formula_unit": {True: 3, False: 3}}),
+    ],
+)
+def test_formula_unit_vs_unit_cell_stub_counts(path, expected):
+    for mode, by_replica in expected.items():
+        for replicas, count in by_replica.items():
+            scene = build_bundle_scene(
+                _loaded(path), display_mode=mode, include_boundary_replicas=replicas
+            )
+            assert len(outward_periodic_stubs(scene)) == count, (mode, replicas)
+
+
+def test_show_hydrogen_false_drops_stubs_from_hydrogen_starts():
+    import copy
+
+    scene = copy.deepcopy(_scene(CHAIN))
+    for atom in scene["draw_atoms"]:
+        if atom.get("elem") == "Pb":
+            atom["elem"] = "H"
+            atom["element"] = "H"
+    on = prepare_render(
+        scene,
+        camera=_camera_for(scene),
+        render={"fade_periodic_bonds": True, "show_hydrogen": True},
+    )
+    off = prepare_render(
+        scene,
+        camera=_camera_for(scene),
+        render={"fade_periodic_bonds": True, "show_hydrogen": False},
+    )
+    assert _stub_primitives(on)
+    assert _stub_primitives(off) == []
+    assert plotly_periodic_fade_traces(
+        scene, {"fade_periodic_bonds": True, "show_hydrogen": False}
+    ) == []
+
+
+@pytest.mark.parametrize("tip", [0.0, 0.2, 1.0])
+def test_tip_opacity_ramp_and_stepped(tip):
+    scene = _scene(CHAIN)
+    smooth = prepare_render(
+        scene,
+        camera=_camera_for(scene),
+        render={"backend": "cpu", "shading": "smooth", "fade_periodic_bonds": True,
+                "periodic_bond_opacity": tip},
+    )
+    ramps = [p.metadata[PERIODIC_FADE_RAMP] for p in _stub_primitives(smooth)]
+    assert ramps
+    for start_a, end_a in ramps:
+        assert start_a == pytest.approx(1.0)
+        assert end_a == pytest.approx(tip)
+    stepped = prepare_render(
+        scene,
+        camera=_camera_for(scene),
+        render={"backend": "plotly", "fade_periodic_bonds": True,
+                "periodic_bond_opacity": tip},
+    )
+    opacities = [float(p.rgba[3]) for p in _stub_primitives(stepped)]
+    assert opacities
+    assert min(opacities) >= tip - 1e-9
+    if tip == 1.0:
+        assert all(o == pytest.approx(1.0) for o in opacities)
+    else:
+        assert min(opacities) < 1.0
+
+
+def test_occupancy_zero_disordered_start_emits_no_stub():
+    import copy
+
+    scene = copy.deepcopy(_scene(CHAIN))
+    for atom in scene["draw_atoms"]:
+        if atom.get("elem") == "Pb":
+            atom["is_disordered"] = True
+            atom["occ"] = 0.0
+            atom["occupancy"] = 0.0
+    plan = prepare_render(
+        scene,
+        camera=_camera_for(scene),
+        render={"fade_periodic_bonds": True, "disorder": "opacity"},
+    )
+    assert _stub_primitives(plan) == []

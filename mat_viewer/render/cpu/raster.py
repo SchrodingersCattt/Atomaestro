@@ -25,7 +25,6 @@ from ..surface_material import (
     preserves_legacy_cylinder_shade,
     shade_blinn_phong,
 )
-from ..periodic_fade import PERIODIC_FADE_RAMP, alpha_ramp_grid
 from .fragments import (
     _DEPTH_EPSILON,
     _Fragment,
@@ -592,16 +591,6 @@ def _rasterize_cylinder(
     if clipped is None:
         return
     projected = transform.project_camera(np.asarray(clipped))
-    ramp = primitive.metadata.get(PERIODIC_FADE_RAMP)
-    ramp_bounds = (0.0, 1.0)
-    if ramp is not None:
-        original = camera[1] - camera[0]
-        denominator = float(original @ original)
-        if denominator > 1e-18:
-            ramp_bounds = tuple(
-                float(np.clip((point - camera[0]) @ original / denominator, 0.0, 1.0))
-                for point in np.asarray(clipped, dtype=float)
-            )
     first, second = projected.xy
     vector = second - first
     length_squared = float(vector @ vector)
@@ -657,12 +646,11 @@ def _rasterize_cylinder(
     radial = np.sqrt(
         np.maximum(1.0 - distance_squared / (half_width * half_width), 0.0)
     )
-    along_axis = parameter
-    if ramp is not None and transform.spec.projection == "perspective":
-        # Perspective-correct interpolation of the segment parameter.
-        weight_first = (1.0 - parameter) / np.maximum(projected.depth[0], 1e-15)
-        weight_second = parameter / np.maximum(projected.depth[1], 1e-15)
-        along_axis = weight_second / np.maximum(weight_first + weight_second, 1e-15)
+    from ..periodic_fade import cylinder_fade_scale
+
+    fade_scale = cylinder_fade_scale(
+        primitive.metadata, camera, clipped, parameter, transform.spec.projection, projected.depth
+    )
     depth_values = depth_values - radius * radial
     inside &= (depth_values >= transform.spec.near - 1e-12) & (
         depth_values <= transform.spec.far + 1e-12
@@ -684,18 +672,17 @@ def _rasterize_cylinder(
             float(primitive.rgba[3]),
         )
         local_y, local_x = np.nonzero(inside)
-        split_alpha = alpha_grid
-        if ramp is not None:
-            split_alpha = np.asarray(alpha_grid, dtype=float) * alpha_ramp_grid(
-                ramp, ramp_bounds, along_axis
-            )
         _write_samples(
             pixel_x=local_x + minimum_x,
             pixel_y=local_y + minimum_y,
             pixel_depths=depth_values[local_y, local_x],
             pixel_rgb=np.clip(diffuse[local_y, local_x], 0.0, 1.0),
             pixel_specular=np.maximum(specular[local_y, local_x], 0.0),
-            pixel_alpha=split_alpha[local_y, local_x],
+            pixel_alpha=(
+                alpha_grid
+                if fade_scale is None
+                else np.asarray(alpha_grid, dtype=float) * fade_scale
+            )[local_y, local_x],
             rgba=primitive.rgba,
             source=primitive.semantic_id,
             order=primitive_order * 1_000_000,
@@ -726,17 +713,16 @@ def _rasterize_cylinder(
             )
             rgb_values = diffuse + specular
     local_y, local_x = np.nonzero(inside)
-    ramp_alpha = None
-    if ramp is not None:
-        ramp_alpha = float(primitive.rgba[3]) * alpha_ramp_grid(
-            ramp, ramp_bounds, along_axis
-        )[local_y, local_x]
     _write_samples(
         pixel_x=local_x + minimum_x,
         pixel_y=local_y + minimum_y,
         pixel_depths=depth_values[local_y, local_x],
         pixel_rgb=np.clip(rgb_values[local_y, local_x], 0.0, 1.0),
-        pixel_alpha=ramp_alpha,
+        pixel_alpha=(
+            None
+            if fade_scale is None
+            else float(primitive.rgba[3]) * fade_scale[local_y, local_x]
+        ),
         rgba=primitive.rgba,
         source=primitive.semantic_id,
         order=primitive_order * 1_000_000,

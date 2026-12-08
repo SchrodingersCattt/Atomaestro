@@ -40,11 +40,6 @@ from .mesh_overlays import isosurface_primitives as _isosurface_primitives
 from .mesh_overlays import polyhedron_primitives as _polyhedron_primitives
 from .property_planning import prepare_render_property, property_color_for_atom, reserve_property_colorbar, resolve_render_property_context
 from ..style.disorder import bond_effective_opacity
-from .periodic_fade import (
-    PERIODIC_FADE_RAMP,
-    outward_periodic_stubs,
-    periodic_fade_outer_opacity,
-)
 from .lighting import note_plan_lighting
 from .radius import (
     clamp_displacement_radius,
@@ -508,15 +503,12 @@ def prepare_render(
                     )
                 )
 
-    # Display-only outward periodic extensions. The drawn core bonds above are
-    # untouched; stubs are added only when the fade toggle is on.
     if render_spec.fade_periodic_bonds:
+        from .periodic_fade import periodic_fade_primitives
+
         primitives.extend(
-            _periodic_fade_primitives(
-                scene,
-                render_spec,
-                atom_representations,
-                default_representation,
+            periodic_fade_primitives(
+                scene, render_spec, atom_representations, default_representation
             )
         )
 
@@ -1348,75 +1340,3 @@ def _assert_unique_ids(primitives: Sequence[Primitive]) -> None:
 
 
 __all__ = ["prepare_render"]
-
-
-def _periodic_fade_primitives(
-    scene: Mapping[str, Any],
-    render_spec: RenderSpec,
-    atom_representations: Mapping[int, str],
-    default_representation: str,
-) -> list[Primitive]:
-    """Render-only outward periodic stubs with an along-bond opacity gradient."""
-    from .representations import bond_stroke_for
-
-    outer = periodic_fade_outer_opacity(
-        {"periodic_bond_opacity": render_spec.periodic_bond_opacity}
-    )
-    result: list[Primitive] = []
-    for stub_index, stub in enumerate(outward_periodic_stubs(scene)):
-        representation = atom_representations.get(
-            stub.start_atom_index, default_representation
-        )
-        stroke = bond_stroke_for(representation, representation)
-        if stroke is None:
-            continue
-        start = np.asarray(stub.start, dtype=float)
-        end = np.asarray(stub.end, dtype=float)
-        midpoint = 0.5 * (start + end)
-        halves = (
-            (start, midpoint, stub.start_color, 1.0, 0.5 * (1.0 + outer)),
-            (midpoint, end, stub.end_color, 0.5 * (1.0 + outer), outer),
-        )
-        same_color = stub.start_color == stub.end_color
-        if same_color:
-            halves = ((start, end, stub.start_color, 1.0, outer),)
-        for half_index, (a, b, color, alpha_a, alpha_b) in enumerate(halves):
-            semantic_id = f"periodic_fade:{stub_index}:{half_index}"
-            metadata = {
-                "kind": "periodic_fade_stub",
-                "atom_indices": [stub.start_atom_index],
-                PERIODIC_FADE_RAMP: (float(alpha_a), float(alpha_b)),
-            }
-            if stroke in {"wireframe", "flat_illustration"}:
-                # Line raster has no along-segment alpha, so approximate the
-                # ramp with stepped pieces.
-                pieces = ()
-                steps = 8
-                for step in range(steps):
-                    t0, t1 = step / steps, (step + 1) / steps
-                    step_alpha = alpha_a + (alpha_b - alpha_a) * 0.5 * (t0 + t1)
-                    if step_alpha <= 1.0e-3:
-                        continue
-                    pieces = pieces + tuple(
-                        bond_line_primitives(
-                            f"{semantic_id}:{step}",
-                            a + t0 * (b - a),
-                            a + t1 * (b - a),
-                            max(1.0, render_spec.bond_radius * 8.0),
-                            color,
-                            alpha=step_alpha,
-                            metadata={k: v for k, v in metadata.items() if k != PERIODIC_FADE_RAMP},
-                        )
-                    )
-            else:
-                pieces = bond_primitives(
-                    semantic_id,
-                    a,
-                    b,
-                    render_spec.bond_radius,
-                    color,
-                    sides=render_spec.cylinder_sides,
-                    metadata=metadata,
-                )
-            result.extend(pieces)
-    return result

@@ -10,11 +10,8 @@ import sys
 from pathlib import Path
 from typing import Any, Dict
 
-from .cli_controls import (
-    add_isosurface_arguments,
-    add_disorder_arguments,
-    bond_thresholds_from_args,
-)
+from .cli_controls import add_disorder_arguments, add_isosurface_arguments, bond_thresholds_from_args
+from .periodic_fade import add_periodic_fade_arguments, apply_periodic_fade_overrides
 from .frame_selection import parse_frame_indices as _parse_frame_indices
 
 _DISPLAY_MODES = ("auto", "formula_unit", "unit_cell", "asymmetric_unit", "cluster")
@@ -329,29 +326,7 @@ def _build_render_parser(
         default=0.15,
         help="Bond cylinder radius in Å (default: 0.15).",
     )
-    p.add_argument(
-        "--fade-periodic-bonds",
-        dest="fade_periodic_bonds",
-        action="store_true",
-        default=False,
-        help=(
-            "Display-only: keep the drawn in-cell core unchanged and add the "
-            "outward periodic bond continuations that leave each cell face, "
-            "fading along the bond toward the outside (1D chains and 3D "
-            "frameworks alike)."
-        ),
-    )
-    p.add_argument(
-        "--periodic-bond-opacity",
-        type=float,
-        default=0.0,
-        metavar="ALPHA",
-        help=(
-            "Opacity in [0, 1] at the outer tip of each outward periodic "
-            "extension when --fade-periodic-bonds is set (default: 0.0, fully "
-            "transparent). The core-side end of each extension is opaque."
-        ),
-    )
+    add_periodic_fade_arguments(p)
     p.add_argument(
         "--min-atom-radius",
         type=float,
@@ -707,8 +682,7 @@ def _build_style_overrides(args: argparse.Namespace) -> Dict[str, Any]:
     overrides["monochrome"] = args.monochrome
     overrides["atom_scale"] = args.atom_scale
     overrides["bond_radius"] = args.bond_radius
-    overrides["fade_periodic_bonds"] = bool(args.fade_periodic_bonds)
-    overrides["periodic_bond_opacity"] = float(args.periodic_bond_opacity)
+    apply_periodic_fade_overrides(args, overrides)
     overrides["min_atom_radius"] = args.min_atom_radius
     if args.isovalue is not None:
         overrides["isosurface_isovalue"] = args.isovalue
@@ -937,10 +911,6 @@ def _render_main(args: argparse.Namespace) -> None:
         sys.exit("Error: --isosurface-opacity must be finite and in (0, 1].")
     if not math.isfinite(args.fps) or args.fps <= 0:
         sys.exit("Error: --fps must be finite and greater than zero.")
-    if not math.isfinite(args.periodic_bond_opacity) or not (
-        0.0 <= args.periodic_bond_opacity <= 1.0
-    ):
-        sys.exit("Error: --periodic-bond-opacity must be finite and in [0, 1].")
 
     from ..loader import count_structure_frames, load_structure_input
     from ..renderer import uniform_viewport

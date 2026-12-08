@@ -18,9 +18,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from .contracts import Primitive, RenderSpec
 
 _CELL_TOL = 1e-4
 _MATCH_TOL = 1e-3
@@ -283,3 +286,150 @@ def plotly_periodic_fade_traces(
             }
         )
     return traces
+
+
+def cylinder_fade_scale(
+    metadata: Mapping[str, Any],
+    camera: np.ndarray,
+    clipped: Any,
+    parameter: np.ndarray,
+    projection: str,
+    projected_depth: np.ndarray,
+) -> np.ndarray | None:
+    """Per-pixel alpha multiplier for a cylinder carrying an alpha ramp.
+
+    Returns ``None`` when the primitive has no ramp, so ordinary bonds keep
+    the rasterizer's existing alpha path. ``camera`` holds the two unclipped
+    camera-space endpoints, ``clipped`` the depth-clipped endpoints, and
+    ``parameter`` the screen-space segment parameter of each pixel.
+    """
+    ramp = metadata.get(PERIODIC_FADE_RAMP)
+    if ramp is None:
+        return None
+    bounds = (0.0, 1.0)
+    original = camera[1] - camera[0]
+    denominator = float(original @ original)
+    if denominator > 1e-18:
+        bounds = tuple(
+            float(np.clip((point - camera[0]) @ original / denominator, 0.0, 1.0))
+            for point in np.asarray(clipped, dtype=float)
+        )
+    along_axis = parameter
+    if projection == "perspective":
+        # Perspective-correct interpolation of the segment parameter.
+        weight_first = (1.0 - parameter) / np.maximum(projected_depth[0], 1e-15)
+        weight_second = parameter / np.maximum(projected_depth[1], 1e-15)
+        along_axis = weight_second / np.maximum(weight_first + weight_second, 1e-15)
+    return alpha_ramp_grid(ramp, bounds, along_axis)
+
+
+def periodic_fade_primitives(
+    scene: Mapping[str, Any],
+    render_spec: RenderSpec,
+    atom_representations: Mapping[int, str],
+    default_representation: str,
+) -> list[Primitive]:
+    """Render-only outward periodic stubs with an along-bond opacity gradient."""
+    from .geometry import bond_line_primitives, bond_primitives
+    from .representations import bond_stroke_for
+
+    outer = periodic_fade_outer_opacity(
+        {"periodic_bond_opacity": render_spec.periodic_bond_opacity}
+    )
+    result: list[Primitive] = []
+    for stub_index, stub in enumerate(outward_periodic_stubs(scene)):
+        representation = atom_representations.get(
+            stub.start_atom_index, default_representation
+        )
+        stroke = bond_stroke_for(representation, representation)
+        if stroke is None:
+            continue
+        start = np.asarray(stub.start, dtype=float)
+        end = np.asarray(stub.end, dtype=float)
+        midpoint = 0.5 * (start + end)
+        halves = (
+            (start, midpoint, stub.start_color, 1.0, 0.5 * (1.0 + outer)),
+            (midpoint, end, stub.end_color, 0.5 * (1.0 + outer), outer),
+        )
+        same_color = stub.start_color == stub.end_color
+        if same_color:
+            halves = ((start, end, stub.start_color, 1.0, outer),)
+        for half_index, (a, b, color, alpha_a, alpha_b) in enumerate(halves):
+            semantic_id = f"periodic_fade:{stub_index}:{half_index}"
+            metadata = {
+                "kind": "periodic_fade_stub",
+                "atom_indices": [stub.start_atom_index],
+                PERIODIC_FADE_RAMP: (float(alpha_a), float(alpha_b)),
+            }
+            if stroke in {"wireframe", "flat_illustration"}:
+                # Line raster has no along-segment alpha, so approximate the
+                # ramp with stepped pieces.
+                pieces = ()
+                steps = 8
+                for step in range(steps):
+                    t0, t1 = step / steps, (step + 1) / steps
+                    step_alpha = alpha_a + (alpha_b - alpha_a) * 0.5 * (t0 + t1)
+                    if step_alpha <= 1.0e-3:
+                        continue
+                    pieces = pieces + tuple(
+                        bond_line_primitives(
+                            f"{semantic_id}:{step}",
+                            a + t0 * (b - a),
+                            a + t1 * (b - a),
+                            max(1.0, render_spec.bond_radius * 8.0),
+                            color,
+                            alpha=step_alpha,
+                            metadata={k: v for k, v in metadata.items() if k != PERIODIC_FADE_RAMP},
+                        )
+                    )
+            else:
+                pieces = bond_primitives(
+                    semantic_id,
+                    a,
+                    b,
+                    render_spec.bond_radius,
+                    color,
+                    sides=render_spec.cylinder_sides,
+                    metadata=metadata,
+                )
+            result.extend(pieces)
+    return result
+
+
+def add_periodic_fade_arguments(parser: Any) -> None:
+    """Add the display-only outward periodic fade flags to ``mat-vis render``."""
+    parser.add_argument(
+        "--fade-periodic-bonds",
+        dest="fade_periodic_bonds",
+        action="store_true",
+        default=False,
+        help=(
+            "Display-only: keep the drawn in-cell core unchanged and add the "
+            "outward periodic bond continuations that leave each cell face, "
+            "fading along the bond toward the outside (1D chains and 3D "
+            "frameworks alike)."
+        ),
+    )
+    parser.add_argument(
+        "--periodic-bond-opacity",
+        type=float,
+        default=0.0,
+        metavar="ALPHA",
+        help=(
+            "Opacity in [0, 1] at the outer tip of each outward periodic "
+            "extension when --fade-periodic-bonds is set (default: 0.0, fully "
+            "transparent). The core-side end of each extension is opaque."
+        ),
+    )
+
+
+def apply_periodic_fade_overrides(args: Any, overrides: dict[str, Any]) -> None:
+    """Copy the periodic fade CLI flags into the style overrides mapping."""
+    import math
+    import sys
+
+    overrides["fade_periodic_bonds"] = bool(args.fade_periodic_bonds)
+    value = float(args.periodic_bond_opacity)
+    if not math.isfinite(value) or not 0.0 <= value <= 1.0:
+        sys.exit("Error: --periodic-bond-opacity must be finite and in [0, 1].")
+    overrides["periodic_bond_opacity"] = value

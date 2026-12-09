@@ -19,7 +19,8 @@ from mat_viewer.presets import default_preset_path
 
 
 @pytest.fixture
-def backend(tmp_path: Path) -> ViewerBackend:
+def backend(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ViewerBackend:
+    monkeypatch.delenv("ATOMAESTRO_ALLOW_EXTERNAL_PRESETS", raising=False)
     return ViewerBackend(preset_path=default_preset_path(), root_dir=str(tmp_path))
 
 
@@ -134,6 +135,77 @@ def test_preset_style_overrides_promote_into_fresh_defaults(backend: ViewerBacke
         "color": "#123456",
         "opacity": 0.4,
     }
+
+
+def test_request_allow_external_cannot_retarget_save_or_load(backend: ViewerBackend, tmp_path: Path) -> None:
+    """A request flag must not open a path outside the server jail.
+
+    Loading that path used to replace ``preset_path``, so a later save
+    wrote to the attacker-chosen file. Both calls stay inside the jail.
+    """
+    from flask import Blueprint, Flask
+
+    from mat_viewer.api.v2_export import register_export_routes
+
+    outside = tmp_path / "evil.json"
+    app = Flask("preset-boundary")
+    blueprint = Blueprint("preset_boundary_v2", __name__, url_prefix="/api/v2")
+    register_export_routes(blueprint, backend)
+    app.register_blueprint(blueprint)
+    client = app.test_client()
+    startup = backend.preset_path
+
+    saved = client.post(
+        "/api/v2/preset/save?allow_external=true",
+        json={"path": str(outside), "allow_external": True},
+    )
+    loaded = client.post(
+        "/api/v2/preset/load",
+        json={"path": str(outside), "allow_external": True},
+    )
+
+    assert saved.status_code == 400
+    assert loaded.status_code == 400
+    assert not outside.exists()
+    assert backend.preset_path == startup
+    followed = backend.save_preset()
+    assert Path(followed["path"]).resolve() != outside.resolve()
+    assert not outside.exists()
+
+
+def test_server_external_preset_switch_is_shared_by_load_and_later_save(
+    backend: ViewerBackend, tmp_path: Path
+) -> None:
+    outside = tmp_path / "operator-preset.json"
+    outside.write_text('{"version": 1}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="preset path must resolve inside"):
+        backend.load_preset_from_path(str(outside))
+
+    backend.allow_external_presets = True
+    loaded = backend.load_preset_from_path(str(outside))
+    assert Path(loaded["path"]).resolve() == outside.resolve()
+    saved = backend.save_preset()
+    assert Path(saved["path"]).resolve() == outside.resolve()
+    written = outside.read_text(encoding="utf-8")
+
+    backend.allow_external_presets = False
+    with pytest.raises(ValueError, match="preset path must resolve inside"):
+        backend.save_preset()
+    assert outside.read_text(encoding="utf-8") == written
+
+
+def test_operator_startup_preset_outside_local_still_saves(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ATOMAESTRO_ALLOW_EXTERNAL_PRESETS", raising=False)
+    preset = tmp_path / "operator.json"
+    root = tmp_path / "workspace"
+    root.mkdir()
+    backend = ViewerBackend(preset_path=str(preset), root_dir=str(root))
+    try:
+        saved = backend.save_preset()
+        assert Path(saved["path"]).resolve() == preset.resolve()
+        assert preset.is_file()
+    finally:
+        backend.close()
 
 
 def test_preset_reload_advances_scene_generation_for_stale_frame_rejection(

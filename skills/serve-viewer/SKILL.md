@@ -27,7 +27,11 @@ mat-vis serve --input trajectory.extxyz --frame 0
 
 Flags that exist today:
 
-- `--host` (default `0.0.0.0`) and `--port` (default `50001`);
+- `--host` (default `127.0.0.1`) and `--port` (default `50001`).
+  A non-loopback host requires `ATOMAESTRO_API_TOKEN` in the environment.
+  This command starts the Flask development server, not a production deployment;
+- `--allow-external-presets` lets this process use preset paths outside
+  `.local`. A request body cannot enable it;
 - `--cif` (repeatable CIF preload) and `--input` (one supported
   structure or trajectory preload);
 - `--input-format`, `--type-map`, and `--frame` for `--input`;

@@ -2,6 +2,7 @@
 import json
 
 import pytest
+from flask import Flask
 
 from mat_viewer.api import ws
 
@@ -59,6 +60,9 @@ def test_completion_between_history_and_latest_is_delivered(monkeypatch):
     monkeypatch.setattr(ws, "Sock", Sock)
     ws.register_ws_routes(object(), Backend())
     socket = Socket()
-    with pytest.raises(Disconnected):
-        routes["/api/v2/ws"](socket)
+    with Flask("ws-delivery").test_request_context(
+        "/api/v2/ws", environ_base={"REMOTE_ADDR": "127.0.0.1"}
+    ):
+        with pytest.raises(Disconnected):
+            routes["/api/v2/ws"](socket)
     assert [p["figure_seq"] for p in socket.sent if p.get("type") == "figure"] == [1]

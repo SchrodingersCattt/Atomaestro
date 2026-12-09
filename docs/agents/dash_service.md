@@ -9,6 +9,21 @@ preset save/load.
 
 `/api/v1` is a deprecated active-scene shim for one transition release.
 
+The development server binds loopback unless the operator sets
+`ATOMAESTRO_API_TOKEN` and chooses another host. REST and WebSocket use
+that same rule. A loopback client does not send a token. A non-loopback
+client sends `Authorization: Bearer <token>`, HTTP Basic with the token
+as the password, or `X-Atomaestro-Token`. Query-string tokens are ignored.
+A presented secret receives an HttpOnly `SameSite=Strict` session cookie
+that is not the token itself. A browser `Origin` or `Referer` must match
+this host. `POST` under `/api/` requires `application/json` or
+`multipart/form-data`. `text/plain` and form-urlencoded bodies are
+rejected because an HTML form can send them without a preflight.
+`PUT`, `PATCH`, and `DELETE` are rejected when the
+browser source does not match this host, and a body-less `DELETE` stays
+valid. Rejected calls return
+`401`, `403`, or `415` with a fixed `error` string and no credential.
+
 The `web` extra serves the frontend from the installed wheel. Dash uses
 the same versioned asset URLs and build fingerprint in a source checkout.
 The browser application reads its JavaScript and CSS from the package
@@ -517,7 +532,10 @@ Notes for callers:
   Reads or changes the active scene. `POST` also focuses that scene in
   an already-open page.
 - `POST /upload`
-  Multipart form upload with field `file`. Uploaded CIFs are recorded
+  Multipart form upload with field `file`. The server reads at most
+  32 MiB and returns `413` with `{"error": "upload exceeds the size limit"}`
+  when the body is larger. The original filename is still sanitized by
+  the upload store before it is written. Uploaded CIFs are recorded
   in `.local/crystal_view_uploads.json` by SHA-256 and restored on
   service restart when the on-disk file still exists. Re-uploading the
   same bytes is idempotent: the existing structure is returned with
@@ -647,14 +665,18 @@ Notes for callers:
   `order` / `active_id`, so scene tabs, cameras, atom groups, bond
   groups, polyhedron specs, and transforms round-trip together. The
   legacy `structures` block is still written for v1-style callers.
-  Paths are jailed under `.local/` by default; pass
-  `allow_external=true` in the body or query string to explicitly write
-  outside that directory.
+  Paths are jailed under `.local/` by default. A body or query field
+  named `allow_external` is ignored. The only way to write outside that
+  directory is to start the process with `mat-vis serve
+  --allow-external-presets` or `ATOMAESTRO_ALLOW_EXTERNAL_PRESETS=1`.
+  The preset path given at startup stays writable, and a later save uses
+  the same check as the load that selected it.
 - `POST /preset/load`
   JSON body: `{"path": "custom_preset.json"}`. `version: 2` presets
   rebuild scene tabs; older presets continue to load via the legacy
-  per-structure style path. The same `.local/` jail and
-  `allow_external=true` escape hatch apply.
+  per-structure style path. The same server-owned `.local/` boundary
+  applies. A rejected path does not replace the preset used by a later
+  save.
 - `POST /export`
   Triggers the vendored `mat_viewer.static_publication.plot_crystal` exporter
   with the current preset.
@@ -690,9 +712,14 @@ REST endpoints return JSON error bodies whenever possible:
 ```
 
 Use status codes to distinguish caller mistakes from service state:
-`400` for malformed payloads, `404` for unknown ids, `409` for missing
-scene preconditions, `503` for temporary renderer/export failures, and
-`500` for unexpected server errors.
+`400` for malformed payloads, `401` when a non-loopback client has not
+authenticated, `403` for a cross-origin browser request, `404` for
+unknown ids, `409` for missing scene preconditions, `413` for an upload
+over 32 MiB, `415` for a `POST /api/` body that is not JSON or
+multipart, `503` for temporary renderer/export failures, and `500` for
+unexpected server errors. Layout generation and background upload
+failures return a fixed summary. The traceback and exception text stay
+in the server log and are not written into the page or the perf event.
 
 ## Local Proxy Note
 
@@ -895,6 +922,10 @@ call:
   `selector={"between_elements": [elem_i, elem_j]}`.
 
 ## WebSocket messages
+
+`/api/v1/ws` and `/api/v2/ws` use the same authentication and origin
+decision as REST. A rejected handshake sends `{"error": "<fixed summary>"}`
+and no state snapshot.
 
 - Server → client:
   `{"version": <int>, "state": {...}, "structures": [...]}`

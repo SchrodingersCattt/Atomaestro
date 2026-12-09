@@ -599,8 +599,11 @@ def test_concurrent_uploads_keep_distinct_scene_labels(backend, monkeypatch):
         assert backend.upload_status(bundle._upload_job_id)["status"] == "ready"
 
 
-def test_async_upload_parser_error_is_observable(backend, monkeypatch):
+def test_async_upload_parser_error_is_observable(backend, monkeypatch, caplog):
     """A parser failure must clear the placeholder and expose its error."""
+    import logging
+
+    caplog.set_level(logging.ERROR)
     import mat_viewer.app.backend_io as backend_io
 
     backend._upload_sync_mode = False
@@ -617,7 +620,10 @@ def test_async_upload_parser_error_is_observable(backend, monkeypatch):
         time.sleep(0.01)
 
     assert status["status"] == "error"
-    assert "Fe3+" in status["error"]
+    assert status["error"] == "upload failed"
+    assert "ValueError" not in status["error"]
+    assert "Fe3+" not in status["error"]
+    assert "Fe3+" in caplog.text
     assert pending.name not in backend.structure_names
     assert backend.get_state()["structure"] == "__upload__"
 

@@ -163,11 +163,11 @@ async function fit(page, projection, boundary) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   if (!matched) {
-    fs.writeFileSync(`${outDir}/matrix-fit-timeout.json`, JSON.stringify({expected, last}, null, 2));
+    fs.writeFileSync(`${outDir}/matrix-fit-timeout.json`, JSON.stringify({expected, last, elapsedMs: Date.now() - (deadline - 20000)}, null, 2));
     await page.screenshot({path: `${outDir}/matrix-fit-timeout.png`}).catch(() => {});
     fail("fit layout did not match the response " + JSON.stringify({expected, last}));
   }
-  return page.evaluate(() => {
+  const paint = await page.evaluate(() => {
     const gd = document.querySelector("#crystal-graph .js-plotly-plot");
     const layout = gd._fullLayout.scene;
     const gl = layout._scene.camera;
@@ -200,6 +200,8 @@ async function fit(page, projection, boundary) {
       }).filter(Boolean),
     };
   });
+  paint.serverSpans = expected.spans;
+  return paint;
 }
 
 function readPaint() {
@@ -353,7 +355,14 @@ async function capture(page, shots, name, projection, boundary, consoleErrors) {
   }
   if (after.projection !== projection) fail(name + " painted projection " + after.projection);
   if (after.boundaryChecked !== boundary) fail(name + " boundary checkbox " + after.boundaryChecked);
-  shots.push({file: `${name}.png`, boundary, console: consoleErrors.slice(), before, ...after});
+  shots.push({
+    file: `${name}.png`,
+    boundary,
+    console: consoleErrors.slice(),
+    before,
+    serverSpans: frame.serverSpans,
+    ...after,
+  });
 }
 
 async function main() {

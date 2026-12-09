@@ -8,6 +8,7 @@ one failed test, and a hang after the test item still ends the process.
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
@@ -149,6 +150,7 @@ def test_finished_worker_marker_remains_idle_while_controller_read_is_open(tmp_p
 
 
 def test_timeout_names_the_test_and_does_not_replace_the_worker(tmp_path: Path):
+    exit_dir = tmp_path / "exits"
     completed = _run(
         tmp_path,
         """
@@ -160,7 +162,7 @@ def test_timeout_names_the_test_and_does_not_replace_the_worker(tmp_path: Path):
         def test_sleeps_past_the_timeout():
             time.sleep(30)
         """,
-        extra_env={},
+        extra_env={"MATTERVIS_PYTEST_EXIT_DIR": str(exit_dir)},
         timeout=20,
     )
     report = completed.stdout + completed.stderr
@@ -169,6 +171,15 @@ def test_timeout_names_the_test_and_does_not_replace_the_worker(tmp_path: Path):
     assert completed.returncode != 0
     elapsed = float(report.rsplit("ELAPSED ", 1)[1].split()[0])
     assert elapsed < 15
+    records = list(exit_dir.glob("timeout-*.json"))
+    assert records, report
+    payload = json.loads(records[0].read_text(encoding="utf-8"))
+    assert payload["kind"] == "timeout"
+    assert "test_sleeps_past_the_timeout" in payload["nodeid"]
+    assert payload["elapsed_s"] >= 1
+    assert payload["rss_kb"] > 0
+    assert "cpu_user_s" in payload
+    assert payload["stack"]
 
 
 def test_slow_test_inside_its_timeout_is_not_a_stall(tmp_path: Path):

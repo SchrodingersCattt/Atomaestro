@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import copy
 import json
+import threading
+import time
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -99,18 +101,52 @@ def test_polyhedra_gate_controls_editor_not_toggle(app):
     assert gate(["enabled"]) == {}
 
 
+def _wait_until_render_worker_idle(backend, timeout: float = 5.0) -> None:
+    """Let a figure build queued by ``patch_state`` finish before counting.
+
+    ``run_analysis`` calls ``topology_for_state`` once with
+    ``scientific=True``. A background figure build calls the same method
+    without that flag. Waiting until the worker is idle, then counting
+    only the analysis flag, keeps those two apart. A second scientific
+    call is still a failure; this does not retry the test.
+    """
+
+    worker = getattr(backend, "_render_worker", None)
+    if worker is None:
+        return
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        with worker._lock:
+            busy = bool(
+                worker._pending
+                or worker._pending_render
+                or worker._topology_futures
+                or worker._render_futures
+            )
+        if not busy:
+            return
+        time.sleep(0.01)
+    raise AssertionError("render worker was still building a figure when the analysis count started")
+
+
 @pytest.mark.parametrize("overlay_enabled", [False, True])
 @pytest.mark.parametrize("status", ["ok", "no_results", "error"])
 def test_analysis_is_independent_of_overlay_without_mutating_state(
     app, monkeypatch, overlay_enabled, status,
 ):
     backend = app.crystal_backend
+    caller = threading.current_thread().name
     backend.patch_state({"topology_enabled": overlay_enabled}, broadcast=False)
+    _wait_until_render_worker_idle(backend)
     before = copy.deepcopy(backend.get_state())
     calls = []
 
     def fake_topology(state, *args, **kwargs):
-        calls.append(bool(state.get("topology_enabled")))
+        calls.append({
+            "enabled": bool(state.get("topology_enabled")),
+            "scientific": kwargs.get("scientific") is True,
+            "thread": threading.current_thread().name,
+        })
         if status == "error":
             raise ValueError("controlled analysis failure")
         if status == "no_results":
@@ -120,16 +156,19 @@ def test_analysis_is_independent_of_overlay_without_mutating_state(
     monkeypatch.setattr(backend, "_effective_polyhedron_specs", lambda state: [{"id": "p1", "enabled": False}])
     monkeypatch.setattr(backend, "topology_for_state", fake_topology)
     result = backend.run_analysis()
+    analysis = [call for call in calls if call["scientific"]]
+    background = [call for call in calls if not call["scientific"]]
     assert result["status"] == status
     assert result["spec_count"] == 1
-    assert calls == [True]
+    assert analysis == [{"enabled": True, "scientific": True, "thread": caller}], calls
+    assert background == [], calls
     assert backend.get_state() == before
 
     monkeypatch.setattr(backend, "_effective_polyhedron_specs", lambda state: [])
     empty = backend.run_analysis()
     assert empty["status"] == "no_specs"
     assert empty["spec_count"] == 0
-    assert calls == [True]
+    assert [call for call in calls if call["scientific"]] == analysis
     assert backend.get_state() == before
 
 

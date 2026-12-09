@@ -17,6 +17,7 @@ from tests.app.fit_gap_artifacts import (
     preserve_browser_files,
     write_gap_artifacts,
 )
+from fit_span_contract import ELONGATED_CELL_EXTENT, elongated_span_problem
 from tests.app.real_app_server import start_mattervis
 from tests.app.test_camera_browser_regression import (
     _chrome,
@@ -207,7 +208,16 @@ def test_painted_fit_frames_elongated_triclinic_and_water(tmp_path):
     assert elongated
     for shot in elongated:
         span = abs(shot["ranges"]["x"][1] - shot["ranges"]["x"][0])
-        assert 18.0 < span < 32.0, (shot["file"], span)
+        server = float(shot["serverSpans"][0])
+        plot = shot["plot"]
+        problem = elongated_span_problem(
+            span,
+            server_span=server,
+            plot_width=float(plot["width"]),
+            plot_height=float(plot["height"]),
+            cell_extent=ELONGATED_CELL_EXTENT,
+        )
+        assert problem is None, (shot["file"], span, server, plot["width"], plot["height"], problem)
 
 
 def _same_frame(left, right) -> bool:

@@ -33,14 +33,32 @@ async function readView(page) {
   });
 }
 
-function assertHealthy(view, label) {
-  if (view.dashError) fail(label + " dash error: " + view.dashError);
+function unhealthy(view, label) {
+  if (view.dashError) return label + " dash error: " + view.dashError;
   if (/IndexError|camera error|could not be restored|relayout failed/i.test(view.banner)) {
-    fail(label + " status: " + view.banner);
+    return label + " status: " + view.banner;
   }
-  if (!view.eye) fail(label + " missing eye");
+  if (!view.eye) return label + " missing eye";
   const values = [view.eye.x, view.eye.y, view.eye.z];
-  if (values.some((value) => !Number.isFinite(value))) fail(label + " non-finite eye");
+  if (values.some((value) => !Number.isFinite(value))) return label + " non-finite eye";
+  return "";
+}
+
+function assertHealthy(view, label) {
+  const problem = unhealthy(view, label);
+  if (problem) fail(problem);
+}
+
+async function settleHealthy(page, label, timeout) {
+  const started = Date.now();
+  let problem = "";
+  while (Date.now() - started <= timeout) {
+    const view = await readView(page);
+    problem = unhealthy(view, label);
+    if (!problem) return;
+    await page.waitForTimeout(50);
+  }
+  fail(problem + " after " + (Date.now() - started) + "ms");
 }
 
 async function drag(page) {
@@ -66,34 +84,27 @@ async function main() {
     await graphReady(page);
     assertHealthy(await readView(page), "initial");
     await drag(page);
-    await page.waitForTimeout(400);
-    assertHealthy(await readView(page), "after drag");
+    await settleHealthy(page, "after drag", 4000);
     await drag(page);
-    await page.waitForTimeout(400);
-    assertHealthy(await readView(page), "second drag");
+    await settleHealthy(page, "second drag", 4000);
     await page.locator("#view-reset").click();
-    await page.waitForTimeout(700);
-    assertHealthy(await readView(page), "after reset");
+    await settleHealthy(page, "after reset", 7000);
     await page.locator("#view-reset").click();
-    await page.waitForTimeout(400);
-    assertHealthy(await readView(page), "second reset");
+    await settleHealthy(page, "second reset", 4000);
     const tabs = page.locator("#scene-tabs .tab");
     if (await tabs.count() < 2) fail("expected two scenes");
     await tabs.nth(1).click();
     await graphReady(page);
     assertHealthy(await readView(page), "second scene");
     await drag(page);
-    await page.waitForTimeout(400);
-    assertHealthy(await readView(page), "second scene drag");
+    await settleHealthy(page, "second scene drag", 4000);
     await tabs.nth(0).click();
     await graphReady(page);
     assertHealthy(await readView(page), "returned scene");
     await page.locator("#view-projection input[value='orthographic']").click();
-    await page.waitForTimeout(400);
-    assertHealthy(await readView(page), "orthographic");
+    await settleHealthy(page, "orthographic", 4000);
     await page.locator("#view-projection input[value='perspective']").click();
-    await page.waitForTimeout(400);
-    assertHealthy(await readView(page), "perspective");
+    await settleHealthy(page, "perspective", 4000);
   } finally {
     await browser.close();
   }

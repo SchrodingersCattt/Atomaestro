@@ -11,12 +11,21 @@ Two bounds close that hole:
 
 * A crashed worker is not replaced. The session records the node id and
   shuts down, so the failure names the test instead of scheduling it again.
+  Replacing the worker is intentionally not re-enabled: on the Python 3.12
+  full-test job for ``eebf809`` that replacement left the controller with
+  no further reports until the job limit. The failure record is the exit
+  file described below, not a second attempt.
 * The controller keeps its own clock. The worker timer dumps stacks with
   ``faulthandler`` and exits without taking pytest's terminal lock, which
   the stock timer can block on. If reports still stop after that test's
   own timeout, the controller exits as well. A hang outside a test item,
   such as interpreter shutdown joining a non-daemon thread, uses the
   silence bound because no per-test timer is armed then.
+
+Both exits write a JSON record before ``os._exit``. xdist's ``node down``
+line does not include the worker stderr, so the record is the copy CI
+uploads. It carries the node id, the stack, the elapsed time, and the
+process RSS and CPU counters.
 """
 
 from __future__ import annotations
@@ -24,6 +33,7 @@ from __future__ import annotations
 import faulthandler
 import json
 import os
+import resource
 import sys
 import tempfile
 import threading
@@ -36,6 +46,7 @@ _STATE_ENV = "MATTERVIS_PYTEST_STALL_DIR"
 _SILENCE_ENV = "MATTERVIS_PYTEST_STALL_SILENCE"
 _GRACE_ENV = "MATTERVIS_PYTEST_STALL_GRACE"
 _COLLECTION_ENV = "MATTERVIS_PYTEST_STALL_COLLECTION"
+_EXIT_ENV = "MATTERVIS_PYTEST_EXIT_DIR"
 _DEFAULT_SILENCE = 90.0
 _DEFAULT_GRACE = 30.0
 _DEFAULT_COLLECTION = 180.0
@@ -56,6 +67,95 @@ def _seconds(name: str, default: float) -> float:
     except ValueError:
         return default
     return value if value > 0 else default
+
+
+def _exit_dir() -> Path:
+    override = os.environ.get(_EXIT_ENV)
+    path = Path(override) if override else Path("ci-diagnostics") / "worker-exits"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _resource_metrics() -> dict[str, object]:
+    usage = resource.getrusage(resource.RUSAGE_SELF)
+    rss_kb = None
+    status = Path("/proc/self/status")
+    if status.exists():
+        for line in status.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("VmRSS:"):
+                rss_kb = int(line.split()[1])
+                break
+    if rss_kb is None:
+        # Linux and the other platforms this suite runs report kilobytes.
+        rss_kb = int(usage.ru_maxrss)
+    try:
+        load = [round(value, 3) for value in os.getloadavg()]
+    except (AttributeError, OSError):
+        load = None
+    return {
+        "rss_kb": rss_kb,
+        "max_rss_kb": int(usage.ru_maxrss),
+        "cpu_user_s": usage.ru_utime,
+        "cpu_system_s": usage.ru_stime,
+        "loadavg": load,
+    }
+
+
+def _capture_stack() -> str:
+    handle = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
+    try:
+        faulthandler.dump_traceback(file=handle, all_threads=True)
+        handle.seek(0)
+        return handle.read()
+    except Exception as exc:
+        return f"stack capture failed: {type(exc).__name__}: {exc}"
+    finally:
+        handle.close()
+
+
+def _write_exit_record(
+    *,
+    kind: str,
+    nodeid: str,
+    timeout: float,
+    started: float | None,
+    stack: str,
+) -> str | None:
+    now = time.time()
+    payload = {
+        "kind": kind,
+        "nodeid": nodeid,
+        "pid": os.getpid(),
+        "timeout_s": timeout,
+        "started_unix": started,
+        "elapsed_s": None if started is None else max(0.0, now - started),
+        "stack": stack,
+    }
+    payload.update(_resource_metrics())
+    try:
+        slug = "".join(ch if ch.isalnum() or ch in "._-" else "_" for ch in nodeid)[-120:]
+        path = _exit_dir() / f"{kind}-{os.getpid()}-{slug or 'worker'}.json"
+        text = json.dumps(payload, indent=2) + "\n"
+        with path.open("w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        return str(path)
+    except OSError:
+        return None
+
+
+def _started_from_state() -> tuple[str, float, float | None]:
+    path = _state_path()
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        return (
+            str(payload.get("nodeid") or ""),
+            float(payload.get("timeout") or 0.0),
+            float(payload["started"]),
+        )
+    except (OSError, ValueError, KeyError, TypeError):
+        return "", 0.0, None
 
 
 def _state_dir() -> Path:
@@ -196,9 +296,20 @@ def _watch() -> None:
                     lines.append(path.read_text(encoding="utf-8").strip())
                 except OSError:
                     continue
+        stack = _capture_stack()
+        nodeid = recent[-1] if recent else ""
+        record = _write_exit_record(
+            kind="stall",
+            nodeid=nodeid,
+            timeout=0.0,
+            started=None,
+            stack=stack,
+        )
+        if record:
+            lines.append(f"exit record: {record}")
         sys.stderr.write("\n".join(lines) + "\n")
+        sys.stderr.write(stack)
         sys.stderr.flush()
-        faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
         os._exit(3)
 
 
@@ -213,14 +324,26 @@ def pytest_timeout_set_timer(item: pytest.Item, settings: object) -> bool | None
     def fire() -> None:
         if done.is_set():
             return
-        sys.stderr.write(
-            f"\nTimeout (>{float(timeout):g}s) from worker guard: {item.nodeid}\n"
+        nodeid, _limit, started = _started_from_state()
+        if not nodeid:
+            nodeid = item.nodeid
+        stack = _capture_stack()
+        record = _write_exit_record(
+            kind="timeout",
+            nodeid=nodeid,
+            timeout=float(timeout),
+            started=started,
+            stack=stack,
         )
+        elapsed = ""
+        if started is not None:
+            elapsed = f" elapsed={max(0.0, time.time() - started):.3f}s"
+        location = f" record={record}" if record else ""
+        sys.stderr.write(
+            f"\nTimeout (>{float(timeout):g}s) from worker guard: {nodeid}{elapsed}{location}\n"
+        )
+        sys.stderr.write(stack)
         sys.stderr.flush()
-        try:
-            faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
-        except Exception:
-            pass
         os._exit(1)
 
     timer = threading.Timer(float(timeout), fire)

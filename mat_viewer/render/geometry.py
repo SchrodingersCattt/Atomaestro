@@ -554,7 +554,14 @@ def ellipsoid_hatch_primitive(
     arc_samples: int = 18,
     width_px: float = 0.7,
 ) -> LinePrimitive:
-    """Build camera-facing ORTEP octant arcs on the ellipsoid surface."""
+    """Draw the three principal sections and the front-octant hatch.
+
+    Each principal section is the closed ellipse where the ellipsoid meets
+    one principal plane, so the curve is centred on the atom and runs
+    through every quadrant of that plane. The hatch is the set of surface
+    arcs inside the single octant that faces ``view_direction``. Those arcs
+    end on the sections and do not cross them.
+    """
     center_array = _point(center, name="center")
     view = _point(view_direction, name="view_direction")
     view /= max(float(np.linalg.norm(view)), 1e-12)
@@ -573,6 +580,14 @@ def ellipsoid_hatch_primitive(
     sx, sy, sz = signs
     surface_lengths = lengths * 1.003
     polylines: list[np.ndarray] = []
+    section_samples = max(16, 4 * max(3, int(arc_samples)))
+    angles = np.linspace(0.0, 2.0 * math.pi, section_samples, endpoint=False)
+    for first, second in ((0, 1), (1, 2), (2, 0)):
+        local = np.zeros((section_samples, 3))
+        local[:, first] = np.cos(angles)
+        local[:, second] = np.sin(angles)
+        loop = center_array + (local * surface_lengths) @ axes.T
+        polylines.append(np.vstack((loop, loop[:1])))
     for line_index in range(1, max(1, int(line_count)) + 1):
         theta = 0.5 * math.pi * line_index / (int(line_count) + 1)
         phis = np.linspace(0.0, 0.5 * math.pi, max(3, int(arc_samples)))
@@ -584,22 +599,6 @@ def ellipsoid_hatch_primitive(
             )
         )
         polylines.append(center_array + (local * surface_lengths) @ axes.T)
-    samples = max(3, int(arc_samples))
-    thetas = np.linspace(0.0, 0.5 * math.pi, samples)
-    for phi in (0.0, 0.5 * math.pi):
-        local = np.column_stack(
-            (
-                sx * np.sin(thetas) * math.cos(phi),
-                sy * np.sin(thetas) * math.sin(phi),
-                sz * np.cos(thetas),
-            )
-        )
-        polylines.append(center_array + (local * surface_lengths) @ axes.T)
-    phis = np.linspace(0.0, 0.5 * math.pi, samples)
-    equator = np.column_stack(
-        (sx * np.cos(phis), sy * np.sin(phis), np.zeros_like(phis))
-    )
-    polylines.append(center_array + (equator * surface_lengths) @ axes.T)
     segments = np.concatenate(
         [np.stack((polyline[:-1], polyline[1:]), axis=1) for polyline in polylines],
         axis=0,

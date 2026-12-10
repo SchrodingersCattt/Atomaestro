@@ -385,7 +385,7 @@ _ATOM_GROUP_VALID_STYLES = {
 }
 _BOND_GROUP_VALID_STYLES = {"ball_stick", "stick", "wireframe"}
 
-_BOND_SELECTOR_KEYS = ("all", "between_elements", "labels", "is_minor")
+_BOND_SELECTOR_KEYS = ("all", "between_elements", "labels", "is_minor", "molecule_indices")
 
 
 def _coerce_atom_selector(raw: Any) -> Optional[dict[str, Any]]:
@@ -501,6 +501,7 @@ def _coerce_bond_selector(raw: Any) -> Optional[dict[str, Any]]:
       (constructed as ``"<atom_i_label>-<atom_j_label>"`` in label order).
     - ``{"is_minor": True/False}`` -- pick by major/minor flag (matches
       the bond-level ``is_minor`` field already on the scene).
+    - ``{"molecule_indices": [0, 2]}`` -- internal bonds of selected source molecules.
     """
     if not isinstance(raw, dict):
         return None
@@ -525,6 +526,17 @@ def _coerce_bond_selector(raw: Any) -> Optional[dict[str, Any]]:
             selector["labels"] = cleaned
     if "is_minor" in raw:
         selector["is_minor"] = bool(raw["is_minor"])
+    molecule_indices = raw.get("molecule_indices")
+    if isinstance(molecule_indices, (list, tuple)):
+        cleaned_indices = []
+        for item in molecule_indices:
+            try:
+                cleaned_indices.append(int(item))
+            except (TypeError, ValueError, OverflowError):
+                continue
+        # An empty or invalid list is an explicit match-nothing constraint,
+        # including when other selector clauses are present.
+        selector["molecule_indices"] = cleaned_indices
     # ``{"between_elements": []}`` is the in-progress endpoint edit. It must
     # not collapse to ``{"all": True}``. Empty lists beside another real key
     # stay dropped, matching the atom-selector rule above.
@@ -637,6 +649,8 @@ def _bond_group_default_name(selector: dict[str, Any]) -> str:
         parts.append("/".join(selector["between_elements"]))
     if "labels" in selector:
         parts.append(f"{len(selector['labels'])} labels")
+    if "molecule_indices" in selector:
+        parts.append("molecules " + ",".join(map(str, selector["molecule_indices"])))
     if "is_minor" in selector:
         parts.append("minor" if selector["is_minor"] else "major")
     return " ".join(parts) or "bond group"

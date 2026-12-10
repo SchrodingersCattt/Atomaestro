@@ -81,10 +81,11 @@ DEFAULT_STYLE = {
     "ortep_octant_shading": False,
     "ortep_octant_shadow_color": "#000000",
     "ortep_octant_shadow_alpha": 0.18,
-    # Hatch shading (classic ORTEP-III): parallel surface arcs on one octant
-    # plus three boundary arcs framing it.  Mutually compatible with the
-    # solid-fill octant shading above; both can be on at once but normally
-    # callers pick one or the other via ``ortep_mode``.
+    # Hatch shading: camera-facing halves of the three principal sections
+    # plus surface arcs in the octant that faces the camera. A section
+    # viewed straight on stays a closed silhouette. Mutually compatible
+    # with the solid-fill octant shading above; callers normally pick one
+    # via ``ortep_mode``.
     "ortep_octant_hatching": False,
     "ortep_octant_hatch_color": "#1A1A1A",
     "ortep_octant_hatch_linewidth": 1.4,
@@ -133,9 +134,9 @@ ORTEP_MODES = {
     "ortep_octant": {
         "ortep_octant_shading": True,
     },
-    # Classic ORTEP-III publication look: white open ellipsoid + dark
-    # silhouette outline + parallel hatch lines on one octant facing the
-    # camera + three boundary arcs framing the hatch.
+    # Publication hatch: white open ellipsoid, dark silhouette, the
+    # camera-facing halves of the three principal sections, and hatch arcs
+    # in the octant that faces the camera.
     "ortep_hatch": {
         "ortep_octant_shading": False,
         "ortep_octant_hatching": True,

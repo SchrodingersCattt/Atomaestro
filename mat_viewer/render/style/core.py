@@ -76,9 +76,10 @@ def validate_style_schema(style: dict) -> dict:
     normalized["minor_wireframe"] = disorder == "outline_rings"
 
     # Classic 2D ORTEP publication mode: flat + ortep activates the
-    # open-ellipsoid pipeline (silhouette + octant hatch + orthographic
-    # projection). The active element palette remains effective unless the
-    # caller explicitly requests monochrome.
+    # open-ellipsoid pipeline (silhouette, camera-facing principal sections,
+    # front-octant hatch, orthographic projection). The active element
+    # palette remains effective unless the caller explicitly requests
+    # monochrome.
     if material == "flat" and render_style == "ortep":
         normalized["ortep_silhouette_outline"] = True
         normalized["ortep_octant_hatching"] = True

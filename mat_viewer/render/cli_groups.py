@@ -82,6 +82,8 @@ def _selector(expression: str, *, kind: GroupKind) -> dict[str, Any]:
                 selector["between_elements"] = _csv(raw_values, name="between")
             elif key in {"label", "labels"}:
                 selector["labels"] = _csv(raw_values, name="label")
+            elif key in {"molecule", "molecules"}:
+                selector["molecule_indices"] = _integers(raw_values, name="molecule")
             else:
                 raise ValueError(f"unsupported bond selector kind {key!r}")
     return selector

@@ -452,6 +452,7 @@ def _line_pieces(
                     "breaks": {0.0, 1.0},
                     "order": primitive_order * 1_000_000 + segment_index,
                     "rgb": endpoint_rgb,
+                    "bounds": _screen_bounds(projection.xy),
                 }
             )
 
@@ -467,8 +468,14 @@ def _line_pieces(
                 first["breaks"].add(first_parameter)
                 second["breaks"].add(second_parameter)
 
+    # A segment whose screen box misses a triangle cannot enter it. The pad
+    # in ``_screen_bounds`` keeps a sample on the boundary. Skipping the
+    # miss does not change the breakpoints the depth search would add.
+    polygon_bounds = [_screen_bounds(polygon.xy) for polygon in polygons]
     for segment in raw:
-        for polygon in polygons:
+        for polygon, box in zip(polygons, polygon_bounds):
+            if _outside_box(segment["bounds"], box):
+                continue
             _add_polygon_breakpoints(segment, polygon, transform)
 
     result: list[VectorLinePiece] = []
@@ -488,7 +495,9 @@ def _line_pieces(
                 perspective=transform.spec.projection == "perspective",
             )
             covering: list[tuple[ProjectedPolygon, float]] = []
-            for polygon in polygons:
+            for polygon, box in zip(polygons, polygon_bounds):
+                if _outside_box(segment["bounds"], box):
+                    continue
                 polygon_depth = _polygon_depth_at(
                     polygon,
                     midpoint,
@@ -712,6 +721,24 @@ def _projected_text_strokes(
                 )
             )
     return tuple(strokes)
+
+
+def _screen_bounds(xy: np.ndarray) -> tuple[float, float, float, float]:
+    """Inclusive screen box with a 1e-6 px pad so a boundary sample is kept."""
+    return (
+        float(np.min(xy[:, 0])) - 1e-6,
+        float(np.min(xy[:, 1])) - 1e-6,
+        float(np.max(xy[:, 0])) + 1e-6,
+        float(np.max(xy[:, 1])) + 1e-6,
+    )
+
+
+def _outside_box(
+    bounds: tuple[float, float, float, float],
+    box: tuple[float, float, float, float],
+) -> bool:
+    min_x, min_y, max_x, max_y = bounds
+    return max_x < box[0] or min_x > box[2] or max_y < box[1] or min_y > box[3]
 
 
 def _segment_intersection_parameters(

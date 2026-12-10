@@ -700,9 +700,26 @@ Join clauses with `+` for AND, for example `element:O+minor`. Atom overrides are
 `color`, `color_light`,
 `visible`, `opacity`, `style`, and `material`.
 
-Bond selectors are `all`, `minor`, `major`, `between:...`, and `label:...`.
+Bond selectors are `all`, `minor`, `major`, `between:...`, `label:...`,
+and `molecule:...` (or `molecules:...`). A molecule selector matches a bond
+only when both endpoints have the same selected source-molecule index. It
+does not match bonds between molecules or endpoints without source identity.
 Bond overrides are `color`, `visible`, `opacity`, `style`, and `radius_scale`.
 Use `--check --json` to inspect the normalized rules without loading the input.
+
+Atom and bond opacity are independent. To fade both atoms and bonds of the
+same molecular components in a single depth-tested CPU scene, use:
+
+```bash
+mat-vis render structure.extxyz -o faded.png --backend cpu \
+  --atom-group molecule:0,1 opacity=0.2 \
+  --bond-group molecule:0,1 opacity=0.2
+```
+
+For a trajectory, check that the source molecule indices remain stable across
+frames. The CPU renderer sorts transparent fragments by depth; an opaque
+object can therefore occlude a translucent one, or be visible through it,
+depending on their positions.
 
 For CPU GIF/MP4, `--vector-overlays JSON` applies one fixed source-frame vector
 overlay to every selected frame. This supports equilibrium-centred vibration
@@ -729,6 +746,20 @@ H/D at the historical 0.15 Å display radius, including sites with no ADP.
 Its outline uses the two-dimensional probability factor unless
 `ortep_outline_contour` is `ellipsoid_silhouette`. The 0.025 Å² and
 0.08 Å² ceilings are visual caps, not measured ADPs.
+
+`ortep_hatch` draws the three principal-section ellipses of each thermal
+ellipsoid and the hatch arcs in the octant that faces the camera. Each
+section keeps the arc whose outward normal points toward the camera
+(`normal · view > 0`). The hidden half is not drawn, including when the
+ellipsoid is translucent and does not write a depth value. A section
+viewed straight on is the silhouette and stays a closed ellipse. CPU,
+Matplotlib, the GPU overlay, Plotly/HTML, and `material=flat` publication
+figures use those same curves. Samples sit 0.3% outside the probability
+ellipsoid so the stroke clears the surface; that factor is a visual depth
+bias, not a probability radius. Flat figures scale the sections with the
+two-dimensional probability factor of the flat ellipse. Mesh, CPU, and
+Plotly figures use the three-dimensional probability factor of the
+ellipsoid body. Neither scale is an ADP display cap.
 
 Legacy `--config`, `--view-weights`, `--publication-*`, `--title`, and
 `--subtitle` options are rejected by this agent-facing path instead of being

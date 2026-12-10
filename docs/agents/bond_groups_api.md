@@ -37,6 +37,7 @@ keys must match (AND semantics).**
 | `between_elements` | list[str] | The bond's endpoints must (set-wise) equal the two-element list. `["O","H"]` matches O-H **and** H-O bonds. A single-element list matches homo-element bonds (e.g. `["C"]` for C-C). `[]` is an explicit match-nothing rule: the editor stores it while the endpoint picker is empty, and a saved scene, preset, and reloaded scene keep it. It matches no bonds and is not rewritten to `all`. A missing selector is not a rule. `{"all": true}` is the only match-everything form. An empty list beside another recognised key is dropped so it cannot hide that key. |
 | `labels` | list[str] | Canonical bond identifiers such as `"A1-B2"`; endpoint order is accepted both ways. |
 | `is_minor` | bool | When `true`, only matches bonds whose `is_minor` flag is set (partial-occupancy bonds); when `false`, only major-occupancy bonds. |
+| `molecule_indices` | list[int] | Both endpoints must share the same selected source-molecule index. Cross-molecule bonds, missing identities, and an empty list do not match. |
 
 Matching is exact and case-sensitive on element symbols and labels.
 
@@ -63,8 +64,14 @@ arguments:
 
 ```bash
 mat-vis render structure.extxyz -o bonds.png \
-  --bond-group between:C,N style=wireframe color=#336699 radius_scale=1.5
+  --bond-group between:C,N style=wireframe color=#336699 radius_scale=1.5 \
+  --bond-group molecule:0,2 opacity=0.2
 ```
+
+Molecule selection can be combined with other selector clauses using `+`.
+Use matching atom-group rules when the atoms as well as their bonds must fade;
+neither override silently changes the other. The molecule editor accepts a
+comma-separated list of source indices, and an empty edit matches no bonds.
 
 See [`../cli.md`](../cli.md#selector-based-mixed-styles) for the compact
 selector grammar. Later occurrences win, matching the REST ordering contract.

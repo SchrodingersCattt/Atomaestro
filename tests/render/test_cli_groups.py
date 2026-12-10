@@ -217,7 +217,7 @@ def test_cli_group_grammar_covers_every_public_api_field() -> None:
         [
             ["all", "visible=true"],
             [
-                "between:C,N+label:C1-N1+major",
+                "between:C,N+label:C1-N1+molecule:0+major",
                 "color=#112233",
                 "visible=false",
                 "opacity=0.5",
@@ -234,7 +234,7 @@ def test_cli_group_grammar_covers_every_public_api_field() -> None:
         for key in group
         if key not in {"id", "name", "selector", "enabled"}
     }
-    assert bond_selector_keys == {"all", "between_elements", "labels", "is_minor"}
+    assert bond_selector_keys == {"all", "between_elements", "labels", "is_minor", "molecule_indices"}
     assert bond_override_keys == {
         "color",
         "visible",

@@ -352,6 +352,10 @@ the same path changes the hash and misses the cache. Scientific warnings are
 captured only for the duration of `capture_scientific_warnings` and then the
 previous `warnings.warn` is restored. A nested capture on the same thread
 keeps the outer `molcrys_kit` log records; each capture owns its own bucket.
+Sidecar alignment raises `ValueError` when a required values path or
+`atoms.ids` array is missing, including under `python -O`. The legacy
+candidate cutoff asks for each covalent radius directly. A radius lookup
+that fails propagates; it is not replaced by the 12 Å guard.
 
 - `cli-periodic-chain-request` calls `molcrys_kit.cli.periodic_chain_cmd.load_chain_request`.
   Remove it when a public loader outside `molcrys_kit.cli` returns the same templates, rules, and chain spec.

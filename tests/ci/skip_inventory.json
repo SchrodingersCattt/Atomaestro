@@ -637,7 +637,7 @@
   },
   {
     "file": "tests/ci/test_node_required.py",
-    "line": 18,
+    "line": 19,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },

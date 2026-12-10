@@ -47,6 +47,20 @@ def confirmed_disorder_sites(crystal) -> set[str]:
     }
 
 
+def _confirmed_raw_indices(raw_atoms: list[dict[str, Any]], confirmed: set[str]) -> set[int]:
+    """Raw-atom indices whose MolCrysKit site ID is in ``confirmed``.
+
+    Membership comes from :func:`confirmed_disorder_sites`, not from an
+    occupancy threshold, so a partial occupancy without a competing
+    component is not a disorder site here.
+    """
+    return {
+        index
+        for index, atom in enumerate(raw_atoms)
+        if isinstance(atom, dict) and str(atom.get("_mck_atom_id") or "") in confirmed
+    }
+
+
 def _coerce_method(method: Any) -> str:
     value = str(method or "enumerate").strip().lower()
     if value not in _VALID_METHODS:
@@ -407,12 +421,11 @@ def _source_disorder_detected(bundle: Any) -> tuple[bool | None, dict[str, str] 
 
 
 def _disorder_raw_indices(raw_atoms: list[dict[str, Any]]) -> set[int]:
-    """Raw-atom indices that participate in occupancy disorder (occ < 1).
+    """Raw-atom indices with a refined occupancy below 1.
 
-    MCK's ``kept_indices`` index directly into MatterVis ``raw_atoms``
-    (the loader's ``_tag_shelx_occupancy_disorder`` relies on exactly this
-    1:1 correspondence to mirror the optimal selection onto ``_is_minor``),
-    so disorder membership is a plain occupancy test on ``raw_atoms``.
+    This is only the resolver's early exit for an input without partial
+    sites. It does not decide disorder membership; highlights use
+    :func:`_confirmed_raw_indices`.
     """
     out: set[int] = set()
     for idx, atom in enumerate(raw_atoms):
@@ -461,8 +474,9 @@ def resolve_disorder_with_crystals(
 
     Each summary carries ``highlight_indices`` -- the ``raw_atoms`` indices
     this replica selects differently from the optimal solution (the
-    alternative orientation it chose), falling back to the disorder-
-    involved sites it keeps when it *is* the optimal one. MCK's
+    alternative orientation it chose), falling back to the disorder sites
+    it keeps when it *is* the optimal one. Disorder sites are those
+    MolCrysKit confirms (:func:`confirmed_disorder_sites`). MCK's
     ``kept_indices`` index directly into MatterVis ``raw_atoms`` (same
     bridge the loader uses for ``_is_minor``), and ``draw_atoms`` carry a
     ``_source_index`` back to ``raw_atoms``, so the renderer maps these by
@@ -509,6 +523,7 @@ def resolve_disorder_with_crystals(
     from .scientific_warnings import capture_scientific_warnings
 
     diagnostics: list[dict[str, str]] = []
+    confirmed: set[str] = set()
     if source_crystal is None:
         from pathlib import Path
 
@@ -597,7 +612,7 @@ def resolve_disorder_with_crystals(
     optimal_sets = tuple(kept for _crystal, kept in optimal_full)
     replica_sets = tuple(kept for _crystal, kept in replica_full)
 
-    disorder_sites = _disorder_raw_indices(raw_atoms)
+    disorder_sites = _confirmed_raw_indices(raw_atoms, confirmed)
 
     # MCK kept indices from the CIF path live in ``scan_cif_disorder`` space,
     # which does not line up with MatterVis ``raw_atoms`` (DAN-2: 1249 vs

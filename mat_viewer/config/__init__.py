@@ -9,20 +9,42 @@ from typing import Any
 from .loader import delete_user_config, load_config, write_user_config
 from .schema import Config
 
-_CURRENT_CONFIG: Config = load_config()
+# The user file is not read at import. The first ``current_config()``
+# access, or the first lookup through ``CONFIG`` / ``DEFAULT_STYLE``,
+# loads it. ``reload_config`` replaces that object in this process only.
+_CURRENT_CONFIG: Config | None = None
 _CONFIG_LOCK = threading.RLock()
+
+CONFIG_RELOAD_SCOPE = "process"
+CONFIG_CROSS_PROCESS_LIMIT = (
+    "reload_config replaces the in-process Config object only. Other "
+    "processes keep the values they already loaded until they reload or "
+    "start again. There is no file watcher and no shared memory. Mappings "
+    "already copied with as_dict() or DEFAULT_STYLE.copy() stay at the "
+    "old values. Two operating-system users do not share the config file; "
+    "two processes of one user share the file but not the loaded object."
+)
+
+
+def _config() -> Config:
+    global _CURRENT_CONFIG
+    with _CONFIG_LOCK:
+        if _CURRENT_CONFIG is None:
+            _CURRENT_CONFIG = load_config()
+        return _CURRENT_CONFIG
 
 
 class ConfigProxy:
-    """Read-only facade over the currently loaded global config (thread-safe)."""
+    """Read-only facade over the currently loaded global config (thread-safe).
+
+    The user file is read on first access, not when this module is imported.
+    """
 
     def __getattr__(self, name: str) -> Any:
-        with _CONFIG_LOCK:
-            return getattr(_CURRENT_CONFIG, name)
+        return getattr(_config(), name)
 
     def as_dict(self) -> dict[str, Any]:
-        with _CONFIG_LOCK:
-            return _CURRENT_CONFIG.as_dict()
+        return _config().as_dict()
 
 
 class ConfigMapping(Mapping[str, Any]):
@@ -33,8 +55,7 @@ class ConfigMapping(Mapping[str, Any]):
 
     @property
     def _values(self) -> Mapping[str, Any]:
-        with _CONFIG_LOCK:
-            return getattr(_CURRENT_CONFIG, self.section).values
+        return getattr(_config(), self.section).values
 
     def __getitem__(self, key: str) -> Any:
         return self._values[key]
@@ -49,12 +70,10 @@ class ConfigMapping(Mapping[str, Any]):
         return self._values.get(key, default)
 
     def __deepcopy__(self, memo: dict) -> dict[str, Any]:
-        with _CONFIG_LOCK:
-            return copy.deepcopy(getattr(_CURRENT_CONFIG, self.section).as_dict(), memo)
+        return copy.deepcopy(getattr(_config(), self.section).as_dict(), memo)
 
     def copy(self) -> dict[str, Any]:
-        with _CONFIG_LOCK:
-            return getattr(_CURRENT_CONFIG, self.section).as_dict()
+        return getattr(_config(), self.section).as_dict()
 
 
 CONFIG = ConfigProxy()
@@ -65,6 +84,12 @@ MCK_OVERRIDES = ConfigMapping("mck_overrides")
 
 
 def reload_config(path: str | None = None, *, overrides: Mapping[str, Any] | None = None) -> Config:
+    """Replace the process-local config.
+
+    Other processes do not observe this call. A copied mapping does not
+    update either. See ``CONFIG_CROSS_PROCESS_LIMIT``.
+    """
+
     global _CURRENT_CONFIG
     with _CONFIG_LOCK:
         _CURRENT_CONFIG = load_config(path, overrides=overrides)
@@ -72,8 +97,9 @@ def reload_config(path: str | None = None, *, overrides: Mapping[str, Any] | Non
 
 
 def current_config() -> Config:
-    with _CONFIG_LOCK:
-        return _CURRENT_CONFIG
+    """Return the process-local config, loading the user file on first use."""
+
+    return _config()
 
 
 def _normalize_element_symbol(symbol: str) -> str:
@@ -95,15 +121,16 @@ def element_color(
     """
     symbol = _normalize_element_symbol(symbol)
     with _CONFIG_LOCK:
+        active = _config()
         normalized_theme = str(theme or "canonical").strip().lower()
         if normalized_theme in {"canonical", "scene", "default"}:
-            palette = _CURRENT_CONFIG.colors.get(
+            palette = active.colors.get(
                 "elements_light" if light else "elements", {}
             )
         elif normalized_theme == "cpk":
             if light:
                 raise ValueError("the cpk theme does not provide a light variant")
-            palette = _CURRENT_CONFIG.cube.get("element_colors", {})
+            palette = active.cube.get("element_colors", {})
         else:
             raise ValueError("theme must be 'canonical' or 'cpk'")
     return str(palette.get(symbol, palette.get("default", "#808080")))
@@ -112,14 +139,14 @@ def element_color(
 def atom_radius(symbol: str) -> float:
     symbol = _normalize_element_symbol(symbol)
     with _CONFIG_LOCK:
-        radii = _CURRENT_CONFIG.colors.get("atom_radius", {})
+        radii = _config().colors.get("atom_radius", {})
     return float(radii.get(symbol, radii.get("default", 0.18)))
 
 
 def covalent_radius(symbol: str) -> float:
     symbol = _normalize_element_symbol(symbol)
     with _CONFIG_LOCK:
-        radii = _CURRENT_CONFIG.colors.get("covalent_radius", {})
+        radii = _config().colors.get("covalent_radius", {})
     return float(radii.get(symbol, 0.80))
 
 
@@ -157,6 +184,8 @@ __all__ = [
     "ConfigMapping",
     "DEFAULT_STYLE",
     "MCK_OVERRIDES",
+    "CONFIG_CROSS_PROCESS_LIMIT",
+    "CONFIG_RELOAD_SCOPE",
     "atom_radius",
     "covalent_radius",
     "vdw_radius",

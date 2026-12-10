@@ -510,6 +510,11 @@ jobs:
               if packaged not in names:
                   missing.append(packaged)
           assert not missing, missing
+          example = "mat_viewer/distribution/data/synthetic_nacl.cif"
+          assert example in names, f"{example} is missing from the wheel"
+          assert any(name.endswith("/" + example) for name in source_names), (
+              f"{example} is missing from the sdist"
+          )
 
       - name: Validate wheel and sdist for PyPI
         run: python .github/scripts/reject_direct_dependencies.py --project atomaestro --tag v9.9.9 dist/*

@@ -12,7 +12,8 @@ from typing import Any, Dict, Iterable, Optional
 from ..cache_keys import figure_state_cache_key
 from .web_boundary import external_presets_enabled
 from ..config import current_config
-from ..presets import resolved_show_hydrogen
+from ..distribution.paths import prepare_state_root
+from ..presets import preset_read_path, resolved_show_hydrogen
 from ..render.retention import (
     FIGURE_CACHE_MAX_ENTRIES as FIGURE_CACHE_MAX,  # noqa: F401 - compatibility export
     BudgetedCache,
@@ -56,14 +57,15 @@ class _CoreBackendMixin:
         root_dir: Optional[str] = None,
     ):
         self.root_dir = root_dir or WORKSPACE_DIR
-        # Anchor a relative --preset to the launch directory, so a later save
-        # writes the file that was loaded instead of a name under .local/.
+        prepare_state_root(self.root_dir)  # wheel: copy legacy state before any read
+        # Anchor a relative --preset to the launch dir so a save writes the loaded file.
         self.preset_path = os.path.abspath(preset_path)
         self._startup_preset_path = os.path.realpath(self.preset_path)
         self.allow_external_presets = external_presets_enabled()
+        preset_source = preset_read_path(self.preset_path)
         self.preset = (
-            load_preset(self.preset_path)
-            if os.path.exists(self.preset_path)
+            load_preset(preset_source)
+            if os.path.exists(preset_source)
             else default_preset()
         )
         self.server_started_at = time.time()

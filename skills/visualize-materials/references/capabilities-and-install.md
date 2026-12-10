@@ -77,7 +77,7 @@ switch backend or representation silently.
 
 ## Development checkout
 
-The checkout requires `molcrys-kit[desktop]==0.9.0`.
+The checkout requires `molcrys-kit[desktop]>=0.9.0,<0.10.0`.
 The desktop extra supplies ASE, pymatgen, SciPy, spglib, and defusedxml.
 Install the checkout with `pip install -e .`.
 Released users should follow the resolver's ordinary `atomaestro[...]` command;

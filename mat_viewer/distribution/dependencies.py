@@ -1,20 +1,16 @@
-"""Tested dependency pins and the combinations this package does not support.
+"""Install ranges and the CI lock of versions this package has exercised.
 
-``requirements/ci-constraints.txt`` is the merge-gate lock. CI pull
-request 392 (head ``6feb8d8c``) reported that lock as the combination it
-exercised, and asked this package to publish the bounds. No wider
-NumPy/ASE or Dash/Plotly matrix was delivered.
+Ranges with upper bounds live in ``pyproject.toml``. Exact versions live
+only in ``requirements/ci-constraints.txt``. That file is the merge-gate
+lock. ``TESTED_PINS`` records the same lock. It is not the install
+metadata.
 
-MolCrysKit stays on ``mck_compat.registry.PIN`` (0.9.0). The science
-package had not published a runtime compatibility gate when these pins
-were written. A later gate that accepts more than 0.9.0 has to land in
-that registry and in ``pyproject.toml`` together.
+MolCrysKit stays ``>=0.9.0,<0.10.0``. The runtime gate accepts that
+range, including verified 0.9.0 and 0.9.1. Do not narrow it to
+``==0.9.0``.
 
-``networkx`` and ``pymatgen`` are imported by this package
-(``structure/ring_geometry.py``, ``mck_compat/isomorphism.py``,
-``workbench/forward_crystals.py``). They used to arrive only as
-transitive MolCrysKit dependencies. The pins below are the versions the
-merge gate resolved next to MolCrysKit 0.9.0.
+``networkx`` and ``pymatgen`` stay transitive through MolCrysKit. They
+are exact-pinned only in the CI lock. Plotly is optional.
 
 Plotly.js ``4.1.1`` is the browser private-field gate in
 ``frontend/assets/mattervis.js``. It is not a Python distribution.
@@ -37,38 +33,74 @@ TESTED_PINS: dict[str, str] = {
 # platformdirs 4.12.4 is the lock-file resolution. The range admits that
 # release and refuses an untested 5.x API break.
 PLATFORMDIRS_SPEC = "platformdirs>=4.2,<5"
+NUMPY_SPEC = "numpy>=2.2,<2.5"
+ASE_SPEC = "ase>=3.29,<3.30"
+MOLCRYSKIT_SPEC = "molcrys-kit[desktop]>=0.9.0,<0.10.0"
+PLOTLY_SPEC = "plotly>=5,<8"
+DASH_SPEC = "dash>=2.18.2,<4.6"
 
 PLOTLY_JS_PRIVATE_FIELDS = "4.1.1"
 
+_INSTALL_SPECS: dict[str, str] = {
+    "numpy": NUMPY_SPEC,
+    "ase": ASE_SPEC,
+    "molcrys-kit": MOLCRYSKIT_SPEC,
+    "platformdirs": PLATFORMDIRS_SPEC,
+    "plotly": PLOTLY_SPEC,
+    "dash": DASH_SPEC,
+}
+
 UNSUPPORTED_COMBINATIONS: tuple[str, ...] = (
-    "numpy other than 2.2.6, including NumPy 2.5, whose ndarray.shape "
-    "deprecation inside ASE fails the warnings-as-errors suite",
-    "ase other than 3.29.0",
-    "numpy 2.2.6 combined with any ASE other than 3.29.0",
-    "molcrys-kit other than 0.9.0; mck_compat.registry.PIN declares 0.9.0 "
-    "and no wider science-package runtime gate has landed",
-    "dash other than 4.5.0, including the historical floor dash>=2.18.2",
-    "plotly other than 7.1.0",
-    "dash 4.5.0 combined with any plotly other than 7.1.0",
-    "Plotly.js other than 4.1.1 for private gl3d fields; a different "
-    "published Plotly.version skips those fields",
-    "networkx other than 3.4.2",
-    "pymatgen other than 2025.10.7",
+    (
+        "numpy>=2.5; the ndarray.shape deprecation inside ASE fails the "
+        "warnings-as-errors suite. numpy>=2.2,<2.5 stays installable, "
+        "including the tested pin 2.2.6 and NumPy 2.3 and 2.4"
+    ),
+    "ase outside >=3.29,<3.30; the tested pin is 3.29.0",
+    (
+        "molcrys-kit outside >=0.9.0,<0.10.0. 0.9.0 and 0.9.1 are verified "
+        "and remain installable. The runtime gate accepts that range; do not "
+        "narrow the install requirement to ==0.9.0"
+    ),
+    (
+        "dash outside >=2.18.2,<4.6, outside the declared web and all extra "
+        "range. The tested pin 4.5.0 is inside that range"
+    ),
+    (
+        "plotly outside >=5,<8, outside the declared extra range. The tested "
+        "pin 7.1.0 is inside that range"
+    ),
+    (
+        "Plotly.js other than 4.1.1 for private gl3d fields; a different "
+        "published Plotly.version skips those fields"
+    ),
 )
 
 
 def requirement(name: str) -> str:
-    """Return the exact install requirement for a tested distribution."""
+    """Return the declared install range for ``name``.
 
-    if name == "molcrys-kit":
-        return f"molcrys-kit[desktop]=={TESTED_PINS[name]}"
-    version = TESTED_PINS[name]
-    return f"{name}=={version}"
+    This is the ``pyproject.toml`` specifier, not ``name==version`` from
+    the CI lock.
+    """
+
+    try:
+        return _INSTALL_SPECS[name]
+    except KeyError as exc:
+        raise KeyError(
+            f"{name} has no install range; its exact pin lives only in "
+            "requirements/ci-constraints.txt"
+        ) from exc
 
 
 __all__ = [
+    "ASE_SPEC",
+    "DASH_SPEC",
+    "MOLCRYSKIT_SPEC",
+    "NUMPY_SPEC",
     "PLATFORMDIRS_SPEC",
     "PLOTLY_JS_PRIVATE_FIELDS",
+    "PLOTLY_SPEC",
     "TESTED_PINS",
     "UNSUPPORTED_COMBINATIONS",
     "requirement",

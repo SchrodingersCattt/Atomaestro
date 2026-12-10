@@ -22,27 +22,19 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Visualization",
 ]
 dependencies = [
-    # These pins are the merge-gate combination in
-    # requirements/ci-constraints.txt, which CI pull request 392 exercised.
-    # Do not widen one until a tested range replaces that single combination.
-    # matplotlib and pillow stay unbounded; the review did not name a
-    # tested bound for them.
-    "numpy==2.2.6",
+    # Ranges with upper bounds live in pyproject. Exact versions live only
+    # in requirements/ci-constraints.txt. molcrys-kit stays
+    # >=0.9.0,<0.10.0 because the runtime gate accepts that range,
+    # including verified 0.9.1; do not narrow it to ==0.9.0.
+    # matplotlib and pillow stay unbounded.
+    "numpy>=2.2,<2.5",
     "matplotlib",
     "pillow",
-    "ase==3.29.0",
+    "ase>=3.29,<3.30",
     "pydantic>=2,<3",
     "platformdirs>=4.2,<5",
-    # Imported directly. Versions are the ones resolved next to the pins above.
-    # pymatgen requires plotly>=5. Without this pin a base install resolves
-    # a newer Plotly than the tested 7.1.0.
-    "networkx==3.4.2",
-    "pymatgen==2025.10.7",
-    "plotly==7.1.0",
     # The desktop extra includes the optional parser dependencies used by read_mryx.
-    # 0.9.0 matches mck_compat.registry.PIN. A wider range waits on the
-    # science package's runtime gate.
-    "molcrys-kit[desktop]==0.9.0",
+    "molcrys-kit[desktop]>=0.9.0,<0.10.0",
 ]
 
 [project.urls]
@@ -57,22 +49,21 @@ mat-vis = "mat_viewer.cli:main"
 "mattervis.native-v1" = "mat_viewer.tui.render_backend:create_native_renderer"
 
 [project.optional-dependencies]
-# Web extras are the tested pair only: dash 4.5.0 with plotly 7.1.0.
-# dash>=2.18.2, any other Plotly, and Plotly.js other than 4.1.1 for
-# private gl3d fields are unsupported. See
-# mat_viewer.distribution.dependencies.
-plotly = ["plotly==7.1.0"]
-plotly-export = ["plotly==7.1.0", "kaleido"]
-web = ["plotly==7.1.0", "dash==4.5.0", "flask-sock", "flask-compress"]
+# Ranges with upper bounds live here. Exact versions live only in
+# requirements/ci-constraints.txt. Plotly.js 4.1.1 remains the private
+# gl3d field gate in the viewer assets; it is not a Python pin.
+plotly = ["plotly>=5,<8"]
+plotly-export = ["plotly>=5,<8", "kaleido"]
+web = ["plotly>=5,<8", "dash>=2.18.2,<4.6", "flask-sock", "flask-compress"]
 tui = ["textual"]
 cube = ["scikit-image"]
 vtk = ["pyvista", "scikit-image"]
 animation = ["imageio", "imageio-ffmpeg"]
 gpu = ["wgpu>=0.20"]
 all = [
-    "plotly==7.1.0",
+    "plotly>=5,<8",
     "kaleido",
-    "dash==4.5.0",
+    "dash>=2.18.2,<4.6",
     "flask-sock",
     "flask-compress",
     "textual",

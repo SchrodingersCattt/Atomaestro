@@ -799,14 +799,18 @@ coordinates use `qhull_numerical_failure` as well.
 
 The published extra is `python -m pip install "atomaestro[web]"`.
 This source checkout uses `python -m pip install -e ".[web]"`.
-The supported pair is Plotly `7.1.0` and Dash `4.5.0`. The historical
-floor `dash>=2.18.2` is unsupported.
+The extra includes `plotly>=5,<8` and `dash>=2.18.2,<4.6`. Exact
+versions live only in `requirements/ci-constraints.txt`.
 
-Dash 4.5.0 accepts a component for `dcc.Tab.label` and places the
-per-tab close control inside the tab. Scene selection is `scene-tabs`
-and the close control is the `tab-close` button. Dash 2.18.2 through
-3.x are not a supported install: they accept only a string label, and
-supplying a component label raises `TypeError` while the layout is built.
+Dash 2.18.2 through 3.x accept only a string for `dcc.Tab.label`. Those
+releases show each scene name as that string and place the per-tab close
+control in `scene-tab-close-row`. Dash 4.0 and later, through the
+declared upper bound, accept a component label, and the close control
+sits inside the tab. Both presentations select a scene through
+`scene-tabs` and close it with the `tab-close` button. A `dash` extra
+with no lower bound lets an existing Dash 2.18.2 install satisfy the
+dependency, build the component label, and replace the viewer with the
+layout error screen. Dash 4.6 and newer are outside the declared range.
 
 ```
 mat-vis serve [options]

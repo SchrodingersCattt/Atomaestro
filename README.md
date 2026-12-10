@@ -116,7 +116,7 @@ Extended versus molecular presentation comes from
 ``MolecularCrystal.get_connectivity_report()``. Ball-and-stick strokes both
 ``covalent`` and ``coordination`` edges from ``BondRecord.role``; ball and
 space-filling do not draw those sticks. This checkout requires
-``molcrys-kit[desktop]==0.9.0`` for that contract.
+``molcrys-kit[desktop]>=0.9.0,<0.10.0`` for that contract.
 
 ## Quick Start
 
@@ -163,7 +163,7 @@ mat-vis render structure.cif -o figure.pdf \
 mat-vis render structure.cif -o si_figure.html --backend plotly \
   --show-hydrogen --show-labels
 
-# Launch the interactive browser viewer (Dash 4.5.0 and Plotly 7.1.0).
+# Launch the interactive browser viewer (Dash >=2.18.2,<4.6 and Plotly >=5,<8).
 python -m pip install "atomaestro[web]"
 # This source checkout: python -m pip install -e ".[web]"
 mat-vis serve --cif structure.cif

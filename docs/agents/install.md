@@ -1,51 +1,57 @@
 # Install, dependencies, and the packaged example
 
-Install from a built wheel. The tested combination is exact: the merge
-gate only exercised one set, and a wider range is unsupported until a
-tested range replaces it.
+Install from a built wheel. Ranges with upper bounds live in
+`pyproject.toml`. Exact versions live only in
+`requirements/ci-constraints.txt`. That file is the CI lock. It is what
+the merge gate installs. It is not the library install metadata.
 
-| Distribution | Requirement | Extra |
+| Distribution | pyproject range | Where |
 |---|---|---|
-| numpy | `==2.2.6` | runtime |
-| ase | `==3.29.0` | runtime |
-| molcrys-kit | `[desktop]==0.9.0` | runtime |
-| networkx | `==3.4.2` | runtime |
-| pymatgen | `==2025.10.7` | runtime |
+| numpy | `>=2.2,<2.5` | runtime |
+| matplotlib | unbounded | runtime |
+| pillow | unbounded | runtime |
+| ase | `>=3.29,<3.30` | runtime |
+| pydantic | `>=2,<3` | runtime |
 | platformdirs | `>=4.2,<5` | runtime |
-| plotly | `==7.1.0` | runtime, and `plotly`, `web`, `all` |
-| dash | `==4.5.0` | `web`, `all` |
+| molcrys-kit | `[desktop]>=0.9.0,<0.10.0` | runtime |
+| plotly | `>=5,<8` | `plotly`, `plotly-export`, `web`, `all` |
+| dash | `>=2.18.2,<4.6` | `web`, `all` |
 
-`matplotlib` and `pillow` stay unbounded. `kaleido`, `textual`,
-`scikit-image`, `pyvista`, and `wgpu` stay on the ranges already
-published for those extras. `platformdirs` 4.12.4 is the lock-file
-resolution and satisfies `>=4.2,<5`.
+`networkx` and `pymatgen` are not base dependencies. They stay
+transitive through molcrys-kit and are exact-pinned only in the CI
+lock. Plotly is optional. The lock records numpy 2.2.6, ase 3.29.0,
+molcrys-kit 0.9.0, networkx 3.4.2, pymatgen 2025.10.7, dash 4.5.0,
+plotly 7.1.0, and platformdirs 4.12.4. NumPy 2.3 and 2.4 remain
+installable. NumPy 2.5 is outside the range: its `ndarray.shape`
+deprecation inside ASE fails a suite that treats warnings as errors.
 
-`networkx` and `pymatgen` are imported by this package. Declaring them
-keeps an environment from resolving a different version than the one
-next to MolCrysKit 0.9.0. `pymatgen` also requires `plotly>=5`. The
-base install pins `plotly==7.1.0` so that requirement cannot select a
-newer Plotly. The `plotly`, `web`, and `all` extras repeat the same pin.
+molcrys-kit stays `>=0.9.0,<0.10.0` because the runtime gate accepts
+that range, including verified 0.9.1. Do not narrow it to `==0.9.0`.
+
+`kaleido`, `textual`, `scikit-image`, `pyvista`, and `wgpu` stay on the
+ranges already published for those extras. `platformdirs` 4.12.4 is the
+lock-file resolution and satisfies `>=4.2,<5`.
 
 ## Unsupported combinations
 
 `mat_viewer.distribution.UNSUPPORTED_COMBINATIONS` is the list. The
 ones that change an install decision:
 
-- NumPy other than 2.2.6, including NumPy 2.5. Its `ndarray.shape`
-  deprecation inside ASE fails a suite that treats warnings as errors.
-- ASE other than 3.29.0, including 3.29.0 paired with a different NumPy.
-- MolCrysKit other than 0.9.0. `mck_compat.registry.PIN` is `0.9.0`.
-  A wider runtime gate has not landed.
-- Dash other than 4.5.0. The old floor `dash>=2.18.2` is unsupported.
-- Plotly other than 7.1.0, including Dash 4.5.0 with a different Plotly.
+- NumPy `>=2.5`. The tested pin is 2.2.6. Releases inside `>=2.2,<2.5`,
+  including 2.3 and 2.4, stay installable.
+- ASE outside `>=3.29,<3.30`. The tested pin is 3.29.0.
+- MolCrysKit outside `>=0.9.0,<0.10.0`. 0.9.0 and 0.9.1 are verified
+  and remain installable. The runtime gate accepts that range.
+- Dash outside `>=2.18.2,<4.6` and Plotly outside `>=5,<8`. Those bounds
+  are the declared extra ranges. The CI lock pins dash 4.5.0 and plotly
+  7.1.0 inside them.
 - Plotly.js other than 4.1.1 for the private gl3d fields in
   `frontend/assets/mattervis.js`. A different published
   `Plotly.version` skips those fields. The JavaScript gate is owned by
-  the viewer assets; this pin does not rewrite it.
-- networkx other than 3.4.2, and pymatgen other than 2025.10.7.
+  the viewer assets; the Python range does not rewrite it.
 
-The strings are also `requirement(name)` in
-`mat_viewer.distribution.dependencies`.
+`requirement(name)` in `mat_viewer.distribution.dependencies` returns
+these ranges. `TESTED_PINS` records the CI lock versions.
 
 ## Start from any directory
 

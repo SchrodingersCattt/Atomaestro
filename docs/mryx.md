@@ -2,7 +2,7 @@
 
 Atomaestro imports `.mryx` using **MolCrysKit `read_mryx_atoms`**. The viewer has
 no Mercury XML parser, element-code table or chemistry decoder of its own. The
-distribution requires `molcrys-kit[desktop]==0.9.0`. The desktop
+distribution requires `molcrys-kit[desktop]>=0.9.0,<0.10.0`. The desktop
 extra supplies the parser dependency defusedxml; no CCDC installation is
 needed. The previous VCS pin `2a3ee11e4c708b64691181cc2cbc4b2a3625f0c6` is
 recorded for provenance, not as an install requirement.

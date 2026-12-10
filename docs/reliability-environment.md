@@ -21,11 +21,10 @@ without becoming a required check.
 manylinux and re-resolved to the same versions for 3.11 and 3.12.
 A local 3.10 environment installed that file with
 `pip install -c requirements/ci-constraints.txt -e ".[all,test]"`.
-`pyproject.toml` pins the tested numpy, ASE, MolCrysKit, networkx,
-pymatgen, Dash, and Plotly versions. matplotlib and pillow stay
-unbounded, and some extras still declare ranges. The merge
+`pyproject.toml` declares ranges with upper bounds for library users.
+Exact versions live only in `requirements/ci-constraints.txt`. The merge
 gate and the tag release tests pass `-c requirements/ci-constraints.txt`,
-so those remaining ranges do not float in either workflow.
+so those ranges do not float in either workflow.
 
 `pytest` is locked at 9.2.0. The historical Dash plugin warning is
 already ignored in `pytest.ini`. The lock stops a later pytest from
@@ -62,20 +61,25 @@ signatures.
 
 ## Web extra
 
-`pyproject.toml` requires `dash==4.5.0` and `plotly==7.1.0` for the
-`web` and `all` extras. That pair is the one the merge gate installs.
-`dash>=2.18.2` and any other Plotly are unsupported. Dash 4.5.0 accepts
-a component as `dcc.Tab.label` and keeps the per-tab close control in
-the tab label. Plotly.js other than 4.1.1 is unsupported for the
-private gl3d fields in the viewer assets.
+`pyproject.toml` requires `plotly>=5,<8` and `dash>=2.18.2,<4.6` for the
+`web` and `all` extras. The merge gate still installs `plotly==7.1.0`
+and `dash==4.5.0` from `requirements/ci-constraints.txt`. Those pins are
+inside the declared ranges. They are not the minimum. Dash 4.0 is the
+first release that accepts a component as `dcc.Tab.label`. Older
+releases in the range use a string label and keep the per-tab close
+control in `scene-tab-close-row`. Plotly.js 4.1.1 is the private gl3d
+field gate in the viewer assets. A different published `Plotly.version`
+skips those fields.
 
 ## MolCrysKit
 
-The distribution requires `molcrys-kit[desktop]==0.9.0`.
+The distribution requires `molcrys-kit[desktop]>=0.9.0,<0.10.0`.
+The runtime gate accepts that range, including verified 0.9.0 and 0.9.1.
+Do not narrow the install requirement to `==0.9.0`.
 CI pins `molcrys-kit==0.9.0` without extras in its constraint file:
 the install requirement supplies the `desktop` extra and pip constraints
-cannot request extras. The fast job probes the expected chemistry APIs
-on that pin.
+cannot request extras. The fast job checks the declared version window
+and probes the expected chemistry APIs, independently of the version.
 
 The prior integration used commit `2a3ee11e4c708b64691181cc2cbc4b2a3625f0c6`.
 That pin is historical provenance only. No VCS URL is needed to install

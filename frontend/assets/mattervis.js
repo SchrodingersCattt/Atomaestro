@@ -642,14 +642,28 @@
       expectedRenderRevisionByScene[key]={revision:revision,cameraRevision:cameraRevision};
     }
     // A frame may already be parked because this revision had not arrived.
-    // Apply it on this turn instead of waiting for the handoff backoff.
-    if (rememberExpectedRender._flushing) return;
+    // Wake its handoff immediately instead of waiting out the backoff.
+    // isCurrent reads this same metadata, and a flush already on the stack
+    // is the apply for that frame. Doing either again from here recurses
+    // or drops the settle guard the stale-repaint replay depends on.
+    if (rememberExpectedRender._flushing || flushQueuedSceneFigure._active) return;
     const parked = pendingFigureByScene[key];
-    if (!parked || typeof parked.isCurrent !== "function" || !parked.isCurrent()) return;
+    if (!parked || parked._delivering || typeof parked.isCurrent !== "function") return;
     if (typeof flushQueuedSceneFigure !== "function") return;
     rememberExpectedRender._flushing = true;
-    try { flushQueuedSceneFigure(key); }
+    let ready = false;
+    try { ready = !!parked.isCurrent(); }
     finally { rememberExpectedRender._flushing = false; }
+    if (!ready) return;
+    const attempt = Number(parked.handoffAttempts || 0);
+    if (pendingFigureRetryTimers[key]) {
+      clearTimeout(pendingFigureRetryTimers[key]);
+      delete pendingFigureRetryTimers[key];
+    }
+    pendingFigureRetryTimers[key] = setTimeout(function () {
+      delete pendingFigureRetryTimers[key];
+      flushQueuedSceneFigure(key, attempt);
+    }, 0);
   }
   function currentSceneId() {
     const tabScene = selectedSceneId();
@@ -2164,6 +2178,11 @@
   function replayQueuedSceneFigure(sceneId, queued, nextSettleAttempt) {
     const key = String(sceneId || "");
     nextSettleAttempt = Number(nextSettleAttempt || 0);
+    // Metadata reads during Plotly.react must not start another flush.
+    // That second flush sees the canvas already matching and drops the
+    // parked frame before the settle observer can catch a stale repaint.
+    queued._delivering = true;
+    const finishedDelivery = function () { queued._delivering = false; };
     const submitter = window.MatterVisViewUpdates &&
       typeof window.MatterVisViewUpdates.submit === "function"
       ? window.MatterVisViewUpdates.submit
@@ -2181,25 +2200,30 @@
         // delivered-key checks.
         submitted = submitter(queued);
       } catch (_) {
+        finishedDelivery();
         scheduleQueuedSceneFigureRetry(key, Number(queued.handoffAttempts || 0));
         return;
       }
       if (submitted === "stale") {
+        finishedDelivery();
         scheduleQueuedSceneFigureRetry(key, Number(queued.handoffAttempts || 0));
         return;
       }
       if (submitted && typeof submitted.then === "function") {
         submitted.then(function (result) {
+          finishedDelivery();
           if (result === "stale") {
             scheduleQueuedSceneFigureRetry(key, Number(queued.handoffAttempts || 0));
             return;
           }
           scheduleQueuedSceneFigureSettle(key, queued, nextSettleAttempt);
         }, function () {
+          finishedDelivery();
           scheduleQueuedSceneFigureRetry(key, Number(queued.handoffAttempts || 0));
         });
         return;
       }
+      finishedDelivery();
       scheduleQueuedSceneFigureSettle(key, queued, nextSettleAttempt);
       return;
     }
@@ -2207,8 +2231,14 @@
      * fallback while the separate asset is still loading. */
     const applied = applyFigurePush(queued.figure.data || [], queued.figure.layout || {});
     if (applied && typeof applied.then === "function") {
-      applied.then(function () { scheduleQueuedSceneFigureSettle(key, queued, nextSettleAttempt); });
+      applied.then(function () {
+        finishedDelivery();
+        scheduleQueuedSceneFigureSettle(key, queued, nextSettleAttempt);
+      }, function () {
+        finishedDelivery();
+      });
     } else {
+      finishedDelivery();
       scheduleQueuedSceneFigureSettle(key, queued, nextSettleAttempt);
     }
   }
@@ -2231,6 +2261,12 @@
     }
   }
   function flushQueuedSceneFigure(targetSceneId, attempt) {
+    // Plotly.react reads the fast-view metadata, and that read flushes a
+    // parked frame whose revision just became current. The flush already on
+    // the stack is that apply; starting another one here never returns.
+    if (flushQueuedSceneFigure._active) return;
+    flushQueuedSceneFigure._active = true;
+    try {
     const sceneId = targetSceneId ? String(targetSceneId) : currentSceneId();
     if (!sceneId) return;
     const queued = pendingFigureByScene[String(sceneId)];
@@ -2297,6 +2333,9 @@
       return;
     }
     replayQueuedSceneFigure(sceneId, queued);
+    } finally {
+      flushQueuedSceneFigure._active = false;
+    }
   }
   // Dash applies ``scene-tabs.value`` and paints the selected tab in
   // separate turns.  A completed upload can therefore be queued by the

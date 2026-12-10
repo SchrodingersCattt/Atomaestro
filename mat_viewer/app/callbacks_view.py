@@ -21,6 +21,7 @@ from .projection_controls import (
     triggered_component_ids,
 )
 from .backend import ViewerBackend
+from .preset_display import preset_label
 
 
 def client_http_frame(backend, cursor, scene_id):
@@ -968,7 +969,7 @@ def register_view_callbacks(app, backend):
                 f"Save preset failed: {exc}", "error"
             )
             return message, class_name, no_update, no_update, False, 0
-        message, class_name = _status_message(f"Saved preset: {result['path']}", "success")
+        message, class_name = _status_message(f"Saved preset: {preset_label(result['path'])}", "success")
         return message, class_name, no_update, no_update, False, 0
 
     @app.callback(

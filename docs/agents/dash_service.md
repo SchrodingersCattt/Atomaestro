@@ -31,7 +31,11 @@ opens both images together. **Cancel candidates** discards the generation.
 the committing page. A stale parent revision is refused. Each comparison
 request carries the generation it last observed. A callback that still
 holds an older generation does not replace the newer ticket or release
-its job, so a late poll cannot publish the superseded preview.
+its job, so a late poll cannot publish the superseded preview. Tickets are
+kept per page and scene: another page opening the same scene, or choosing
+a different candidate there, does not release or supersede this page's
+preview. Generation numbers never restart, so a cleared comparison cannot
+hand an old number to a new one.
 
 Under **Current structure**, **Export CIF and provenance** downloads a ZIP
 for the revision displayed in the selected scene. It contains
@@ -187,8 +191,14 @@ Notes for callers:
   switch the selected tab. Selecting that tab later shows the committed
   state. A failed intent does not consume `client_seq`; the same sequence
   can be retried. A later sequence cannot be overwritten by an older one
-  from the same client. The process serves one worker. `WEB_CONCURRENCY`,
-  `MATTERVIS_WORKERS`, or `GUNICORN_WORKERS` greater than 1 is refused.
+  from the same client. Only an intent that names `client_id` or
+  `client_seq` waits on that client's lock. An anonymous intent, which
+  includes every Dash callback, takes no shared lock, so one page's drag
+  does not queue behind another caller's synchronous `operate`. The
+  process serves one worker. `WEB_CONCURRENCY`, `MATTERVIS_WORKERS`, or
+  `GUNICORN_WORKERS` greater than 1 is refused, and so is a gunicorn
+  `-w`/`--workers` count greater than 1 in `GUNICORN_CMD_ARGS` or on the
+  gunicorn command line. A count of 1 is accepted.
 - Scene create, rename, delete, reorder, duplicate, and undo append a
   `scene_catalog` envelope to the same journal and include
   `scene_catalog` on the WebSocket snapshot and on `GET /view-updates`.
@@ -738,7 +748,13 @@ optimistic tab intent already matches the frame, so the canvas the
 page treats as current already has that scene's sidebar. A programmatic
 selection records that scene on the poll fence without opening a new
 interaction epoch, and a state poll whose snapshot names another scene
-is dropped. The selection dock reserves its gutter when the column width actually changes. A hit paints its outline on the viewport the pointer sampled, without waiting for a width/height relayout when that column is already the right width. An open or close still refits the canvas. The outline is painted first and re-projected after the relayout settles. Escape and an empty-space clear drop the plot selection traces immediately, and the server clear is written only after that close relayout has settled, so the next pick uses the settled viewport.
+is dropped. A tab value the server writes (closing the active tab, an
+agent or extension focus) is recorded the same way, from the response
+that writes it and from the scene-tab sync request that follows, so later
+polls for that scene still apply. A poll is compared with the tab value
+its own request carried. A poll the page drops leaves the control stamp
+where it was, so the next poll re-reads the selected scene from live
+state instead of losing the snapshot the server already took. The selection dock reserves its gutter when the column width actually changes. A hit paints its outline on the viewport the pointer sampled, without waiting for a width/height relayout when that column is already the right width. An open or close still refits the canvas. The outline is painted first and re-projected after the relayout settles. Escape and an empty-space clear drop the plot selection traces immediately, and the server clear is written only after that close relayout has settled, so the next pick uses the settled viewport.
 
 ## Stable UI element IDs
 
@@ -834,6 +850,15 @@ The full list (authoritative; the diagram only groups them):
   `state["projection"]` and the camera's `projection.type` in both
   directions). A click mints `view-projection-ticket` at pointerdown.
   An older ticket cannot overwrite a newer projection for that scene.
+  The server orders tickets on `(client_id, scene_id, scene_generation)`,
+  where `scene_id` is the selected tab. The click carries the canvas
+  scene's id and generation. Generations come from one process-wide
+  counter and compare only within one scene, so a click made while the
+  canvas still shows the previous tab is keyed by the selected scene's
+  current generation and is applied. A click from the same scene at a
+  different generation (closed and reopened under the same id) is
+  refused, as is a ticket lower than one already accepted on that key. A
+  reload or a new tab has a new `client_id` and starts its own count.
 - `crystal-graph`
 - `topology-histogram`
 - `topology-results`

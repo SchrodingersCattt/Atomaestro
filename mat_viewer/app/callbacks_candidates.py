@@ -16,23 +16,38 @@ from .disorder_presenter import (
     _replica_rows,
 )
 from .candidate_comparison import candidate_pair
+from .session_limits import CLIENT_TABLE_LIMIT, remember_bounded
 
 
-def begin_candidate_comparison(backend, scene_id, key, *, seen_generation=None):
-    """Start or reuse one scene's comparison generation.
+def _slot_key(scene_id, client_id):
+    """One comparison slot per browser page and scene."""
+    return (str(client_id or ""), str(scene_id or ""))
+
+
+def _slot(backend, scene_id, client_id):
+    return (getattr(backend, "_comparison_slots", None) or {}).get(_slot_key(scene_id, client_id))
+
+
+def begin_candidate_comparison(backend, scene_id, key, *, seen_generation=None, client_id=None):
+    """Start or reuse one page's comparison generation for a scene.
 
     Returns ``(generation, existing_job_id, superseded_job_id, stale)``.
-    A newer key increments the generation. The superseded job is returned
+    A newer key takes the next generation. The superseded job is returned
     so the caller can release it after this lock, not while a worker holds
     it. ``key is None`` clears the slot. A callback that still carries an
     older ``seen_generation`` does not replace or clear the newer slot.
+
+    Slots are keyed by ``(client_id, scene_id)``, so another page on the same
+    scene neither clears nor supersedes this page's preview. Generations come
+    from one backend counter and never restart, so a cleared slot cannot hand
+    an old generation number to a new comparison.
     """
     with backend._lock:
         slots = getattr(backend, "_comparison_slots", None)
         if slots is None:
             slots = backend._comparison_slots = {}
-        scene_key = str(scene_id or "")
-        slot = slots.get(scene_key)
+        slot_key = _slot_key(scene_id, client_id)
+        slot = slots.get(slot_key)
         if (
             isinstance(slot, dict)
             and seen_generation is not None
@@ -42,28 +57,34 @@ def begin_candidate_comparison(backend, scene_id, key, *, seen_generation=None):
             return slot["generation"], slot.get("job_id"), None, True
         if key is None:
             old_job = slot.get("job_id") if isinstance(slot, dict) else None
-            slots.pop(scene_key, None)
+            slots.pop(slot_key, None)
             return None, None, old_job, False
         if isinstance(slot, dict) and slot.get("key") == key:
             # Same comparison, including a begin that has not noted its job
             # yet. Bumping generation here makes the in-flight note fail and
             # lets an overlapping poll start a second draw.
             return slot["generation"], slot.get("job_id"), None, False
-        generation = int(slot["generation"]) + 1 if isinstance(slot, dict) else 1
+        generation = int(getattr(backend, "_comparison_generation", 0) or 0) + 1
+        backend._comparison_generation = generation
         old_job = slot.get("job_id") if isinstance(slot, dict) else None
-        slots[scene_key] = {"generation": generation, "key": key, "job_id": None}
+        remember_bounded(
+            slots,
+            slot_key,
+            {"generation": generation, "key": key, "job_id": None},
+            CLIENT_TABLE_LIMIT,
+        )
         return generation, None, old_job, False
 
 
-def note_candidate_comparison(backend, scene_id, generation, job_id) -> bool:
-    """Bind ``job_id`` only if ``generation`` is still the scene's current one.
+def note_candidate_comparison(backend, scene_id, generation, job_id, *, client_id=None) -> bool:
+    """Bind ``job_id`` only if ``generation`` is still this page's current one.
 
     A generation that already names a different job keeps that job. Two
     callbacks can both observe an empty slot before either note lands, and
     the later note must not replace the draw the first one published.
     """
     with backend._lock:
-        slot = (getattr(backend, "_comparison_slots", None) or {}).get(str(scene_id or ""))
+        slot = _slot(backend, scene_id, client_id)
         if not isinstance(slot, dict) or slot.get("generation") != generation:
             return False
         current = slot.get("job_id")
@@ -73,9 +94,9 @@ def note_candidate_comparison(backend, scene_id, generation, job_id) -> bool:
         return True
 
 
-def candidate_comparison_current(backend, scene_id, generation) -> bool:
+def candidate_comparison_current(backend, scene_id, generation, *, client_id=None) -> bool:
     with backend._lock:
-        slot = (getattr(backend, "_comparison_slots", None) or {}).get(str(scene_id or ""))
+        slot = _slot(backend, scene_id, client_id)
         return isinstance(slot, dict) and slot.get("generation") == generation
 
 
@@ -433,9 +454,10 @@ def register_candidate_callbacks(app, backend):
         Input("scene-tabs", "value"),
         Input("disorder-comparison-poll", "n_intervals"),
         State("disorder-comparison-job", "data"),
+        State("ui-client-id", "data"),
         prevent_initial_call=True,
     )
-    def compare(job, selected, reference, scene_id, _tick, ticket):
+    def compare(job, selected, reference, scene_id, _tick, ticket, client_id=None):
         jobs = backend.scientific_jobs()
         generation = None
         try:
@@ -449,14 +471,14 @@ def register_candidate_callbacks(app, backend):
             )
             if not choice:
                 _generation, _existing, old_job, stale = begin_candidate_comparison(
-                    backend, scene_id, None, seen_generation=seen_generation
+                    backend, scene_id, None, seen_generation=seen_generation, client_id=client_id
                 )
                 if stale:
                     return (no_update,) * 4
                 _release_comparison_job(jobs, old_job)
                 return None, True, "", True
             generation, existing, old_job, stale = begin_candidate_comparison(
-                backend, scene_id, key, seen_generation=seen_generation
+                backend, scene_id, key, seen_generation=seen_generation, client_id=client_id
             )
             if stale:
                 return (no_update,) * 4
@@ -474,7 +496,7 @@ def register_candidate_callbacks(app, backend):
                     pool="display",
                 )
                 if not note_candidate_comparison(
-                    backend, scene_id, generation, draw["job_id"]
+                    backend, scene_id, generation, draw["job_id"], client_id=client_id
                 ):
                     _release_comparison_job(jobs, draw["job_id"])
                     return (no_update,) * 4
@@ -484,7 +506,7 @@ def register_candidate_callbacks(app, backend):
                     "Rendering comparison…",
                     True,
                 )
-            if not candidate_comparison_current(backend, scene_id, generation):
+            if not candidate_comparison_current(backend, scene_id, generation, client_id=client_id):
                 return (no_update,) * 4
             draw = jobs.status(existing)
             if draw["status"] in {"running", "queued", "pending"}:
@@ -496,7 +518,7 @@ def register_candidate_callbacks(app, backend):
             return no_update, True, _comparison_figures(draw["result"]["panels"]), False
         except Exception as exc:
             if generation is not None and not candidate_comparison_current(
-                backend, scene_id, generation
+                backend, scene_id, generation, client_id=client_id
             ):
                 return (no_update,) * 4
             return None, True, str(exc), True

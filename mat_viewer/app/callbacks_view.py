@@ -14,6 +14,7 @@ from ..cache_keys import topology_side_panel_cache_key
 from .view_updates import UpdateKind, classify_change, make_update, mounted_scene_id
 from .projection_controls import (
     accept_projection_ticket,
+    click_generation,
     projection_command,
     projection_command_lock,
     selected_scene_projection,
@@ -580,9 +581,9 @@ def register_view_callbacks(app, backend):
         # Otherwise a newer same-as-current click can return while an older
         # differing command is still fitting and later overwrites it.
         with projection_command_lock(scene_id):
-            if command_generation not in (None, ""):
-                if str(command_generation) != str(backend.scene_generation(scene_id)):
-                    return (no_update,) * 4
+            command_generation, stale = click_generation(backend, scene_id, ticket)
+            if stale:
+                return (no_update,) * 4
             if not accept_projection_ticket(
                 scene_id,
                 command_ticket,

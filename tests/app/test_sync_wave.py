@@ -123,7 +123,17 @@ def test_failed_intent_keeps_its_sequence_for_retry(tmp_path):
         backend.close()
 
 
-def test_projection_tickets_are_per_client_and_generation():
+@pytest.fixture
+def fresh_projection_tickets(monkeypatch):
+    """Give the test its own ticket table instead of the process-wide one."""
+    from mat_viewer.app import projection_controls
+
+    table: dict = {}
+    monkeypatch.setattr(projection_controls, "_PROJECTION_TICKETS", table)
+    return table
+
+
+def test_projection_tickets_are_per_client_and_generation(fresh_projection_tickets):
     assert accept_projection_ticket("scene", 5, client_id="tab-a", generation=1)
     assert not accept_projection_ticket("scene", 4, client_id="tab-a", generation=1)
     assert accept_projection_ticket("scene", 1, client_id="tab-a", generation=2)
@@ -424,6 +434,457 @@ def test_extension_rollback_withdraws_journal_rows(tmp_path, monkeypatch):
             api.reload(scene_id, source).result(30)
         assert not any(item.get("error") == "candidate" for item in backend._figure_broadcasts)
         assert backend.latest_figure_seq() > before
+    finally:
+        app.close_extensions()
+        app.crystal_backend.close(wait=False)
+
+
+class _Registry:
+    def __init__(self):
+        self.callbacks = {}
+
+    def callback(self, *_args, **_kwargs):
+        def register(fn):
+            self.callbacks[fn.__name__] = fn
+            return fn
+
+        return register
+
+
+def test_projection_click_from_the_previous_canvas_commits(
+    tmp_path, monkeypatch, fresh_projection_tickets
+):
+    """Generations are one process-wide counter; compare them per scene."""
+    from types import SimpleNamespace
+
+    from dash import no_update
+
+    from mat_viewer.app import callbacks_view
+
+    backend = _backend(tmp_path)
+    try:
+        scene_a = backend.active_scene_id()
+        scene_b = backend.create_scene(
+            structure=backend.get_state(scene_a)["structure"], label="Second"
+        )["id"]
+        backend.set_projection("perspective", scene_id=scene_b, broadcast=False)
+        generation_a = backend.scene_generation(scene_a)
+        generation_b = backend.scene_generation(scene_b)
+        assert generation_a != generation_b
+        registry = _Registry()
+        callbacks_view.register_view_callbacks(registry, backend)
+        sync = registry.callbacks["sync_view_projection_from_state"]
+        monkeypatch.setattr(
+            callbacks_view,
+            "callback_context",
+            SimpleNamespace(
+                triggered_id="view-projection-ticket",
+                triggered=[{"prop_id": "view-projection-ticket.data"}],
+            ),
+        )
+        # Tab B is selected while the canvas still shows scene A.
+        click = {
+            "projection": "orthographic",
+            "ticket": 1,
+            "scene_generation": generation_a,
+            "scene_id": scene_a,
+            "client_id": "page-a",
+        }
+        committed = sync(None, scene_b, "orthographic", click)
+        assert committed[0] is not no_update
+        assert backend.get_state(scene_b)["projection"] == "orthographic"
+        assert ("page-a", scene_b, str(generation_b)) in fresh_projection_tickets
+
+        # The same scene at another generation was closed and reopened.
+        reopened = dict(click, projection="perspective", ticket=2, scene_id=scene_b,
+                        scene_generation=generation_b + 100)
+        assert sync(None, scene_b, "perspective", reopened) == (no_update,) * 4
+        assert backend.get_state(scene_b)["projection"] == "orthographic"
+        # An older ticket on the same key still loses to the accepted one.
+        older = dict(click, projection="perspective", ticket=0)
+        assert sync(None, scene_b, "perspective", older) == (no_update,) * 4
+        assert backend.get_state(scene_b)["projection"] == "orthographic"
+    finally:
+        backend.close()
+
+
+def test_comparison_slots_are_per_page_and_generations_never_restart():
+    from mat_viewer.app.callbacks_candidates import (
+        begin_candidate_comparison,
+        candidate_comparison_current,
+        note_candidate_comparison,
+    )
+
+    class _Backend:
+        def __init__(self):
+            self._lock = threading.Lock()
+
+    backend = _Backend()
+    first, _existing, _old, stale = begin_candidate_comparison(
+        backend, "scene", ["job", "source", "a"], client_id="page-a"
+    )
+    assert stale is False
+    assert note_candidate_comparison(backend, "scene", first, "draw-a", client_id="page-a")
+    # Another page opens the same scene with no candidate chosen.
+    _gen, _existing, released, stale = begin_candidate_comparison(
+        backend, "scene", None, client_id="page-b"
+    )
+    assert released is None and stale is False
+    assert candidate_comparison_current(backend, "scene", first, client_id="page-a")
+    # It chooses a different candidate. Neither page makes the other stale.
+    other, _existing, superseded, stale = begin_candidate_comparison(
+        backend, "scene", ["job", "source", "b"], client_id="page-b"
+    )
+    assert superseded is None and stale is False
+    assert note_candidate_comparison(backend, "scene", other, "draw-b", client_id="page-b")
+    again, bound, _old, stale = begin_candidate_comparison(
+        backend, "scene", ["job", "source", "a"], seen_generation=first, client_id="page-a"
+    )
+    assert again == first and bound == "draw-a" and stale is False
+    assert candidate_comparison_current(backend, "scene", other, client_id="page-b")
+    # Clearing and choosing again never reuses a generation number.
+    _gen, _existing, old_job, _stale = begin_candidate_comparison(
+        backend, "scene", None, client_id="page-a"
+    )
+    assert old_job == "draw-a"
+    renewed, existing, _old, _stale = begin_candidate_comparison(
+        backend, "scene", ["job", "source", "a"], client_id="page-a"
+    )
+    assert existing is None
+    assert renewed > max(first, other)
+    assert not note_candidate_comparison(backend, "scene", first, "draw-late", client_id="page-a")
+
+
+def test_anonymous_intents_do_not_queue_behind_each_other(tmp_path, monkeypatch):
+    backend = _backend(tmp_path)
+    release = threading.Event()
+    try:
+        real = backend._apply_intent_body
+        entered = threading.Event()
+
+        def slow_operate(payload, **kwargs):
+            if payload.get("type") == "operate":
+                entered.set()
+                assert release.wait(10)
+                return {"ok": True}
+            return real(payload, **kwargs)
+
+        monkeypatch.setattr(backend, "_apply_intent_body", slow_operate)
+
+        def run(payload, sink):
+            sink.append(backend.apply_intent(payload))
+
+        operating: list = []
+        blocker = threading.Thread(target=run, args=({"type": "operate", "payload": {}}, operating))
+        blocker.start()
+        assert entered.wait(5)
+        drag: list = []
+        page = threading.Thread(
+            target=run, args=({"type": "set_style", "payload": {"atom_scale": 1.1}}, drag)
+        )
+        page.start()
+        page.join(5)
+        assert drag, "an anonymous intent waited behind another caller's operate"
+        assert drag[0]["state"]["atom_scale"] == pytest.approx(1.1)
+
+        # A named client still runs one intent at a time.
+        entered.clear()
+        named: list = []
+        first = threading.Thread(
+            target=run, args=({"type": "operate", "client_id": "page", "payload": {}}, named)
+        )
+        release.set()
+        blocker.join(5)
+        release.clear()
+        first.start()
+        assert entered.wait(5)
+        queued: list = []
+        second = threading.Thread(
+            target=run,
+            args=({"type": "set_style", "client_id": "page", "payload": {"atom_scale": 1.2}}, queued),
+        )
+        second.start()
+        second.join(0.3)
+        assert not queued
+        release.set()
+        first.join(5)
+        second.join(5)
+        assert queued and named
+    finally:
+        release.set()
+        backend.close()
+
+
+def _staged_composition(tmp_path):
+    from effect_builders import f1_ordered_nonorthogonal
+    from mat_viewer.effects import EffectSession
+    from mat_viewer.workbench.service import ScientificWorkbench
+
+    session = EffectSession()
+    ref = session.register(f1_ordered_nonorthogonal(), structure_id="sample")
+    board = ScientificWorkbench(session, tmp_path)
+    return board, ref
+
+
+def test_orphan_cleanup_keeps_a_reused_or_leased_blob(tmp_path):
+    board, ref = _staged_composition(tmp_path)
+    staged = board.stage("composition", ref)
+    blob = board.artifacts._blobs / f"{staged.manifest['manifest_sha256']}.zip"
+    aged = time.time() - 600
+    os.utime(blob, (aged, aged))
+    # A second job for the same science reuses the blob and makes it new.
+    again = board.stage("composition", ref)
+    assert again.manifest["manifest_sha256"] == staged.manifest["manifest_sha256"]
+    assert time.time() - blob.stat().st_mtime < 60
+    # Its staging lease protects it even once it is old again.
+    os.utime(blob, (aged, aged))
+    assert board.artifacts.cleanup_orphans(min_age_s=60) == []
+    assert blob.is_file()
+    assert board.artifacts.publish(again)["artifact_id"] == staged.manifest["artifact_id"]
+    # Published, the catalog row protects it after the lease is gone.
+    assert board.artifacts.cleanup_orphans(min_age_s=60, lease_s=0) == []
+    assert blob.is_file()
+    # A lease that outlived its job no longer protects an unpublished blob.
+    stray = board.artifacts._blobs / f"{'ef' * 32}.zip"
+    stray.write_bytes(b"stray")
+    os.utime(stray, (aged, aged))
+    board.artifacts._lease(stray.stem)
+    assert board.artifacts.cleanup_orphans(min_age_s=60) == []
+    assert board.artifacts.cleanup_orphans(min_age_s=60, lease_s=0) == [stray.name]
+
+
+def test_busy_orphan_does_not_fail_a_publication(tmp_path, monkeypatch):
+    board, ref = _staged_composition(tmp_path)
+    staged = board.stage("composition", ref)
+    orphan = board.artifacts._blobs / f"{'ab' * 32}.zip"
+    orphan.write_bytes(b"orphan")
+    aged = time.time() - 600
+    os.utime(orphan, (aged, aged))
+    real_unlink = Path.unlink
+
+    def busy(self, *args, **kwargs):
+        if self.name == orphan.name:
+            raise PermissionError(32, "The process cannot access the file")
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", busy)
+    published = board.artifacts.publish(staged)
+    assert published["artifact_id"] == staged.manifest["artifact_id"]
+    assert orphan.is_file()
+    monkeypatch.setattr(Path, "unlink", real_unlink)
+    assert board.artifacts.cleanup_orphans(min_age_s=60) == [orphan.name]
+
+
+def test_loading_a_preset_drops_queued_snapshots_of_the_old_store(tmp_path):
+    backend = _backend(tmp_path)
+    try:
+        first = backend.active_scene_id()
+        second = backend.create_scene(
+            structure=backend.get_state(first)["structure"], label="Second"
+        )["id"]
+        backend.set_active_scene(first, broadcast=False)
+        backend.patch_state({"axis_scale": 0.4}, scene_id=second, broadcast=False)
+        backend.save_preset("session.json")
+        backend.patch_state({"axis_scale": 0.9}, scene_id=second, broadcast=True)
+        assert backend.peek_pending_state(second)["axis_scale"] == pytest.approx(0.9)
+        backend.load_preset_from_path("session.json")
+        assert second in backend.scene_store.scenes
+        queued = backend.peek_pending_state(second)
+        assert queued is None or queued["axis_scale"] == pytest.approx(0.4)
+    finally:
+        backend.close()
+
+
+def test_older_upload_manifest_copy_does_not_replace_a_newer_one(tmp_path):
+    from mat_viewer.app.upload_manifest import snapshot_upload_manifest, write_upload_manifest
+
+    backend = _backend(tmp_path)
+    try:
+        with backend._lock:
+            backend.upload_manifest.setdefault("uploads", {})["first"] = {"name": "first"}
+            older = snapshot_upload_manifest(backend)
+            backend.upload_manifest["uploads"]["second"] = {"name": "second"}
+            newer = snapshot_upload_manifest(backend)
+        assert write_upload_manifest(backend, newer)
+        assert not write_upload_manifest(backend, older)
+        on_disk = json.loads(Path(backend.upload_manifest_path).read_text(encoding="utf-8"))
+        assert {"first", "second"} <= set(on_disk["uploads"])
+    finally:
+        backend.close()
+
+
+def test_failed_upload_manifest_keeps_no_exception_text(tmp_path, monkeypatch):
+    from mat_viewer.app import backend_io
+
+    backend = _backend(tmp_path)
+    digest = "d" * 64
+    try:
+        def broken(**_kwargs):
+            raise ValueError("private parser detail")
+
+        monkeypatch.setattr(backend_io, "build_loaded_crystal", broken)
+        with backend._lock:
+            backend.upload_manifest.setdefault("uploads", {})[digest] = {
+                "name": "broken", "status": "pending",
+            }
+        backend._submit_load_job(
+            "job-broken", "broken", str(tmp_path / "broken.cif"), "broken", "broken.cif", digest
+        )
+        backend._load_executor.shutdown(wait=True)
+        record = backend.upload_manifest["uploads"][digest]
+        assert record["status"] == "error"
+        assert "error" not in record
+        text = Path(backend.upload_manifest_path).read_text(encoding="utf-8")
+        assert "private parser detail" not in text
+    finally:
+        backend.close(wait=False)
+
+
+def test_replace_json_file_retries_a_sharing_violation_and_keeps_the_mode(tmp_path, monkeypatch):
+    import stat
+
+    path = tmp_path / "manifest.json"
+    path.write_text("{}", encoding="utf-8")
+    os.chmod(path, 0o644)
+    before = stat.S_IMODE(os.stat(path).st_mode)
+    real_replace = os.replace
+    calls = []
+
+    def sharing_violation(source, target):
+        calls.append(target)
+        if len(calls) < 3:
+            raise PermissionError(32, "The process cannot access the file")
+        return real_replace(source, target)
+
+    monkeypatch.setattr("mat_viewer.presets.core.os.replace", sharing_violation)
+    monkeypatch.setattr("mat_viewer.presets.core.time.sleep", lambda _seconds: None)
+    replace_json_file(str(path), {"ok": 1})
+    assert len(calls) == 3
+    assert json.loads(path.read_text(encoding="utf-8")) == {"ok": 1}
+    assert stat.S_IMODE(os.stat(path).st_mode) == before
+    assert not list(tmp_path.glob(".atomaestro-*.tmp"))
+
+
+def test_gunicorn_worker_flags_are_refused(monkeypatch):
+    import sys
+
+    from mat_viewer.app.session_limits import gunicorn_worker_count
+
+    for key in ("WEB_CONCURRENCY", "MATTERVIS_WORKERS", "GUNICORN_WORKERS", "GUNICORN_CMD_ARGS"):
+        monkeypatch.delenv(key, raising=False)
+    assert gunicorn_worker_count(["-w", "4", "app:server"]) == 4
+    assert gunicorn_worker_count(["-w4"]) == 4
+    assert gunicorn_worker_count(["--workers=3"]) == 3
+    assert gunicorn_worker_count(["--workers", "1"]) == 1
+    assert gunicorn_worker_count(["--worker-class", "gthread"]) is None
+    monkeypatch.setenv("GUNICORN_CMD_ARGS", "--bind 127.0.0.1:8000 --workers 2")
+    with pytest.raises(RuntimeError, match="gunicorn workers=2"):
+        refuse_multiworker_session()
+    monkeypatch.setenv("GUNICORN_CMD_ARGS", "-w 1")
+    refuse_multiworker_session()
+    monkeypatch.delenv("GUNICORN_CMD_ARGS")
+    monkeypatch.setattr(sys, "argv", ["/usr/bin/gunicorn", "-w", "3", "app:server"])
+    with pytest.raises(RuntimeError, match="gunicorn workers=3"):
+        refuse_multiworker_session()
+    monkeypatch.setattr(sys, "argv", ["/usr/bin/gunicorn", "--workers=1", "app:server"])
+    refuse_multiworker_session()
+
+
+def test_per_page_tables_stay_bounded(tmp_path, monkeypatch, fresh_projection_tickets):
+    from mat_viewer.app import projection_controls
+    from mat_viewer.app.session_limits import CLIENT_TABLE_LIMIT, KeyedLocks
+
+    monkeypatch.setattr(projection_controls, "PROJECTION_TICKET_LIMIT", 4)
+    for index in range(10):
+        assert accept_projection_ticket("scene", 1, client_id=f"page-{index}", generation=1)
+    assert len(fresh_projection_tickets) == 4
+    assert ("page-9", "scene", "1") in fresh_projection_tickets
+    assert ("page-0", "scene", "1") not in fresh_projection_tickets
+
+    locks = KeyedLocks(limit=2)
+    with locks.hold("busy"):
+        for index in range(5):
+            with locks.hold(f"idle-{index}"):
+                pass
+        assert len(locks) == 2
+        assert "busy" in locks._entries
+
+    backend = _backend(tmp_path)
+    try:
+        for index in range(CLIENT_TABLE_LIMIT + 20):
+            backend.note_session_scene(f"page-{index}", backend.active_scene_id())
+        assert len(backend._session_scenes) == CLIENT_TABLE_LIMIT
+    finally:
+        backend.close()
+
+
+def test_filled_guard_forgets_an_expired_browser():
+    scenes = dict(scene_controls._browser_scenes)
+    epochs = dict(scene_controls._browser_epochs)
+    seen = dict(scene_controls._browser_seen)
+    try:
+        filled: dict = {}
+        scene_controls.remember_filled_scene(filled, "gone-page", "scene-a")
+        assert filled["by_client"]["gone-page"] == "scene-a"
+        scene_controls._browser_seen["gone-page"] = (
+            time.monotonic() - scene_controls._FENCE_CLIENT_TTL_SECONDS - 5
+        )
+        scene_controls.remember_filled_scene(filled, "live-page", "scene-b")
+        assert "gone-page" not in filled["by_client"]
+        assert filled["by_client"]["live-page"] == "scene-b"
+    finally:
+        for table, saved in (
+            (scene_controls._browser_scenes, scenes),
+            (scene_controls._browser_epochs, epochs),
+            (scene_controls._browser_seen, seen),
+        ):
+            table.clear()
+            table.update(saved)
+
+
+def test_websocket_snapshot_follows_the_watched_scene(tmp_path):
+    backend = _backend(tmp_path)
+    try:
+        first = backend.active_scene_id()
+        second = backend.create_scene(
+            structure=backend.get_state(first)["structure"], label="Second"
+        )["id"]
+        backend.set_active_scene(first, broadcast=False)
+        snapshot = backend.websocket_snapshot(scene_id=second)
+        assert snapshot["state"]["scene_id"] == second
+        assert {row["id"] for row in snapshot["scene_catalog"]["scenes"]} >= {first, second}
+        assert backend.websocket_snapshot(scene_id="gone")["state"]["scene_id"] == first
+    finally:
+        backend.close()
+
+
+def test_extension_rollback_never_rewinds_the_scene_catalog(tmp_path, monkeypatch):
+    monkeypatch.setenv("MATTERVIS_PREWARM", "0")
+    from mat_viewer.app.factory import create_app
+
+    source = Path(__file__).resolve().parents[1] / "fixtures" / "cod_1000043.cif"
+    app = create_app(root_dir=str(tmp_path), preset_path=str(tmp_path / "preset.json"))
+    try:
+        api = app.extension_context.structures
+        backend = app.crystal_backend
+        real_create = backend.create_scene
+
+        def create_then_fail(*args, **kwargs):
+            real_create(*args, **kwargs)
+            raise ValueError("candidate scene rejected")
+
+        monkeypatch.setattr(backend, "create_scene", create_then_fail)
+        before = backend.scene_catalog_seq()
+        scenes_before = set(backend.scene_store.scenes)
+        with pytest.raises(ValueError, match="candidate scene rejected"):
+            api.register(source).result(30)
+        assert set(backend.scene_store.scenes) == scenes_before
+        # The candidate's catalog may already be on a page. The sequence moves
+        # forward, and the newest catalog no longer lists the candidate.
+        assert backend.scene_catalog_seq() > before + 1
+        catalogs = [item for item in backend._figure_broadcasts if item.get("type") == "scene_catalog"]
+        assert catalogs[-1]["scene_catalog_seq"] == backend.scene_catalog_seq()
+        assert {row["id"] for row in catalogs[-1]["scenes"]} == scenes_before
     finally:
         app.close_extensions()
         app.crystal_backend.close(wait=False)

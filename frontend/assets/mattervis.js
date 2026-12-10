@@ -3626,7 +3626,11 @@
         ws.__mvCensusCountedOpen = true;
         census.socketsOpen += 1;
       }
-      try { ws.send(JSON.stringify({type:"subscribe_figure",enabled:true})); }
+      // Name this page's scene and client so the snapshot is that scene's.
+      var watched = window.__mvSelectedSceneId || null;
+      try { if (typeof currentSceneId === "function") watched = currentSceneId() || watched; } catch (_) {}
+      try { ws.send(JSON.stringify({type:"subscribe_figure",enabled:true,
+        scene_id:watched||undefined,client_id:window.__mvClientId||undefined})); }
       catch (_) { window.__mattervisFigureWsDisabled = true; startHttpFallback(); }
     });
     ws.addEventListener("message",function(e){

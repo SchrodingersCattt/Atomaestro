@@ -27,6 +27,7 @@ def register_camera_clientside(app) -> None:
             projection: String(value),
             ticket: ticket,
             scene_generation: click.scene_generation,
+            scene_id: click.scene_id || "",
             client_id: click.client_id || ""
           };
         }

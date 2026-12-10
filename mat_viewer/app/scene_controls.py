@@ -330,15 +330,20 @@ def _remember_filled_scene_locked(filled: dict, client_id, scene_id) -> None:
         clients = {}
         filled["by_client"] = clients
     clients[str(client_id)] = delivered
+    # A browser whose fence entry expired leaves this guard too.
+    for key in [key for key in clients if key not in _browser_seen]:
+        clients.pop(key, None)
 
 
 def remember_filled_scene(filled: dict, client_id, scene_id) -> None:
     """Record the scene whose controls were just published for one browser.
 
     ``filled["id"]`` stays the last writer so an unfenced caller keeps the
-    historical guard. ``filled["by_client"]`` is the per-browser guard.
+    historical guard. ``filled["by_client"]`` is the per-browser guard and
+    expires with that browser's fence entry.
     """
     with _fence_lock:
+        _touch_fence_client_locked(str(client_id) if client_id else None)
         _remember_filled_scene_locked(filled, client_id, scene_id)
 
 

@@ -6,6 +6,7 @@ from .normalizers import *
 from .camera_helpers import *
 from .style_helpers import *
 from .runtime import _prewarm_bundle_async
+from .upload_manifest import snapshot_upload_manifest, write_upload_manifest
 from ..loader.cif_export import loaded_crystal_to_cif
 
 # A sharing violation is transient. Retry the digest read, then fail closed.
@@ -414,12 +415,9 @@ class _IOBackendMixin:
                 "title": stem,
                 "status": "pending",
             }
-            manifest_path = self.upload_manifest_path
-            manifest_payload = copy.deepcopy(self.upload_manifest)
+            manifest_snapshot = snapshot_upload_manifest(self)
         try:
-            from ..presets.core import replace_json_file
-
-            replace_json_file(manifest_path, manifest_payload)
+            write_upload_manifest(self, manifest_snapshot)
         except OSError:
             pass
 
@@ -497,12 +495,9 @@ class _IOBackendMixin:
                 "original_filename": filename,
                 "title": stem,
             }
-            manifest_path = self.upload_manifest_path
-            manifest_payload = copy.deepcopy(self.upload_manifest)
+            manifest_snapshot = snapshot_upload_manifest(self)
         try:
-            from ..presets.core import replace_json_file
-
-            replace_json_file(manifest_path, manifest_payload)
+            write_upload_manifest(self, manifest_snapshot)
         except OSError as exc:  # pragma: no cover - read-only / disk-full
             print(f"[mat_viewer] could not persist upload manifest: {exc}", file=sys.stderr)
         setattr(bundle, "_upload_existing", False)
@@ -560,12 +555,9 @@ class _IOBackendMixin:
                         if isinstance(record, dict):
                             record.pop("status", None)
                             record.pop("error", None)
-                        manifest_path = self.upload_manifest_path
-                        manifest_payload = copy.deepcopy(self.upload_manifest)
+                        manifest_snapshot = snapshot_upload_manifest(self)
                     try:
-                        from ..presets.core import replace_json_file
-
-                        replace_json_file(manifest_path, manifest_payload)
+                        write_upload_manifest(self, manifest_snapshot)
                     except OSError:
                         pass
                     # ``get_state`` acquires ``self._lock``.  Never call it
@@ -617,17 +609,16 @@ class _IOBackendMixin:
                     self._set_upload_status_locked(job_id, status="error", error=message)
                     record = (self.upload_manifest.get("uploads") or {}).get(digest)
                     if isinstance(record, dict):
+                        # The manifest keeps no exception text. The server
+                        # log above has it; the job status carries the reply.
                         record["status"] = "error"
-                        record["error"] = message
+                        record.pop("error", None)
                     self._remove_failed_upload_locked(
                         safe_name, digest, remove_manifest=False
                     )
-                    manifest_path = self.upload_manifest_path
-                    manifest_payload = copy.deepcopy(self.upload_manifest)
+                    manifest_snapshot = snapshot_upload_manifest(self)
                 try:
-                    from ..presets.core import replace_json_file
-
-                    replace_json_file(manifest_path, manifest_payload)
+                    write_upload_manifest(self, manifest_snapshot)
                 except OSError:
                     pass
 
@@ -745,6 +736,11 @@ class _IOBackendMixin:
                 self._scene_generations = generations
                 self._camera_revisions = camera_revisions
                 self._last_update_kind_by_scene = {}
+                # Queued poll snapshots describe the replaced store. A new
+                # scene can reuse an id, and its first poll must not paint
+                # the old scene's controls.
+                self._pending_by_scene = {}
+                self._pending_slot = None
                 with self._figure_broadcast_lock:
                     # Keep the sequence monotonic for clients, but discard
                     # envelopes whose scene payload belongs to the replaced
@@ -770,13 +766,14 @@ class _IOBackendMixin:
         # any cached figures from the previous preset are stale even
         # when the state-dict keys happen to collide.
         self._invalidate_figure_cache()
-        structure = self.get_state()["structure"]
-        if self.scene_store.active_id:
-            self.current_state = self.scene_state(self.scene_store.active_id)
-            self.pending_state = self._state_snapshot(self.current_state, self.scene_store.active_id)
-            self._bump_version()
-        else:
-            self.patch_state(self.default_state(structure))
+        with self._lock:
+            active = self.scene_store.active_id
+            if active:
+                self.current_state = self.scene_state(active)
+                self.pending_state = self._state_snapshot(self.current_state, active)
+                self._bump_version()
+        if not active:
+            self.patch_state(self.default_state(self.get_state()["structure"]))
         if scenes_replaced:
             # The loaded preset is an explicit session replacement. Tell every
             # open page which tab is active, and queue that scene's frame
@@ -884,22 +881,25 @@ class _IOBackendMixin:
     ) -> dict[str, Any]:
         from .build_info import asset_sha, build_sha
 
-        try:
-            state = self.get_state(scene_id) if scene_id else self.get_state()
-        except KeyError:
-            state = self.get_state()
-        snapshot = {
-            "version": int(state.get("version", self.version) or 0),
-            "state": state,
-            "structures": self.list_structures(),
-            "build_sha": build_sha(),
-            "asset_sha": asset_sha(),
-        }
-        catalog = getattr(self, "scene_catalog", None)
-        if catalog is not None:
-            snapshot["scene_catalog"] = catalog(focus=False)
+        identity = {"build_sha": build_sha(), "asset_sha": asset_sha()}
+        # One reading of state, structure list, and scene list: a concurrent
+        # scene CRUD must not change the store while it is iterated.
+        with self._lock:
+            try:
+                state = self.get_state(scene_id) if scene_id else self.get_state()
+            except KeyError:
+                state = self.get_state()
+            snapshot = {
+                "version": int(state.get("version", self.version) or 0),
+                "state": state,
+                "structures": self.list_structures(),
+                **identity,
+            }
+            catalog = getattr(self, "scene_catalog", None)
+            if catalog is not None:
+                snapshot["scene_catalog"] = catalog(focus=False)
         if include_figure:
-            latest = self.latest_figure_broadcast()
+            latest = self.latest_figure_broadcast(state.get("scene_id"))
             if (
                 latest
                 and latest.get("scene_id") == state.get("scene_id")

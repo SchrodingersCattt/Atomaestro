@@ -21,6 +21,7 @@ from ..topology.analysis import _MAX_REGISTERED_CN
 from .camera_helpers import StaleCameraWrite, _coerce_projection, _display_options_from_style, _structure_summary
 from .render_worker import AsyncRenderWorker
 from .rightclick import _normalize_polyhedron_specs as _normalize_polyhedron_specs
+from .session_limits import CLIENT_TABLE_LIMIT, KeyedLocks, remember_bounded
 from .shared import (
     ApiError, DEFAULT_CATALOG, DEFAULT_STYLE, LOCAL_STATE_DIRNAME, PLACEHOLDER_STRUCTURE,
     WORKSPACE_DIR, LoadedCrystal, SceneStore,
@@ -172,6 +173,7 @@ class _CoreBackendMixin:
         atexit.register(self._atexit_flush_callback)
         self._intent_lock = threading.Lock()
         self._intent_seq_by_client: dict[str, int] = {}
+        self._intent_client_locks = KeyedLocks(CLIENT_TABLE_LIMIT)
         self.refit_offscreen_cameras()
 
     def default_state(
@@ -806,26 +808,20 @@ class _CoreBackendMixin:
             print(f"[mat_viewer] could not persist scene store: {exc}", file=sys.stderr)
         self._flush_effect_session()
 
-    def _client_intent_lock(self, client_id: str) -> threading.Lock:
-        """Serialize one client's intents without blocking another client.
+    def _client_intent_locks(self) -> KeyedLocks:
+        """Per-client intent locks; idle clients past the limit are dropped.
 
         The sequence is stored only after the body succeeds, so a failed
         intent can be retried. An older sequence cannot pass a newer one
-        that is already inside this lock.
+        that is already inside its client's lock.
         """
-        guard = getattr(self, "_intent_client_guard", None)
-        if guard is None:
-            guard = self._intent_client_guard = threading.Lock()
-        with guard:
-            locks = getattr(self, "_intent_client_locks", None)
-            if locks is None:
-                locks = self._intent_client_locks = {}
-            key = str(client_id or "default")
-            lock = locks.get(key)
-            if lock is None:
-                lock = threading.Lock()
-                locks[key] = lock
-            return lock
+        locks = getattr(self, "_intent_client_locks", None)
+        if locks is None:
+            with self._intent_lock:
+                locks = getattr(self, "_intent_client_locks", None)
+                if locks is None:
+                    locks = self._intent_client_locks = KeyedLocks(CLIENT_TABLE_LIMIT)
+        return locks
 
     def note_session_scene(self, client_id: str, scene_id: str) -> None:
         """Remember which scene one browser connection is watching."""
@@ -835,19 +831,27 @@ class _CoreBackendMixin:
             sessions = getattr(self, "_session_scenes", None)
             if sessions is None:
                 sessions = self._session_scenes = {}
-            sessions[str(client_id)] = str(scene_id)
+            remember_bounded(sessions, str(client_id), str(scene_id), CLIENT_TABLE_LIMIT)
 
     def apply_intent(self, payload: dict[str, Any], *, broadcast: bool | None = None) -> dict[str, Any]:
         if not isinstance(payload, dict):
             raise ValueError("intent payload must be an object")
-        client_id = str(payload.get("client_id") or "default")
+        named_client = payload.get("client_id")
+        client_id = str(named_client or "default")
         client_seq = None
         if "client_seq" in payload and payload["client_seq"] is not None:
             try:
                 client_seq = int(payload["client_seq"])
             except (TypeError, ValueError) as exc:
                 raise ApiError("client_seq must be an integer", status_code=409) from exc
-        with self._client_intent_lock(client_id):
+        if not named_client and client_seq is None:
+            # Dash callbacks and anonymous REST calls name no client and no
+            # sequence. They share no lock, so one page's drag or style write
+            # does not queue behind another caller's synchronous operate.
+            return self._apply_intent_body(
+                payload, client_id=client_id, client_seq=None, broadcast=broadcast
+            )
+        with self._client_intent_locks().hold(client_id):
             return self._apply_intent_body(
                 payload,
                 client_id=client_id,

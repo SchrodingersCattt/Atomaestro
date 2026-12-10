@@ -34,6 +34,11 @@ SCHEMA = "atomaestro.scientific-artifact/v2"
 PREVIOUS_SCHEMA = "atomaestro.scientific-artifact/v1"
 MAX_ARTIFACT_BYTES = MAX_MEMBER_BYTES
 _ARTIFACT_ID = re.compile(r"[0-9a-f]{64}")
+# An unpublished blob younger than this is never treated as an orphan.
+ORPHAN_MIN_AGE_S = 60.0
+# A staging lease protects a blob between ``stage`` and ``publish``. A lease
+# this old belongs to a job that was cancelled or died, and stops protecting.
+STAGING_LEASE_S = 3600.0
 
 
 def _summary(manifest):
@@ -115,6 +120,15 @@ def _validate(manifest, *, writing=False):
             members.append(row.cif)
     if not set(members).issubset(record.files):
         raise ValidationError("scientific manifest references a missing companion")
+
+
+def _touch(path: Path) -> None:
+    """Make a reused blob new again for the orphan age check."""
+    try:
+        os.utime(path, None)
+    except OSError:
+        # The staging lease still protects it.
+        pass
 
 
 def _read_archive(path: Path, artifact_id: str, *, seal=None) -> dict:
@@ -206,6 +220,9 @@ class Artifacts:
                     row = db.execute("SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
                     if row is None:
                         db.execute("INSERT INTO schema_meta (key, value) VALUES ('version', '1')")
+                    db.execute(
+                        "CREATE TABLE IF NOT EXISTS staging (blob TEXT PRIMARY KEY, leased_ns INTEGER NOT NULL)"
+                    )
                 yield db
         finally:
             db.close()
@@ -259,7 +276,12 @@ class Artifacts:
         self._blobs.mkdir(parents=True, exist_ok=True)
         identity = manifest["artifact_id"]
         destination = self._blobs / (manifest["manifest_sha256"] + ".zip")
+        # Lease the blob before looking for it. Orphan cleanup decides under
+        # the catalog write lock and skips a leased blob, so it cannot delete
+        # a file this call reuses or has just written.
+        self._lease(manifest["manifest_sha256"])
         if destination.exists():
+            _touch(destination)
             return StagedArtifact(self._read_path(destination, identity), report_key)
         with tempfile.NamedTemporaryFile(dir=self._blobs, suffix=".tmp", delete=False) as handle:
             temporary = Path(handle.name)
@@ -276,6 +298,7 @@ class Artifacts:
                 # Windows may already be streaming this identical immutable blob.
                 if not destination.is_file():
                     raise
+                _touch(destination)
                 manifest = self._read_path(destination, identity)
         finally:
             temporary.unlink(missing_ok=True)
@@ -286,53 +309,68 @@ class Artifacts:
         manifest = staged.manifest
         identity, blob = manifest["artifact_id"], manifest["manifest_sha256"]
         _verify_identity(manifest, identity)
-        if not (self._blobs / f"{blob}.zip").is_file():
-            raise ValidationError("the staged scientific blob is unavailable")
         with self._catalog(write=True) as db:
             db.execute("INSERT OR IGNORE INTO published VALUES (?, ?, ?, ?)",
                        (identity, time.time_ns(), encoded(_summary(manifest)), blob))
             canonical, = db.execute("SELECT blob FROM published WHERE id = ?", (identity,)).fetchone()
+            if canonical == blob and not (self._blobs / f"{blob}.zip").is_file():
+                # Checked under the write lock that orphan cleanup also takes.
+                raise ValidationError("the staged scientific blob is unavailable")
             if canonical != blob:
                 # Another build produced the same science. Serve the exact originally published evidence.
                 source = self._blobs / f"{canonical}.zip" if canonical else self.directory / f"{identity}.zip"
                 manifest = self._read_path(source, identity)
             if staged.report_key is not None:
                 db.execute("INSERT OR REPLACE INTO reports VALUES (?, ?)", (staged.report_key, identity))
+            db.execute("DELETE FROM staging WHERE blob = ?", (blob,))
             if staged.check_publication is not None:
                 staged.check_publication()
-        self.cleanup_orphans()
+        # The artifact is published. Housekeeping must not turn that into a
+        # failed job, for example when Windows refuses a busy file.
+        try:
+            self.cleanup_orphans()
+        except (OSError, sqlite3.Error) as exc:
+            logging.getLogger(__name__).warning("Scientific blob cleanup skipped: %s", exc)
         return manifest
 
-    def cleanup_orphans(self, *, min_age_s: float = 60.0) -> list[str]:
-        """Delete blob zips that are not in the catalog and are no longer new.
+    def _lease(self, blob: str) -> None:
+        with self._catalog(write=True) as db:
+            db.execute("INSERT OR REPLACE INTO staging VALUES (?, ?)", (blob, time.time_ns()))
 
-        A staged file that has not been published yet is left alone until it
-        is older than ``min_age_s``. The catalog row for a blob being
-        published is already committed before this runs.
+    def cleanup_orphans(self, *, min_age_s: float = ORPHAN_MIN_AGE_S, lease_s: float = STAGING_LEASE_S) -> list[str]:
+        """Delete blob zips that no catalog row and no live staging lease names.
+
+        The decision and the unlink run inside one catalog write transaction.
+        ``stage`` takes its lease, and ``publish`` checks its blob, under that
+        same lock, so neither can interleave with a deletion. A blob younger
+        than ``min_age_s`` is kept. A lease older than ``lease_s`` belongs to
+        a job that never published and is dropped. A file that cannot be
+        removed (Windows keeps a file a reader has open) stays for a later
+        pass.
         """
         if not self._blobs.is_dir():
             return []
-        known: set[str] = set()
-        with self._catalog() as db:
-            if db is not None:
-                known = {
-                    str(row[0])
-                    for row in db.execute("SELECT blob FROM published WHERE blob IS NOT NULL")
-                    if row[0]
-                }
         removed: list[str] = []
-        now = time.time()
-        for path in self._blobs.glob("*.zip"):
-            if path.stem in known:
-                continue
-            try:
-                age = now - path.stat().st_mtime
-            except OSError:
-                continue
-            if age < min_age_s:
-                continue
-            path.unlink(missing_ok=True)
-            removed.append(path.name)
+        with self._catalog(write=True) as db:
+            db.execute("DELETE FROM staging WHERE leased_ns < ?", (time.time_ns() - int(lease_s * 1e9),))
+            known = {
+                str(row[0])
+                for row in db.execute(
+                    "SELECT blob FROM published WHERE blob IS NOT NULL UNION SELECT blob FROM staging"
+                )
+                if row[0]
+            }
+            now = time.time()
+            for path in self._blobs.glob("*.zip"):
+                if path.stem in known:
+                    continue
+                try:
+                    if now - path.stat().st_mtime < min_age_s:
+                        continue
+                    path.unlink()
+                except OSError:
+                    continue
+                removed.append(path.name)
         return removed
 
     def put(self, metadata: dict, files: dict[str, bytes]) -> dict:

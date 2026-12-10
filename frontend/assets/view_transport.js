@@ -45,7 +45,12 @@
         socket.__mvCensusCountedOpen = true;
         census.socketsOpen += 1;
       }
-      socket.send(JSON.stringify({type: "subscribe_figure", enabled: true}));
+      socket.send(JSON.stringify({
+        type: "subscribe_figure",
+        enabled: true,
+        scene_id: root.__mvSelectedSceneId || undefined,
+        client_id: root.__mvClientId || undefined,
+      }));
     });
     socket.addEventListener("message", function (event) {
       try { deliver(JSON.parse(event.data || "{}")); } catch (_) {}

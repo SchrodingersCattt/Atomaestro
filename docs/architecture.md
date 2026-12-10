@@ -155,8 +155,12 @@ these boundaries before running the rest of the suite.
 
 An already-open Dash page and an external script share one `SceneStore`
 in one process. `WEB_CONCURRENCY`, `MATTERVIS_WORKERS`, and
-`GUNICORN_WORKERS` greater than 1 are refused: the journal, poll fence,
-and scene snapshots are not shared across worker processes.
+`GUNICORN_WORKERS` greater than 1 are refused, as is a gunicorn
+`-w`/`--workers` count greater than 1 in `GUNICORN_CMD_ARGS` or on its
+command line: the journal, poll fence, and scene snapshots are not
+shared across worker processes. Per-page tables (intent locks, watched
+scenes, comparison slots, projection tickets) keep a bounded number of
+entries and drop the oldest idle ones.
 `POST /api/v2/state`, `POST /api/v2/intent`, scene CRUD, and the figure
 WebSocket all commit through `ViewerBackend`. That commit schedules a
 complete frame on `AsyncRenderWorker` when the change needs one, and
@@ -218,9 +222,19 @@ run in CI on `windows-latest`. A result that skips those cases does not
 meet this contract.
 
 The upload manifest and a saved preset are replaced with `os.replace`
-after `fsync`. A failed write leaves the previous file. Loading a preset
+after `fsync`, keeping the file's permission bits, retrying a Windows
+sharing violation a few times, and syncing the directory where the
+platform allows it. A failed write leaves the previous file. Each
+manifest copy carries a sequence; a copy older than the one already
+written is skipped, so a slow writer cannot put back an older upload
+record. Loading a preset
 builds the replacement scene store and its generation clocks first, then
-publishes that store, the preset, and a cleared journal together.
+publishes that store, the preset, and a cleared journal together, and
+drops every queued poll snapshot of the replaced store.
+Scientific blobs are leased in the catalog from staging until
+publication. Orphan cleanup decides and deletes inside one catalog write
+transaction, skips leased and young blobs, and leaves a file it cannot
+delete for a later pass; a cleanup failure never fails a publication.
 Reloading bond policy rebuilds bundles outside the bundle lock, then
 advances each open scene's render revision and queues a new figure.
 

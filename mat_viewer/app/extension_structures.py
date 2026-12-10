@@ -147,10 +147,15 @@ class WebStructureHost:
             for name, values in clocks.items():
                 setattr(backend, name, values)
             backend._pending_by_scene = pending_map
-            backend._scene_catalog_seq = catalog_seq
             withdraw = getattr(backend, "withdraw_journal_after", None)
             if withdraw is not None:
                 withdraw(journal_seq)
+            # Never rewind the catalog sequence. A page may already hold the
+            # candidate's catalog; a newer one without that tab replaces it,
+            # and the next real catalog is still newer than anything sent.
+            seq_now = backend.scene_catalog_seq() if hasattr(backend, "scene_catalog_seq") else catalog_seq
+            if seq_now != catalog_seq and hasattr(backend, "_publish_scene_catalog"):
+                backend._publish_scene_catalog(focus=False)
             backend.bundles.pop(bundle.name, None)
             backend.structure_names.remove(bundle.name)
             # ``replace_scene_state_with_defaults`` and ``create_scene`` mark

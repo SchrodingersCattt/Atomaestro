@@ -196,6 +196,33 @@ def test_stale_poll_restores_pending_it_already_took(tmp_path, monkeypatch):
         backend.close()
 
 
+def test_a_dropped_poll_snapshot_is_delivered_by_the_next_poll(tmp_path, monkeypatch):
+    """The page dropped a poll after the server took its queued snapshot.
+
+    The control stamp did not advance, so the next poll re-reads the
+    selected scene and delivers the same values.
+    """
+    backend, sync = _sync(tmp_path, monkeypatch)
+    try:
+        scene_id = backend.active_scene_id()
+        backend.pop_pending_state()
+        state = backend.get_state(scene_id)
+        stamp = callbacks_state._scene_controls_stamp(state)
+        sidebar = _sidebar(state)
+        backend.patch_state({"axis_scale": 0.3}, scene_id=scene_id, broadcast=True)
+        _trigger(monkeypatch, "agent-state-poll.n_intervals")
+        # A first-paint poll (no stamp yet) takes the queued snapshot.
+        taken = sync(1, None, None, scene_id, None, None, *sidebar, 0, "browser-replay")
+        assert taken[10] == 0.3
+        assert backend.peek_pending_state(scene_id) is None
+        # The browser blanked that response; it still sends the old stamp.
+        again = sync(2, None, None, scene_id, stamp, None, *sidebar, 0, "browser-replay")
+        assert again[10] == 0.3
+        assert again[-3]["axis_scale"] == 0.3
+    finally:
+        backend.close()
+
+
 def test_poll_fence_drops_a_response_after_the_browser_moves():
     node = shutil.which("node")
     if node is None:

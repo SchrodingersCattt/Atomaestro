@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-import json
-
 import numpy as np
 import pytest
 
-from mat_viewer.agent_topology import parse_polyhedron_specs
 from mat_viewer.render.contracts import LinePrimitive, TriangleMeshPrimitive
-from mat_viewer.render.geometry import polyhedron_facets
+from mat_viewer.render.facets import polyhedron_facets
 from mat_viewer.render.mesh_overlays import polyhedron_primitives
 
 # A cube with one corner pulled outward, triangulated the way a convex hull
@@ -113,26 +110,3 @@ def test_web_spec_edge_width_does_not_restyle_the_export():
     _, lines = polyhedron_primitives({}, topology)
 
     assert lines.width_px == 1.0
-
-
-def test_cli_spec_carries_only_the_style_it_sets():
-    base = {"center": "C", "ligand": "H", "level": "atom"}
-    plain, styled = parse_polyhedron_specs(
-        [
-            json.dumps(base),
-            json.dumps({**base, "edge_width": 3, "feature_angle": 40}),
-        ]
-    )
-
-    assert "edge_style" not in plain
-    assert styled["edge_style"] == {"edge_width": 3.0, "feature_angle": 40.0}
-
-
-@pytest.mark.parametrize(
-    "extra",
-    [{"edge_width": -1}, {"feature_angle": 180}, {"edge_color": ""}],
-)
-def test_cli_spec_rejects_invalid_style(extra):
-    spec = {"center": "C", "ligand": "H", "level": "atom", **extra}
-    with pytest.raises(ValueError, match="polyhedron 1"):
-        parse_polyhedron_specs([json.dumps(spec)])

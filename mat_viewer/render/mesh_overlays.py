@@ -9,11 +9,11 @@ from typing import Any, Mapping
 import numpy as np
 
 from .contracts import LinePrimitive, Primitive, RenderSpec
+from .facets import polyhedron_facets
 from .geometry import (
     color_to_rgba,
     mesh_primitive,
     polyhedron_edges_primitive,
-    polyhedron_facets,
     polyhedron_primitive,
     triangle_mesh_edge_index_pairs,
     triangle_mesh_edge_segments,
@@ -130,9 +130,6 @@ def polyhedron_primitives(
                         "opacity": specification.get("opacity", 0.50),
                         "edge_opacity": specification.get("edge_opacity", 0.40),
                         "spec_id": specification.get("spec_id"),
-                        # Nested, so the web app's own ``edge_width`` default
-                        # does not restyle exports that never asked for it.
-                        **(specification.get("edge_style") or {}),
                     }
                 )
     for index, item in enumerate(explicit):

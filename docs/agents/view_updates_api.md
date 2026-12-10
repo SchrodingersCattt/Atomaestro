@@ -148,7 +148,11 @@ previous camera over it. The server keeps a pose that still shows the
 structure and replaces one that does not. A pointer release that does not
 emit a camera relayout paints the camera the store already accepted, so
 a pan that ends outside the plot cannot leave the WebGL eye offscreen
-after the server has refit. An inside-plot release commits on canvas
+after the server has refit. When the store has no camera for the
+mounted figure, as after a canvas Fit or on a scene that was never
+dragged, the pose from that gesture's pointer-down is painted. A press
+whose pointerup never arrives ends on the next move with no button
+held. An inside-plot release commits on canvas
 mouseup before that paint. A newer gesture or a different mounted
 scene drops it, and the paint keeps an overlapping frame from
 restoring the sampled eye. A dotted relayout of that sample is not

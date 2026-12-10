@@ -41,7 +41,11 @@ from .scene_controls import (
     poll_request_is_stale,
     split_poll_fence,
 )
-from .ortep_control_sync import ortep_size_patch, register_ortep_radius_callback
+from .ortep_control_sync import (
+    ortep_only_patch,
+    ortep_size_patch,
+    register_ortep_radius_callback,
+)
 
 
 def register_state_callbacks(app, backend):
@@ -837,76 +841,85 @@ def register_state_callbacks(app, backend):
         if scene_id:
             backend.set_active_scene(scene_id, broadcast=False)
         prev = _capture_base if _capture_base is not None else backend.get_state(scene_id)
-        incoming_options = list(display_options or [])
-        display_options = reconcile_display_options(
-            display_mode,
-            display_options,
-            prev.get("display_mode"),
-            prev.get("display_options"),
+        size_only = ortep_only_patch(
+            triggered_props, prev, ortep_adp_mode, ortep_hydrogen_radius
         )
-        checklist_out = checklist_after_reconcile(
-            display_mode, display_options, incoming_options
-        )
-        display_changed = display_mode != prev.get("display_mode")
-        property_spec = None
-        if property_fields:
-            if property_range_mode == "manual":
-                if property_range_min is None or property_range_max is None:
-                    return no_update, no_update, no_update
-                try:
-                    lower = float(property_range_min)
-                    upper = float(property_range_max)
-                except (TypeError, ValueError):
-                    return no_update, no_update, no_update
-                if not np.isfinite((lower, upper)).all() or lower >= upper:
-                    return no_update, no_update, no_update
-                value_range = [lower, upper]
-            else:
-                value_range = None
-            component = property_component
-            if property_reduction != "component":
-                component = None
-            elif isinstance(component, str):
-                component = component.strip()
-                try:
-                    component = int(component)
-                except ValueError:
-                    pass
-            property_spec = {
-                "fields": list(property_fields),
-                "reduction": property_reduction or "auto",
-                "component": component,
-                "colormap": property_colormap or "viridis",
-                "value_range": value_range,
-                "center": property_center,
-                "nan_color": property_nan_color or "#BDBDBD",
-                "show_colorbar": "show" in (property_colorbar or []),
-                "label": None,
-                "unit": None,
-            }
-        patch: dict[str, Any] = {
-            "scene_id": scene_id,
-            "display_mode": display_mode,
-            "display_options": display_options,
-            "atom_scale": atom_scale,
-            "bond_radius": bond_radius,
-            "minor_opacity": minor_opacity,
-            "material": material or "mesh",
-            "style": render_style or "ball_stick",
-            "disorder": disorder or "opacity",
-            "ortep_mode": ortep_mode or "ortep_axes",
-            "axis_scale": axis_scale,
-            "topology_site_index": None
-            if display_changed or site_index in ("", None)
-            else int(site_index),
-            "topology_enabled": "enabled" in (topology_toggle or []),
-            "atom_property_color": property_spec,
-        }
-        patch.update(
-            ortep_size_patch(
-                triggered_props, prev, ortep_adp_mode, ortep_hydrogen_radius
+        if size_only is not None and not size_only:
+            return no_update, no_update, no_update
+        if size_only:
+            patch = {"scene_id": scene_id, **size_only}
+            checklist_out, display_changed = no_update, False
+        else:
+            incoming_options = list(display_options or [])
+            display_options = reconcile_display_options(
+                display_mode,
+                display_options,
+                prev.get("display_mode"),
+                prev.get("display_options"),
             )
-        )
+            checklist_out = checklist_after_reconcile(
+                display_mode, display_options, incoming_options
+            )
+            display_changed = display_mode != prev.get("display_mode")
+            property_spec = None
+            if property_fields:
+                if property_range_mode == "manual":
+                    if property_range_min is None or property_range_max is None:
+                        return no_update, no_update, no_update
+                    try:
+                        lower = float(property_range_min)
+                        upper = float(property_range_max)
+                    except (TypeError, ValueError):
+                        return no_update, no_update, no_update
+                    if not np.isfinite((lower, upper)).all() or lower >= upper:
+                        return no_update, no_update, no_update
+                    value_range = [lower, upper]
+                else:
+                    value_range = None
+                component = property_component
+                if property_reduction != "component":
+                    component = None
+                elif isinstance(component, str):
+                    component = component.strip()
+                    try:
+                        component = int(component)
+                    except ValueError:
+                        pass
+                property_spec = {
+                    "fields": list(property_fields),
+                    "reduction": property_reduction or "auto",
+                    "component": component,
+                    "colormap": property_colormap or "viridis",
+                    "value_range": value_range,
+                    "center": property_center,
+                    "nan_color": property_nan_color or "#BDBDBD",
+                    "show_colorbar": "show" in (property_colorbar or []),
+                    "label": None,
+                    "unit": None,
+                }
+            patch = {
+                "scene_id": scene_id,
+                "display_mode": display_mode,
+                "display_options": display_options,
+                "atom_scale": atom_scale,
+                "bond_radius": bond_radius,
+                "minor_opacity": minor_opacity,
+                "material": material or "mesh",
+                "style": render_style or "ball_stick",
+                "disorder": disorder or "opacity",
+                "ortep_mode": ortep_mode or "ortep_axes",
+                "axis_scale": axis_scale,
+                "topology_site_index": None
+                if display_changed or site_index in ("", None)
+                else int(site_index),
+                "topology_enabled": "enabled" in (topology_toggle or []),
+                "atom_property_color": property_spec,
+            }
+            patch.update(
+                ortep_size_patch(
+                    triggered_props, prev, ortep_adp_mode, ortep_hydrogen_radius
+                )
+            )
         # Skip the write -- and the cascade through ``update_view`` --
         # if every captured field already matches the persisted state.
         # The chain ``Labels click -> capture_state -> agent-state-store

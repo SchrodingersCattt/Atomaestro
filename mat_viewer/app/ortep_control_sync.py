@@ -28,6 +28,28 @@ def register_ortep_radius_callback(app) -> None:
         return mode != "fixed_hydrogen_radius"
 
 
+def ortep_controls_alone(triggered_props) -> bool:
+    """True when this Dash batch came only from the size controls.
+
+    Those controls are also filled by scene sync. That fill must not run
+    the sidebar capture, which would write the checklist and the camera
+    fit back over a click that is still in flight.
+    """
+    names = set(triggered_props or ())
+    return bool(names) and names <= _ORTEP_SIZE_TRIGGERS
+
+
+def ortep_only_patch(triggered_props, previous, mode, radius):
+    """Size fields when this batch only touched those controls.
+
+    ``None`` means another control fired. ``{}`` is a scene-sync fill:
+    the saved policy already matches, so the checklist must stay put.
+    """
+    if not ortep_controls_alone(triggered_props):
+        return None
+    return ortep_size_patch(triggered_props, previous, mode, radius)
+
+
 def ortep_size_patch(triggered_props, previous, mode, radius) -> dict:
     """Mode and radius to store when the user edited the size controls.
 

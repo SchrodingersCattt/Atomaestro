@@ -151,6 +151,34 @@ The loader owns in-memory crystal-to-bundle projection in
 loader. State changes belong to the effect session. The fast CI job checks
 these boundaries before running the rest of the suite.
 
+## Development web server
+
+`mat-vis serve` and `python -m mat_viewer.app.factory` start Flask's
+single-process development server. That process is the local viewer, not
+a production deployment boundary, and it does not trust forwarded client
+addresses. The default bind address is `127.0.0.1`. A non-loopback bind is
+refused at startup unless the operator set `ATOMAESTRO_API_TOKEN` in the
+environment. The token is not a command-line flag and is not written into
+responses, the page, or the perf log.
+
+REST and WebSocket share one request decision. A loopback TCP peer whose
+`Host` is `localhost` or a loopback address needs no token, so the local
+Dash page and a local client keep working. A loopback peer that presents
+any other `Host` must present the token, as must every non-loopback peer.
+When `Origin` or `Referer` is present it must match `Host`; `Origin: null`
+is rejected. A missing browser source is a non-browser client and is
+allowed only under the host and token rules. `POST /api/` accepts
+`application/json`, `multipart/form-data`, and a request with no content
+type and no body. `text/plain` and form-urlencoded bodies are rejected.
+Other methods stay available to a local client that sends no body. Preset
+save and load ignore any client
+`allow_external` field. Paths stay inside the process-local directory
+unless the process was started with `mat-vis serve --allow-external-presets`
+or `ATOMAESTRO_ALLOW_EXTERNAL_PRESETS`. The operator's startup preset path
+remains readable and writable, and a later save rechecks the same path.
+Upload bodies are limited to 32 MiB; the reader stops at that ceiling.
+Entry failures return a fixed summary. The traceback stays in the server log.
+
 ## Live API session
 
 An already-open Dash page and an external script share one `SceneStore`.
@@ -188,6 +216,10 @@ contract is `docs/reliability-scene-delivery.md`.
 ## CIF upload and native extension files
 
 Uploaded CIFs are named from a content hash plus the sanitized filename.
+`POST /api/v1/upload` and `POST /api/v2/upload` stop reading at 32 MiB and
+reject a larger body before the filename is registered. The stored name
+still passes through the existing filename sanitizer. Artifact ids are
+still the 64-character lowercase hex digest checked before any path is used.
 Each request writes a private temporary file. The backend lock covers
 concurrent requests in one process and publishes that file only when the
 destination is absent. A later retry does not replace the published path.

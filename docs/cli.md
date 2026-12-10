@@ -816,8 +816,9 @@ mat-vis serve [options]
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--host` | `0.0.0.0` | Host to bind |
+| `--host` | `127.0.0.1` | Loopback interface to bind. A non-loopback host requires `ATOMAESTRO_API_TOKEN` |
 | `--port` | `50001` | Port to expose |
+| `--allow-external-presets` | off | Allow this process to save and load preset paths outside `.local`. Request bodies cannot enable it |
 | `--cif` | — | CIF path to preload (repeat for multiple) |
 | `--input` | — | Any supported structure/trajectory input to preload |
 | `--input-format` | auto | Explicit format for an ambiguous `--input` |
@@ -827,6 +828,26 @@ mat-vis serve [options]
 | `--structure` | — | Limit catalog to named structure(s) |
 | `--preset` | — | Preset JSON to load |
 | `--api-only` | — | Reserved for automation mode |
+
+`mat-vis serve` starts Flask's single-process development server. It is a
+local tool, not a production WSGI boundary, and it does not trust
+forwarded client addresses. The default listen address is loopback.
+Binding any other address is refused unless `ATOMAESTRO_API_TOKEN` is set
+in the server environment. Do not put that token on the command line.
+A loopback client whose Host is localhost or a loopback address,
+including the local Dash page and a local REST or WebSocket client, does
+not send the token. A loopback connection that presents any other Host
+must authenticate, as must every non-loopback client. Authentication is
+`Authorization: Bearer`, `Authorization: Basic` (the password is the
+token), or `X-Atomaestro-Token`. A successful presented secret sets an
+HttpOnly `SameSite=Strict` session cookie; the cookie is not the token,
+and query-string tokens are ignored. Browser requests that carry `Origin`
+or `Referer` must name this host. A `POST` under `/api/` may be
+`application/json`, `multipart/form-data`, or empty with no content type.
+`text/plain` and form-urlencoded bodies are rejected. `PUT`, `PATCH`,
+and `DELETE` are not form submissions; a body-less `DELETE` remains
+valid, and a cross-origin one is still rejected. The same decision
+covers `/api/v1/ws` and `/api/v2/ws`.
 
 ## tui — Terminal view
 

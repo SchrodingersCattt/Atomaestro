@@ -10,6 +10,7 @@ import time
 from typing import Any, Dict, Iterable, Optional
 
 from ..cache_keys import figure_state_cache_key
+from .web_boundary import external_presets_enabled
 from ..config import current_config
 from ..presets import resolved_show_hydrogen
 from ..render.retention import (
@@ -56,6 +57,8 @@ class _CoreBackendMixin:
     ):
         self.root_dir = root_dir or WORKSPACE_DIR
         self.preset_path = preset_path
+        self._startup_preset_path = os.path.realpath(preset_path)
+        self.allow_external_presets = external_presets_enabled()
         self.preset = (
             load_preset(preset_path)
             if os.path.exists(preset_path)

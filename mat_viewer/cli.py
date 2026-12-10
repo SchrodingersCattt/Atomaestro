@@ -169,7 +169,22 @@ def _build_serve_parser(
         description="Start the MatterVis web application for interactive crystal visualization.",
     )
     p.add_argument("--preset", default=None, help="Preset JSON to load and save.")
-    p.add_argument("--host", default="0.0.0.0", help="Host to bind (default: 0.0.0.0).")
+    p.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help=(
+            "Host to bind (default: 127.0.0.1). A non-loopback address "
+            "requires ATOMAESTRO_API_TOKEN."
+        ),
+    )
+    p.add_argument(
+        "--allow-external-presets",
+        action="store_true",
+        help=(
+            "Let this process save and load preset paths outside its .local "
+            "directory. Off by default. Request bodies cannot enable this."
+        ),
+    )
     p.add_argument(
         "--port", type=int, default=50001, help="Port to expose (default: 50001)."
     )

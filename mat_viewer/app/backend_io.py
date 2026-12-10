@@ -7,6 +7,7 @@ from .camera_helpers import *
 from .style_helpers import *
 from .runtime import _prewarm_bundle_async
 from ..loader.cif_export import loaded_crystal_to_cif
+from .web_boundary import preset_target_allowed, record_upload_failure
 
 # A sharing violation is transient. Retry the digest read, then fail closed.
 # Equal file size is not a substitute for the SHA-256 check.
@@ -48,8 +49,9 @@ class _IOBackendMixin:
         Upload parsing happens outside the request thread.  The old endpoint
         returned a pending placeholder but had no completion/error channel, so
         a MolCrysKit parser error left the browser's ``Processing`` message in
-        place forever.  Keep the internal path/exception details private and
-        expose only the stable job id, scene name, and a human-readable error.
+        place forever.          Keep the internal path and exception private. The public error is
+        the stable summary ``upload failed``; the traceback stays in the
+        server log.
         """
         key = str(job_id or "")
         with self._lock:
@@ -593,18 +595,18 @@ class _IOBackendMixin:
                 if render_state is not None:
                     self._render_worker.request_figure_build(render_state)
                 _prewarm_bundle_async(self, bundle.name)
-            except Exception as exc:
-                print(f"[mat_viewer] background upload failed for {safe_name}: {type(exc).__name__}: {exc}", file=sys.stderr)
-                message = f"{type(exc).__name__}: {exc}"
+            except Exception:
+                message = record_upload_failure(safe_name)
                 with self._lock:
                     # Mark the job before dropping the placeholder so a
-                    # browser polling the status endpoint receives the real
-                    # parser error even if the scene disappears immediately.
+                    # browser polling the status endpoint sees the failure
+                    # even if the scene disappears immediately. The summary
+                    # is stable; the exception stays in the server log.
                     self._set_upload_status_locked(job_id, status="error", error=message)
                     record = (self.upload_manifest.get("uploads") or {}).get(digest)
                     if isinstance(record, dict):
                         record["status"] = "error"
-                        record["error"] = message
+                        record.pop("error", None)
                         try:
                             self._save_upload_manifest()
                         except OSError:
@@ -616,41 +618,43 @@ class _IOBackendMixin:
         load_executor.submit(_job)
 
 
-    def _safe_preset_path(self, path: Optional[str], *, allow_external: bool = False) -> Optional[str]:
-        """Resolve ``path`` against ``<root>/.local`` and reject anything
-        that escapes that directory.
+    def _preset_root(self) -> str:
+        safe_root = os.path.realpath(os.path.join(self.root_dir, LOCAL_STATE_DIRNAME))
+        os.makedirs(safe_root, exist_ok=True)
+        return safe_root
 
-        The REST handlers expose ``/api/v{1,2}/preset/save`` and
-        ``/preset/load`` with a client-controlled ``path`` field. Without
-        this guard, any caller able to reach the API has an
-        arbitrary-file-write (and an arbitrary-JSON-read) primitive on
-        the host. Restricting to ``<root>/.local`` keeps the caller-
-        facing contract (``path`` still works) while collapsing the
-        attack surface to a single state directory the app already
-        owns. ``path=None`` falls through to the default location.
+    def _startup_preset(self) -> str:
+        startup = getattr(self, "_startup_preset_path", None) or self.preset_path
+        return os.path.realpath(startup)
+
+    def _safe_preset_path(self, path: Optional[str]) -> Optional[str]:
+        """Resolve ``path`` and reject anything outside the server boundary.
+
+        Relative paths land in ``<root>/.local``. The operator's startup
+        preset stays writable. Any other path outside that directory is
+        reachable only when this process was started with external presets
+        enabled. A request body cannot widen the boundary. ``path=None``
+        falls through to the caller.
         """
         if path is None:
             return None
-        if allow_external:
-            return os.path.realpath(path)
-        safe_root = os.path.realpath(os.path.join(self.root_dir, LOCAL_STATE_DIRNAME))
-        os.makedirs(safe_root, exist_ok=True)
+        safe_root = self._preset_root()
         candidate = path if os.path.isabs(path) else os.path.join(safe_root, path)
         resolved = os.path.realpath(candidate)
-        try:
-            inside_safe_root = os.path.commonpath([resolved, safe_root]) == safe_root
-        except ValueError:
-            # Windows rejects commonpath across drives. Such a path is
-            # necessarily outside the app-local preset directory.
-            inside_safe_root = False
-        if not inside_safe_root:
-            raise ValueError(
-                f"preset path must resolve inside {safe_root!r}, got {path!r}"
-            )
-        return resolved
+        if preset_target_allowed(
+            resolved,
+            safe_root=safe_root,
+            startup_path=self._startup_preset(),
+            allow_external=bool(getattr(self, "allow_external_presets", False)),
+        ):
+            return resolved
+        raise ValueError(
+            f"preset path must resolve inside {safe_root!r}, got {path!r}"
+        )
 
-    def save_preset(self, path: Optional[str] = None, *, allow_external: bool = False) -> dict[str, Any]:
-        target = self._safe_preset_path(path, allow_external=allow_external) or self.preset_path
+    def save_preset(self, path: Optional[str] = None) -> dict[str, Any]:
+        chosen = self.preset_path if path is None else path
+        target = self._safe_preset_path(chosen)
         state = self.get_state()
         bundle = self.get_bundle(state["structure"])
         scene = self.scene_for_state(state)
@@ -670,10 +674,10 @@ class _IOBackendMixin:
         self.preset = preset_data
         return {"path": target, "structure": bundle.name, "scenes": len(preset_data["scenes"])}
 
-    def load_preset_from_path(self, path: Optional[str], *, allow_external: bool = False) -> dict[str, Any]:
+    def load_preset_from_path(self, path: Optional[str]) -> dict[str, Any]:
         if not path:
             raise ValueError("path is required")
-        target = self._safe_preset_path(path, allow_external=allow_external)
+        target = self._safe_preset_path(path)
         self.preset = load_preset(target)
         self.preset_path = target
         if isinstance(self.preset.get("scenes"), list):

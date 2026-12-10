@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import os
 
 
 def serve_main(args: argparse.Namespace) -> None:
     argv: list[str] = []
     if args.preset is not None:
         argv.extend(["--preset", args.preset])
+    if getattr(args, "allow_external_presets", False):
+        os.environ["ATOMAESTRO_ALLOW_EXTERNAL_PRESETS"] = "1"
     argv.extend(["--host", args.host])
     argv.extend(["--port", str(args.port)])
     if args.structure:

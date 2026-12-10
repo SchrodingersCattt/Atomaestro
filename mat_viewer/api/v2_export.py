@@ -64,21 +64,23 @@ def register_export_routes(v2, backend) -> dict:
 
     @v2.post("/preset/save")
     def preset_save():
-        payload = request.get_json(force=True, silent=True) or {}
-        path = payload.get("path")
-        allow_external = bool(payload.get("allow_external")) or str(request.args.get("allow_external", "")).lower() in {"1", "true", "yes"}
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            payload = {}
+        # ``allow_external`` in the body or query is ignored. The process
+        # startup switch is the only authorization for paths outside .local.
         try:
-            return jsonify(backend.save_preset(path=path, allow_external=allow_external))
+            return jsonify(backend.save_preset(path=payload.get("path")))
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
 
     @v2.post("/preset/load")
     def preset_load():
-        payload = request.get_json(force=True, silent=True) or {}
-        path = payload.get("path")
-        allow_external = bool(payload.get("allow_external")) or str(request.args.get("allow_external", "")).lower() in {"1", "true", "yes"}
+        payload = request.get_json(silent=True) or {}
+        if not isinstance(payload, dict):
+            payload = {}
         try:
-            return jsonify(backend.load_preset_from_path(path, allow_external=allow_external))
+            return jsonify(backend.load_preset_from_path(payload.get("path")))
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
 

@@ -159,18 +159,13 @@ def register_state_callbacks(app, backend):
     def refresh_fragment_options(
         scene_id, display_mode, display_options, current_value
     ):
-        # The fragment options reflect the *scene* fragments, so they
-        # change when the user switches structures, display modes
-        # (formula unit / unit cell / cluster), or toggles hydrogens.
-        # When the previously analysed fragment falls outside the new
-        # scene we clear the dropdown so the topology callback falls
-        # back to the "first match of selected species" default.
-        # Of the five Display checkboxes only Hydrogens affects which
-        # fragments exist. The other four (Labels/Axes/Minor Only/
-        # Unit Cell Box) all fire this callback too because they share
-        # the ``display-options`` Input, but recomputing the options
-        # would do nothing useful and ``backend.fragment_options`` can
-        # easily hit ~1s on dense unit cells. Short-circuit those.
+        # Fragment options follow the scene's fragments: structure, display
+        # mode, and hydrogens. A previously analysed fragment outside the new
+        # scene clears the dropdown, so topology falls back to the first match
+        # of the selected species. Only Hydrogens changes which fragments
+        # exist; the other display checkboxes share the Input, and
+        # ``backend.fragment_options`` can take ~1 s on dense cells, so those
+        # short-circuit.
         if scene_id and scene_id not in backend.scene_store.scenes:
             return no_update, no_update
         try:

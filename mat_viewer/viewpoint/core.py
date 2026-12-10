@@ -2,18 +2,49 @@
 
 Relocated from ``mat_viewer.legacy.publication_view`` to provide a
 clean, non-legacy import path and configurable weight system.
+
+The search result is cached by content: atom positions, labels, lattice,
+cell, the *resolved* weights (so a later ``register_view_score_weights``
+call changes the key), the group selector, and the size policy. The cache
+is consulted before MolCrysKit analysis runs, so a hit costs no analysis.
+Formula units above ``scale.DENSE_ATOM_LIMIT`` scored atoms take the
+bounded pair-sparse path in :mod:`mat_viewer.viewpoint.scale`.
 """
 from __future__ import annotations
 
+import threading
 from collections import OrderedDict
-from typing import Dict, List, Optional
+from dataclasses import dataclass, field, replace
+from types import MappingProxyType
+from typing import Any, Dict, List, Mapping, Optional
 
 import numpy as np
 
+from ..math.rotation import axis_camera_basis, largest_face_camera_axis
 from ..structure import molcrys_bridge
 from ..structure.geometry import view_rotation
 from ..style.disorder import is_major
 from ..style.palette import cov_r
+from . import scale as _scale
+from .scale import (
+    OCCLUSION_DEPTH_GAIN,
+    OCCLUSION_OVERLAP_FACTOR,
+    CONTACT_DEPTH_GAIN,
+    CONTACT_OVERLAP_FACTOR,
+    CROWDING_CROSS_FACTOR,
+    CROWDING_SECONDARY_FACTOR,
+    CROWDING_SECONDARY_WEIGHT,
+    PAIR_WEIGHT_CROSS,
+    PAIR_WEIGHT_OTHER,
+    PAIR_WEIGHT_PRIMARY,
+    PAIR_WEIGHT_SECONDARY,
+    ROBUST_SEPARATION_PAIRS,
+    aspect_ratio,
+    combine_terms,
+    depth_spread,
+    elevation_penalty,
+    plane_coverage,
+)
 
 # ── Score weight profiles ────────────────────────────────────────────────────
 
@@ -152,6 +183,46 @@ def _classify_clusters(atoms):
     return organic, anion
 
 
+def _molecule_groups(atoms):
+    """Element-free grouping: every MolCrysKit molecule is one primary group."""
+    clusters: dict[int, list[int]] = {}
+    for index, atom in enumerate(atoms):
+        molecule_index = atom.get(
+            "_source_molecule_index",
+            atom.get("_molecule_index"),
+        )
+        if molecule_index is None:
+            raise molcrys_bridge.StructureContractError(
+                "auto_view requires SiteRecord molecule indices on every atom."
+            )
+        clusters.setdefault(int(molecule_index), []).append(index)
+    return [sorted(clusters[key]) for key in sorted(clusters)], []
+
+
+# A selector maps the scored atoms to ``(primary_groups, secondary_groups)``.
+# ``legacy_elements`` keeps the grouping this scorer has always used.
+# ``molecules`` reads only MolCrysKit molecule indices, never element symbols.
+VIEW_GROUP_SELECTORS = MappingProxyType(
+    {"legacy_elements": _classify_clusters, "molecules": _molecule_groups}
+)
+DEFAULT_VIEW_GROUP_SELECTOR = "legacy_elements"
+
+
+def _resolve_group_selector(selector):
+    """Return ``(name, function, cacheable)`` for a selector name or callable."""
+    if selector is None:
+        selector = DEFAULT_VIEW_GROUP_SELECTOR
+    if callable(selector):
+        return str(getattr(selector, "__name__", "custom")), selector, False
+    name = str(selector)
+    if name not in VIEW_GROUP_SELECTORS:
+        raise ValueError(
+            f"unknown view group selector {name!r}; pick one of "
+            f"{sorted(VIEW_GROUP_SELECTORS)} or pass a callable"
+        )
+    return name, VIEW_GROUP_SELECTORS[name], True
+
+
 def _build_pair_exclusions(n_atoms, bond_pairs):
     adjacency = [set() for _ in range(n_atoms)]
     excluded = set()
@@ -206,7 +277,7 @@ def _cluster_crowding_penalty(pts_2d, radii, org_clusters, anion_clusters):
     for oc, orad in org_shapes:
         for ac, arad in ani_shapes:
             dist = np.linalg.norm(oc - ac)
-            thresh = 0.90 * (orad + arad)
+            thresh = CROWDING_CROSS_FACTOR * (orad + arad)
             if dist < thresh:
                 penalty += ((thresh - dist) / max(thresh, 1e-6)) ** 2
     for i in range(len(ani_shapes)):
@@ -214,9 +285,9 @@ def _cluster_crowding_penalty(pts_2d, radii, org_clusters, anion_clusters):
             ci, ri = ani_shapes[i]
             cj, rj = ani_shapes[j]
             dist = np.linalg.norm(ci - cj)
-            thresh = 0.72 * (ri + rj)
+            thresh = CROWDING_SECONDARY_FACTOR * (ri + rj)
             if dist < thresh:
-                penalty += 0.55 * ((thresh - dist) / max(thresh, 1e-6)) ** 2
+                penalty += CROWDING_SECONDARY_WEIGHT * ((thresh - dist) / max(thresh, 1e-6)) ** 2
     return penalty
 
 
@@ -259,11 +330,11 @@ def _build_pair_weight_matrix(n, org_pos, anion_pos):
     both_ani = i_ani & j_ani
     return np.where(
         both_org,
-        1.25,
+        PAIR_WEIGHT_PRIMARY,
         np.where(
             org_ani_cross,
-            1.40,
-            np.where(both_ani, 0.90, 1.00),
+            PAIR_WEIGHT_CROSS,
+            np.where(both_ani, PAIR_WEIGHT_SECONDARY, PAIR_WEIGHT_OTHER),
         ),
     )
 
@@ -290,7 +361,10 @@ def _score_auto_view(
     view_vec,
     pair_weight_matrix=None,
     excluded_mask=None,
+    *,
+    return_terms=False,
 ):
+    """Dense ``N x N`` scorer. ``scale.score_sparse`` sums the same terms."""
     R = view_rotation(view_vec)
     sx = coords @ R[0]
     sy = coords @ R[1]
@@ -299,36 +373,14 @@ def _score_auto_view(
 
     org_idx = np.array(org_pos, dtype=int)
     org_2d = pts_2d[org_idx]
-    org_center = org_2d.mean(axis=0)
-    org_cov = (
-        np.cov((org_2d - org_center).T) if len(org_2d) > 2 else np.eye(2) * 1e-4
-    )
-    eigvals = np.clip(np.linalg.eigvalsh(org_cov), 1e-8, None)
-    organic_plane = float(np.sqrt(eigvals[0] * eigvals[1]))
-
-    sz_org = np.sort(sz[org_idx])
-    n_org = sz_org.size
-    if n_org < 2:
-        org_depth = 0.0
-    else:
-        rank_lo = 0.10 * (n_org - 1)
-        rank_hi = 0.90 * (n_org - 1)
-        lo_lo = int(np.floor(rank_lo))
-        lo_hi = int(np.ceil(rank_lo))
-        hi_lo = int(np.floor(rank_hi))
-        hi_hi = int(np.ceil(rank_hi))
-        p10 = sz_org[lo_lo] + (rank_lo - lo_lo) * (sz_org[lo_hi] - sz_org[lo_lo])
-        p90 = sz_org[hi_lo] + (rank_hi - hi_lo) * (sz_org[hi_hi] - sz_org[hi_lo])
-        org_depth = float(p90 - p10)
-
-    all_w = sx.max() - sx.min()
-    all_h = sy.max() - sy.min()
-    asp = min(all_w, all_h) / max(all_w, all_h) if max(all_w, all_h) > 1e-6 else 0.0
+    organic_plane = plane_coverage(org_2d)
+    org_depth = depth_spread(sz[org_idx])
+    asp = aspect_ratio(sx, sy)
 
     diffs = pts_2d[:, None, :] - pts_2d[None, :, :]
     dists = np.sqrt((diffs**2).sum(axis=2) + 1e-12)
     dz = np.abs(sz[:, None] - sz[None, :])
-    thresh = 0.78 * (radii[:, None] + radii[None, :])
+    thresh = OCCLUSION_OVERLAP_FACTOR * (radii[:, None] + radii[None, :])
 
     n = len(coords)
     if pair_weight_matrix is None:
@@ -345,7 +397,7 @@ def _score_auto_view(
         contrib = (
             pair_weight_matrix
             * ((overlap_mat / safe_thresh) ** 2)
-            * (1.0 + 1.6 * depth_scale)
+            * (1.0 + OCCLUSION_DEPTH_GAIN * depth_scale)
         )
         occlusion = float(contrib[active].sum())
     else:
@@ -357,9 +409,13 @@ def _score_auto_view(
         anion_idx = np.array(anion_pos, dtype=int)
         org_ani_diffs = org_2d[:, None, :] - pts_2d[anion_idx][None, :, :]
         org_ani_dists = np.sqrt((org_ani_diffs**2).sum(axis=2) + 1e-12)
-        org_thresh = 0.88 * (radii[org_idx][:, None] + radii[anion_idx][None, :])
+        org_thresh = CONTACT_OVERLAP_FACTOR * (
+            radii[org_idx][:, None] + radii[anion_idx][None, :]
+        )
         flat_dists = np.sort(org_ani_dists, axis=None)
-        robust_sep = float(np.mean(flat_dists[: min(6, len(flat_dists))]))
+        robust_sep = float(
+            np.mean(flat_dists[: min(ROBUST_SEPARATION_PAIRS, len(flat_dists))])
+        )
         overlap_oa = np.clip(org_thresh - org_ani_dists, 0.0, None)
         depth_scale = np.clip(
             1.0
@@ -370,7 +426,8 @@ def _score_auto_view(
         )
         close_contact = float(
             np.sum(
-                (overlap_oa / np.maximum(org_thresh, 1e-6)) * (1.0 + 1.2 * depth_scale)
+                (overlap_oa / np.maximum(org_thresh, 1e-6))
+                * (1.0 + CONTACT_DEPTH_GAIN * depth_scale)
             )
         )
 
@@ -378,32 +435,81 @@ def _score_auto_view(
         pts_2d, radii, org_clusters, anion_clusters
     )
 
-    v = np.array(view_vec, dtype=float)
-    v /= np.linalg.norm(v)
-    elev_deg = np.degrees(np.arcsin(np.clip(v[2], -1, 1)))
-    elev_pen = max(0.0, (abs(elev_deg) - 55.0) / 25.0)
-
-    score = (
-        organic_plane * weights["organic_plane"]
-        + org_depth * weights["organic_depth"]
-        + robust_sep * weights["robust_sep"]
-        + asp * weights["aspect"]
-        - close_contact * weights["close_contact"]
-        - occlusion * weights["occlusion"]
-        - cluster_crowding * weights["cluster_crowding"]
-        - elev_pen * weights["elev_pen"]
-    )
-    return score
+    terms = {
+        "organic_plane": organic_plane,
+        "organic_depth": org_depth,
+        "aspect": float(asp),
+        "robust_sep": robust_sep,
+        "close_contact": close_contact,
+        "occlusion": occlusion,
+        "cluster_crowding": float(cluster_crowding),
+        "elev_pen": float(elevation_penalty(view_vec)),
+    }
+    score = combine_terms(terms, weights)
+    return (score, terms) if return_terms else score
 
 
-# ── Cache ────────────────────────────────────────────────────────────────────
+# ── Search result and cache ──────────────────────────────────────────────────
 
-_AUTO_VIEW_CACHE: "OrderedDict[tuple, tuple[np.ndarray, np.ndarray]]" = OrderedDict()
+_FEW_ATOM_VIEW = (0.174, 0.985, 0.000)
+_FEW_ATOM_UP = (0.0, 0.0, 1.0)
+_RANKED_CANDIDATES_REPORTED = 5
+
+
+def _frozen(mapping) -> Mapping[str, Any]:
+    return MappingProxyType(dict(mapping or {}))
+
+
+@dataclass(frozen=True, eq=False)
+class ViewSearch:
+    """One occlusion search: the chosen direction plus its diagnostics."""
+
+    direction: tuple[float, float, float]
+    up: tuple[float, float, float]
+    scale_policy: str
+    selector: str
+    weights: Mapping[str, float]
+    scored_atom_count: int
+    exclusions: Mapping[str, int]
+    score: float | None = None
+    terms: Mapping[str, float] = field(default_factory=dict)
+    candidates: tuple[Mapping[str, Any], ...] = ()
+    candidates_scored: int = 0
+    reference: Mapping[str, Any] | None = None
+    warnings: tuple[str, ...] = ()
+    cached: bool = False
+
+
+_AUTO_VIEW_CACHE: "OrderedDict[tuple, ViewSearch]" = OrderedDict()
 _AUTO_VIEW_CACHE_MAX = 64
+_AUTO_VIEW_CACHE_LOCK = threading.Lock()
 
 
-def _auto_view_cache_key(atoms, M, cell, compound_name, weights) -> tuple:
-    """Stable hash that includes explicit weight overrides."""
+def _cache_get(key) -> ViewSearch | None:
+    with _AUTO_VIEW_CACHE_LOCK:
+        hit = _AUTO_VIEW_CACHE.get(key)
+        if hit is not None:
+            _AUTO_VIEW_CACHE.move_to_end(key)
+        return hit
+
+
+def _cache_put(key, value: ViewSearch) -> None:
+    with _AUTO_VIEW_CACHE_LOCK:
+        _AUTO_VIEW_CACHE[key] = value
+        _AUTO_VIEW_CACHE.move_to_end(key)
+        while len(_AUTO_VIEW_CACHE) > _AUTO_VIEW_CACHE_MAX:
+            _AUTO_VIEW_CACHE.popitem(last=False)
+
+
+def clear_view_cache() -> None:
+    """Drop every cached search result."""
+    with _AUTO_VIEW_CACHE_LOCK:
+        _AUTO_VIEW_CACHE.clear()
+
+
+def _auto_view_cache_key(atoms, M, cell, weights, selector_name) -> tuple:
+    """Content key. ``weights`` are the resolved weights, not the overrides,
+    so updating a registered profile changes the key."""
     M_arr = np.asarray(M, dtype=float)
     pos_bytes = np.round(
         np.array([atom["cart"] for atom in atoms], dtype=float), 4
@@ -425,18 +531,19 @@ def _auto_view_cache_key(atoms, M, cell, compound_name, weights) -> tuple:
             cell_key = tuple(
                 np.round(np.asarray(cell, dtype=float), 5).flatten().tolist()
             )
-    # Include weights in the key so different overrides produce different
-    # cached entries.
-    weights_key = tuple(sorted(weights.items())) if weights else ()
+    weights_key = tuple(
+        sorted((str(key), float(value)) for key, value in (weights or {}).items())
+    )
     return (
+        _scale.policy_key(),
         len(atoms),
         pos_bytes,
         labels,
         elems,
         np.round(M_arr, 5).tobytes(),
         cell_key,
-        str(compound_name or ""),
         weights_key,
+        str(selector_name),
     )
 
 
@@ -506,6 +613,8 @@ def auto_view_dir(
     compound_name: Optional[str] = None,
     weights: Optional[Dict[str, float]] = None,
     molcrys_analysis=None,
+    *,
+    selector=None,
 ):
     """Pick the best viewing direction for a crystal structure.
 
@@ -537,15 +646,65 @@ def auto_view_dir(
     Fewer than three non-hydrogen major atoms keep the fixed fallback
     direction. Non-finite coordinates use that same axis fallback instead of
     a partial vector.
+
+    ``selector`` names a group selector from ``VIEW_GROUP_SELECTORS`` or is
+    a callable. :func:`search_view_direction` returns the same direction
+    with the score, term breakdown, ranked candidates and size policy.
     """
+    result = search_view_direction(
+        atoms,
+        M,
+        cell,
+        compound_name=compound_name,
+        weights=weights,
+        molcrys_analysis=molcrys_analysis,
+        selector=selector,
+    )
+    return np.array(result.direction, dtype=float), np.array(result.up, dtype=float)
+
+
+def search_view_direction(
+    atoms,
+    M,
+    cell,
+    *,
+    compound_name: Optional[str] = None,
+    weights: Optional[Dict[str, float]] = None,
+    molcrys_analysis=None,
+    selector=None,
+) -> ViewSearch:
+    """Run (or reuse) one occlusion search and return its diagnostics.
+
+    The cache is checked before MolCrysKit analysis. A supplied analysis is
+    still validated first, because that check is cheap and a broken
+    analysis must not be masked by an earlier hit.
+    """
+    selector_name, group_fn, cacheable = _resolve_group_selector(selector)
+    resolved_weights = _resolve_view_score_weights(compound_name, overrides=weights)
+    if molcrys_analysis is not None:
+        molcrys_bridge.require_structure_contract(
+            molcrys_analysis,
+            atom_count=len(atoms),
+            require_formula_unit=True,
+        )
+    cache_key = (
+        _auto_view_cache_key(atoms, M, cell, resolved_weights, selector_name)
+        if cacheable
+        else None
+    )
+    if cache_key is not None:
+        cached = _cache_get(cache_key)
+        if cached is not None:
+            return replace(cached, cached=True)
+
     source_atoms = [dict(atom) for atom in atoms]
     if molcrys_analysis is None:
         molcrys_analysis = molcrys_bridge.analyze(source_atoms, M)
-    molcrys_bridge.require_structure_contract(
-        molcrys_analysis,
-        atom_count=len(source_atoms),
-        require_formula_unit=True,
-    )
+        molcrys_bridge.require_structure_contract(
+            molcrys_analysis,
+            atom_count=len(source_atoms),
+            require_formula_unit=True,
+        )
     source_atoms = molcrys_bridge.atoms_with_site_provenance(
         source_atoms,
         molcrys_analysis,
@@ -555,61 +714,51 @@ def auto_view_dir(
         M,
         analysis=molcrys_analysis,
     )
+    result = _search(
+        sel_atoms,
+        M,
+        molcrys_analysis,
+        resolved_weights,
+        selector_name,
+        group_fn,
+        source_count=len(source_atoms),
+    )
+    if cache_key is not None:
+        _cache_put(cache_key, result)
+    return result
 
-    resolved_weights = _resolve_view_score_weights(compound_name, overrides=weights)
-    cache_key = _auto_view_cache_key(atoms, M, cell, compound_name, weights)
-    cached = _AUTO_VIEW_CACHE.get(cache_key)
-    if cached is not None:
-        _AUTO_VIEW_CACHE.move_to_end(cache_key)
-        view_dir, up = cached
-        return view_dir.copy(), up.copy()
 
-    valid_atoms = [at for at in sel_atoms if at["elem"] != "H" and is_major(at)]
-    if len(valid_atoms) < 3:
-        view_dir = np.array([0.174, 0.985, 0.000])
-        up = np.array([0.0, 0.0, 1.0])
-        _AUTO_VIEW_CACHE[cache_key] = (view_dir, up)
-        if len(_AUTO_VIEW_CACHE) > _AUTO_VIEW_CACHE_MAX:
-            _AUTO_VIEW_CACHE.popitem(last=False)
-        return view_dir.copy(), up.copy()
+def _largest_face_reference(M) -> dict[str, Any] | None:
+    try:
+        axis = largest_face_camera_axis(M)
+        basis = axis_camera_basis(M, axis)
+    except (ValueError, TypeError):
+        return None
+    return {"strategy": "largest_face", "axis": axis, "direction": basis[2], "up": basis[1]}
 
-    org_clusters, anion_clusters = _classify_clusters(valid_atoms)
-    if not org_clusters:
-        org_clusters = [list(range(len(valid_atoms)))]
-    org_pos = sorted({idx for group in org_clusters for idx in group})
-    anion_pos = sorted({idx for group in anion_clusters for idx in group})
 
-    coords = np.array([at["cart"] for at in valid_atoms], dtype=float)
-    radii = np.array([cov_r(at["elem"]) for at in valid_atoms], dtype=float)
-    org_index = np.asarray(org_pos, dtype=int)
-    if (
-        org_index.size == 0
-        or coords.ndim != 2
-        or coords.shape[1] != 3
-        or not np.all(np.isfinite(coords))
-    ):
-        centered = np.zeros((0, 3), dtype=float)
-    else:
-        org_coords = coords[org_index]
-        centered = org_coords - org_coords.mean(axis=0)
-    valid_by_source: dict[int, int] = {}
-    for local_index, atom in enumerate(valid_atoms):
-        source_index = atom.get("_source_index")
-        if source_index is None:
-            raise molcrys_bridge.StructureContractError(
-                "auto_view requires SiteRecord global indices on selected atoms."
-            )
-        valid_by_source[int(source_index)] = local_index
-    visible_bonds: list[tuple[int, int]] = []
-    for record in molcrys_analysis.bond_records:
-        left = valid_by_source.get(int(record["left"]))
-        right = valid_by_source.get(int(record["right"]))
-        if left is not None and right is not None:
-            visible_bonds.append((left, right))
-    excluded_pairs = _build_pair_exclusions(len(valid_atoms), visible_bonds)
+def _reference_payload(reference, chosen, score_fn) -> Mapping[str, Any] | None:
+    """Record how the chosen direction differs from the largest-face view."""
+    if reference is None:
+        return None
+    direction = np.asarray(reference["direction"], dtype=float)
+    cosine = float(np.clip(np.dot(direction, np.asarray(chosen, dtype=float)), -1.0, 1.0))
+    payload: dict[str, Any] = {
+        "strategy": reference["strategy"],
+        "axis": reference["axis"],
+        "direction": [float(value) for value in direction],
+        "up": [float(value) for value in reference["up"]],
+        "angle_deg": float(np.degrees(np.arccos(cosine))),
+    }
+    if score_fn is not None:
+        score, terms = score_fn(direction, return_terms=True)
+        payload["score"] = float(score)
+        payload["terms"] = _frozen(terms)
+    return _frozen(payload)
 
-    pca_axes = _pca_axes(centered)
 
+def _candidate_search(score_fn, pca_axes, *, grid, refine_top, offsets):
+    """Coarse grid plus local refinement; the historical search order."""
     candidates: List[np.ndarray] = []
     seen: set = set()
 
@@ -627,36 +776,17 @@ def auto_view_dir(
     for axis in pca_axes:
         add_candidate(axis)
         add_candidate(-axis)
-    for vec in _sphere_view_grid(n_elev=19, n_azim=36):
+    for vec in _sphere_view_grid(n_elev=grid[0], n_azim=grid[1]):
         add_candidate(vec)
 
-    n_atoms_view = len(coords)
-    pair_weight_matrix = _build_pair_weight_matrix(n_atoms_view, org_pos, anion_pos)
-    excluded_mask = _build_excluded_mask(n_atoms_view, excluded_pairs)
-
-    ranked = []
-    for view_vec in candidates:
-        score = _score_auto_view(
-            coords,
-            radii,
-            org_pos,
-            anion_pos,
-            org_clusters,
-            anion_clusters,
-            excluded_pairs,
-            resolved_weights,
-            view_vec,
-            pair_weight_matrix=pair_weight_matrix,
-            excluded_mask=excluded_mask,
-        )
-        ranked.append((score, view_vec))
+    ranked = [(score_fn(view_vec), view_vec) for view_vec in candidates]
     ranked.sort(key=lambda item: item[0], reverse=True)
 
     fine_candidates = []
     fine_seen: set = set()
-    for _, base_vec in ranked[:8]:
-        for dx_deg in (-14, -8, -4, 0, 4, 8, 14):
-            for dy_deg in (-14, -8, -4, 0, 4, 8, 14):
+    for _, base_vec in ranked[:refine_top]:
+        for dx_deg in offsets:
+            for dy_deg in offsets:
                 cand = _perturb_view(base_vec, dx_deg, dy_deg)
                 key = tuple(np.round(cand, 5))
                 if key in fine_seen:
@@ -667,7 +797,140 @@ def auto_view_dir(
     best_score = ranked[0][0]
     best_view = ranked[0][1]
     for view_vec in fine_candidates:
-        score = _score_auto_view(
+        score = score_fn(view_vec)
+        if score > best_score:
+            best_score = score
+            best_view = view_vec
+    return best_score, best_view, ranked, len(candidates) + len(fine_candidates)
+
+
+def _search(sel_atoms, M, analysis, weights, selector_name, group_fn, *, source_count):
+    warnings: list[str] = []
+    hydrogens = sum(1 for at in sel_atoms if at["elem"] == "H")
+    valid_atoms = [at for at in sel_atoms if at["elem"] != "H" and is_major(at)]
+    exclusions = {
+        "source_atoms": int(source_count),
+        "outside_formula_unit": max(0, int(source_count) - len(sel_atoms)),
+        "hydrogen": hydrogens,
+        "minor_disorder": len(sel_atoms) - hydrogens - len(valid_atoms),
+    }
+    common = {
+        "selector": selector_name,
+        "weights": _frozen(weights),
+        "scored_atom_count": len(valid_atoms),
+    }
+    reference = _largest_face_reference(M)
+    if len(valid_atoms) < 3:
+        warnings.append(
+            "fewer than three non-hydrogen major atoms; kept the fixed fallback direction"
+        )
+        return ViewSearch(
+            direction=_FEW_ATOM_VIEW,
+            up=_FEW_ATOM_UP,
+            scale_policy=_scale.POLICY_FEW_ATOMS,
+            exclusions=_frozen(exclusions),
+            reference=_reference_payload(reference, _FEW_ATOM_VIEW, None),
+            warnings=tuple(warnings),
+            **common,
+        )
+
+    kdtree = _scale.kdtree_class()
+    policy = _scale.select_policy(len(valid_atoms), kdtree_available=kdtree is not None)
+    if policy == _scale.POLICY_FALLBACK:
+        warnings.append(
+            f"scipy.spatial.cKDTree is unavailable and {len(valid_atoms)} scored atoms "
+            f"exceed the dense limit of {_scale.DENSE_ATOM_LIMIT}; used the "
+            "largest-face direction instead of the quadratic search"
+        )
+        if reference is None:
+            direction, up = _FEW_ATOM_VIEW, _FEW_ATOM_UP
+            warnings.append("the lattice is degenerate; kept the fixed fallback direction")
+        else:
+            direction = tuple(float(v) for v in reference["direction"])
+            up = tuple(float(v) for v in reference["up"])
+        return ViewSearch(
+            direction=direction,
+            up=up,
+            scale_policy=policy,
+            exclusions=_frozen(exclusions),
+            reference=_reference_payload(reference, direction, None),
+            warnings=tuple(warnings),
+            **common,
+        )
+
+    scored_atoms = valid_atoms
+    if policy == _scale.POLICY_SUBSAMPLED:
+        keep = _scale.subsample_indices(len(valid_atoms))
+        scored_atoms = [valid_atoms[int(index)] for index in keep]
+        exclusions["subsampled_out"] = len(valid_atoms) - len(scored_atoms)
+        stride = -(-len(valid_atoms) // max(len(scored_atoms), 1))
+        warnings.append(
+            f"scored {len(scored_atoms)} of {len(valid_atoms)} atoms (stride "
+            f"{stride}) to bound the search"
+        )
+        common["scored_atom_count"] = len(scored_atoms)
+
+    org_clusters, anion_clusters = group_fn(scored_atoms)
+    if not org_clusters:
+        org_clusters = [list(range(len(scored_atoms)))]
+        warnings.append("no primary group was found; every scored atom forms one group")
+    org_pos = sorted({idx for group in org_clusters for idx in group})
+    anion_pos = sorted({idx for group in anion_clusters for idx in group})
+
+    coords = np.array([at["cart"] for at in scored_atoms], dtype=float)
+    radii = np.array([cov_r(at["elem"]) for at in scored_atoms], dtype=float)
+    org_index = np.asarray(org_pos, dtype=int)
+    if (
+        org_index.size == 0
+        or coords.ndim != 2
+        or coords.shape[1] != 3
+        or not np.all(np.isfinite(coords))
+    ):
+        centered = np.zeros((0, 3), dtype=float)
+    else:
+        org_coords = coords[org_index]
+        centered = org_coords - org_coords.mean(axis=0)
+    valid_by_source: dict[int, int] = {}
+    for local_index, atom in enumerate(scored_atoms):
+        source_index = atom.get("_source_index")
+        if source_index is None:
+            raise molcrys_bridge.StructureContractError(
+                "auto_view requires SiteRecord global indices on selected atoms."
+            )
+        valid_by_source[int(source_index)] = local_index
+    visible_bonds: list[tuple[int, int]] = []
+    for record in analysis.bond_records:
+        left = valid_by_source.get(int(record["left"]))
+        right = valid_by_source.get(int(record["right"]))
+        if left is not None and right is not None:
+            visible_bonds.append((left, right))
+    excluded_pairs = _build_pair_exclusions(len(scored_atoms), visible_bonds)
+    exclusions["bonded_pairs"] = len(excluded_pairs)
+
+    pca_axes = _pca_axes(centered)
+    if policy == _scale.POLICY_DENSE:
+        n_atoms_view = len(coords)
+        pair_weight_matrix = _build_pair_weight_matrix(n_atoms_view, org_pos, anion_pos)
+        excluded_mask = _build_excluded_mask(n_atoms_view, excluded_pairs)
+
+        def score_fn(view_vec, return_terms=False):
+            return _score_auto_view(
+                coords,
+                radii,
+                org_pos,
+                anion_pos,
+                org_clusters,
+                anion_clusters,
+                excluded_pairs,
+                weights,
+                view_vec,
+                pair_weight_matrix=pair_weight_matrix,
+                excluded_mask=excluded_mask,
+                return_terms=return_terms,
+            )
+
+    else:
+        context = _scale.build_sparse_context(
             coords,
             radii,
             org_pos,
@@ -675,15 +938,16 @@ def auto_view_dir(
             org_clusters,
             anion_clusters,
             excluded_pairs,
-            resolved_weights,
-            view_vec,
-            pair_weight_matrix=pair_weight_matrix,
-            excluded_mask=excluded_mask,
+            kdtree=kdtree,
         )
-        if score > best_score:
-            best_score = score
-            best_view = view_vec
 
+        def score_fn(view_vec, return_terms=False):
+            return _scale.score_sparse(context, weights, view_vec, return_terms=return_terms)
+
+    grid, refine_top, offsets = _scale.search_settings(policy)
+    best_score, best_view, ranked, scored = _candidate_search(
+        score_fn, pca_axes, grid=grid, refine_top=refine_top, offsets=offsets
+    )
     up_vec = _pick_up_vector(
         best_view,
         pca_axes
@@ -693,7 +957,21 @@ def auto_view_dir(
             np.array([1.0, 0.0, 0.0]),
         ],
     )
-    _AUTO_VIEW_CACHE[cache_key] = (best_view, up_vec)
-    if len(_AUTO_VIEW_CACHE) > _AUTO_VIEW_CACHE_MAX:
-        _AUTO_VIEW_CACHE.popitem(last=False)
-    return best_view.copy(), up_vec.copy()
+    _, terms = score_fn(best_view, return_terms=True)
+    direction = tuple(float(value) for value in best_view)
+    return ViewSearch(
+        direction=direction,
+        up=tuple(float(value) for value in up_vec),
+        scale_policy=policy,
+        exclusions=_frozen(exclusions),
+        score=float(best_score),
+        terms=_frozen(terms),
+        candidates=tuple(
+            _frozen({"direction": [float(v) for v in vec], "score": float(score)})
+            for score, vec in ranked[:_RANKED_CANDIDATES_REPORTED]
+        ),
+        candidates_scored=int(scored),
+        reference=_reference_payload(reference, direction, score_fn),
+        warnings=tuple(warnings),
+        **common,
+    )

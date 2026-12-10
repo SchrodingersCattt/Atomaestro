@@ -398,7 +398,17 @@ Notes for callers:
   `{"action": "orbit", "yaw_deg": 12, "pitch_deg": -6}`,
   `{"action": "pan", "dx": 0.05, "dy": -0.03, "dz": 0.0}`,
   `{"action": "reset"}`,
+  `{"action": "recommend", "strategy": "occlusion"}`,
   `{"action": "fit", "width": 939, "height": 750, "visible_height": 682}`,
+  Reset restores the stored scene camera. Recommend (also the canvas
+  **Recommend** button) re-runs `mat_viewer.viewpoint.recommend_view` for
+  the scene's source structure, optionally with `strategy`, `weights` and
+  `selector`, and points the eye along that direction with the current
+  look-at point, eye distance and projection. The scorer runs in the
+  request; its result is cached by content and the search is bounded by
+  the size policy in [`viewpoint_api.md`](viewpoint_api.md). The response
+  is the camera; `ViewerBackend.view_recommendation(scene_id)` returns the
+  diagnostics.
   Fit frames the displayed target inside an 8% margin of the shorter
   side of the clear WebGL viewport. `width` and `height` are the
   canvas CSS box in pixels. `visible_height` is that box cut off where

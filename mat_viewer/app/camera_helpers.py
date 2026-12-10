@@ -783,4 +783,20 @@ def _rotate_vector(vec: np.ndarray, axis: np.ndarray, angle_deg: float) -> np.nd
     )
 
 
+def recommend_tool_button():
+    """Canvas toolbar control for ``camera/action`` ``recommend``.
+
+    Reset restores the stored scene camera; Recommend re-runs the shared
+    viewpoint recommendation (``app.backend_viewpoint``).
+    """
+    from dash import html
+
+    return html.Button(
+        "Recommend",
+        id="canvas-view-recommend",
+        className="mv-canvas-tool",
+        title="Point the camera along the recommended, least occluded view",
+    )
+
+
 __all__ = [name for name in globals() if not name.startswith("__")]

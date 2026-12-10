@@ -1314,10 +1314,36 @@
         server_started_at: ack ? ack.server_started_at : null,
       };
     }
-    function applyServerCamera(sceneId) {
+    /* A camera this figure can take: the same scene, generation and
+     * server session, a revision not behind the one on screen, and a
+     * full eye, center and up. */
+    function acceptedCameraFitsMount(entry, mounted, sceneId) {
+      if (!entry || !entry.camera || !cameraOnlyPatch(entry.camera)) return false;
+      if (!mounted || String(mounted.scene_id || "") !== String(sceneId || "")) return false;
+      if (entry.scene_id !== undefined && entry.scene_id !== null &&
+          String(entry.scene_id) !== String(sceneId || "")) return false;
+      if (entry.scene_generation !== undefined && entry.scene_generation !== null &&
+          mounted.scene_generation !== undefined && mounted.scene_generation !== null &&
+          String(entry.scene_generation) !== String(mounted.scene_generation)) return false;
+      const revision = Number(entry.camera_revision);
+      if (Number.isFinite(revision) && revision < Number(mounted.camera_revision || 0)) return false;
+      if (mounted.server_started_at && entry.server_started_at &&
+          String(mounted.server_started_at) !== String(entry.server_started_at)) return false;
+      return true;
+    }
+    function applyServerCamera(sceneId, fallback) {
       const book = window.__mvServerCameraByScene;
       let ack = wheelPoseOverBook(sceneId, book && book[String(sceneId || "")]);
       const graph = graphDiv();
+      /* The book only holds cameras written through camera-state-store.
+       * The canvas Fit and Reset buttons and other journal commands paint
+       * without writing it, and a scene that was never dragged has no
+       * entry. An uncommitted release passes the pose from its own
+       * pointer-down for that case. */
+      const fallbackMount = fallback && graph ? renderMetadataFromLayout(graph.layout) : null;
+      const usedFallback = !!(fallbackMount && !acceptedCameraFitsMount(ack, fallbackMount, sceneId) &&
+        acceptedCameraFitsMount(fallback, fallbackMount, sceneId));
+      if (usedFallback) ack = fallback;
       if (!ack || !ack.camera || !graph || !window.Plotly || graph.__mvApplyingServerCamera) return Promise.resolve();
       const mounted = renderMetadataFromLayout(graph.layout);
       if (!mounted || String(mounted.scene_id || "") !== String(sceneId)) return Promise.resolve();
@@ -1380,7 +1406,11 @@
            * relayout started. A wheel that landed while it was in
            * flight is the pose to leave on the controller. */
           const latest = wheelPoseOverBook(sceneId, (window.__mvServerCameraByScene || {})[String(sceneId || "")]);
-          const pose = latest && latest.camera ? latest.camera : ack.camera;
+          /* After a fallback paint the book is behind this figure. Only a
+           * wheel that landed for this figure replaces the painted pose. */
+          const latestFits = !usedFallback ||
+            acceptedCameraFitsMount(latest, renderMetadataFromLayout(graph.layout), sceneId);
+          const pose = latest && latest.camera && latestFits ? latest.camera : ack.camera;
           cameraApi.commitControllerPose(controller, pose);
         }
         return value;
@@ -3982,12 +4012,15 @@
       window.__mvGestureUserRelayoutAt = Date.now();
     });
   }
-  function paintUncommittedCamera(generation, stamped) {
+  function paintUncommittedCamera(generation, stamped, startPose) {
     /* Plotly commits a drag on mouseup, after pointerup. A pan that ends
      * outside the plot never emits that relayout. A refit that arrived
      * while the button was down was put back to the sampled eye. Once
      * this event turn finishes, paint the camera the server already
-     * accepted. A relayout Plotly did emit stays with the server. */
+     * accepted. A relayout Plotly did emit stays with the server. When
+     * camera-state-store holds no camera for the figure on screen, the
+     * pose from this gesture's pointer-down is that camera: the drag
+     * never reached the server. */
     setTimeout(function () {
       if (generation !== gestureGeneration) return;
       watchGestureCameraCommit();
@@ -4005,8 +4038,33 @@
        * the overlapping frame must not put the sampled eye back. */
       gd.__mvExternalRelayouts = Number(gd.__mvExternalRelayouts || 0) + 1;
       window.__mvUncommittedPaintCount = Number(window.__mvUncommittedPaintCount || 0) + 1;
-      window.__mvApplyServerCamera(mounted);
+      window.__mvApplyServerCamera(mounted, startPose || null);
     }, 0);
+  }
+  /* The pose the canvas showed when a press on the plot started, with
+   * the clocks of the figure it was shown on. */
+  function noteGestureStartPose() {
+    window.__mvGestureStartPose = null;
+    const gd = graphDiv();
+    const render = renderMetadataFromLayout(gd && gd.layout);
+    if (!render || !render.scene_id || typeof window.mattervisCurrentCamera !== "function") return;
+    let camera = null;
+    try { camera = JSON.parse(JSON.stringify(window.mattervisCurrentCamera(gd))); } catch (_) { camera = null; }
+    if (!camera || !camera.eye || !camera.center || !camera.up) return;
+    window.__mvGestureStartPose = {
+      scene_id: String(render.scene_id),
+      camera: camera,
+      camera_revision: Number(render.camera_revision || 0),
+      scene_generation: render.scene_generation,
+      server_started_at: render.server_started_at,
+    };
+  }
+  /* A release uses the pose once. A later press or click elsewhere has
+   * no pose from this gesture. */
+  function takeGestureStartPose() {
+    const pose = window.__mvGestureStartPose || null;
+    window.__mvGestureStartPose = null;
+    return pose;
   }
   window.__mvPaintUncommittedCamera = paintUncommittedCamera;
   window.__mvGestureGeneration = function () { return gestureGeneration; };
@@ -4137,7 +4195,25 @@
       }, 500);
     }
   }
-  function sampleDragFromPointer() {
+  let gesturePointer = null;
+  /* A press on the plot whose release never reached this document (the
+   * button went up over a frame or outside the window and the browser
+   * did not send pointerup) leaves the gesture open: no paint runs and
+   * the drag sample keeps the offscreen eye. The next move of that
+   * pointer with no button held is the release. */
+  function pointerReleaseWasMissed(event) {
+    if (!event || event.buttons !== 0 || !gesturePointer) return false;
+    if (window.__mvGestureEndedAt || window.__mvGestureKind !== "pointer" || !window.__mvGestureSceneId) return false;
+    if (event.pointerId !== undefined && gesturePointer.id !== undefined && event.pointerId !== gesturePointer.id) return false;
+    if (event.pointerId === undefined && gesturePointer.type && gesturePointer.type !== "mouse") return false;
+    return true;
+  }
+  function sampleDragFromPointer(event) {
+    if (pointerReleaseWasMissed(event)) {
+      window.__mvGesturePointerRelayoutSeen = false;
+      finishPointerGesture();
+      return;
+    }
     const gd = graphDiv();
     if (gd && window.__mvNoteInProgressDrag) window.__mvNoteInProgressDrag(gd);
   }
@@ -4159,6 +4235,8 @@
     window.__mvProgrammaticCameraStamp = null;
     const sceneId = canvasSceneId() || window.__mvGestureSceneId || "";
     stampGestureScene(sceneId, "pointer");
+    gesturePointer = {id: e.pointerId, type: e.pointerType ? String(e.pointerType) : ""};
+    noteGestureStartPose();
     markActive();
   }, true);
   document.addEventListener("pointerup", function() {
@@ -4170,8 +4248,9 @@
     window.__mvGestureEndedAt = Date.now();
     window.__mvGesturePointerRelayoutSeen = false;
   }, true);
-  document.addEventListener("pointerup", function() {
+  function finishPointerGesture() {
     window.__mvGestureEndedAt = Date.now();
+    gesturePointer = null;
     const gd = graphDiv();
     if (gd) gd.__mvGestureExternalRelayouts = Number(gd.__mvExternalRelayouts || 0);
     if (interactionActive) markInactiveSoon();
@@ -4179,20 +4258,22 @@
     const stamped = window.__mvGestureSceneId || "";
     armForeignCameraGuard(generation, stamped);
     scheduleOwnedCameraRestore(generation, stamped);
-    paintUncommittedCamera(generation, stamped);
+    paintUncommittedCamera(generation, stamped, takeGestureStartPose());
     setTimeout(function() {
       // A later pointerdown on the same scene reuses this id. Clearing by
       // id alone drops that newer drag, and its relayout then lands on
       // whichever scene is mounted when it commits.
       releaseGestureScene(generation, stamped);
     }, 1000);
-  });
+  }
+  document.addEventListener("pointerup", finishPointerGesture);
   document.addEventListener("pointercancel", function() {
     window.__mvGestureEndedAt = Date.now();
+    gesturePointer = null;
     if (interactionActive) markInactiveSoon();
     const generation = gestureGeneration;
     const stamped = window.__mvGestureSceneId || "";
-    paintUncommittedCamera(generation, stamped);
+    paintUncommittedCamera(generation, stamped, takeGestureStartPose());
     setTimeout(function() {
       // pointerup releases the name after 1000ms. Cancel has to do the
       // same, or the name stays and a later projection relayout is stored

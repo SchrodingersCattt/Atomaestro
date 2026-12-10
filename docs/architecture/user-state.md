@@ -25,13 +25,25 @@ config file is separate:
 
 `save_preset`, `SceneStore.write_payload`, and `write_user_config` raise
 `OSError` when the destination is inside an install tree. They do not
-create the file. A migration that cannot copy leaves the source bytes
-unchanged.
+create the file. Only these three writers check. The upload manifest
+(`.local/crystal_view_uploads.json`) and the effect session
+(`.local/effect-session.json`) are written under the viewer's
+`root_dir`; an installed wheel resolves the default root to the user
+data directory, but an explicit `root_dir` is not checked. A migration
+that cannot copy leaves the source bytes unchanged.
+
+Importing `mat_viewer` writes nothing. `mat_viewer.app.WORKSPACE_DIR`,
+`DEFAULT_PRESET_PATH`, and `mat_viewer.scene.core.WORKSPACE_DIR` are
+computed with `workspace_root(..., migrate=False)`: they name the user
+data directory in a wheel, but nothing is copied and no directory is
+created. `ViewerBackend` runs the migration when it is constructed with
+that directory as `root_dir`. `workspace_root()` with the default
+`migrate=True` also runs it.
 
 ## Migration
 
-The first redirect of an install container copies legacy state into the
-user data directory:
+The first migration of an install container copies legacy state into
+the user data directory:
 
 - `<install>/.local/`
 - `<install>/catalog.local.json`
@@ -39,20 +51,44 @@ user data directory:
 - the install directory itself when its name is `mat_viewer`
 
 The copy does not delete the source, does not replace a destination
-that already exists, and does not follow symlinks. A symlink that
-resolves outside its source directory is skipped. A per-file `OSError`
-does not remove the source. A failed copy is retried on the next
-redirect in the same process; a completed copy is not repeated.
+that already exists, and does not follow symlinks. Each file is written
+to a unique temporary file in the destination directory and published
+with an exclusive create (`os.link`, or `O_EXCL` where hard links are
+unavailable), so two processes migrating at once never overwrite each
+other or a file the user already has. An install tree without legacy
+state creates nothing.
 
-If the user preset is still missing after that copy,
-`default_preset_path` returns the legacy file so it can be read.
-`save_preset` still refuses to write that path.
+After the pass, a marker
+`<user data>/migrations/install-state-<hash>.json` is written
+atomically; the hash names the install container. While that marker
+exists, no process copies those files again, so a preset, scene, or
+catalog file the user deletes stays deleted after a restart, upgrade,
+or reinstall. A file whose copy failed is listed in the marker as
+pending, and a later pass retries only the pending files. If the marker
+itself cannot be written, the next pass repeats the copy and skips the
+files that already exist.
 
-`~/.config/mattervis/config.toml` is copied once to the platform config
-path when `ATOMAESTRO_CONFIG` and `MATTERVIS_CONFIG` are unset and the
-new file does not exist. The legacy file stays. A symlink that resolves
-outside `~/.config/mattervis` is not copied. If the copy fails,
-`load_config` reads the legacy file.
+Until the marker records no pending file, two readers fall back to the
+legacy tree: the default preset (`preset_read_path`) and the catalog
+files (`catalog.local.json`, `.local/catalog.local.json`). Scene files
+and upload manifests have no fallback; they appear only after their
+copy succeeds. `default_preset_path` always returns the write location
+under the user data directory, so `save_preset` writes there even
+while the legacy preset is the one being read. `save_preset` refuses
+the legacy path.
+
+`~/.config/mattervis/config.toml` is copied to the platform config path
+when `ATOMAESTRO_CONFIG` and `MATTERVIS_CONFIG` are unset and the new
+file does not exist. The legacy file stays. A symlink at the legacy
+path is followed, as the previous loader did: the target's bytes are
+copied, not the link, so dotfile managers keep working. After the copy,
+or when the platform file already existed, the marker
+`<user data>/migrations/legacy-config.json` is written and the legacy
+file is never copied or read again. `delete_user_config()` (and
+`DELETE /api/v2/config`) writes the same marker before it removes the
+platform file, so a reset returns built-in defaults instead of the
+legacy values. If the copy fails, no marker is written; `load_config`
+reads the legacy file and the next load retries.
 
 ## Config lifetime
 
@@ -79,5 +115,6 @@ scratch root used by tests does not gain the example.
 `scripts/data/DAP-4.cif` is not in the wheel. In a checkout, a catalog
 rooted at the repository still prefers `DAP-4` when that file exists.
 `importlib.resources` returns the on-disk path for a normal wheel. A
-zip import materializes a copy under `<user data>/cache/`, not under
+zip import materializes a copy in
+`platformdirs.user_cache_dir("atomaestro", appauthor=False)`, not under
 site-packages.

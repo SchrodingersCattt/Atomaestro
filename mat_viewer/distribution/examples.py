@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 from importlib.resources import files
 from pathlib import Path
+import tempfile
 
 
 BUNDLED_EXAMPLE_KEY = "synthetic-nacl"
@@ -22,24 +23,36 @@ def bundled_example_path() -> str:
     """Filesystem path of the packaged example CIF.
 
     A wheel extracted on disk returns the file inside the distribution.
-    That file is read-only. A zipped import materializes a copy under the
-    user data directory, not under site-packages.
+    That file is read-only. A zipped import materializes a copy in the
+    user cache directory (``platformdirs.user_cache_dir``), not under
+    site-packages. The copy goes to a unique temporary file first and is
+    renamed into place, so concurrent callers never read a partial file.
     """
 
     resource = files("mat_viewer.distribution").joinpath("data", BUNDLED_EXAMPLE_FILENAME)
     location = Path(str(resource))
     if location.is_file():
         return str(location)
-    from .paths import user_data_root
+    from .paths import user_cache_root
 
-    cache = user_data_root() / "cache" / BUNDLED_EXAMPLE_FILENAME
+    cache = user_cache_root() / BUNDLED_EXAMPLE_FILENAME
     payload = resource.read_bytes()
     if cache.is_file() and cache.read_bytes() == payload:
         return str(cache)
     cache.parent.mkdir(parents=True, exist_ok=True)
-    temporary = cache.with_suffix(".cif.tmp")
-    temporary.write_bytes(payload)
-    os.replace(temporary, cache)
+    descriptor, temporary = tempfile.mkstemp(
+        prefix=f".{cache.name}.", suffix=".tmp", dir=cache.parent
+    )
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(payload)
+        os.replace(temporary, cache)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
     return str(cache)
 
 
@@ -67,7 +80,7 @@ def bundled_example_applies(root: str, *, explicit: bool) -> bool:
     except OSError:
         return False
     try:
-        if resolved == os.path.realpath(application_state_root()):
+        if resolved == os.path.realpath(application_state_root(migrate=False)):
             return True
     except OSError:
         return False

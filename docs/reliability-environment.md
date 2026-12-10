@@ -26,6 +26,12 @@ Exact versions live only in `requirements/ci-constraints.txt`. The merge
 gate and the tag release tests pass `-c requirements/ci-constraints.txt`,
 so those ranges do not float in either workflow.
 
+`tests/distribution/test_dependency_matrix.py` checks the declared
+ranges and the lock offline. Its `pip install --dry-run` resolutions
+query the package index, so they carry the `network` marker and run only
+when `ATOMAESTRO_NETWORK_TESTS=1` is set. The default suite does not
+contact PyPI.
+
 `pytest` is locked at 9.2.0. The historical Dash plugin warning is
 already ignored in `pytest.ini`. The lock stops a later pytest from
 moving the gate by itself.

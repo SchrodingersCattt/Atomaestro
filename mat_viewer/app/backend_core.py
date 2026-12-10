@@ -11,7 +11,8 @@ from typing import Any, Dict, Iterable, Optional
 
 from ..cache_keys import figure_state_cache_key
 from ..config import current_config
-from ..presets import resolved_show_hydrogen
+from ..distribution.paths import prepare_state_root
+from ..presets import preset_read_path, resolved_show_hydrogen
 from ..render.retention import (
     FIGURE_CACHE_MAX_ENTRIES as FIGURE_CACHE_MAX,  # noqa: F401 - compatibility export
     BudgetedCache,
@@ -55,10 +56,12 @@ class _CoreBackendMixin:
         root_dir: Optional[str] = None,
     ):
         self.root_dir = root_dir or WORKSPACE_DIR
+        prepare_state_root(self.root_dir)  # wheel: copy legacy state before any read
         self.preset_path = preset_path
+        preset_source = preset_read_path(preset_path)
         self.preset = (
-            load_preset(preset_path)
-            if os.path.exists(preset_path)
+            load_preset(preset_source)
+            if os.path.exists(preset_source)
             else default_preset()
         )
         self.server_started_at = time.time()

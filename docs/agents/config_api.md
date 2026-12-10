@@ -26,10 +26,15 @@ Importing `mat_viewer.config` does not read the user file. The first use of
 the new variable is unset. With neither variable set, the file is
 `<user config>/atomaestro/config.toml` from `platformdirs`. On Linux that
 is `$XDG_CONFIG_HOME/atomaestro/config.toml`, or
-`~/.config/atomaestro/config.toml`. A one-time copy is taken from
-`~/.config/mattervis/config.toml` when the new file does not exist. The old
-file is left in place. If the copy cannot be written, the legacy file is
-read and is not modified.
+`~/.config/atomaestro/config.toml`. When the new file does not exist, the
+contents of `~/.config/mattervis/config.toml` are copied there. A symlink
+at the old path is followed and its target's bytes are copied. The old
+file is left in place. A marker under the user data directory then
+records the migration, and the old file is not copied or read again, so
+`DELETE /config` returns built-in defaults rather than the legacy values.
+If the copy cannot be written, no marker is recorded: the legacy file is
+read, is not modified, and the next load retries the copy. See
+[user state](../architecture/user-state.md#migration).
 
 `CONFIG` is read-only. To change defaults, edit the TOML override file
 or use the REST API below.
@@ -59,7 +64,7 @@ All endpoints live under `/api/v2`.
 | `GET` | `/config` | Return the effective config and source paths. |
 | `GET` | `/config/colors/elements` | Return element and light element palettes. |
 | `PATCH` | `/config` | Write a user override TOML and reload config. Body is a JSON object. |
-| `DELETE` | `/config` | Delete the user override TOML and reload built-ins. |
+| `DELETE` | `/config` | Delete the user override TOML and reload built-ins. The legacy MatterVis config is not copied back. |
 | `POST` | `/config/reload` | Re-read the configured TOML path. |
 
 Example:

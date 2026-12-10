@@ -197,13 +197,17 @@ def _deep_merge(base: Dict[str, Any], override: Optional[Dict[str, Any]]) -> Dic
     return merged
 
 
-def workspace_root(package_dir: Optional[str] = None) -> str:
+def workspace_root(package_dir: Optional[str] = None, *, migrate: bool = True) -> str:
     """Parent of ``package_dir``.
 
     In a source checkout this is the repository (or the package directory
     when called with no argument from this module). In a wheel the parent
     is site-packages, and the returned directory is the per-user data
     directory instead. Nothing is written into the install tree.
+
+    The default call first copies legacy install state into the user
+    directory. ``migrate=False`` only computes the path and creates
+    nothing; module-level constants use it at import.
     """
 
     if package_dir is None:
@@ -211,20 +215,40 @@ def workspace_root(package_dir: Optional[str] = None) -> str:
     candidate = os.path.dirname(os.path.abspath(package_dir))
     from ..distribution.paths import state_root_for
 
-    return state_root_for(candidate)
+    return state_root_for(candidate, migrate=migrate)
 
 
 def default_preset_path(root_dir: Optional[str] = None) -> str:
-    root = workspace_root() if root_dir is None else root_dir
-    candidate = os.path.join(root, LOCAL_STATE_DIRNAME, LOCAL_PRESET_FILENAME)
-    if os.path.isfile(candidate):
-        return candidate
-    from ..distribution.paths import fallback_preset_file
+    """Write location of the default preset: ``<root>/.local/crystal_view_preset.json``.
 
-    legacy = fallback_preset_file(root)
+    This neither migrates nor creates anything. Without ``root_dir`` an
+    installed wheel resolves to the user data directory, never to
+    site-packages. Read through ``preset_read_path`` to pick up a legacy
+    site-packages preset that has not been copied yet.
+    """
+
+    root = workspace_root(migrate=False) if root_dir is None else root_dir
+    return os.path.join(root, LOCAL_STATE_DIRNAME, LOCAL_PRESET_FILENAME)
+
+
+def preset_read_path(path: Optional[str]) -> Optional[str]:
+    """File to read for the preset whose write location is ``path``.
+
+    That is ``path`` when it exists. Otherwise, when ``path`` is the
+    default preset in an installed wheel's user data directory and the
+    legacy migration has not finished, it is the legacy site-packages
+    preset. ``save_preset`` keeps writing ``path`` and refuses the legacy
+    file.
+    """
+
+    if not path or os.path.isfile(path):
+        return path
+    from ..distribution.paths import fallback_preset_for
+
+    legacy = fallback_preset_for(path)
     if legacy and os.path.isfile(legacy):
         return legacy
-    return candidate
+    return path
 
 
 def _resolve_catalog_entry(base_dir: str, entry: Dict[str, Any]) -> Optional[Dict[str, str]]:

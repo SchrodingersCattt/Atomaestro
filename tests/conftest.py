@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 from hashlib import sha256
 import json
+import os
 import sys
 from pathlib import Path
 import threading
@@ -23,6 +24,13 @@ if str(ROOT) not in sys.path:
 _TESTS_DIR = Path(__file__).resolve().parent
 if str(_TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(_TESTS_DIR))
+
+# The suite never reads or migrates the developer's own config. An explicit
+# config path skips the legacy MatterVis copy, and this file does not exist,
+# so every process (xdist workers and subprocesses inherit the variable)
+# loads built-in defaults. Migration tests opt back in through ``user_dirs``.
+os.environ["ATOMAESTRO_CONFIG"] = str(_TESTS_DIR / ".no-user-config.toml")
+os.environ.pop("MATTERVIS_CONFIG", None)
 
 # Loaded after tests/ is on sys.path. The guard has to be a plugin so its
 # hooks run on the xdist controller, not only inside worker conftest files.
@@ -239,3 +247,32 @@ def _isolated_local_state(
     finally:
         for backend in reversed(created_backends):
             backend.close(wait=False)
+
+
+@pytest.fixture
+def user_dirs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Point every per-user Atomaestro location at ``tmp_path``.
+
+    ``platformdirs`` ignores ``XDG_*`` on macOS and Windows, so setting
+    environment variables would still reach the real user directories.
+    The path functions are replaced instead, together with the in-process
+    migration memo and the config override variables.
+    """
+    from types import SimpleNamespace
+
+    import mat_viewer.distribution.paths as paths
+
+    dirs = SimpleNamespace(
+        data=tmp_path / "user-data",
+        cache=tmp_path / "user-cache",
+        config=tmp_path / "user-config" / "config.toml",
+        legacy=tmp_path / "home" / ".config" / "mattervis" / "config.toml",
+    )
+    monkeypatch.setattr(paths, "user_data_root", lambda: dirs.data)
+    monkeypatch.setattr(paths, "user_cache_root", lambda: dirs.cache)
+    monkeypatch.setattr(paths, "user_config_file", lambda: dirs.config)
+    monkeypatch.setattr(paths, "legacy_config_file", lambda: dirs.legacy)
+    monkeypatch.setattr(paths, "_PREPARED", set())
+    monkeypatch.delenv("ATOMAESTRO_CONFIG", raising=False)
+    monkeypatch.delenv("MATTERVIS_CONFIG", raising=False)
+    return dirs

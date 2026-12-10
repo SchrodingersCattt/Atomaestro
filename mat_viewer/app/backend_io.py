@@ -654,7 +654,8 @@ class _IOBackendMixin:
         state = self.get_state()
         bundle = self.get_bundle(state["structure"])
         scene = self.scene_for_state(state)
-        preset_data = load_preset(target) if os.path.exists(target) else default_preset()
+        source = preset_read_path(target)  # legacy preset until its copy exists
+        preset_data = load_preset(source) if os.path.exists(source) else default_preset()
         preset_data["version"] = max(int(preset_data.get("version", 1) or 1), 2)
         preset_data["style"].update(self.style_for_state(state))
         preset_data.setdefault("structures", {})

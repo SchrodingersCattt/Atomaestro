@@ -7,7 +7,7 @@ the merge gate installs. It is not the library install metadata.
 
 | Distribution | pyproject range | Where |
 |---|---|---|
-| numpy | `>=2.2,<2.5` | runtime |
+| numpy | `>=2.2,<2.6` | runtime |
 | matplotlib | unbounded | runtime |
 | pillow | unbounded | runtime |
 | ase | `>=3.29,<3.30` | runtime |
@@ -21,9 +21,9 @@ the merge gate installs. It is not the library install metadata.
 transitive through molcrys-kit and are exact-pinned only in the CI
 lock. Plotly is optional. The lock records numpy 2.2.6, ase 3.29.0,
 molcrys-kit 0.9.0, networkx 3.4.2, pymatgen 2025.10.7, dash 4.5.0,
-plotly 7.1.0, and platformdirs 4.12.4. NumPy 2.3 and 2.4 remain
-installable. NumPy 2.5 is outside the range: its `ndarray.shape`
-deprecation inside ASE fails a suite that treats warnings as errors.
+plotly 7.1.0, and platformdirs 4.12.4. NumPy 2.3, 2.4, and 2.5 remain
+installable. `pytest.ini` already ignores the `ndarray.shape`
+deprecation that ASE 3.29 and scikit-image raise under NumPy 2.5.
 
 molcrys-kit stays `>=0.9.0,<0.10.0` because the runtime gate accepts
 that range, including verified 0.9.1. Do not narrow it to `==0.9.0`.
@@ -37,8 +37,8 @@ lock-file resolution and satisfies `>=4.2,<5`.
 `mat_viewer.distribution.UNSUPPORTED_COMBINATIONS` is the list. The
 ones that change an install decision:
 
-- NumPy `>=2.5`. The tested pin is 2.2.6. Releases inside `>=2.2,<2.5`,
-  including 2.3 and 2.4, stay installable.
+- NumPy outside `>=2.2,<2.6`. The tested pin is 2.2.6. Releases inside
+  the range, including 2.3, 2.4, and 2.5, stay installable.
 - ASE outside `>=3.29,<3.30`. The tested pin is 3.29.0.
 - MolCrysKit outside `>=0.9.0,<0.10.0`. 0.9.0 and 0.9.1 are verified
   and remain installable. The runtime gate accepts that range.

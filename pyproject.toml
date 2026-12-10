@@ -26,8 +26,9 @@ dependencies = [
     # in requirements/ci-constraints.txt. molcrys-kit stays
     # >=0.9.0,<0.10.0 because the runtime gate accepts that range,
     # including verified 0.9.1; do not narrow it to ==0.9.0.
-    # matplotlib and pillow stay unbounded.
-    "numpy>=2.2,<2.5",
+    # matplotlib and pillow stay unbounded. NumPy 2.5 is inside the range:
+    # pytest.ini already ignores the ndarray.shape deprecation ASE raises.
+    "numpy>=2.2,<2.6",
     "matplotlib",
     "pillow",
     "ase>=3.29,<3.30",

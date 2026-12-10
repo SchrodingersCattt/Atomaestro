@@ -12,6 +12,10 @@ range, including verified 0.9.0 and 0.9.1. Do not narrow it to
 ``networkx`` and ``pymatgen`` stay transitive through MolCrysKit. They
 are exact-pinned only in the CI lock. Plotly is optional.
 
+NumPy 2.5 is inside the NumPy range. ``pytest.ini`` already ignores the
+``ndarray.shape`` deprecation that ASE 3.29 and scikit-image raise under
+it, so it does not fail the warnings-as-errors suite.
+
 Plotly.js ``4.1.1`` is the browser private-field gate in
 ``frontend/assets/mattervis.js``. It is not a Python distribution.
 Other published ``Plotly.version`` values skip those fields.
@@ -33,7 +37,7 @@ TESTED_PINS: dict[str, str] = {
 # platformdirs 4.12.4 is the lock-file resolution. The range admits that
 # release and refuses an untested 5.x API break.
 PLATFORMDIRS_SPEC = "platformdirs>=4.2,<5"
-NUMPY_SPEC = "numpy>=2.2,<2.5"
+NUMPY_SPEC = "numpy>=2.2,<2.6"
 ASE_SPEC = "ase>=3.29,<3.30"
 MOLCRYSKIT_SPEC = "molcrys-kit[desktop]>=0.9.0,<0.10.0"
 PLOTLY_SPEC = "plotly>=5,<8"
@@ -52,9 +56,8 @@ _INSTALL_SPECS: dict[str, str] = {
 
 UNSUPPORTED_COMBINATIONS: tuple[str, ...] = (
     (
-        "numpy>=2.5; the ndarray.shape deprecation inside ASE fails the "
-        "warnings-as-errors suite. numpy>=2.2,<2.5 stays installable, "
-        "including the tested pin 2.2.6 and NumPy 2.3 and 2.4"
+        "numpy outside >=2.2,<2.6; the tested pin is 2.2.6. NumPy 2.3, 2.4, "
+        "and 2.5 stay installable"
     ),
     "ase outside >=3.29,<3.30; the tested pin is 3.29.0",
     (

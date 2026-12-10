@@ -117,10 +117,13 @@ def candidate_config_paths(path: str | os.PathLike[str] | None = None) -> list[P
     """Files ``load_config`` may read, in order.
 
     An explicit path or environment variable is the only file. Otherwise
-    the platform config is preferred. When that file is missing, a
-    readable legacy ``~/.config/mattervis/config.toml`` is the fallback.
-    The legacy file is copied once, and the copy failure leaves it in
-    place for this read. Neither branch writes into an install tree.
+    the platform config is preferred. A readable legacy
+    ``~/.config/mattervis/config.toml`` is copied there until the
+    persistent migration marker records the copy, an existing platform
+    file, or a reset. The legacy file is read directly only while that
+    marker is absent and the platform file is missing, which is the case
+    after a failed copy. Once the marker exists, a missing platform file
+    means built-in defaults. Neither branch writes into an install tree.
     """
 
     if path is not None:
@@ -128,15 +131,20 @@ def candidate_config_paths(path: str | os.PathLike[str] | None = None) -> list[P
     env_path = os.environ.get(CONFIG_ENV_VAR) or os.environ.get(LEGACY_CONFIG_ENV_VAR)
     if env_path:
         return [Path(env_path).expanduser()]
-    from ..distribution.paths import migrate_legacy_config, readable_legacy_config
+    from ..distribution.paths import (
+        legacy_config_migrated,
+        migrate_legacy_config,
+        readable_legacy_config,
+    )
 
     migrate_legacy_config()
     selected = default_config_path()
     if selected.is_file():
         return [selected]
-    legacy = readable_legacy_config()
-    if legacy is not None:
-        return [legacy]
+    if not legacy_config_migrated():
+        legacy = readable_legacy_config()
+        if legacy is not None:
+            return [legacy]
     return [selected]
 
 
@@ -239,6 +247,17 @@ def write_user_config(payload: Mapping[str, Any], path: str | os.PathLike[str] |
 
 
 def delete_user_config(path: str | os.PathLike[str] | None = None) -> bool:
+    """Remove the user override file.
+
+    With no ``path`` this is the platform config. The legacy MatterVis
+    config is first marked as migrated, so the next load neither copies
+    nor reads it and the reset to built-in defaults holds.
+    """
+
+    if path is None:
+        from ..distribution.paths import abandon_legacy_config_migration
+
+        abandon_legacy_config_migration()
     target = Path(path).expanduser() if path is not None else default_config_path()
     if not target.exists():
         return False

@@ -1,4 +1,9 @@
-"""pyproject ranges stay installable and the CI lock stays exact."""
+"""pyproject ranges stay installable and the CI lock stays exact.
+
+The offline checks always run. The ``pip install --dry-run`` resolutions
+query the package index, so they carry the ``network`` marker and run
+only with ``ATOMAESTRO_NETWORK_TESTS=1``.
+"""
 
 from __future__ import annotations
 
@@ -24,9 +29,14 @@ from mat_viewer.mck_compat.registry import PIN
 
 REPO = Path(__file__).resolve().parents[2]
 CONSTRAINTS = REPO / "requirements" / "ci-constraints.txt"
+NETWORK_ENV = "ATOMAESTRO_NETWORK_TESTS"
+requires_network = pytest.mark.skipif(
+    os.environ.get(NETWORK_ENV) != "1",
+    reason=f"queries the package index; set {NETWORK_ENV}=1 to run",
+)
 
 BASE_DEPENDENCIES = (
-    "numpy>=2.2,<2.5",
+    "numpy>=2.2,<2.6",
     "matplotlib",
     "pillow",
     "ase>=3.29,<3.30",
@@ -54,7 +64,8 @@ def test_pyproject_ranges_and_ci_lock_pins() -> None:
     assert tuple(dependencies) == BASE_DEPENDENCIES
     for name in ("numpy", "ase", "molcrys-kit", "platformdirs"):
         assert requirement(name) in dependencies
-    assert requirement("numpy") == "numpy>=2.2,<2.5"
+    assert requirement("numpy") == "numpy>=2.2,<2.6"
+    assert Requirement(requirement("numpy")).specifier.contains("2.5.1")
     assert requirement("ase") == "ase>=3.29,<3.30"
     assert requirement("molcrys-kit") == "molcrys-kit[desktop]>=0.9.0,<0.10.0"
     assert requirement("platformdirs") == PLATFORMDIRS_SPEC
@@ -135,13 +146,17 @@ def _resolved_versions(
     return versions
 
 
+@pytest.mark.network
+@requires_network
 @pytest.mark.timeout(180)
 def test_unconstrained_base_install_keeps_numpy_in_range(tmp_path: Path) -> None:
     versions = _resolved_versions(".", tmp_path / "report.json")
-    assert SpecifierSet(">=2.2,<2.5").contains(versions["numpy"])
+    assert SpecifierSet(">=2.2,<2.6").contains(versions["numpy"])
     assert "dash" not in versions
 
 
+@pytest.mark.network
+@requires_network
 @pytest.mark.timeout(180)
 @pytest.mark.parametrize("target", [".", ".[web]"])
 def test_constraint_file_resolves_the_tested_pins(
@@ -165,7 +180,8 @@ def test_constraint_file_resolves_the_tested_pins(
 def test_unsupported_combinations_name_the_declared_bounds() -> None:
     text = "\n".join(UNSUPPORTED_COMBINATIONS)
     for phrase in (
-        "numpy>=2.5",
+        "numpy outside >=2.2,<2.6",
+        "2.5 stay installable",
         ">=3.29,<3.30",
         ">=0.9.0,<0.10.0",
         "0.9.0 and 0.9.1 are verified",
@@ -182,3 +198,16 @@ def test_unsupported_combinations_name_the_declared_bounds() -> None:
     assert "has not landed" not in lowered
     assert "runtime gate is missing" not in lowered
     assert "no wider" not in lowered
+    # pytest.ini already ignores the ASE ndarray.shape warning under NumPy 2.5.
+    assert "warnings-as-errors" not in lowered
+
+
+def test_network_resolutions_are_opt_in() -> None:
+    ini = (REPO / "pytest.ini").read_text(encoding="utf-8")
+    assert f"network: queries a package index; skipped unless {NETWORK_ENV}=1" in ini
+    for test in (
+        test_unconstrained_base_install_keeps_numpy_in_range,
+        test_constraint_file_resolves_the_tested_pins,
+    ):
+        names = {mark.name for mark in test.pytestmark}
+        assert {"network", "skipif"} <= names

@@ -75,7 +75,7 @@ _selected_atoms_for_mode = selected_atoms_for_mode
 _expand_boundary_replicas = expand_boundary_replicas
 
 PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WORKSPACE_DIR = workspace_root(PACKAGE_DIR)
+WORKSPACE_DIR = workspace_root(PACKAGE_DIR, migrate=False)  # path only; no copy at import
 from ..legacy import crystal_scene as legacy_scene  # noqa: E402
 
 __all__ = [

@@ -535,6 +535,11 @@
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
+    "file": "tests/config/test_config_reload_scope.py",
+    "kind": "skip",
+    "reason": "symlinks are not available"
+  },
+  {
     "file": "tests/cube/test_cpu_cube_adapter.py",
     "kind": "importorskip",
     "reason": "plotly"
@@ -603,6 +608,16 @@
     "file": "tests/cube/test_density_mask.py",
     "kind": "skip",
     "reason": "requires the exact MolCrysKit structure-contract commit"
+  },
+  {
+    "file": "tests/distribution/test_dependency_matrix.py",
+    "kind": "skipif",
+    "reason": ""
+  },
+  {
+    "file": "tests/distribution/test_user_state.py",
+    "kind": "skip",
+    "reason": "symlinks are not available"
   },
   {
     "file": "tests/perf/test_dap_o4_oracle.py",

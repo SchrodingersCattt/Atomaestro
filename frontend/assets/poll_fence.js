@@ -187,6 +187,27 @@ late sync is dropped so it cannot put the previous controls back.
     };
   }
 
+  function responseSceneId(payload) {
+    var response = payload && payload.response;
+    if (!response || typeof response !== "object") return "";
+    var store = response["agent-state-store"];
+    var data = store && typeof store === "object" ? store.data : null;
+    if (!data || data.scene_id === undefined || data.scene_id === null || data.scene_id === "") return "";
+    return String(data.scene_id);
+  }
+
+  function pollPayloadIsForeign(tracked, payload, live) {
+    // A scene-tab sync is the selection itself. A state poll that answers
+    // for a different scene would paint that scene's controls onto the
+    // sidebar the browser has already left.
+    if (!tracked || tracked.kind === "scene-sync") return false;
+    var now = live || liveFence();
+    var nowScene = now.scene ? String(now.scene) : "";
+    if (!nowScene) return false;
+    var answered = responseSceneId(payload);
+    return Boolean(answered && answered !== nowScene);
+  }
+
   function responseIsStale(tracked, live) {
     if (!tracked) return false;
     var now = live || liveFence();
@@ -323,7 +344,8 @@ late sync is dropped so it cannot put the previous controls back.
       return pending.then(function (response) {
         if (!response || typeof response.clone !== "function") return response;
         return response.clone().json().then(function (payload) {
-          if (!responseIsStale(tracked, liveFence())) return response;
+          var live = liveFence();
+          if (!responseIsStale(tracked, live) && !pollPayloadIsForeign(tracked, payload, live)) return response;
           var headers = new root.Headers(response.headers);
           headers.delete("content-length");
           headers.delete("content-encoding");
@@ -347,6 +369,8 @@ late sync is dropped so it cannot put the previous controls back.
     isAgentStatePoll: isAgentStatePoll,
     requestFence: requestFence,
     sceneSyncFence: sceneSyncFence,
+    responseSceneId: responseSceneId,
+    pollPayloadIsForeign: pollPayloadIsForeign,
     responseIsStale: responseIsStale,
     blankPollPayload: blankPollPayload,
     isUserWrite: isUserWrite,

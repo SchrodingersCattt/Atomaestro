@@ -590,6 +590,10 @@
     sceneTabIntentId = String(sceneId);
     sceneTabIntentAt = Date.now();
     sceneTabIntentSource = "programmatic";
+    // Record the selected scene for the poll fence without opening a new
+    // epoch. An in-flight poll for the previous tab is then stale, while
+    // the scene-tab sync that follows this call still applies.
+    window.__mvSelectedSceneId = String(sceneId);
     resyncScene(sceneTabIntentId);
   };
   function fastViewMetadata() {
@@ -637,6 +641,15 @@
     if (!previous||revision>previous.revision||(revision===previous.revision&&cameraRevision>previous.cameraRevision)) {
       expectedRenderRevisionByScene[key]={revision:revision,cameraRevision:cameraRevision};
     }
+    // A frame may already be parked because this revision had not arrived.
+    // Apply it on this turn instead of waiting for the handoff backoff.
+    if (rememberExpectedRender._flushing) return;
+    const parked = pendingFigureByScene[key];
+    if (!parked || typeof parked.isCurrent !== "function" || !parked.isCurrent()) return;
+    if (typeof flushQueuedSceneFigure !== "function") return;
+    rememberExpectedRender._flushing = true;
+    try { flushQueuedSceneFigure(key); }
+    finally { rememberExpectedRender._flushing = false; }
   }
   function currentSceneId() {
     const tabScene = selectedSceneId();
@@ -3470,7 +3483,12 @@
         return;
       }
       if (!p.figure||isPendingFigure(p.figure)||!has3DScene(p.figure)) return;
-      if (!isCurrentFigurePush(p)) {
+      // Optimistic tab intent can name the new scene before its sidebar
+      // stamp arrives. Painting then lets a click commit the previous
+      // scene's widgets. Park the frame until the stamp agrees; a missing
+      // stamp is still the first paint.
+      var stampAgrees = !p.scene_id || sidebarHasScene(p.scene_id);
+      if (!isCurrentFigurePush(p) || !stampAgrees) {
         // A frame can fail the fence even when its scene already matches the
         // optimistic tab intent (for example, the expected revision arrives
         // one turn before the figure). Keep the newest frame by scene for

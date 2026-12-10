@@ -733,8 +733,12 @@ The tab callback records the filled scene before it refits the camera, so a
 click after that record is an ordinary capture. A scene-tab control sync
 that lands after a later edit is dropped; the tab's own sync still applies
 while its epoch is current. A complete frame for the newly selected scene
-stays parked until that control stamp names the scene, so the canvas the
-page treats as current already has that scene's sidebar. The selection dock reserves its gutter when the column width actually changes. A hit paints its outline on the viewport the pointer sampled, without waiting for a width/height relayout when that column is already the right width. An open or close still refits the canvas. The outline is painted first and re-projected after the relayout settles. Escape and an empty-space clear drop the plot selection traces immediately, and the server clear is written only after that close relayout has settled, so the next pick uses the settled viewport.
+stays parked until that control stamp names the scene, including when an
+optimistic tab intent already matches the frame, so the canvas the
+page treats as current already has that scene's sidebar. A programmatic
+selection records that scene on the poll fence without opening a new
+interaction epoch, and a state poll whose snapshot names another scene
+is dropped. The selection dock reserves its gutter when the column width actually changes. A hit paints its outline on the viewport the pointer sampled, without waiting for a width/height relayout when that column is already the right width. An open or close still refits the canvas. The outline is painted first and re-projected after the relayout settles. Escape and an empty-space clear drop the plot selection traces immediately, and the server clear is written only after that close relayout has settled, so the next pick uses the settled viewport.
 
 ## Stable UI element IDs
 

@@ -25,11 +25,18 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
         tomllib = None  # type: ignore[assignment]
 
 
-CONFIG_ENV_VAR = "MATTERVIS_CONFIG"
+# ``ATOMAESTRO_CONFIG`` wins when both are set. ``MATTERVIS_CONFIG`` remains
+# so an existing override path keeps working.
+CONFIG_ENV_VAR = "ATOMAESTRO_CONFIG"
+LEGACY_CONFIG_ENV_VAR = "MATTERVIS_CONFIG"
 
 
 def default_config_path() -> Path:
-    return Path.home() / ".config" / "mattervis" / "config.toml"
+    """Platform config file. This does not create the directory."""
+
+    from ..distribution.paths import user_config_file
+
+    return user_config_file()
 
 
 def _deep_merge(base: dict[str, Any], override: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -107,12 +114,30 @@ def _read_simple_toml(text: str) -> dict[str, Any]:
 
 
 def candidate_config_paths(path: str | os.PathLike[str] | None = None) -> list[Path]:
+    """Files ``load_config`` may read, in order.
+
+    An explicit path or environment variable is the only file. Otherwise
+    the platform config is preferred. When that file is missing, a
+    readable legacy ``~/.config/mattervis/config.toml`` is the fallback.
+    The legacy file is copied once, and the copy failure leaves it in
+    place for this read. Neither branch writes into an install tree.
+    """
+
     if path is not None:
         return [Path(path).expanduser()]
-    env_path = os.environ.get(CONFIG_ENV_VAR)
+    env_path = os.environ.get(CONFIG_ENV_VAR) or os.environ.get(LEGACY_CONFIG_ENV_VAR)
     if env_path:
         return [Path(env_path).expanduser()]
-    return [default_config_path()]
+    from ..distribution.paths import migrate_legacy_config, readable_legacy_config
+
+    migrate_legacy_config()
+    selected = default_config_path()
+    if selected.is_file():
+        return [selected]
+    legacy = readable_legacy_config()
+    if legacy is not None:
+        return [legacy]
+    return [selected]
 
 
 def load_config(path: str | os.PathLike[str] | None = None, *, overrides: Mapping[str, Any] | None = None) -> Config:
@@ -205,6 +230,9 @@ def _toml_lines(data: Mapping[str, Any], prefix: tuple[str, ...] = ()) -> list[s
 
 def write_user_config(payload: Mapping[str, Any], path: str | os.PathLike[str] | None = None) -> Path:
     target = Path(path).expanduser() if path is not None else default_config_path()
+    from ..distribution.paths import assert_outside_install_tree
+
+    assert_outside_install_tree(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text("\n".join(_toml_lines(payload)) + "\n", encoding="utf-8")
     return target

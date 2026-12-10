@@ -99,12 +99,16 @@ def test_factory_import_does_not_cycle_through_package_getattr() -> None:
     assert completed.returncode == 0, completed.stderr
 
 
-def test_web_extra_declares_the_dash_floor() -> None:
+def test_web_extra_declares_the_tested_dash_plotly_pair() -> None:
     data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     extras = data["project"]["optional-dependencies"]
     for name in ("web", "all"):
         dash_reqs = [item for item in extras[name] if item == "dash" or item.startswith("dash")]
-        assert dash_reqs == ["dash>=2.18.2"]
+        plotly_reqs = [
+            item for item in extras[name] if item == "plotly" or item.startswith("plotly")
+        ]
+        assert dash_reqs == ["dash==4.5.0"]
+        assert plotly_reqs == ["plotly==7.1.0"]
 
 
 def _assert_tab_is_not_the_label_store(tab) -> None:

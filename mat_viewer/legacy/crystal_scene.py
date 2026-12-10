@@ -70,10 +70,14 @@ def _deep_merge(base: Dict[str, Any], override: Optional[Dict[str, Any]]) -> Dic
 def workspace_root(figures_dir: Optional[str] = None) -> str:
     if figures_dir is None:
         figures_dir = os.path.dirname(os.path.abspath(__file__))
-    return os.path.dirname(os.path.dirname(figures_dir))
+    candidate = os.path.dirname(os.path.dirname(os.path.abspath(figures_dir)))
+    from ..distribution.paths import state_root_for
+
+    return state_root_for(candidate)
 
 
 def get_default_catalog(root_dir: Optional[str] = None) -> Dict[str, Dict[str, str]]:
+    explicit = root_dir is not None
     root = workspace_root() if root_dir is None else root_dir
     catalog = {}
     for name, entry in DEFAULT_CATALOG.items():
@@ -84,6 +88,16 @@ def get_default_catalog(root_dir: Optional[str] = None) -> Dict[str, Dict[str, s
             "title": entry["title"],
             "cif_path": cif_path,
         }
+    from ..distribution.examples import (
+        BUNDLED_EXAMPLE_KEY,
+        bundled_catalog_entry,
+        bundled_example_applies,
+    )
+
+    if bundled_example_applies(root, explicit=explicit):
+        bundled = bundled_catalog_entry()
+        if bundled and BUNDLED_EXAMPLE_KEY not in catalog:
+            catalog[BUNDLED_EXAMPLE_KEY] = bundled
     return catalog
 
 

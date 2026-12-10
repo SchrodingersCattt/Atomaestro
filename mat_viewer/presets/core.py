@@ -198,14 +198,33 @@ def _deep_merge(base: Dict[str, Any], override: Optional[Dict[str, Any]]) -> Dic
 
 
 def workspace_root(package_dir: Optional[str] = None) -> str:
+    """Parent of ``package_dir``.
+
+    In a source checkout this is the repository (or the package directory
+    when called with no argument from this module). In a wheel the parent
+    is site-packages, and the returned directory is the per-user data
+    directory instead. Nothing is written into the install tree.
+    """
+
     if package_dir is None:
         package_dir = os.path.dirname(os.path.abspath(__file__))
-    return os.path.dirname(package_dir)
+    candidate = os.path.dirname(os.path.abspath(package_dir))
+    from ..distribution.paths import state_root_for
+
+    return state_root_for(candidate)
 
 
 def default_preset_path(root_dir: Optional[str] = None) -> str:
     root = workspace_root() if root_dir is None else root_dir
-    return os.path.join(root, LOCAL_STATE_DIRNAME, LOCAL_PRESET_FILENAME)
+    candidate = os.path.join(root, LOCAL_STATE_DIRNAME, LOCAL_PRESET_FILENAME)
+    if os.path.isfile(candidate):
+        return candidate
+    from ..distribution.paths import fallback_preset_file
+
+    legacy = fallback_preset_file(root)
+    if legacy and os.path.isfile(legacy):
+        return legacy
+    return candidate
 
 
 def _resolve_catalog_entry(base_dir: str, entry: Dict[str, Any]) -> Optional[Dict[str, str]]:
@@ -243,8 +262,14 @@ def _load_local_catalog(root: str) -> Dict[str, Dict[str, str]]:
 
 
 def get_default_catalog(root_dir: Optional[str] = None) -> Dict[str, Dict[str, str]]:
+    explicit = root_dir is not None
     root = workspace_root() if root_dir is None else root_dir
     catalog = _load_local_catalog(root)
+    from ..distribution.paths import fallback_catalog_roots
+
+    for extra in fallback_catalog_roots(root):
+        for name, entry in _load_local_catalog(extra).items():
+            catalog.setdefault(name, entry)
     for name, entry in DEFAULT_CATALOG.items():
         if name in catalog:
             continue
@@ -255,6 +280,16 @@ def get_default_catalog(root_dir: Optional[str] = None) -> Dict[str, Dict[str, s
             "title": entry["title"],
             "cif_path": cif_path,
         }
+    from ..distribution.examples import (
+        BUNDLED_EXAMPLE_KEY,
+        bundled_catalog_entry,
+        bundled_example_applies,
+    )
+
+    if bundled_example_applies(root, explicit=explicit):
+        bundled = bundled_catalog_entry()
+        if bundled and BUNDLED_EXAMPLE_KEY not in catalog:
+            catalog[BUNDLED_EXAMPLE_KEY] = bundled
     return catalog
 
 
@@ -277,6 +312,9 @@ def load_preset(path: Optional[str]) -> Dict[str, Any]:
 
 
 def save_preset(path: str, preset: Dict[str, Any]) -> None:
+    from ..distribution.paths import assert_outside_install_tree
+
+    assert_outside_install_tree(path)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(_json_safe(preset), handle, indent=2, ensure_ascii=False)

@@ -24,9 +24,10 @@ ATOMAESTRO_PUBLISHED_MINIMUM = "0.0.7"
 GPU_INSTALL = 'python -m pip install "atomaestro[gpu]"'
 MOLCRYSKIT_MINIMUM = "0.9.0"
 MOLCRYSKIT_UPPER = "0.10.0"
-MOLCRYSKIT_REQUIREMENT = (
-    f"molcrys-kit[desktop]>={MOLCRYSKIT_MINIMUM},<{MOLCRYSKIT_UPPER}"
-)
+# The install requirement is the merge-gate pin. MINIMUM and UPPER remain
+# the historical window named by the CI workflow environment. That window
+# is not a supported install range.
+MOLCRYSKIT_REQUIREMENT = "molcrys-kit[desktop]==0.9.0"
 MOLCRYSKIT_SOURCE_MINIMUM = MOLCRYSKIT_MINIMUM
 MOLCRYSKIT_INSTALL = f'python -m pip install "{MOLCRYSKIT_REQUIREMENT}"'
 
@@ -286,8 +287,28 @@ CAPABILITY_REGISTRY: Mapping[str, CapabilitySpec] = {
             "ORTEP, rings, and polyhedra"
         ),
         extra=None,
-        packages=("numpy", "ase", "matplotlib", "pillow", "molcrys-kit", "pydantic"),
-        imports=("numpy", "ase", "matplotlib", "PIL", "molcrys_kit", "pydantic"),
+        packages=(
+            "numpy",
+            "ase",
+            "matplotlib",
+            "pillow",
+            "molcrys-kit",
+            "pydantic",
+            "platformdirs",
+            "networkx",
+            "pymatgen",
+        ),
+        imports=(
+            "numpy",
+            "ase",
+            "matplotlib",
+            "PIL",
+            "molcrys_kit",
+            "pydantic",
+            "platformdirs",
+            "networkx",
+            "pymatgen",
+        ),
         note=(
             "Requires BondRecord.role and "
             "MolecularCrystal.get_connectivity_report(). "
@@ -333,11 +354,10 @@ CAPABILITY_REGISTRY: Mapping[str, CapabilitySpec] = {
         imports=("plotly", "dash", "flask_sock", "flask_compress"),
         includes=("plotly",),
         note=(
-            "Requires dash>=2.18.2. Dash 4.0.0 is the first stable release "
-            "that accepts a component in dcc.Tab.label; those releases put "
-            "the close control inside the tab label. Dash 2.18.2 through 3.x "
-            "keep a string label and render that close control in the scene "
-            "tab close row."
+            "The supported web pair is dash==4.5.0 with plotly==7.1.0. "
+            "dash>=2.18.2 and any other Plotly are unsupported. Dash 4.5.0 "
+            "accepts a component in dcc.Tab.label and puts the close control "
+            "inside the tab label."
         ),
     ),
     "tui": CapabilitySpec(

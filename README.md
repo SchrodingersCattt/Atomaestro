@@ -116,7 +116,7 @@ Extended versus molecular presentation comes from
 ``MolecularCrystal.get_connectivity_report()``. Ball-and-stick strokes both
 ``covalent`` and ``coordination`` edges from ``BondRecord.role``; ball and
 space-filling do not draw those sticks. This checkout requires
-``molcrys-kit[desktop]>=0.9.0,<0.10.0`` for that contract.
+``molcrys-kit[desktop]==0.9.0`` for that contract.
 
 ## Quick Start
 

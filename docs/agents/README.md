@@ -109,6 +109,7 @@ The same routing as a quick table:
 | Show an opt-in cached PNG or WebP thumbnail, then open one Plotly viewer for that plan | [`preview_api.md`](preview_api.md) |
 | Choose CPU lighting (`studio_soft`, `unlit`) without changing the mesh/flat technique | [`lighting.md`](lighting.md) |
 | Read or override global Atomaestro defaults | [`config_api.md`](config_api.md) |
+| Install the tested dependency set and load the packaged example from any working directory | [`install.md`](install.md) |
 | Select atoms/fragments in the live viewer and promote a selection to a group | [`selection_api.md`](selection_api.md) |
 | Pick visible atoms, bonds, polyhedron/mesh faces and BFDH facets; edit selected appearance with per-property inheritance | [`selection_api.md`](selection_api.md) |
 | Double-click an atom or bond to select its molecule instance or disorder PART, including that parent's visible bonds | [`selection_api.md`](selection_api.md) |

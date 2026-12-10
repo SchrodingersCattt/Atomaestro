@@ -22,15 +22,24 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Visualization",
 ]
 dependencies = [
-    # Library ranges stay here. The merge gate installs
-    # requirements/ci-constraints.txt and does not float these ranges.
-    "numpy",
+    # These pins are the merge-gate combination in
+    # requirements/ci-constraints.txt, which CI pull request 392 exercised.
+    # Do not widen one until a tested range replaces that single combination.
+    # matplotlib and pillow stay unbounded; the review did not name a
+    # tested bound for them.
+    "numpy==2.2.6",
     "matplotlib",
     "pillow",
-    "ase",
+    "ase==3.29.0",
     "pydantic>=2,<3",
+    "platformdirs>=4.2,<5",
+    # Imported directly. Versions are the ones resolved next to the pins above.
+    "networkx==3.4.2",
+    "pymatgen==2025.10.7",
     # The desktop extra includes the optional parser dependencies used by read_mryx.
-    "molcrys-kit[desktop]>=0.9.0,<0.10.0",
+    # 0.9.0 matches mck_compat.registry.PIN. A wider range waits on the
+    # science package's runtime gate.
+    "molcrys-kit[desktop]==0.9.0",
 ]
 
 [project.urls]
@@ -45,22 +54,22 @@ mat-vis = "mat_viewer.cli:main"
 "mattervis.native-v1" = "mat_viewer.tui.render_backend:create_native_renderer"
 
 [project.optional-dependencies]
-plotly = ["plotly"]
-plotly-export = ["plotly", "kaleido"]
-# 2.18.2 is the oldest Dash release the viewer callback graph is written
-# against. Component tab labels start in Dash 4.0; earlier releases in
-# this range receive a string label. Do not raise the floor to Dash 4
-# solely to keep a component in dcc.Tab.label.
-web = ["plotly", "dash>=2.18.2", "flask-sock", "flask-compress"]
+# Web extras are the tested pair only: dash 4.5.0 with plotly 7.1.0.
+# dash>=2.18.2, any other Plotly, and Plotly.js other than 4.1.1 for
+# private gl3d fields are unsupported. See
+# mat_viewer.distribution.dependencies.
+plotly = ["plotly==7.1.0"]
+plotly-export = ["plotly==7.1.0", "kaleido"]
+web = ["plotly==7.1.0", "dash==4.5.0", "flask-sock", "flask-compress"]
 tui = ["textual"]
 cube = ["scikit-image"]
 vtk = ["pyvista", "scikit-image"]
 animation = ["imageio", "imageio-ffmpeg"]
 gpu = ["wgpu>=0.20"]
 all = [
-    "plotly",
+    "plotly==7.1.0",
     "kaleido",
-    "dash>=2.18.2",
+    "dash==4.5.0",
     "flask-sock",
     "flask-compress",
     "textual",
@@ -88,7 +97,8 @@ license-files = ["LICENSE"]
 include = ["mat_viewer*"]
 
 [tool.setuptools.package-data]
-mat_viewer = ["render/assets/*.js"]
+mat_viewer = ["render/assets/*.js", "distribution/data/*.cif"]
+"mat_viewer.distribution" = ["data/*.cif"]
 "mat_viewer._bundled_skills" = ["**/*"]
 
 [tool.setuptools.exclude-package-data]

@@ -100,7 +100,8 @@ The workflow file on disk is `.github/workflows/release.yml`. PyPI asks for the 
 ## MolCrysKit dependency and release gate
 
 The published Atomaestro 0.0.7 release declares
-`molcrys-kit[desktop]>=0.9.0,<0.10.0`. CI tests against `molcrys-kit==0.9.0` and
+`molcrys-kit[desktop]>=0.9.0,<0.10.0`. The current checkout requires
+`molcrys-kit[desktop]==0.9.0`. CI tests against `molcrys-kit==0.9.0` and
 the release workflow rejects direct references in the metadata of the wheel
 and sdist. The upload mechanism is unchanged.
 

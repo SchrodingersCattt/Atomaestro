@@ -899,7 +899,14 @@ class _IOBackendMixin:
             if catalog is not None:
                 snapshot["scene_catalog"] = catalog(focus=False)
         if include_figure:
-            latest = self.latest_figure_broadcast(state.get("scene_id"))
+            # Unscoped callers keep the journal-head rule: a newer broadcast
+            # for another scene withholds the figure. Only an explicit
+            # subscribe_figure scene_id looks up that scene's latest frame.
+            latest = (
+                self.latest_figure_broadcast(scene_id)
+                if scene_id
+                else self.latest_figure_broadcast()
+            )
             if (
                 latest
                 and latest.get("scene_id") == state.get("scene_id")

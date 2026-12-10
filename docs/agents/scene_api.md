@@ -457,6 +457,14 @@ radii are world lengths in Å and zoom with the coordinates. Passing
 `force_quality=False` opts into the atom-count fallback. Explicit flat or
 fast styles retain their screen-space markers.
 
+`atom_groups`, `style_overrides`, and `entity_defaults` use that same
+quality choice for every atom partition. A partition does not switch to
+screen-space markers from its own atom count. An explicit flat material
+or `fast_rendering` flag on a partition still selects screen-space atom
+markers. A repeated scene keeps its own mesh and label trace caches. A
+mesh above the per-scene byte budget is drawn for that request and left
+out of the cache, so the next identical request builds it again.
+
 A display repeat translates each rank-zero molecular fragment as a whole
 from its unit-cell placement, including fragments that extend more than one
 lattice period. Chains, layers, frameworks and explicitly wrapped unit cells

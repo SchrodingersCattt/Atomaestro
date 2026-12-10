@@ -278,8 +278,10 @@ PBC unwrapping and visible bonds cannot disagree. `bond_radius` and
 
 For ORTEP figures, `ortep_adp_mode="crystallographic"` draws the measured ADP
 at the requested probability. The default `visual_clamped` policy limits
-display dimensions. An explicit `ortep_hydrogen_radius` selects fixed-size
-H/D spheres. See the [ORTEP rendering contract](ortep_api.md).
+display dimensions with visual caps, not by changing the stored ADP. An
+explicit `ortep_hydrogen_radius` selects fixed-size H/D spheres. A flat
+publication figure that sets neither field keeps the historical 0.15 Å H/D
+display radius. See the [ORTEP rendering contract](ortep_api.md).
 
 For uniformly compressed or expanded structures, try and validate one global
 `bond_scale` first. Use `bond_thresholds=` only when no global coefficient can

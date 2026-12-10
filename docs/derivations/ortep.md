@@ -4,8 +4,10 @@ ORTEP rendering converts atomic displacement parameters into probability
 ellipsoids.  Atomaestro has two rendering languages for the same mathematics:
 3D ellipsoid meshes and camera-facing 2D billboard ellipses.
 
-Both paths use the same displacement policy and three-dimensional probability radius.
-The flat renderer projects the corresponding ellipsoid into the view plane.
+Both paths use the same displacement policy. The mesh uses the
+three-dimensional probability radius `k_3D`. The default flat and billboard
+outline uses the two-dimensional confidence contour `k_2D`.
+`ortep_outline_contour="ellipsoid_silhouette"` projects the 3D ellipsoid.
 
 ```mermaid
 flowchart LR
@@ -13,7 +15,7 @@ flowchart LR
     Clamp --> Eig["ellipsoid_principal_axes<br/>U = V Λ Vᵀ · sort λ desc<br/>L = k_3D(p) · √λ"]
     Eig --> Style{"(material, style)"}
     Style -->|"mesh, ortep"| M3D["ortep_mesh3d<br/>spherical lat/lon mesh<br/>real 3D Mesh3d"]
-    Style -->|"flat, ortep"| BB["ortep_billboard_polygon<br/>U₂ = P U Pᵀ on (view_x, view_y)<br/>projected 3D ellipsoid radius k_3D(p)"]
+    Style -->|"flat, ortep"| BB["ortep_billboard_polygon<br/>U₂ = P U Pᵀ on (view_x, view_y)<br/>default contour k_2D(p); silhouette k_3D(p)"]
     M3D --> MeshTraces["ortep_atom_mesh_traces<br/>(batched by color · opacity)"]
     BB --> BBTraces["ortep_atom_billboard_traces<br/>+ axis dashes · outlines"]
     Eig --> Axes["ortep_principal_axis_segments<br/>± L_i V_:i"]
@@ -279,9 +281,11 @@ Renderer integration:
 
 A projection of a three-dimensional probability ellipsoid has screen-plane
 semi-axes `k_3D(p) * sqrt(eig(P U Pᵀ))`. A marginal two-dimensional Gaussian
-probability contour uses `k_2D(p)`. Display paths use the former.
-The low-level `ortep_billboard_polygon` retains the marginal contour by
-default. Pass `project_ellipsoid=True` to project the 3D ellipsoid.
+probability contour uses `k_2D(p)`. At probability 0.5 the ratio
+`k_3D / k_2D` is 1.306; at 0.3 it is 1.413. Both are probability
+definitions, not visual caps. Default flat and billboard display paths use
+`k_2D`. `ortep_outline_contour="ellipsoid_silhouette"` and
+`ortep_billboard_polygon(..., project_ellipsoid=True)` use `k_3D`.
 
 The effective displacement comes from `ortep_adp_mode`. The
 `crystallographic` policy uses the supplied ADP and bypasses both the

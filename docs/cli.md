@@ -714,8 +714,8 @@ separate contract.
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--background` | `#FFFFFF` | Background hex colour |
-| `--ortep-adp-mode` | `visual_clamped` | Size policy. Choose `crystallographic` for measured ADPs or `fixed_hydrogen_radius` for explicit H/D spheres. |
-| `--ortep-hydrogen-radius` | unset | Fixed H/D radius in Å. Supplying the radius alone selects the fixed policy. |
+| `--ortep-adp-mode` | `visual_clamped` | Size policy: `visual_clamped` (display ceilings), `crystallographic` (measured ADPs), or `fixed_hydrogen_radius` (H/D display radius; other atoms stay capped). |
+| `--ortep-hydrogen-radius` | unset | H/D display radius in Å for `fixed_hydrogen_radius`. Not a measured ADP. The flag alone selects that mode. The mode without a number uses 0.15 Å. |
 | `--ortep-probability` | 0.5 | Ellipsoid probability (0.0–1.0) |
 | `--ortep-mode` | `ortep_axes` | ORTEP decoration: `ortep_solid`, `ortep_axes`, or `ortep_hatch` |
 | `--aromatic-rings` | `bonds` | `bonds`, `circle`, or `disk` |
@@ -723,7 +723,12 @@ separate contract.
 
 `--style ortep` selects the representation. `--shading smooth|flat` selects
 smooth or flat surface shading independently. `--ortep-mode` independently
-adds no marks, principal axes, or hatch marks.
+adds no marks, principal axes, or hatch marks. A flat publication figure
+that sets neither `--ortep-adp-mode` nor `--ortep-hydrogen-radius` draws
+H/D at the historical 0.15 Å display radius, including sites with no ADP.
+Its outline uses the two-dimensional probability factor unless
+`ortep_outline_contour` is `ellipsoid_silhouette`. The 0.025 Å² and
+0.08 Å² ceilings are visual caps, not measured ADPs.
 
 Legacy `--config`, `--view-weights`, `--publication-*`, `--title`, and
 `--subtitle` options are rejected by this agent-facing path instead of being

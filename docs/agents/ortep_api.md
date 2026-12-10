@@ -40,16 +40,29 @@ The viewer's **ORTEP displacement sizes** selector, the CLI option
 
 | Mode | Displayed dimensions |
 | --- | --- |
-| `crystallographic` | Uses the measured tensor at the requested three-dimensional probability. Both the eigenvalue ceiling and hydrogen size floor are disabled. |
-| `visual_clamped` (default) | Scales tensors exceeding the largest-eigenvalue ceiling of 0.025 Å² for H/D or 0.08 Å² for other elements. The hydrogen display floor then applies. |
-| `fixed_hydrogen_radius` | Draws H/D spheres at the specified `ortep_hydrogen_radius` in Å, including sites without a measured ADP. Other elements use the visual ceiling. |
+| `crystallographic` | Uses the measured tensor at the requested three-dimensional probability. Both the eigenvalue ceiling and hydrogen size floor are disabled. This is a scientific probability scale, not a visual cap. |
+| `visual_clamped` (default for mesh and CPU) | Scales tensors exceeding the largest-eigenvalue ceiling of 0.025 Å² for H/D or 0.08 Å² for other elements. Those ceilings are visual caps, not measured ADPs. The hydrogen display floor then applies; that floor is also a visual size. Heavy atoms use the 0.08 Å² ceiling. |
+| `fixed_hydrogen_radius` | Draws H/D at `ortep_hydrogen_radius` in Å, including sites without a measured ADP. The number is a display radius, not a measured ADP. Other elements still use the 0.08 Å² visual ceiling. Omitting the number uses 0.15 Å, the same default as the GUI. |
 
-The radius field alone selects the fixed-H/D policy for existing scripts and
-presets. All three modes preserve stored ADPs. At 50% probability, H with
-Uiso = 0.200 Å² has a physical radius of 0.688 Å. The default visual ceiling
-gives 0.243 Å before any display floor. Choose `crystallographic` for a
-figure whose axes report measured displacement. Flat figures project the
-chosen three-dimensional ellipsoid onto the view plane.
+A radius without a mode selects the fixed-H/D policy for existing scripts and
+presets. A non-fixed mode ignores a stored radius. All three modes preserve
+stored ADPs. At 50% probability, H with Uiso = 0.200 Å² has a physical radius
+of 0.688 Å. The visual ceiling gives 0.243 Å before any display floor.
+Choose `crystallographic` for a figure whose axes report measured displacement.
+
+Flat publication figures (`material="flat"`, `style="ortep"`) that set
+neither mode nor radius keep the historical H/D circle of 0.15 Å, including
+sites that have no ADP. That default is a display radius. It is not the
+visual ceiling and it is not applied when the caller selects
+`visual_clamped` or `crystallographic`.
+
+Flat and billboard outlines default to `ortep_outline_contour="marginal_2d"`,
+the two-dimensional confidence contour `k_2D`. Set
+`ellipsoid_silhouette` to draw the orthographic silhouette of the
+three-dimensional probability ellipsoid, `k_3D`. At probability 0.5,
+`k_3D / k_2D` is 1.306; at 0.3 it is 1.413. Both factors are probability
+definitions, not visual caps. A fixed H/D radius is drawn at that display
+radius on every figure.
 
 Backend-neutral export receipts and Plotly HTML record `ortep_adp` with the
 resolved mode, probability, applied ceilings, and any H/D radius rule.

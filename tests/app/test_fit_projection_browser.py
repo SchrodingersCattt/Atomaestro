@@ -203,10 +203,16 @@ def test_painted_fit_frames_elongated_triclinic_and_water(tmp_path):
     )
     assert len(shots) == 9
     assert all(shot.get("boundaryChecked") is shot["boundary"] for shot in shots)
+    # The server's display_options for the painted scene, read before
+    # Fit, must already agree with the checkbox. 32.256 Å came from a
+    # box written onto the previous scene while this one was fitted bare.
+    stored = [(shot["file"], shot.get("serverUnitCellBox"), shot["boundary"]) for shot in shots]
+    assert all(server is boundary for _file, server, boundary in stored), stored
     _assert_painted_gaps(shots, shots_dir)
     elongated = [shot for shot in shots if shot["file"].startswith("elongated-")]
     assert elongated
     for shot in elongated:
+        assert shot.get("serverUnitCellBox") is True, (shot["file"], shot.get("sceneId"))
         span = abs(shot["ranges"]["x"][1] - shot["ranges"]["x"][0])
         assert 18.0 < span < 32.0, (shot["file"], span)
         server = float(shot["serverSpans"][0])

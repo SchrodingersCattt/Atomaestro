@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
+import pytest
+
+import fit_span_contract
 from fit_span_contract import (
     ELONGATED_A_REPEAT,
+    ELONGATED_BOXED_FIT_SPAN_ANGSTROM,
     ELONGATED_CELL_EXTENT,
     ELONGATED_SPAN_MAX_ANGSTROM,
     ELONGATED_SPAN_MIN_ANGSTROM,
     NACL_A_ANGSTROM,
+    REFERENCE_PLOT,
     elongated_span_problem,
     expected_elongated_span,
+    measure_elongated_fit,
+    reference_fit_problem,
     span_slack,
 )
 
@@ -45,11 +53,74 @@ def test_cell_extent_matches_the_public_nacl_fixture_and_the_browser_repeat():
     assert ELONGATED_CELL_EXTENT == NACL_A_ANGSTROM * ELONGATED_A_REPEAT
 
 
-def test_expected_span_is_the_server_fit_box():
+def test_boxed_anchor_separates_the_boxed_fit_from_the_unboxed_one():
+    anchor = ELONGATED_BOXED_FIT_SPAN_ANGSTROM
+    slack = span_slack(anchor, *REFERENCE_PLOT)
+    assert ELONGATED_CELL_EXTENT < anchor - slack
+    assert anchor + slack < ELONGATED_SPAN_MAX_ANGSTROM
+    # About 32.2 Å is the same Fit without the cell box.
+    assert 32.2 - anchor > slack
+
+
+def test_expected_span_is_a_fresh_boxed_fit_not_only_the_cached_value():
+    """The cached reference matches a new, uncached Fit with the box stored.
+
+    Comparing the cache with itself proved nothing. This runs Fit again
+    on a fresh backend, checks the server held ``unit_cell_box`` when Fit
+    ran, and anchors that span to the boxed Fit.
+    """
+
+    record = measure_elongated_fit()
+    assert "unit_cell_box" in record["display_options"], record
+    assert record["display_mode"] == "unit_cell", record
+    assert reference_fit_problem(record) is None, record
+    anchor = ELONGATED_BOXED_FIT_SPAN_ANGSTROM
+    assert abs(record["span"] - anchor) <= span_slack(anchor, *REFERENCE_PLOT), record
     expected = expected_elongated_span()
-    assert expected > ELONGATED_CELL_EXTENT
+    assert math.isclose(expected, record["span"], rel_tol=1e-9, abs_tol=1e-9), (expected, record)
     assert ELONGATED_SPAN_MIN_ANGSTROM < expected < ELONGATED_SPAN_MAX_ANGSTROM
-    assert expected == expected_elongated_span()
+
+
+def test_a_reference_fit_without_the_stored_cell_box_is_refused():
+    problem = reference_fit_problem(
+        {
+            "span": ELONGATED_BOXED_FIT_SPAN_ANGSTROM,
+            "display_options": ["axes"],
+            "display_mode": "unit_cell",
+        }
+    )
+    assert problem is not None
+    assert "without unit_cell_box" in problem
+
+
+def test_a_reference_fit_that_lost_the_box_is_refused_by_the_anchor():
+    """The option can be stored and the Fit can still frame the bare cell."""
+
+    problem = reference_fit_problem(
+        {
+            "span": 32.256,
+            "display_options": ["unit_cell_box"],
+            "display_mode": "unit_cell",
+        }
+    )
+    assert problem is not None
+    assert "boxed Fit span" in problem
+
+
+def test_expected_span_raises_instead_of_caching_an_unboxed_reference(monkeypatch):
+    monkeypatch.setattr(fit_span_contract, "_EXPECTED_ELONGATED_SPAN", None)
+    monkeypatch.setattr(
+        fit_span_contract,
+        "measure_elongated_fit",
+        lambda: {
+            "span": 32.256,
+            "display_options": ["unit_cell_box"],
+            "display_mode": "unit_cell",
+        },
+    )
+    with pytest.raises(RuntimeError, match="boxed Fit span"):
+        fit_span_contract.expected_elongated_span()
+    assert fit_span_contract._EXPECTED_ELONGATED_SPAN is None
 
 
 def test_the_server_fit_box_is_inside_the_frame_tolerance():

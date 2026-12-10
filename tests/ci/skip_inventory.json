@@ -1,1225 +1,1021 @@
 [
   {
     "file": "tests/_optional_capability.py",
-    "line": 26,
     "kind": "skip",
     "reason": ""
   },
   {
     "file": "tests/app/test_browser_wait_js.py",
-    "line": 13,
     "kind": "skip",
     "reason": "Node.js is needed to execute the browser wait regression"
   },
   {
     "file": "tests/app/test_camera_browser_regression.py",
-    "line": 40,
     "kind": "skip",
     "reason": ""
   },
   {
     "file": "tests/app/test_camera_capture_fence_js.py",
-    "line": 13,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_camera_capture_no_poll_echo.py",
-    "line": 177,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_camera_capture_no_poll_echo.py",
-    "line": 232,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_camera_capture_no_poll_echo.py",
-    "line": 278,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_camera_capture_no_poll_echo.py",
-    "line": 357,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_camera_frame_order_js.py",
-    "line": 128,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_camera_scene_delivery_js.py",
-    "line": 21,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_compass_visibility_js.py",
-    "line": 13,
     "kind": "skip",
     "reason": "Node.js is needed to exercise the frontend function"
   },
   {
     "file": "tests/app/test_compass_visibility_js.py",
-    "line": 89,
     "kind": "skip",
     "reason": "Node.js is needed to exercise the frontend function"
   },
   {
     "file": "tests/app/test_compass_visibility_js.py",
-    "line": 133,
     "kind": "skip",
     "reason": "Node.js is needed to exercise the frontend function"
   },
   {
     "file": "tests/app/test_fit_shutter.py",
-    "line": 49,
     "kind": "skip",
     "reason": "Node.js is needed to execute the shutter predicate"
   },
   {
     "file": "tests/app/test_fitted_frame_identity_js.py",
-    "line": 17,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_flat_ortep_picture.py",
-    "line": 62,
     "kind": "skip",
     "reason": "Node.js is needed to execute the picture watcher"
   },
   {
     "file": "tests/app/test_frame_witness_js.py",
-    "line": 78,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_frontend_scene_tab_routing.py",
-    "line": 76,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_frontend_scene_tab_routing.py",
-    "line": 111,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_frontend_scene_tab_routing.py",
-    "line": 215,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_frontend_scene_tab_routing.py",
-    "line": 255,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_frontend_scene_tab_routing.py",
-    "line": 305,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_frontend_scene_tab_routing.py",
-    "line": 437,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_frontend_scene_tab_routing.py",
-    "line": 476,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_frontend_scene_tab_routing.py",
-    "line": 519,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_frontend_scene_tab_routing.py",
-    "line": 562,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_frontend_scene_tab_routing.py",
-    "line": 610,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_frontend_scene_tab_routing.py",
-    "line": 684,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_layout_responsive.py",
-    "line": 140,
     "kind": "skip",
     "reason": ""
   },
   {
     "file": "tests/app/test_mvf_acceptance_js.py",
-    "line": 19,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_plotly_frame_gate_js.py",
-    "line": 12,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_plotly_frame_gate_js.py",
-    "line": 162,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_plotly_frame_gate_js.py",
-    "line": 198,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_plotly_frame_gate_js.py",
-    "line": 232,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_plotly_frame_gate_js.py",
-    "line": 282,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_plotly_frame_gate_js.py",
-    "line": 348,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_plotly_frame_gate_js.py",
-    "line": 413,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_plotly_frame_gate_js.py",
-    "line": 478,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_plotly_relayout_fence_js.py",
-    "line": 12,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_poll_interaction_fence.py",
-    "line": 202,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_poll_interaction_fence.py",
-    "line": 290,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_poll_interaction_fence.py",
-    "line": 378,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_poll_interaction_fence.py",
-    "line": 468,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_poll_interaction_fence.py",
-    "line": 515,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_projection_delivery_js.py",
-    "line": 18,
     "kind": "skip",
     "reason": "Node.js is needed to execute the delivery regression"
   },
   {
     "file": "tests/app/test_projection_range_split_js.py",
-    "line": 23,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_pytest_worker_guard.py",
-    "line": 138,
     "kind": "skipif",
     "reason": "Windows file sharing"
   },
   {
     "file": "tests/app/test_renderer_lifecycle_js.py",
-    "line": 17,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_scene_catalog_js.py",
-    "line": 16,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_scene_catalog_js.py",
-    "line": 120,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_scene_catalog_js.py",
-    "line": 174,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_scene_catalog_js.py",
-    "line": 271,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_scene_catalog_js.py",
-    "line": 358,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_scene_return_camera_clock_js.py",
-    "line": 18,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_scene_switch_framing_js.py",
-    "line": 31,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_science_workbench_browser.py",
-    "line": 42,
     "kind": "skip",
     "reason": ""
   },
   {
     "file": "tests/app/test_scientific_construction_browser.py",
-    "line": 25,
     "kind": "skip",
     "reason": "the scientific result drawer is supplied by the GUI work package"
   },
   {
     "file": "tests/app/test_selection_attempt_js.py",
-    "line": 16,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_selection_dock_js.py",
-    "line": 16,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_selection_dock_js.py",
-    "line": 125,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_semantic_picking_js.py",
-    "line": 14,
+    "kind": "skip",
+    "reason": "node required for appearance contracts"
+  },
+  {
+    "file": "tests/app/test_semantic_picking_js.py",
     "kind": "skip",
     "reason": "node required for browser geometry contracts"
   },
   {
     "file": "tests/app/test_semantic_picking_js.py",
-    "line": 66,
     "kind": "skip",
     "reason": "node required for selection pointer contracts"
   },
   {
-    "file": "tests/app/test_semantic_picking_js.py",
-    "line": 86,
-    "kind": "skip",
-    "reason": "node required for appearance contracts"
-  },
-  {
     "file": "tests/app/test_status_bar_js.py",
-    "line": 80,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_uncommitted_camera_paint_js.py",
-    "line": 13,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 13,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 73,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 116,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 153,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 189,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 235,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 309,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 327,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 355,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 382,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 409,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 434,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 484,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 575,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 624,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 711,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 759,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 851,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 991,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_camera_js.py",
-    "line": 1120,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_updates_js.py",
-    "line": 13,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_updates_js.py",
-    "line": 61,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_updates_js.py",
-    "line": 102,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_updates_js.py",
-    "line": 143,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_updates_js.py",
-    "line": 210,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_updates_js.py",
-    "line": 239,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_updates_js.py",
-    "line": 274,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_updates_js.py",
-    "line": 315,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_updates_js.py",
-    "line": 358,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_updates_js.py",
-    "line": 436,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_updates_js.py",
-    "line": 518,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_updates_js.py",
-    "line": 551,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_updates_js.py",
-    "line": 668,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_view_updates_js.py",
-    "line": 733,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_visible_frame_js.py",
-    "line": 90,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_windows_file_cleanup.py",
-    "line": 72,
     "kind": "skipif",
     "reason": "Windows rejects unlinking a read-only file"
   },
   {
     "file": "tests/app/test_windows_file_cleanup.py",
-    "line": 165,
     "kind": "skipif",
     "reason": "Windows sharing modes"
   },
   {
     "file": "tests/app/test_windows_file_cleanup.py",
-    "line": 186,
     "kind": "skipif",
     "reason": "Windows sharing modes"
   },
   {
     "file": "tests/app/test_workbench_stack_js.py",
-    "line": 34,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/app/test_worker_shutdown.py",
-    "line": 226,
     "kind": "skipif",
     "reason": "Windows delete sharing"
   },
   {
     "file": "tests/app/test_ws_lazy_plotly_js.py",
-    "line": 13,
     "kind": "skip",
     "reason": "Node.js is needed to exercise frontend startup"
   },
   {
     "file": "tests/ci/test_node_required.py",
-    "line": 19,
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
     "file": "tests/cube/test_cpu_cube_adapter.py",
-    "line": 282,
-    "kind": "importorskip",
-    "reason": "skimage"
-  },
-  {
-    "file": "tests/cube/test_cpu_cube_adapter.py",
-    "line": 344,
     "kind": "importorskip",
     "reason": "plotly"
   },
   {
     "file": "tests/cube/test_cpu_cube_adapter.py",
-    "line": 660,
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/cube/test_cpu_cube_adapter.py",
-    "line": 290,
+    "kind": "importorskip",
+    "reason": "skimage"
+  },
+  {
+    "file": "tests/cube/test_cpu_cube_adapter.py",
     "kind": "skip",
     "reason": "requires the exact MolCrysKit structure-contract commit"
   },
   {
     "file": "tests/cube/test_cpu_cube_adapter.py",
-    "line": 664,
     "kind": "skip",
     "reason": "requires the exact MolCrysKit structure-contract commit"
   },
   {
     "file": "tests/cube/test_density_mask.py",
-    "line": 292,
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/cube/test_density_mask.py",
-    "line": 322,
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/cube/test_density_mask.py",
-    "line": 343,
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/cube/test_density_mask.py",
-    "line": 372,
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/cube/test_density_mask.py",
-    "line": 392,
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/cube/test_density_mask.py",
-    "line": 418,
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/cube/test_density_mask.py",
-    "line": 452,
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/cube/test_density_mask.py",
-    "line": 620,
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/cube/test_density_mask.py",
-    "line": 624,
     "kind": "skip",
     "reason": "requires the exact MolCrysKit structure-contract commit"
   },
   {
     "file": "tests/perf/test_dap_o4_oracle.py",
-    "line": 50,
     "kind": "skip",
     "reason": "installed MolCrysKit distribution does not expose a source revision"
   },
   {
     "file": "tests/perf/test_dap_o4_oracle.py",
-    "line": 136,
     "kind": "skip",
     "reason": "set MATTERVIS_DAP_O4_CIF to run the external DAP-O4 oracle"
   },
   {
     "file": "tests/perf/test_large_batch_renderer.py",
-    "line": 57,
     "kind": "skipif",
     "reason": "batch renderer requires numba"
   },
   {
     "file": "tests/perf/test_large_batch_renderer.py",
-    "line": 90,
     "kind": "skipif",
     "reason": "batch renderer requires numba"
   },
   {
     "file": "tests/render/test_animation_adapter.py",
-    "line": 36,
     "kind": "importorskip",
     "reason": "imageio.v2"
   },
   {
     "file": "tests/render/test_animation_adapter.py",
-    "line": 74,
     "kind": "importorskip",
     "reason": "imageio.v2"
   },
   {
     "file": "tests/render/test_animation_adapter.py",
-    "line": 140,
     "kind": "importorskip",
     "reason": "imageio.v2"
   },
   {
     "file": "tests/render/test_animation_adapter.py",
-    "line": 197,
     "kind": "importorskip",
     "reason": "imageio.v2"
   },
   {
     "file": "tests/render/test_animation_time.py",
-    "line": 77,
     "kind": "importorskip",
     "reason": "PIL.Image"
   },
   {
     "file": "tests/render/test_atom_property_coloring.py",
-    "line": 145,
     "kind": "importorskip",
     "reason": "plotly"
   },
   {
     "file": "tests/render/test_cpu_backend.py",
-    "line": 1776,
     "kind": "skip",
     "reason": "requires the pinned MolCrysKit structure-contract commit"
   },
   {
     "file": "tests/render/test_cpu_backend.py",
-    "line": 1891,
     "kind": "skip",
     "reason": "requires the pinned MolCrysKit structure-contract commit"
   },
   {
     "file": "tests/render/test_fast_animation.py",
-    "line": 78,
     "kind": "skipif",
     "reason": "batch renderer requires numba"
   },
   {
     "file": "tests/render/test_fast_animation.py",
-    "line": 100,
     "kind": "skipif",
     "reason": "batch renderer requires numba"
   },
   {
     "file": "tests/render/test_fast_animation.py",
-    "line": 132,
     "kind": "skipif",
     "reason": "batch renderer requires numba"
   },
   {
     "file": "tests/render/test_fast_animation.py",
-    "line": 153,
     "kind": "skipif",
     "reason": "batch renderer requires numba"
   },
   {
     "file": "tests/render/test_fast_animation.py",
-    "line": 175,
     "kind": "skipif",
     "reason": "batch renderer requires numba"
   },
   {
     "file": "tests/render/test_fast_animation.py",
-    "line": 255,
     "kind": "skipif",
     "reason": "batch renderer requires numba"
   },
   {
     "file": "tests/render/test_fast_animation.py",
-    "line": 277,
     "kind": "skipif",
     "reason": "batch renderer requires numba"
   },
   {
     "file": "tests/render/test_fast_animation.py",
-    "line": 459,
     "kind": "skipif",
     "reason": "batch renderer requires numba"
   },
   {
     "file": "tests/render/test_fast_animation.py",
-    "line": 499,
     "kind": "skipif",
     "reason": "batch renderer requires numba"
   },
   {
     "file": "tests/render/test_gpu_backend.py",
-    "line": 849,
     "kind": "importorskip",
     "reason": "wgpu"
   },
   {
     "file": "tests/render/test_gpu_backend.py",
-    "line": 868,
-    "kind": "skip",
-    "reason": "wgpu did not provide a device"
-  },
-  {
-    "file": "tests/render/test_gpu_backend.py",
-    "line": 866,
     "kind": "skip",
     "reason": ""
   },
   {
+    "file": "tests/render/test_gpu_backend.py",
+    "kind": "skip",
+    "reason": "wgpu did not provide a device"
+  },
+  {
     "file": "tests/render/test_interactive_embed.py",
-    "line": 88,
     "kind": "importorskip",
     "reason": "plotly"
   },
   {
     "file": "tests/render/test_interactive_embed.py",
-    "line": 137,
     "kind": "importorskip",
     "reason": "plotly"
   },
   {
     "file": "tests/render/test_interactive_embed.py",
-    "line": 204,
     "kind": "importorskip",
     "reason": "plotly"
   },
   {
     "file": "tests/render/test_interactive_embed.py",
-    "line": 230,
     "kind": "importorskip",
     "reason": "plotly"
   },
   {
     "file": "tests/render/test_interactive_embed.py",
-    "line": 247,
     "kind": "skip",
     "reason": "Node.js is needed to execute the interactive host contract"
   },
   {
     "file": "tests/render/test_isosurface_material.py",
-    "line": 297,
     "kind": "importorskip",
     "reason": "PIL"
   },
   {
     "file": "tests/render/test_isosurface_material.py",
-    "line": 310,
     "kind": "importorskip",
     "reason": "PIL"
   },
   {
     "file": "tests/render/test_isosurface_material.py",
-    "line": 339,
     "kind": "importorskip",
     "reason": "matplotlib"
   },
   {
     "file": "tests/render/test_isosurface_material.py",
-    "line": 354,
     "kind": "importorskip",
     "reason": "matplotlib"
   },
   {
     "file": "tests/render/test_isosurface_material.py",
-    "line": 380,
+    "kind": "importorskip",
+    "reason": "plotly"
+  },
+  {
+    "file": "tests/render/test_isosurface_material.py",
+    "kind": "importorskip",
+    "reason": "plotly"
+  },
+  {
+    "file": "tests/render/test_isosurface_material.py",
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/render/test_isosurface_material.py",
-    "line": 470,
-    "kind": "importorskip",
-    "reason": "plotly"
-  },
-  {
-    "file": "tests/render/test_isosurface_material.py",
-    "line": 506,
-    "kind": "importorskip",
-    "reason": "plotly"
-  },
-  {
-    "file": "tests/render/test_isosurface_material.py",
-    "line": 507,
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/render/test_isosurface_vertex_colors.py",
-    "line": 219,
-    "kind": "importorskip",
-    "reason": "plotly"
-  },
-  {
-    "file": "tests/render/test_isosurface_vertex_colors.py",
-    "line": 228,
-    "kind": "importorskip",
-    "reason": "plotly"
-  },
-  {
-    "file": "tests/render/test_isosurface_vertex_colors.py",
-    "line": 242,
     "kind": "importorskip",
     "reason": "matplotlib"
   },
   {
+    "file": "tests/render/test_isosurface_vertex_colors.py",
+    "kind": "importorskip",
+    "reason": "plotly"
+  },
+  {
+    "file": "tests/render/test_isosurface_vertex_colors.py",
+    "kind": "importorskip",
+    "reason": "plotly"
+  },
+  {
     "file": "tests/render/test_payload_size.py",
-    "line": 53,
     "kind": "importorskip",
     "reason": "scipy.spatial"
   },
   {
     "file": "tests/render/test_payload_size.py",
-    "line": 74,
     "kind": "importorskip",
     "reason": "scipy.spatial"
   },
   {
     "file": "tests/render/test_plotly_plan_adapter.py",
-    "line": 43,
     "kind": "importorskip",
     "reason": "plotly"
   },
   {
     "file": "tests/render/test_plotly_plan_adapter.py",
-    "line": 55,
+    "kind": "importorskip",
+    "reason": "plotly"
+  },
+  {
+    "file": "tests/render/test_plotly_plan_adapter.py",
+    "kind": "importorskip",
+    "reason": "plotly"
+  },
+  {
+    "file": "tests/render/test_plotly_plan_adapter.py",
+    "kind": "importorskip",
+    "reason": "plotly"
+  },
+  {
+    "file": "tests/render/test_plotly_plan_adapter.py",
+    "kind": "importorskip",
+    "reason": "plotly"
+  },
+  {
+    "file": "tests/render/test_plotly_plan_adapter.py",
+    "kind": "importorskip",
+    "reason": "plotly"
+  },
+  {
+    "file": "tests/render/test_plotly_plan_adapter.py",
     "kind": "importorskip",
     "reason": "plotly.io"
   },
   {
-    "file": "tests/render/test_plotly_plan_adapter.py",
-    "line": 67,
-    "kind": "importorskip",
-    "reason": "plotly"
-  },
-  {
-    "file": "tests/render/test_plotly_plan_adapter.py",
-    "line": 75,
-    "kind": "importorskip",
-    "reason": "plotly"
-  },
-  {
-    "file": "tests/render/test_plotly_plan_adapter.py",
-    "line": 86,
-    "kind": "importorskip",
-    "reason": "plotly"
-  },
-  {
-    "file": "tests/render/test_plotly_plan_adapter.py",
-    "line": 128,
-    "kind": "importorskip",
-    "reason": "plotly"
-  },
-  {
-    "file": "tests/render/test_plotly_plan_adapter.py",
-    "line": 151,
-    "kind": "importorskip",
-    "reason": "plotly"
-  },
-  {
     "file": "tests/render/test_renderer_selection.py",
-    "line": 273,
     "kind": "skipif",
     "reason": "batch renderer requires numba"
   },
   {
     "file": "tests/render/test_renderer_selection.py",
-    "line": 313,
     "kind": "skipif",
     "reason": "batch renderer requires numba"
   },
   {
     "file": "tests/render/test_renderer_selection.py",
-    "line": 345,
     "kind": "skipif",
     "reason": "batch renderer requires numba"
   },
   {
     "file": "tests/render/test_renderer_selection.py",
-    "line": 387,
     "kind": "skipif",
     "reason": "batch renderer requires numba"
   },
   {
     "file": "tests/render/test_renderer_selection.py",
-    "line": 419,
     "kind": "skipif",
     "reason": "batch renderer requires numba"
   },
   {
     "file": "tests/render/test_vtk_cube.py",
-    "line": 66,
     "kind": "importorskip",
     "reason": "pyvista"
   },
   {
     "file": "tests/render/test_vtk_cube.py",
-    "line": 82,
     "kind": "importorskip",
     "reason": "pyvista"
   },
   {
     "file": "tests/render/test_vtk_cube.py",
-    "line": 311,
+    "kind": "importorskip",
+    "reason": "pyvista"
+  },
+  {
+    "file": "tests/render/test_vtk_cube.py",
+    "kind": "importorskip",
+    "reason": "pyvista"
+  },
+  {
+    "file": "tests/render/test_vtk_cube.py",
+    "kind": "importorskip",
+    "reason": "pyvista"
+  },
+  {
+    "file": "tests/render/test_vtk_cube.py",
+    "kind": "importorskip",
+    "reason": "pyvista"
+  },
+  {
+    "file": "tests/render/test_vtk_cube.py",
+    "kind": "importorskip",
+    "reason": "pyvista"
+  },
+  {
+    "file": "tests/render/test_vtk_cube.py",
+    "kind": "importorskip",
+    "reason": "pyvista"
+  },
+  {
+    "file": "tests/render/test_vtk_cube.py",
+    "kind": "importorskip",
+    "reason": "pyvista"
+  },
+  {
+    "file": "tests/render/test_vtk_cube.py",
+    "kind": "importorskip",
+    "reason": "pyvista"
+  },
+  {
+    "file": "tests/render/test_vtk_cube.py",
+    "kind": "importorskip",
+    "reason": "pyvista"
+  },
+  {
+    "file": "tests/render/test_vtk_cube.py",
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/render/test_vtk_cube.py",
-    "line": 526,
-    "kind": "importorskip",
-    "reason": "pyvista"
-  },
-  {
-    "file": "tests/render/test_vtk_cube.py",
-    "line": 527,
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/render/test_vtk_cube.py",
-    "line": 547,
-    "kind": "importorskip",
-    "reason": "pyvista"
-  },
-  {
-    "file": "tests/render/test_vtk_cube.py",
-    "line": 612,
-    "kind": "importorskip",
-    "reason": "pyvista"
-  },
-  {
-    "file": "tests/render/test_vtk_cube.py",
-    "line": 613,
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/render/test_vtk_cube.py",
-    "line": 620,
-    "kind": "importorskip",
-    "reason": "pyvista"
-  },
-  {
-    "file": "tests/render/test_vtk_cube.py",
-    "line": 621,
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/render/test_vtk_cube.py",
-    "line": 636,
-    "kind": "importorskip",
-    "reason": "pyvista"
-  },
-  {
-    "file": "tests/render/test_vtk_cube.py",
-    "line": 637,
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/render/test_vtk_cube.py",
-    "line": 659,
-    "kind": "importorskip",
-    "reason": "pyvista"
-  },
-  {
-    "file": "tests/render/test_vtk_cube.py",
-    "line": 660,
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/render/test_vtk_cube.py",
-    "line": 961,
-    "kind": "importorskip",
-    "reason": "pyvista"
-  },
-  {
-    "file": "tests/render/test_vtk_cube.py",
-    "line": 1013,
-    "kind": "importorskip",
-    "reason": "pyvista"
-  },
-  {
-    "file": "tests/render/test_vtk_cube.py",
-    "line": 1014,
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/render/test_vtk_cube.py",
-    "line": 1078,
-    "kind": "importorskip",
-    "reason": "pyvista"
-  },
-  {
-    "file": "tests/render/test_vtk_cube.py",
-    "line": 1079,
     "kind": "importorskip",
     "reason": "skimage"
   },
   {
     "file": "tests/structure/test_chemistry_bridge_integration.py",
-    "line": 12,
     "kind": "skipif",
     "reason": "shared gate: requires the MolCrysKit #143 chemistry contract"
   },
   {
     "file": "tests/test_bundled_skills_packaging.py",
-    "line": 66,
     "kind": "skip",
     "reason": "creating symlinks requires a Windows privilege or Developer Mode"
   },
   {
     "file": "tests/test_cli_animation_time.py",
-    "line": 42,
-    "kind": "importorskip",
-    "reason": "imageio.v2"
-  },
-  {
-    "file": "tests/test_cli_animation_time.py",
-    "line": 43,
     "kind": "importorskip",
     "reason": "PIL.Image"
   },
   {
+    "file": "tests/test_cli_animation_time.py",
+    "kind": "importorskip",
+    "reason": "imageio.v2"
+  },
+  {
     "file": "tests/test_cli_frame_annotations.py",
-    "line": 27,
     "kind": "importorskip",
     "reason": "imageio.v2"
   },
   {
     "file": "tests/test_disorder_isolated_atoms.py",
-    "line": 17,
     "kind": "skipif",
     "reason": "GAGCIF01.cif not available"
   },
   {
     "file": "tests/topology/test_molecule_center_images.py",
-    "line": 60,
     "kind": "skipif",
     "reason": "DAP-4 CIF not available"
   },
   {
     "file": "tests/topology/test_shape_classification.py",
-    "line": 173,
     "kind": "skipif",
     "reason": "DAP-4 CIF not available"
   },
   {
     "file": "tests/topology/test_shape_classification.py",
-    "line": 226,
     "kind": "skipif",
     "reason": "DAP-4 CIF not available"
   },
   {
     "file": "tests/topology/test_shape_classification.py",
-    "line": 255,
     "kind": "skipif",
     "reason": "DAP-4 CIF not available"
   }

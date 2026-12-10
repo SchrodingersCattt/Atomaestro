@@ -11,6 +11,13 @@ data box for the public 4×1×1 supercell, on both the painted side and
 the server side. The slack is the frame tolerance (1.5 px on the short
 side, or one eighth of the fit margin). A range that cannot hold the
 cell still fails on its own.
+
+The reference Fit box is measured in-process, and that measurement can
+lose the cell box the same way the browser did. So it is not trusted on
+its own: the server state must hold ``unit_cell_box`` when Fit runs, and
+the measured span must sit within the frame tolerance of the boxed Fit
+span, about 29.10 Å. Without the box the same Fit measures about
+32.2 Å, which is the number the race painted.
 """
 
 from __future__ import annotations
@@ -31,6 +38,11 @@ ELONGATED_CELL_EXTENT = NACL_A_ANGSTROM * ELONGATED_A_REPEAT
 # scene. Matching the server Fit box does not make it legal.
 ELONGATED_SPAN_MIN_ANGSTROM = 18.0
 ELONGATED_SPAN_MAX_ANGSTROM = 32.0
+# X width of the Fit data box for the 4×1×1 supercell with the unit-cell
+# box on, at the reference 1280×800 perspective plot. Measured 29.0976 Å
+# at be1fe9a5. The same Fit without the box measures about 32.2 Å.
+ELONGATED_BOXED_FIT_SPAN_ANGSTROM = 29.10
+REFERENCE_PLOT = (1280, 800)
 _FIT_PIXEL_SLACK = 1.5
 # One eighth of the 8% fit pad. The painted shutter already uses this
 # fraction when it decides the WebGL ranges match the fitted ranges.
@@ -60,15 +72,56 @@ def expected_elongated_span() -> float:
     This is the range the Fit action stores, not a span passed in by the
     test that is being judged. Callers that agree with each other but
     not with this box are a crop or a blown-up frame.
+
+    The value is cached only after ``reference_fit_problem`` accepts the
+    measurement, so a reference that lost the cell box raises here
+    instead of becoming the yardstick.
     """
 
     global _EXPECTED_ELONGATED_SPAN
     if _EXPECTED_ELONGATED_SPAN is None:
-        _EXPECTED_ELONGATED_SPAN = _load_expected_elongated_span()
+        record = measure_elongated_fit()
+        problem = reference_fit_problem(record)
+        if problem is not None:
+            raise RuntimeError(problem)
+        _EXPECTED_ELONGATED_SPAN = float(record["span"])
     return _EXPECTED_ELONGATED_SPAN
 
 
-def _load_expected_elongated_span() -> float:
+def reference_fit_problem(record: dict) -> str | None:
+    """Return why a reference Fit measurement is not the boxed Fit, or None.
+
+    ``display_options`` and ``display_mode`` are the server state read
+    right before Fit ran. The span has to be within the frame tolerance
+    of ``ELONGATED_BOXED_FIT_SPAN_ANGSTROM`` at ``REFERENCE_PLOT``.
+    """
+
+    options = list(record.get("display_options") or [])
+    if "unit_cell_box" not in options:
+        return f"reference Fit ran without unit_cell_box in display_options {options}"
+    mode = record.get("display_mode")
+    if mode != "unit_cell":
+        return f"reference Fit ran in display_mode {mode!r}, not 'unit_cell'"
+    span = float(record["span"])
+    anchor = ELONGATED_BOXED_FIT_SPAN_ANGSTROM
+    slack = span_slack(anchor, *REFERENCE_PLOT)
+    delta = abs(span - anchor)
+    if delta > slack:
+        return (
+            f"reference Fit span {span:.6g} Å is {delta:.6g} Å from the boxed Fit span "
+            f"{anchor:g} Å, past the {slack:.6g} frame tolerance; about 32.2 Å is the "
+            "Fit without the cell box"
+        )
+    return None
+
+
+def measure_elongated_fit() -> dict:
+    """Run Fit once on a fresh backend and return what it framed.
+
+    Uncached. The returned ``display_options`` and ``display_mode`` are
+    read from the server state immediately before the Fit call.
+    """
+
     from mat_viewer.app import ViewerBackend
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -118,22 +171,27 @@ def _load_expected_elongated_span() -> float:
                 scene_id=elongated,
                 broadcast=False,
             )
+            # Copy what the server holds at the Fit call. That is the
+            # state Fit frames, so it is the state the record reports.
+            before_fit = backend.get_state(elongated)
+            at_fit = {
+                "display_options": list(before_fit.get("display_options") or []),
+                "display_mode": before_fit.get("display_mode"),
+                "projection": before_fit.get("projection"),
+            }
+            width, height = REFERENCE_PLOT
             backend.camera_action(
                 "fit",
                 scene_id=elongated,
                 broadcast=False,
-                width=1280,
-                height=800,
+                width=width,
+                height=height,
             )
             ranges = backend.get_state(elongated)["fit_axis_ranges"]["x"]
             span = float(ranges[1]) - float(ranges[0])
         finally:
             backend.close(wait=False)
-    if not span > ELONGATED_CELL_EXTENT:
-        raise RuntimeError(
-            f"fitted elongated span {span} does not contain the supercell"
-        )
-    return span
+    return {"span": span, **at_fit}
 
 
 def elongated_span_problem(

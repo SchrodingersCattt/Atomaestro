@@ -3,14 +3,28 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
+import pytest
+
 from mat_viewer.app.dash_impl import ViewerBackend
 from mat_viewer.loader import build_loaded_crystal
+from mat_viewer.render.viewport import _plotly_camera_from_scene
 
 
 # DAP-4 is a committed multi-fragment cell. A two-atom P1 fixture has
 # the same contents in formula-unit and unit-cell views, so a display
 # change would not drop the stored camera.
 CELL_CIF = Path("scripts/data/DAP-4.cif")
+# The display-signature reset below is the contract this file pinned
+# before its private fixture went missing. Current ``patch_state`` keeps
+# the camera instead. Which one is right is a camera/display-state
+# decision, so the old expectation stays as a strict xfail.
+_CAMERA_RESET_DECISION = (
+    "open follow-up decision (camera/display state owners, PR #392 handoff): "
+    "patch_state keeps the stored camera and camera_revision on a display-mode "
+    "change; this pre-skip contract expects the camera dropped and the revision "
+    "bumped. Remove this marker if the reset is restored, or delete the test if "
+    "keeping the camera is confirmed."
+)
 
 
 def _backend() -> ViewerBackend:
@@ -64,14 +78,8 @@ def test_plain_camera_patch_preserves_camera():
     assert state["camera"] == custom_camera
 
 
-def test_display_mode_change_keeps_the_stored_camera():
-    """A display-mode edit is not a camera reset.
-
-    ``patch_state`` advances the display clock and leaves the stored
-    camera and its revision in place. The figure built from that state
-    still uses the stored camera. The previously skipped fixture test
-    expected the opposite reset; the state machine does not do that.
-    """
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_CAMERA_RESET_DECISION)
+def test_display_signature_change_drops_stored_camera():
     backend = _backend()
     custom_camera = {
         "eye": {"x": 0.2, "y": 1.4, "z": 1.1},
@@ -83,11 +91,18 @@ def test_display_mode_change_keeps_the_stored_camera():
     previous_revision = int(with_camera.get("camera_revision", 0) or 0)
 
     state = backend.patch_state({"display_mode": "unit_cell"}, broadcast=False)
-    fig, _ = backend.figure_for_state(state)
-    actual = fig.layout.scene.camera.to_plotly_json()
-
     assert state["display_mode"] == "unit_cell"
-    assert state["camera"] == custom_camera
-    assert int(state.get("camera_revision", 0) or 0) == previous_revision
-    assert _camera_close(actual, custom_camera)
+    # State first: with the current behavior this is the expected failure.
+    assert state["camera"] is None
+    assert int(state.get("camera_revision", 0) or 0) == previous_revision + 1
+
+    fig, _ = backend.figure_for_state(state)
+    scene = backend.scene_for_state(state)
+    expected = _plotly_camera_from_scene(
+        scene,
+        backend.style_for_state(state, scene=scene),
+    )
+    actual = fig.layout.scene.camera.to_plotly_json()
+    assert not _camera_close(actual, custom_camera)
+    assert _camera_close(actual, expected)
 

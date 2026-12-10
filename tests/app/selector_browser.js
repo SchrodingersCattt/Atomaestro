@@ -28,15 +28,25 @@ async function stateOf(page) {
   }, base);
 }
 
-async function waitForPaint(page, color, timeout = 4000) {
+/* The colour must be painted within the original 400 ms after the colour
+ * callback answered. Polling returns as soon as the trace is there; a
+ * frame that is parked longer than that is the latency this test catches,
+ * so the budget is not widened to hide it. */
+const PAINT_BUDGET_MS = 400;
+
+async function waitForPaint(page, color, budget = PAINT_BUDGET_MS) {
   const started = Date.now();
-  while (Date.now() - started < timeout) {
+  for (;;) {
     const traces = await page.evaluate(() => {
       const plot = document.querySelector("#crystal-graph .js-plotly-plot");
       return (plot && (plot._fullData || plot.data)) || [];
     });
-    if (traceReport(traces, color).length) return;
-    await page.waitForTimeout(50);
+    if (traceReport(traces, color).length) return Date.now() - started;
+    const elapsed = Date.now() - started;
+    if (elapsed >= budget) {
+      fail(`figure did not paint ${color} within ${budget}ms of the colour callback (${elapsed}ms)`);
+    }
+    await page.waitForTimeout(Math.min(50, Math.max(1, budget - elapsed)));
   }
 }
 

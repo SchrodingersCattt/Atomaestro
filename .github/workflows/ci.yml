@@ -295,9 +295,17 @@ jobs:
       - name: Run orthographic, perspective, and reset browser regression
         env:
           MATTERVIS_REQUIRE_BROWSER: "1"
+          # test_kaleido_capability needs the plotly-export extra. Without
+          # this a missing Kaleido is a skip, not the required real write.
+          MATTERVIS_REQUIRE_CAPABILITY: "1"
           MATTERVIS_REQUIRE_KALEIDO_WRITE: "1"
           MATTERVIS_TIMING_LOG: ci-diagnostics/browser-timings.jsonl
         run: python -m pytest tests/app/test_camera_browser_regression.py tests/app/test_real_app_browser_regression.py tests/app/test_layout_responsive.py tests/app/test_status_bar_browser.py tests/app/test_flat_ortep_camera_browser.py tests/app/test_fit_projection_browser.py tests/app/test_supercell_commit_browser.py tests/app/test_disorder_candidates_browser.py tests/app/test_single_point_view_browser.py tests/app/test_selector_browser.py tests/render/test_kaleido_capability.py -q --tb=short --junitxml=pytest-browser.xml
+
+      - name: Require the Kaleido write to execute
+        run: |
+          python .github/scripts/assert_junit_executed.py pytest-browser.xml \
+            --require-file tests/render/test_kaleido_capability.py
 
       - name: Run scientific workbench browser tests
         env:
@@ -360,7 +368,16 @@ jobs:
           MATTERVIS_REQUIRE_NODE: "1"
           MATTERVIS_TIMING_LOG: ci-diagnostics/js-timings.jsonl
         run: |
-          mapfile -t files < <(python .github/scripts/list_node_contract_tests.py)
+          set -euo pipefail
+          # A plain redirect, not process substitution: a failing generator
+          # fails this step, and an empty list must not fall through to the
+          # default testpaths.
+          python .github/scripts/list_node_contract_tests.py > ci-diagnostics/node-contract-tests.txt
+          mapfile -t files < ci-diagnostics/node-contract-tests.txt
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::list_node_contract_tests.py listed no test files"
+            exit 1
+          fi
           python -m pytest "${files[@]}" -q --tb=short \
             --junitxml=pytest-js.xml
           python .github/scripts/assert_junit_executed.py pytest-js.xml \

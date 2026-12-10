@@ -82,6 +82,24 @@ async function fit(page, projection, boundary) {
   await setChecked("axes", false);
   await axesCompassOff(page);
   await setChecked("unit_cell_box", boundary);
+  // The checklist paints the click before capture stores it. Fit frames
+  // whatever the server has at the click, so wait until that store matches.
+  const optionDeadline = Date.now() + 10000;
+  let storedBoundary = null;
+  while (Date.now() < optionDeadline) {
+    storedBoundary = await page.evaluate(async () => {
+      const gd = document.querySelector("#crystal-graph .js-plotly-plot");
+      const sceneId = gd.layout.meta.mattervis_render.scene_id;
+      const state = await fetch("/api/v2/state?scene_id=" + encodeURIComponent(sceneId)).then((response) => response.json());
+      const options = state.display_options || [];
+      return options.indexOf("unit_cell_box") >= 0;
+    });
+    if (storedBoundary === !!boundary) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  if (storedBoundary !== !!boundary) {
+    fail("unit cell box stored " + storedBoundary + " wanted " + !!boundary);
+  }
   const pending = page.waitForResponse((response) => response.url().includes("/api/v2/camera/action"), { timeout: 20000 });
   await page.locator("#canvas-view-fit").click();
   const action = await (await pending).json();
@@ -98,6 +116,8 @@ async function fit(page, projection, boundary) {
     };
   });
   expected.boundary = !!boundary;
+  // Whether the server held unit_cell_box for this scene before Fit.
+  expected.storedBoundary = storedBoundary;
   expected.eyeVec = [Number(serverEye.x), Number(serverEye.y), Number(serverEye.z)];
   expected.eye = Math.hypot(...expected.eyeVec);
   expected.centerVec = [Number(serverCenter.x), Number(serverCenter.y), Number(serverCenter.z)];
@@ -201,6 +221,7 @@ async function fit(page, projection, boundary) {
     };
   });
   paint.serverSpans = expected.spans;
+  paint.serverUnitCellBox = expected.storedBoundary;
   return paint;
 }
 
@@ -361,6 +382,7 @@ async function capture(page, shots, name, projection, boundary, consoleErrors) {
     console: consoleErrors.slice(),
     before,
     serverSpans: frame.serverSpans,
+    serverUnitCellBox: frame.serverUnitCellBox,
     ...after,
   });
 }

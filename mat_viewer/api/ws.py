@@ -17,8 +17,11 @@ def register_ws_routes(server, backend) -> None:
             TOKEN_HEADER,
             configured_api_token,
             decide_request,
+            has_proxy_headers,
         )
 
+        # install_web_boundary answers a rejected handshake with HTTP 401/403
+        # before the upgrade. This repeat check covers a server without it.
         decision = decide_request(
             method=request.method,
             path=request.path,
@@ -32,6 +35,7 @@ def register_ws_routes(server, backend) -> None:
             session_cookie=request.cookies.get(SESSION_COOKIE),
             api_token=configured_api_token(),
             upgrade=request.headers.get("Upgrade"),
+            proxied=has_proxy_headers(request.headers),
         )
         if not decision.allowed:
             try:

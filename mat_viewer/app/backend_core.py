@@ -56,12 +56,14 @@ class _CoreBackendMixin:
         root_dir: Optional[str] = None,
     ):
         self.root_dir = root_dir or WORKSPACE_DIR
-        self.preset_path = preset_path
-        self._startup_preset_path = os.path.realpath(preset_path)
+        # Anchor a relative --preset to the launch directory, so a later save
+        # writes the file that was loaded instead of a name under .local/.
+        self.preset_path = os.path.abspath(preset_path)
+        self._startup_preset_path = os.path.realpath(self.preset_path)
         self.allow_external_presets = external_presets_enabled()
         self.preset = (
-            load_preset(preset_path)
-            if os.path.exists(preset_path)
+            load_preset(self.preset_path)
+            if os.path.exists(self.preset_path)
             else default_preset()
         )
         self.server_started_at = time.time()

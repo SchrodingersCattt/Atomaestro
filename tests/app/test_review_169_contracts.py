@@ -234,6 +234,8 @@ def test_stale_snapshot_advances_without_dropping_a_later_frame(monkeypatch):
             return None
 
     backend = Backend()
+    # The token-less loopback path applies only when no token is configured.
+    monkeypatch.delenv("ATOMAESTRO_API_TOKEN", raising=False)
     monkeypatch.setattr(ws, "Sock", Sock)
     ws.register_ws_routes(object(), backend)
     socket = Socket()

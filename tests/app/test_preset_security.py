@@ -208,6 +208,40 @@ def test_operator_startup_preset_outside_local_still_saves(tmp_path: Path, monke
         backend.close()
 
 
+def test_relative_startup_preset_saves_back_to_the_launch_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``mat-vis serve --preset my.json`` loads and saves the same file.
+
+    A relative startup path is anchored to the directory the server was
+    launched from. A later save writes that file even after the process
+    changed directory, never ``.local/my.json``.
+    """
+    import json
+
+    monkeypatch.delenv("ATOMAESTRO_ALLOW_EXTERNAL_PRESETS", raising=False)
+    launch = tmp_path / "launch"
+    elsewhere = tmp_path / "elsewhere"
+    root = tmp_path / "workspace"
+    for directory in (launch, elsewhere, root):
+        directory.mkdir()
+    preset = launch / "my.json"
+    preset.write_text('{"version": 1}\n', encoding="utf-8")
+    monkeypatch.chdir(launch)
+    backend = ViewerBackend(preset_path="my.json", root_dir=str(root))
+    try:
+        assert Path(backend.preset_path).is_absolute()
+        assert Path(backend.preset_path).resolve() == preset.resolve()
+        monkeypatch.chdir(elsewhere)
+        saved = backend.save_preset()
+        assert Path(saved["path"]).resolve() == preset.resolve()
+        assert json.loads(preset.read_text(encoding="utf-8"))["version"] == 2
+        assert not (elsewhere / "my.json").exists()
+        assert not (_safe_local_root(tmp_path) / "my.json").exists()
+    finally:
+        backend.close()
+
+
 def test_preset_reload_advances_scene_generation_for_stale_frame_rejection(
     backend: ViewerBackend,
 ) -> None:

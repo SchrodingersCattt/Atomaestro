@@ -4,17 +4,27 @@ The Flask ``app.run`` server is a single-process local tool. It is not a
 production WSGI boundary, and it does not trust forwarded client headers.
 Loopback is the default listen address. A non-loopback bind is refused
 unless the operator supplied ``ATOMAESTRO_API_TOKEN`` in the environment.
-That token is never read from a query string and is not written into
-responses.
+A configured token shorter than ``MIN_API_TOKEN_LENGTH`` characters is
+refused at startup. The token is never read from a query string and is
+not written into responses.
+
+With no token configured, an unauthenticated peer is accepted only when
+the TCP peer is loopback, the ``Host`` is itself loopback, and no
+``Forwarded``, ``X-Forwarded-*``, or ``Via`` header shows a proxy hop. A
+rebound name or a same-host reverse proxy therefore never passes as the
+local browser. Once a token is configured, every client presents it,
+loopback clients included.
 
 Browser entry checks compare ``Origin`` (or ``Referer`` when Origin is
-absent) with the ``Host`` header. An unauthenticated loopback peer is
-accepted only when that ``Host`` is itself loopback, so a rebound name
-still needs the token. ``POST /api/`` accepts JSON, multipart, and a
-request with neither a content type nor a body. ``text/plain`` and
-form-urlencoded bodies are rejected. Preset paths stay inside
-the server's local directory unless the process was started with external
-preset paths enabled. Upload bodies are read up to a fixed ceiling.
+absent) with the ``Host`` header. ``POST /api/`` accepts JSON, multipart,
+and a request with neither a content type nor a body; that check reads
+headers only. ``text/plain`` and form-urlencoded bodies are rejected.
+Preset paths stay inside the server's local directory unless the process
+was started with external preset paths enabled. Every request body has a
+ceiling: uploads stop at ``MAX_UPLOAD_BYTES`` plus multipart framing and
+any other body at ``MAX_REQUEST_BYTES``. The ceiling is enforced from the
+declared length and by a bounded WSGI input, so it does not depend on the
+per-request ``max_content_length`` setter that only Flask 3.1 provides.
 """
 
 from __future__ import annotations
@@ -26,6 +36,7 @@ import hmac
 import ipaddress
 import logging
 import os
+import re
 import sys
 from dataclasses import dataclass
 
@@ -34,11 +45,21 @@ API_TOKEN_ENV = "ATOMAESTRO_API_TOKEN"
 ALLOW_EXTERNAL_PRESETS_ENV = "ATOMAESTRO_ALLOW_EXTERNAL_PRESETS"
 TOKEN_HEADER = "X-Atomaestro-Token"
 SESSION_COOKIE = "atomaestro_session"
+# ``secrets.token_urlsafe(32)`` yields 43 characters; anything shorter than
+# 32 is closer to a password than to a generated secret.
+MIN_API_TOKEN_LENGTH = 32
 # Same ceiling as preview structure text: a CIF that preview already
 # accepts still uploads, and the read stops at this size.
 MAX_UPLOAD_BYTES = 32 * 1024 * 1024
 UPLOAD_FRAMING_BYTES = 64 * 1024
+# Generous ceiling for every other request body: JSON API calls, other
+# multipart posts, and Dash callbacks. It leaves room for a 32 MiB preview
+# structure text after JSON escaping and for the base64 paired files of a
+# science job, and still stops an unbounded body.
+MAX_REQUEST_BYTES = 128 * 1024 * 1024
 READ_CHUNK_BYTES = 64 * 1024
+# A parser message longer than this is cut before it reaches the client.
+UPLOAD_ERROR_DETAIL_CHARS = 200
 LAYOUT_FAILURE_SUMMARY = (
     "⚠️ Layout generation failed. Check Server log for details."
 )
@@ -47,16 +68,79 @@ ERROR_CROSS_ORIGIN = "cross-origin request rejected"
 ERROR_CONTENT_TYPE = "unsupported content type"
 ERROR_AUTH = "authentication required"
 ERROR_UPLOAD_SIZE = "upload exceeds the size limit"
+ERROR_BODY_SIZE = "request body exceeds the size limit"
 _SESSION_CONTEXT = b"atomaestro-web-session/v1"
 _UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _JSON_MIME = "application/json"
 _MULTIPART_MIME = "multipart/form-data"
 _WS_PATHS = frozenset({"/api/v1/ws", "/api/v2/ws"})
+_PROXY_HEADERS = frozenset({"forwarded", "via"})
+_PROXY_HEADER_PREFIX = "x-forwarded-"
+_PATH_START = r"(?:[A-Za-z]:[\\/]|\\\\|~?[\\/]|\.{1,2}[\\/])"
+_QUOTED_PATH = re.compile(r"""(['"])(""" + _PATH_START + r"""[^'"]+)\1""")
+_BARE_PATH = re.compile(
+    r"""(?<![^\s(\[=,:])""" + _PATH_START + r"""[^\s'"()\[\]<>|,]+"""
+)
+_BACKSLASH_TOKEN = re.compile(r"""[^\s'"()\[\]<>|,]*\\[^\s'"()\[\]<>|,]*""")
 _LOG = logging.getLogger("mat_viewer.app.web_boundary")
 
 
 class UploadTooLarge(Exception):
     """The upload reader stopped because the body passed the ceiling."""
+
+
+class BoundedInput:
+    """WSGI input that fails once more than ``limit`` bytes are read.
+
+    A chunked body has no declared length, and the development server
+    marks it ``wsgi.input_terminated`` so werkzeug reads it to the end.
+    Wrapping the input keeps that read bounded on every Flask version. At
+    most one byte past ``limit`` is pulled from the client stream; the
+    reader then raises werkzeug's ``RequestEntityTooLarge`` (413).
+    """
+
+    def __init__(self, stream, limit: int, message: str = ERROR_BODY_SIZE) -> None:
+        self._stream = stream
+        self._limit = int(limit)
+        self._seen = 0
+        self._message = message
+
+    def _room(self) -> int:
+        return max(self._limit - self._seen + 1, 1)
+
+    def _take(self, block, wanted: int) -> bytes:
+        if not block:
+            return b""
+        piece = bytes(block)[:wanted]
+        self._seen += len(piece)
+        if self._seen > self._limit:
+            from werkzeug.exceptions import RequestEntityTooLarge
+
+            raise RequestEntityTooLarge(description=self._message)
+        return piece
+
+    def read(self, size: int | None = -1) -> bytes:
+        if size is None or size < 0:
+            chunks: list[bytes] = []
+            while True:
+                block = self.read(READ_CHUNK_BYTES)
+                if not block:
+                    return b"".join(chunks)
+                chunks.append(block)
+        if size == 0:
+            return b""
+        wanted = min(int(size), self._room())
+        return self._take(self._stream.read(wanted), wanted)
+
+    def readline(self, size: int | None = -1) -> bytes:
+        room = self._room()
+        wanted = room if size is None or size < 0 else min(int(size), room)
+        return self._take(self._stream.readline(wanted), wanted)
+
+    def readinto(self, buffer) -> int:
+        data = self.read(len(buffer))
+        buffer[: len(data)] = data
+        return len(data)
 
 
 @dataclass(frozen=True)
@@ -132,12 +216,31 @@ def is_loopback_peer(remote_addr: str | None) -> bool:
     return bool(address is not None and address.is_loopback)
 
 
+def api_token_problem(token: str | None) -> str | None:
+    """Why a configured token is unusable, or None. Never echoes the token.
+
+    A blank value means no token is configured and is not a problem here.
+    """
+
+    supplied = (token or "").strip()
+    if supplied and len(supplied) < MIN_API_TOKEN_LENGTH:
+        return (
+            f"{API_TOKEN_ENV} must be at least {MIN_API_TOKEN_LENGTH} "
+            "characters long. Generate one with: "
+            'python -c "import secrets; print(secrets.token_urlsafe(32))"'
+        )
+    return None
+
+
 def bind_block_reason(host: str | None, token: str | None = None) -> str | None:
     """Why a development-server bind must be refused, or None to allow it."""
 
+    supplied = token if token is not None else os.environ.get(API_TOKEN_ENV, "")
+    problem = api_token_problem(supplied)
+    if problem:
+        return problem
     if is_loopback_bind(host):
         return None
-    supplied = token if token is not None else os.environ.get(API_TOKEN_ENV, "")
     if supplied and supplied.strip():
         return None
     return (
@@ -154,21 +257,33 @@ def remote_bind_warning(host: str | None) -> str | None:
         return None
     return (
         "Atomaestro is starting its Flask development server beyond the "
-        "loopback interface. Non-loopback clients must authenticate. This "
-        "process is not a production deployment boundary and does not trust "
-        "forwarded client addresses."
+        "loopback interface. Every client, including a loopback one, must "
+        "authenticate. This process is not a production deployment boundary "
+        "and does not trust forwarded client addresses."
+    )
+
+
+def token_bind_notice(host: str | None, token: str | None = None) -> str | None:
+    """Notice for a loopback bind that still requires the token, or None."""
+
+    supplied = token if token is not None else os.environ.get(API_TOKEN_ENV, "")
+    if not is_loopback_bind(host) or not (supplied or "").strip():
+        return None
+    return (
+        f"{API_TOKEN_ENV} is set, so local clients must present it too. A "
+        "browser asks for it as the HTTP Basic password; any user name works."
     )
 
 
 def prepare_development_bind(parser, host: str | None) -> None:
-    """Refuse an unauthenticated non-loopback bind before the app starts."""
+    """Refuse an unauthenticated non-loopback bind or a short token before the app starts."""
 
     reason = bind_block_reason(host)
     if reason:
         parser.error(reason)
-    warning = remote_bind_warning(host)
-    if warning:
-        print(warning, file=sys.stderr)
+    for notice in (remote_bind_warning(host), token_bind_notice(host)):
+        if notice:
+            print(notice, file=sys.stderr)
 
 
 def preset_target_allowed(
@@ -256,11 +371,39 @@ def record_layout_failure() -> str:
     return LAYOUT_FAILURE_SUMMARY
 
 
-def record_upload_failure(name: str) -> str:
-    """Log the active upload exception and return the client summary."""
+def upload_failure_summary(exc: BaseException | None) -> str:
+    """One-line client summary for a failed background upload.
+
+    The result is ``upload failed: <message>``: the first non-empty line of
+    the exception message, with every filesystem path reduced to its final
+    name and the text cut at ``UPLOAD_ERROR_DETAIL_CHARS``. The exception
+    class, the traceback, and directories are left out.
+    """
+
+    try:
+        text = str(exc) if exc is not None else ""
+    except Exception:
+        text = ""
+    line = next((item.strip() for item in text.splitlines() if item.strip()), "")
+    detail = " ".join(_redact_paths(line).split())
+    if not detail:
+        return UPLOAD_FAILURE_SUMMARY
+    if len(detail) > UPLOAD_ERROR_DETAIL_CHARS:
+        detail = detail[: UPLOAD_ERROR_DETAIL_CHARS - 3].rstrip() + "..."
+    return f"{UPLOAD_FAILURE_SUMMARY}: {detail}"
+
+
+def record_upload_failure(name: str, exc: BaseException | None = None) -> str:
+    """Log the active upload exception and return the client summary.
+
+    The server log keeps the traceback. The returned summary is what an
+    authenticated client sees through the upload status endpoint.
+    """
 
     _LOG.exception("background upload failed for %s", name)
-    return UPLOAD_FAILURE_SUMMARY
+    if exc is None:
+        exc = sys.exc_info()[1]
+    return upload_failure_summary(exc)
 
 
 def decide_request(
@@ -278,14 +421,22 @@ def decide_request(
     api_token: str | None,
     upgrade: str | None = None,
     untyped_body_present: bool = False,
+    proxied: bool = False,
 ) -> Decision:
-    """Shared allow/deny decision for REST, WebSocket, and browser entry."""
+    """Shared allow/deny decision for REST, WebSocket, and browser entry.
+
+    ``proxied`` is True when the request carries ``Forwarded``,
+    ``X-Forwarded-*``, or ``Via`` (see ``has_proxy_headers``). The
+    token-less loopback path applies only when no token is configured and
+    no proxy hop is visible; a same-host reverse proxy that rewrites
+    ``Host`` must not turn every outside caller into the local browser.
+    """
 
     clean_path = _path_only(path)
     websocket = _is_websocket(clean_path, upgrade)
     verb = (method or "").upper()
     unsafe = verb in _UNSAFE_METHODS
-    api = clean_path == "/api" or clean_path.startswith("/api/")
+    api = _is_api_path(clean_path)
     if (unsafe or websocket or api) and not _origin_matches(
         origin=origin, referer=referer, host=host or ""
     ):
@@ -297,9 +448,14 @@ def decide_request(
         content_type, untyped_body_present=untyped_body_present
     ):
         return Decision(False, 415, ERROR_CONTENT_TYPE)
-    if is_loopback_peer(remote_addr) and is_loopback_request_host(host):
-        return Decision(True)
     token = (api_token or "").strip()
+    if (
+        not token
+        and not proxied
+        and is_loopback_peer(remote_addr)
+        and is_loopback_request_host(host)
+    ):
+        return Decision(True)
     secret = _presented_secret(authorization, token_header)
     if token and secret and _secret_equal(secret, token):
         return Decision(True, set_session=True)
@@ -308,26 +464,70 @@ def decide_request(
     return Decision(False, 401, ERROR_AUTH)
 
 
+def has_proxy_headers(headers) -> bool:
+    """True when ``Forwarded``, ``X-Forwarded-*``, or ``Via`` is present.
+
+    The value is not parsed or trusted; any such header only removes the
+    token-less loopback path.
+    """
+
+    names = headers.keys() if hasattr(headers, "keys") else headers
+    for name in names:
+        lowered = str(name).strip().lower()
+        if lowered in _PROXY_HEADERS or lowered.startswith(_PROXY_HEADER_PREFIX):
+            return True
+    return False
+
+
+def request_body_limit(method: str | None, path: str) -> int:
+    """Byte ceiling for one request body.
+
+    Upload routes allow ``MAX_UPLOAD_BYTES`` plus multipart framing. Every
+    other request gets ``MAX_REQUEST_BYTES``. The module constants are read
+    on each call.
+    """
+
+    if _is_upload_request(method, _path_only(path)):
+        return MAX_UPLOAD_BYTES + UPLOAD_FRAMING_BYTES
+    return MAX_REQUEST_BYTES
+
+
 def install_web_boundary(server) -> None:
-    """Attach the shared request policy to a Flask server. Idempotent."""
+    """Attach the shared request policy to a Flask server. Idempotent.
+
+    Raises ``ValueError`` when the configured token is shorter than
+    ``MIN_API_TOKEN_LENGTH``. The message never contains the token.
+    """
 
     if server.config.get("ATOMAESTRO_BOUNDARY_INSTALLED"):
         return
-    server.config["ATOMAESTRO_BOUNDARY_INSTALLED"] = True
     existing = server.config.get("ATOMAESTRO_API_TOKEN")
     if isinstance(existing, str) and existing.strip():
-        server.config["ATOMAESTRO_API_TOKEN"] = existing.strip()
+        token = existing.strip()
     else:
-        server.config["ATOMAESTRO_API_TOKEN"] = os.environ.get(API_TOKEN_ENV, "").strip()
-    from flask import abort, g, make_response, request
+        token = os.environ.get(API_TOKEN_ENV, "").strip()
+    problem = api_token_problem(token)
+    if problem:
+        raise ValueError(problem)
+    server.config["ATOMAESTRO_API_TOKEN"] = token
+    server.config["ATOMAESTRO_BOUNDARY_INSTALLED"] = True
+    from flask import abort, g, jsonify, make_response, request
+
+    def _deny(path: str, status: int, error: str):
+        # API denials go through the JSON error handler. Other entry
+        # points return the status directly: re-raising there becomes
+        # a 500 because the API handler only formats /api/ paths.
+        if _is_api_path(path):
+            abort(status, description=error)
+        return make_response(error, status)
 
     @server.before_request
     def _atomaestro_web_boundary():
         path = _path_only(request.path or "/")
-        if request.method == "POST" and path.startswith("/api/") and path.endswith("/upload"):
-            request.max_content_length = MAX_UPLOAD_BYTES + UPLOAD_FRAMING_BYTES
+        verb = (request.method or "").upper()
+        upgrade = request.headers.get("Upgrade")
         decision = decide_request(
-            method=request.method,
+            method=verb,
             path=path,
             remote_addr=request.remote_addr,
             host=request.host,
@@ -338,18 +538,39 @@ def install_web_boundary(server) -> None:
             token_header=request.headers.get(TOKEN_HEADER),
             session_cookie=request.cookies.get(SESSION_COOKIE),
             api_token=server.config.get("ATOMAESTRO_API_TOKEN") or "",
-            upgrade=request.headers.get("Upgrade"),
-            untyped_body_present=_untyped_post_has_body(request),
+            upgrade=upgrade,
+            # Only an /api/ POST needs this, and it reads headers only.
+            untyped_body_present=(
+                verb == "POST" and _is_api_path(path) and _untyped_post_has_body(request)
+            ),
+            proxied=has_proxy_headers(request.headers),
         )
         if decision.set_session:
             g.atomaestro_set_session = True
         if not decision.allowed:
-            # API denials go through the JSON error handler. Other entry
-            # points return the status directly: re-raising there becomes
-            # a 500 because the API handler only formats /api/ paths.
-            if path == "/api" or path.startswith("/api/"):
-                abort(decision.status, description=decision.error)
-            return make_response(decision.error, decision.status)
+            return _deny(path, decision.status, decision.error)
+        limit = request_body_limit(verb, path)
+        message = ERROR_UPLOAD_SIZE if _is_upload_request(verb, path) else ERROR_BODY_SIZE
+        length = request.content_length
+        if length is not None and length > limit:
+            return _deny(path, 413, message)
+        stream = request.environ.get("wsgi.input")
+        if length is None and stream is not None and not _is_websocket(path, upgrade):
+            # No declared length: a chunked body. Bound the read itself
+            # instead of relying on Flask's per-request limit setter.
+            request.environ["wsgi.input"] = BoundedInput(stream, limit, message)
+
+    @server.errorhandler(413)
+    def _atomaestro_body_too_large(exc):
+        # Raised by BoundedInput while a view reads a chunked body. Dash
+        # routes need a 413 here too; the API handler would re-raise there.
+        path = _path_only(request.path or "/")
+        message = getattr(exc, "description", None)
+        if message not in (ERROR_UPLOAD_SIZE, ERROR_BODY_SIZE):
+            message = ERROR_BODY_SIZE
+        if _is_api_path(path):
+            return jsonify({"error": message, "type": "RequestEntityTooLarge"}), 413
+        return make_response(message, 413)
 
     @server.after_request
     def _atomaestro_session_cookie(response):
@@ -404,6 +625,30 @@ def _is_websocket(path: str, upgrade: str | None) -> bool:
     return (upgrade or "").lower() == "websocket"
 
 
+def _is_api_path(path: str) -> bool:
+    return path == "/api" or path.startswith("/api/")
+
+
+def _is_upload_request(method: str | None, path: str) -> bool:
+    return (method or "").upper() == "POST" and path.startswith("/api/") and path.endswith("/upload")
+
+
+def _path_name(text: str) -> str:
+    parts = [part for part in re.split(r"[\\/]+", text) if part]
+    return parts[-1] if parts else "<path>"
+
+
+def _redact_paths(text: str) -> str:
+    """Reduce filesystem paths in ``text`` to their final component."""
+
+    text = _QUOTED_PATH.sub(
+        lambda match: f"{match.group(1)}{_path_name(match.group(2))}{match.group(1)}",
+        text,
+    )
+    text = _BARE_PATH.sub(lambda match: _path_name(match.group(0)), text)
+    return _BACKSLASH_TOKEN.sub(lambda match: _path_name(match.group(0)), text)
+
+
 def _mime(content_type: str | None) -> str:
     if not content_type:
         return ""
@@ -423,14 +668,19 @@ def _post_mime_rejected(content_type: str | None, *, untyped_body_present: bool)
 
 
 def _untyped_post_has_body(request) -> bool:
-    """Whether an untyped POST carries bytes. Typed requests are not read."""
+    """Whether an untyped POST declares a body, judged from headers only.
+
+    The stream is never read, so the view still receives every byte of a
+    chunked body. Without ``Content-Length`` a ``Transfer-Encoding`` header
+    is the only way an HTTP/1.1 request carries a body.
+    """
 
     if request.method != "POST" or (request.content_type or "").strip():
         return False
     length = request.content_length
     if length is not None:
         return length > 0
-    return bool(request.stream.read(1))
+    return bool((request.headers.get("Transfer-Encoding") or "").strip())
 
 
 def _name_is_loopback(token: str) -> bool:

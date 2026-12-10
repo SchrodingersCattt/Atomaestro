@@ -826,18 +826,26 @@ mat-vis serve [options]
 | `--frame` | `0` | Frame of `--input`; Web v1 has no playback timeline |
 | property-color flags | — | Same sidecar, field, reduction, range, and LUT flags as render |
 | `--structure` | — | Limit catalog to named structure(s) |
-| `--preset` | — | Preset JSON to load |
+| `--preset` | — | Preset JSON to load and save. A relative path is resolved against the directory `mat-vis serve` was started from |
 | `--api-only` | — | Reserved for automation mode |
 
 `mat-vis serve` starts Flask's single-process development server. It is a
 local tool, not a production WSGI boundary, and it does not trust
 forwarded client addresses. The default listen address is loopback.
 Binding any other address is refused unless `ATOMAESTRO_API_TOKEN` is set
-in the server environment. Do not put that token on the command line.
-A loopback client whose Host is localhost or a loopback address,
-including the local Dash page and a local REST or WebSocket client, does
-not send the token. A loopback connection that presents any other Host
-must authenticate, as must every non-loopback client. Authentication is
+in the server environment. A token shorter than 32 characters is refused
+for every bind; generate one with
+`python -c "import secrets; print(secrets.token_urlsafe(32))"`. Do not put
+that token on the command line.
+
+Without a token, a loopback client whose Host is localhost or a loopback
+address, including the local Dash page and a local REST or WebSocket
+client, does not authenticate. A loopback connection that presents any
+other Host is rejected, and so is a request carrying `Forwarded`,
+`X-Forwarded-*`, or `Via`, because a same-host reverse proxy would
+otherwise make outside callers look local. With a token set, every
+client authenticates, the local browser included: it prompts for the
+token as the HTTP Basic password (any user name). Authentication is
 `Authorization: Bearer`, `Authorization: Basic` (the password is the
 token), or `X-Atomaestro-Token`. A successful presented secret sets an
 HttpOnly `SameSite=Strict` session cookie; the cookie is not the token,
@@ -846,8 +854,10 @@ or `Referer` must name this host. A `POST` under `/api/` may be
 `application/json`, `multipart/form-data`, or empty with no content type.
 `text/plain` and form-urlencoded bodies are rejected. `PUT`, `PATCH`,
 and `DELETE` are not form submissions; a body-less `DELETE` remains
-valid, and a cross-origin one is still rejected. The same decision
-covers `/api/v1/ws` and `/api/v2/ws`.
+valid, and a cross-origin one is still rejected. Uploads are capped at
+32 MiB and any other request body at 128 MiB; a larger body gets `413`.
+The same decision covers `/api/v1/ws` and `/api/v2/ws`; a rejected
+handshake gets `401` or `403` before the upgrade.
 
 ## tui — Terminal view
 

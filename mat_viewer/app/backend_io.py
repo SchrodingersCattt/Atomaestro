@@ -49,9 +49,9 @@ class _IOBackendMixin:
         Upload parsing happens outside the request thread.  The old endpoint
         returned a pending placeholder but had no completion/error channel, so
         a MolCrysKit parser error left the browser's ``Processing`` message in
-        place forever.          Keep the internal path and exception private. The public error is
-        the stable summary ``upload failed``; the traceback stays in the
-        server log.
+        place forever. The public error is ``upload failed: <message>``, the
+        first line of the parser message with directories removed. The
+        exception class and traceback stay in the server log.
         """
         key = str(job_id or "")
         with self._lock:
@@ -595,13 +595,13 @@ class _IOBackendMixin:
                 if render_state is not None:
                     self._render_worker.request_figure_build(render_state)
                 _prewarm_bundle_async(self, bundle.name)
-            except Exception:
-                message = record_upload_failure(safe_name)
+            except Exception as exc:
+                message = record_upload_failure(safe_name, exc)
                 with self._lock:
                     # Mark the job before dropping the placeholder so a
                     # browser polling the status endpoint sees the failure
                     # even if the scene disappears immediately. The summary
-                    # is stable; the exception stays in the server log.
+                    # is one sanitized line; the traceback stays in the log.
                     self._set_upload_status_locked(job_id, status="error", error=message)
                     record = (self.upload_manifest.get("uploads") or {}).get(digest)
                     if isinstance(record, dict):

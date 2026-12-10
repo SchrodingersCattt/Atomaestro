@@ -8,6 +8,7 @@ from .shared import dcc, html
 from .display_controls import display_option_hint, display_option_items, visible_display_options
 from .camera_helpers import _structure_summary
 from .editor_tables import _atom_groups_table_rows, _bond_groups_table_rows
+from .preset_display import preset_file_details, preset_label
 from .style_helpers import (
     _minor_opacity_control_style,
     _minor_opacity_disabled,
@@ -179,9 +180,11 @@ def build_left_panel(
             # Status is shared by Display, Analysis, and Operations callbacks.
             # Keep it before upload-status, where workbench assembly ends the
             # common controls, so a warning survives tool-pane switches.
+            # The banner names the preset by file name only; the full path
+            # is in the closed preset-file-details block below.
             html.Div(
                 id="status-banner",
-                children=f"Preset: {preset_path}",
+                children=f"Preset: {preset_label(preset_path)}",
                 className=_status_class("idle"),
                 role="status",
             ),
@@ -703,6 +706,7 @@ def build_left_panel(
                     "marginTop": "4px",
                 },
             ),
+            preset_file_details(preset_path),
         ],
         id="left-panel",
         style={

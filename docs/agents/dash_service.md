@@ -774,6 +774,10 @@ The full list (authoritative; the diagram only groups them):
 - `scene-new-tab-btn`: duplicate/new scene button
 - `scene-tab-rename-input`: active scene rename input
 - `scene-cif-upload`: upload zone
+- `status-banner`: shared status line below the upload zone. At startup
+  it names the preset by file name only (`Preset: preset.json`). A save
+  reports `Saved preset: preset.json`. The full path is in
+  `preset-file-details`.
 - `display-options`: labels / axes / minor-only / wireframe checklist
 - `display-mode-selector`: `formula_unit`, `unit_cell`,
   `asymmetric_unit`, `cluster`
@@ -854,6 +858,11 @@ The full list (authoritative; the diagram only groups them):
 - `perf-log-level`: server-log level filter (`debug` shows all,
   `info` hides fast callbacks, `warn` and `error` are stricter)
 - `save-preset-btn`
+- `preset-file-details`, `preset-file-path`: a closed `<details>` block
+  below the Save Preset and export buttons that holds the full preset
+  file path. The path is not shown in the normal workflow, so
+  screenshots and screen sharing do not show local directory names. The
+  block is display only; preset load and save use the same file.
 - `export-btn`
 - `export-cif-btn` and `cif-download`
 

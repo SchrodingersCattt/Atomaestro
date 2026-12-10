@@ -6,6 +6,7 @@ from typing import Iterable
 import numpy as np
 
 from ..presets import ORTEP_MODES
+from ..render.ellipsoid_sections import visible_principal_hatch
 from ..render.radius import clamp_displacement_radius, hydrogen_radius_floor
 
 
@@ -730,22 +731,13 @@ def ortep_octant_shade_traces(scene: dict, style: dict):
 
 
 def ortep_octant_hatch_traces(scene: dict, style: dict):
-    """Draw classic ORTEP-III parallel hatch lines on one octant per atom.
+    """Draw the same principal sections and front-octant hatch as the CPU path.
 
-    The shaded octant is the one whose centroid is closest to the camera
-    (most negative dot product with ``view_dir``).  On that octant we draw
-    ``n_lines`` constant-θ "latitude" arcs in the principal-axis frame,
-    plus three boundary arcs that frame the hatched region.  All segments
-    are batched into one ``Scatter3d`` line trace, so the runtime cost is
-    O(atoms × arcs) line vertices and a single WebGL draw call.
-
-    Why arcs instead of straight chords?  In the principal-axis basis the
-    parametric surface ``p(θ, φ) = c + axes · diag(L) · (sin θ cos φ, …)``
-    yields arcs that are curves *on* the ellipsoid surface; their 2D
-    projection traces the same look as the hatch fills on engraved ORTEP
-    figures (Mercury and ORTEP-III both rasterise these surface curves).
-    A chord-only implementation would float in front of the silhouette and
-    look pasted-on at oblique camera angles.
+    Curves come from :func:`visible_principal_hatch`. Section traces are the
+    camera-facing halves (a silhouette section stays closed). Hatch traces
+    are the surface arcs in the octant that faces the camera. A small lift
+    along ``view_direction`` keeps the strokes off the fill disk; it does
+    not change the section.
 
     Style keys honoured (defaults in DEFAULT_STYLE):
       * ``ortep_octant_hatching`` (bool, gate)
@@ -790,6 +782,16 @@ def ortep_octant_hatch_traces(scene: dict, style: dict):
     hatch_buckets = {"major": ([], [], []), "minor": ([], [], [])}
     edge_buckets = {"major": ([], [], []), "minor": ([], [], [])}
 
+    def _extend(xs, ys, zs, polylines) -> None:
+        for polyline in polylines:
+            shifted = np.asarray(polyline, dtype=float) + hatch_lift
+            xs.extend(float(value) for value in shifted[:, 0])
+            ys.extend(float(value) for value in shifted[:, 1])
+            zs.extend(float(value) for value in shifted[:, 2])
+            xs.append(None)
+            ys.append(None)
+            zs.append(None)
+
     for atom in scene.get("draw_atoms", []):
         if show_minor_only and not atom.get("is_minor"):
             continue
@@ -812,82 +814,22 @@ def ortep_octant_hatch_traces(scene: dict, style: dict):
         center = np.asarray(atom["cart"], dtype=float)
         U, uiso = _atom_u(atom)
         lengths, axes = ellipsoid_principal_axes(U, probability=probability, uiso=uiso)
-        # No mesh body in classic-hatch mode → arcs sit on the natural
-        # ellipsoid surface.  A tiny 1 % expansion still helps when the
-        # caller pairs hatch with the legacy filled-octant Mesh3d (rare).
-        line_lengths = lengths * 1.005
-
-        # ``view_dir`` (a.k.a. ``scene["view_direction"]``) points FROM the
-        # scene TOWARD the viewer — see ``view_rotation`` doc.  So the octant
-        # facing the camera is the one whose centroid has the LARGEST positive
-        # dot product with ``view_dir`` (i.e. sticks out toward the viewer).
-        best_signs = (1.0, 1.0, 1.0)
-        best_dot = -float("inf")
-        for sx in (-1.0, 1.0):
-            for sy in (-1.0, 1.0):
-                for sz in (-1.0, 1.0):
-                    direction = axes @ (lengths * np.array([sx, sy, sz]))
-                    d = float(np.dot(direction, view_dir))
-                    if d > best_dot:
-                        best_dot = d
-                        best_signs = (sx, sy, sz)
-        sx, sy, sz = best_signs
-
         # Per-atom hatch density (Br/heavy atoms can pass >1 to densify).
         n_lines = max(
             1, int(round(base_lines * float(atom.get("hatch_density_multiplier", 1.0))))
         )
-
-        # ── Hatch latitudes: constant θ, sweep φ ∈ [0, π/2] ──────────────
-        for k in range(1, n_lines + 1):
-            theta = 0.5 * math.pi * k / (n_lines + 1)
-            st, ct = math.sin(theta), math.cos(theta)
-            for j in range(n_arc_pts + 1):
-                phi = 0.5 * math.pi * j / n_arc_pts
-                local = np.array(
-                    [sx * st * math.cos(phi), sy * st * math.sin(phi), sz * ct],
-                    dtype=float,
-                )
-                p = center + axes @ (line_lengths * local) + hatch_lift
-                hatch_xs.append(float(p[0]))
-                hatch_ys.append(float(p[1]))
-                hatch_zs.append(float(p[2]))
-            hatch_xs.append(None)
-            hatch_ys.append(None)
-            hatch_zs.append(None)
-
-        # ── Octant boundary arcs (3 quarter-circles framing the hatch) ──
-        thetas = np.linspace(0.0, 0.5 * math.pi, n_arc_pts + 1)
-        # Edge at φ=0 (e1-e3 plane) and φ=π/2 (e2-e3 plane)
-        for phi_const in (0.0, 0.5 * math.pi):
-            cp, sp = math.cos(phi_const), math.sin(phi_const)
-            for theta in thetas:
-                st, ct = math.sin(theta), math.cos(theta)
-                local = np.array(
-                    [sx * st * cp, sy * st * sp, sz * ct],
-                    dtype=float,
-                )
-                p = center + axes @ (line_lengths * local) + hatch_lift
-                edge_xs.append(float(p[0]))
-                edge_ys.append(float(p[1]))
-                edge_zs.append(float(p[2]))
-            edge_xs.append(None)
-            edge_ys.append(None)
-            edge_zs.append(None)
-        # Equator at θ=π/2, sweep φ
-        for j in range(n_arc_pts + 1):
-            phi = 0.5 * math.pi * j / n_arc_pts
-            local = np.array(
-                [sx * math.cos(phi), sy * math.sin(phi), 0.0],
-                dtype=float,
-            )
-            p = center + axes @ (line_lengths * local) + hatch_lift
-            edge_xs.append(float(p[0]))
-            edge_ys.append(float(p[1]))
-            edge_zs.append(float(p[2]))
-        edge_xs.append(None)
-        edge_ys.append(None)
-        edge_zs.append(None)
+        # ``n_arc_pts`` is the historical interval count. The shared sampler
+        # takes the inclusive point count, which is one larger.
+        curves = visible_principal_hatch(
+            center,
+            lengths,
+            axes,
+            view_dir,
+            line_count=n_lines,
+            arc_samples=max(3, n_arc_pts + 1),
+        )
+        _extend(hatch_xs, hatch_ys, hatch_zs, curves.hatch)
+        _extend(edge_xs, edge_ys, edge_zs, curves.sections)
 
     traces = []
     for key, opacity, suffix in (

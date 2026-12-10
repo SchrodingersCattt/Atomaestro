@@ -1,8 +1,11 @@
 """Matplotlib 2D vector ORTEP publication renderer.
 
 Produces classic ORTEP-III style figures: sharp vector ellipses with
-clip-path bond truncation, octant hatching, dashed disorder outlines,
-and atom labels — all in pure 2D (no 3D engine).
+clip-path bond truncation, the same camera-facing principal sections and
+front-octant hatch as the 3D renderers, dashed disorder outlines, and
+atom labels — all in pure 2D (no 3D engine). Section curves use the 2D
+probability factor of the flat ellipse. That scale is the figure's
+probability definition, not a visual size cap.
 
 Usage::
 
@@ -27,7 +30,9 @@ from .core import (
     _atom_color,
     _atom_u,
     _probability_scale,
+    ellipsoid_principal_axes,
 )
+from ..render.ellipsoid_sections import visible_principal_hatch
 from ..render.radius import hydrogen_radius_floor
 
 
@@ -82,37 +87,55 @@ def _render_atom_color(atom: dict, style: dict) -> str:
 
 # ── Hatching ────────────────────────────────────────────────────────────────
 
-def _hatch_lines_for_ellipse(cx, cy, w, h, angle_deg, n_lines=5):
-    """Generate parallel hatch line segments clipped to one quadrant.
+def _flat_section_lengths(lengths, probability: float) -> np.ndarray:
+    """Scale 3D semi-axes onto the flat ellipse's 2D probability factor.
 
-    Returns list of ((x0,y0), (x1,y1)) segments.
+    The flat outline is the two-dimensional confidence ellipse. Its support
+    in an in-plane direction ``v`` is ``k_2D * sqrt(v^T U v)``, which is the
+    silhouette of the same tensor drawn at ``k_2D`` rather than ``k_3D``.
+    Section curves use that scale so they meet the outline. This is the
+    flat figure's probability definition, not a visual size cap. The shared
+    sampler then applies ``HATCH_SURFACE_SCALE`` as a depth bias.
     """
-    # We hatch the upper-right quadrant in the ellipse's local frame,
-    # then rotate to world.
-    angle_rad = math.radians(angle_deg)
-    cos_a, sin_a = math.cos(angle_rad), math.sin(angle_rad)
-    a, b = w / 2.0, h / 2.0  # semi-axes
+    k3 = _probability_scale(probability, dimensions=3)
+    k2 = _probability_scale(probability, dimensions=2)
+    return np.asarray(lengths, dtype=float) * (k2 / k3)
 
+
+def _principal_hatch_segments(
+    atom: dict,
+    view_x,
+    view_y,
+    view_z,
+    probability: float,
+    n_lines: int,
+    arc_samples: int,
+):
+    """Project the shared principal sections and front-octant hatch."""
+    displacement, uiso = _atom_u(atom)
+    lengths, axes = ellipsoid_principal_axes(
+        displacement, probability=probability, uiso=uiso
+    )
+    curves = visible_principal_hatch(
+        np.asarray(atom["cart"], dtype=float),
+        _flat_section_lengths(lengths, probability),
+        axes,
+        view_z,
+        line_count=n_lines,
+        arc_samples=arc_samples,
+    )
+    screen_x = np.asarray(view_x, dtype=float)
+    screen_y = np.asarray(view_y, dtype=float)
     segments = []
-    for k in range(1, n_lines + 1):
-        # Horizontal lines in local frame at y = b * k / (n_lines+1)
-        y_local = b * k / (n_lines + 1)
-        # x range on the ellipse at this y: x² / a² + y² / b² = 1
-        # → x = ±a * sqrt(1 - (y/b)²)
-        r2 = 1.0 - (y_local / b) ** 2
-        if r2 <= 0:
-            continue
-        x_range = a * math.sqrt(r2)
-        # Only the right half (positive x): 0 to x_range
-        x0_local, y0_local = 0.0, y_local
-        x1_local, y1_local = x_range, y_local
-
-        # Rotate to world
-        x0 = cx + x0_local * cos_a - y0_local * sin_a
-        y0 = cy + x0_local * sin_a + y0_local * cos_a
-        x1 = cx + x1_local * cos_a - y1_local * sin_a
-        y1 = cy + x1_local * sin_a + y1_local * cos_a
-        segments.append(((x0, y0), (x1, y1)))
+    for polyline in (*curves.sections, *curves.hatch):
+        xy = np.column_stack((polyline @ screen_x, polyline @ screen_y))
+        segments.extend(
+            (
+                (float(xy[index, 0]), float(xy[index, 1])),
+                (float(xy[index + 1, 0]), float(xy[index + 1, 1])),
+            )
+            for index in range(len(xy) - 1)
+        )
     return segments
 
 
@@ -148,6 +171,10 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
     h_radius_override = style.get("ortep_hydrogen_radius")
     h_radius_floor = hydrogen_radius_floor(style)
     n_hatch_lines = int(style.get("ortep_octant_hatch_lines", 5))
+    # Historical quarter-arc interval count. The shared sampler takes the
+    # inclusive point count, one larger. Fallback 17 matches the CPU
+    # default of 18 inclusive samples; an explicit preset value is kept.
+    n_hatch_arc = int(style.get("ortep_octant_hatch_arc_pts", 17))
     figsize = style.get("figsize", (7, 6))
     dpi = int(style.get("dpi", 150))
 
@@ -275,7 +302,15 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
         if is_disordered or elem in ("H", "D"):
             continue
 
-        hatch_segs = _hatch_lines_for_ellipse(cx, cy, w, h, angle, n_lines=n_hatch_lines)
+        hatch_segs = _principal_hatch_segments(
+            atom,
+            view_x,
+            view_y,
+            view_z,
+            probability,
+            n_hatch_lines,
+            max(3, n_hatch_arc + 1),
+        )
         if hatch_segs:
             lc = LineCollection(
                 hatch_segs,

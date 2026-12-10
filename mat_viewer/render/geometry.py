@@ -9,6 +9,7 @@ import numpy as np
 
 
 from .contracts import LinePrimitive, RGBA, TriangleMeshPrimitive
+from .ellipsoid_sections import visible_principal_hatch
 from .geometry_entities import (
     cylinder_entity,
     geometry_entity_traces,
@@ -554,61 +555,38 @@ def ellipsoid_hatch_primitive(
     arc_samples: int = 18,
     width_px: float = 0.7,
 ) -> LinePrimitive:
-    """Draw the three principal sections and the front-octant hatch.
+    """Draw camera-facing principal sections and the front-octant hatch.
 
-    Each principal section is the closed ellipse where the ellipsoid meets
-    one principal plane, so the curve is centred on the atom and runs
-    through every quadrant of that plane. The hatch is the set of surface
-    arcs inside the single octant that faces ``view_direction``. Those arcs
-    end on the sections and do not cross them.
+    The curves come from :func:`visible_principal_hatch`, which Plotly and
+    the flat publication renderer use as well. Each section keeps the arc
+    with ``normal · view > 0``; a section perpendicular to the view stays
+    a closed silhouette. Strokes sit ``HATCH_SURFACE_SCALE`` (1.003)
+    outside the probability ellipsoid. That factor is a visual depth bias,
+    not a probability radius.
     """
     center_array = _point(center, name="center")
     view = _point(view_direction, name="view_direction")
     view /= max(float(np.linalg.norm(view)), 1e-12)
     lengths, axes = ellipsoid_principal_axes(displacement, probability=probability)
-    signs = max(
-        (
-            (sx, sy, sz)
-            for sx in (-1.0, 1.0)
-            for sy in (-1.0, 1.0)
-            for sz in (-1.0, 1.0)
-        ),
-        key=lambda values: float(
-            (axes @ (lengths * np.asarray(values, dtype=float))) @ view
-        ),
-    )
-    sx, sy, sz = signs
-    surface_lengths = lengths * 1.003
-    polylines: list[np.ndarray] = []
-    section_samples = max(16, 4 * max(3, int(arc_samples)))
-    angles = np.linspace(0.0, 2.0 * math.pi, section_samples, endpoint=False)
-    for first, second in ((0, 1), (1, 2), (2, 0)):
-        local = np.zeros((section_samples, 3))
-        local[:, first] = np.cos(angles)
-        local[:, second] = np.sin(angles)
-        loop = center_array + (local * surface_lengths) @ axes.T
-        polylines.append(np.vstack((loop, loop[:1])))
-    for line_index in range(1, max(1, int(line_count)) + 1):
-        theta = 0.5 * math.pi * line_index / (int(line_count) + 1)
-        phis = np.linspace(0.0, 0.5 * math.pi, max(3, int(arc_samples)))
-        local = np.column_stack(
-            (
-                sx * math.sin(theta) * np.cos(phis),
-                sy * math.sin(theta) * np.sin(phis),
-                np.full_like(phis, sz * math.cos(theta)),
-            )
-        )
-        polylines.append(center_array + (local * surface_lengths) @ axes.T)
-    segments = np.concatenate(
-        [np.stack((polyline[:-1], polyline[1:]), axis=1) for polyline in polylines],
-        axis=0,
+    curves = visible_principal_hatch(
+        center_array,
+        lengths,
+        axes,
+        view,
+        line_count=line_count,
+        arc_samples=arc_samples,
     )
     return LinePrimitive(
         semantic_id=semantic_id,
-        segments=segments,
+        segments=curves.segments(),
         rgba=color_to_rgba(color),
         width_px=width_px,
-        metadata={"kind": "ortep_hatch"},
+        metadata={
+            "kind": "ortep_hatch",
+            "section_segments": curves.section_segments,
+            "hatch_segments": curves.hatch_segments,
+            "closed_sections": curves.closed_sections,
+        },
     )
 
 
@@ -925,6 +903,7 @@ __all__ = [
     "cylinder_primitive",
     "ellipsoid_axes_primitive",
     "ellipsoid_hatch_primitive",
+    "visible_principal_hatch",
     "ellipsoid_mesh",
     "ellipsoid_principal_axes",
     "ellipsoid_primitive",

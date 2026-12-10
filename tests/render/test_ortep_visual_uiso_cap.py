@@ -129,14 +129,29 @@ def test_mesh_flat_and_plan_use_the_same_resolved_radius(mode, radius, expected_
     lengths, drawn = _render(atom, **style)
     np.testing.assert_allclose(lengths, expected)
     assert drawn == pytest.approx(expected)
-    for trace_fn in (ortep_atom_mesh_traces, ortep_atom_billboard_traces):
-        trace = trace_fn(_scene(atom), style)[0]
-        assert np.linalg.norm(np.column_stack([trace.x, trace.y, trace.z]), axis=1).max() == pytest.approx(expected)
+    mesh = ortep_atom_mesh_traces(_scene(atom), style)[0]
+    assert np.linalg.norm(np.column_stack([mesh.x, mesh.y, mesh.z]), axis=1).max() == pytest.approx(expected)
+    # The default flat contour is the 2D probability factor. A fixed display
+    # radius is that radius on every figure. k_3D is the explicit silhouette.
+    from mat_viewer.ortep.core import _probability_scale
+
+    if radius is None:
+        ratio = _probability_scale(0.9, dimensions=2) / _probability_scale(0.9, dimensions=3)
+        flat_expected = expected * ratio
+    else:
+        flat_expected = expected
+    billboard = ortep_atom_billboard_traces(_scene(atom), style)[0]
+    assert np.linalg.norm(np.column_stack([billboard.x, billboard.y, billboard.z]), axis=1).max() == pytest.approx(flat_expected)
     figure = render_ortep_flat(_scene(atom), style)
     try:
-        assert figure.axes[0].patches[0].width / 2 == pytest.approx(expected)
+        assert figure.axes[0].patches[0].width / 2 == pytest.approx(flat_expected)
     finally:
         plt.close(figure)
+    silhouette = {**style, "ortep_outline_contour": "ellipsoid_silhouette"}
+    silhouette_trace = ortep_atom_billboard_traces(_scene(atom), silhouette)[0]
+    assert np.linalg.norm(
+        np.column_stack([silhouette_trace.x, silhouette_trace.y, silhouette_trace.z]), axis=1
+    ).max() == pytest.approx(expected)
     assert atom["uiso"] == 0.2
 
 
@@ -149,12 +164,25 @@ def test_crystallographic_mode_preserves_anisotropy_and_small_hydrogens():
     atom = _atom("H", matrix.copy())
     lengths, _ = _render(atom, **style)
     np.testing.assert_allclose(lengths, _expected_lengths(matrix))
+    from mat_viewer.ortep.core import _probability_scale
+
+    ratio = _probability_scale(0.5, dimensions=2) / _probability_scale(0.5, dimensions=3)
     figure = render_ortep_flat(_scene(atom), style)
     try:
         ellipse = figure.axes[0].patches[0]
-        np.testing.assert_allclose([ellipse.width / 2, ellipse.height / 2], lengths[[0, 2]])
+        np.testing.assert_allclose(
+            [ellipse.width / 2, ellipse.height / 2], lengths[[0, 2]] * ratio
+        )
     finally:
         plt.close(figure)
+    silhouette = render_ortep_flat(
+        _scene(atom), {**style, "ortep_outline_contour": "ellipsoid_silhouette"}
+    )
+    try:
+        ellipse = silhouette.axes[0].patches[0]
+        np.testing.assert_allclose([ellipse.width / 2, ellipse.height / 2], lengths[[0, 2]])
+    finally:
+        plt.close(silhouette)
     np.testing.assert_array_equal(atom["U"], matrix)
     heavy = _atom("F", 0.22)
     np.testing.assert_allclose(_render(heavy, **style)[0], _expected_lengths(np.eye(3) * 0.22))
@@ -172,14 +200,42 @@ def test_fixed_radius_can_display_hydrogen_without_a_measured_adp():
 
 
 @pytest.mark.parametrize(("mode", "radius"), [
-    ("fixed_hydrogen_radius", None), ("crystallographic", 0.3), ("visual_clamped", 0.3),
-    ("unknown", None), ("fixed_hydrogen_radius", np.nan),
+    ("unknown", None),
+    ("fixed_hydrogen_radius", np.nan),
+    ("visual_clamped", "wide"),
+    (None, 0),
+    (None, -0.2),
 ])
 def test_invalid_display_policies_are_rejected(mode, radius):
     from mat_viewer.render.contracts import RenderSpec
 
-    with pytest.raises(ValueError, match="ortep_"):
+    with pytest.raises(ValueError, match="ORTEP displacement size|positive number of angstroms"):
         RenderSpec(ortep_adp_mode=mode, ortep_hydrogen_radius=radius)
+
+
+def test_fixed_mode_without_a_radius_uses_the_same_display_default():
+    from mat_viewer.render.contracts import RenderSpec
+    from mat_viewer.render.ortep_policy import FLAT_DISPLAY_HYDROGEN_RADIUS_A, OrtepPolicy
+
+    RenderSpec(representation="ortep", ortep_adp_mode="fixed_hydrogen_radius")
+    policy = OrtepPolicy("fixed_hydrogen_radius", 0.5, None, 0.0)
+    assert policy.hydrogen_radius == FLAT_DISPLAY_HYDROGEN_RADIUS_A
+
+
+def test_non_fixed_mode_drops_an_inherited_radius():
+    from mat_viewer.render.ortep_policy import OrtepPolicy, _IGNORED_RADIUS_WARNINGS
+
+    _IGNORED_RADIUS_WARNINGS.clear()
+    with pytest.warns(UserWarning, match="ignored"):
+        policy = OrtepPolicy("crystallographic", 0.5, 0.3, 0.0)
+    assert policy.mode == "crystallographic"
+    assert policy.hydrogen_radius is None
+    lengths, _drawn = _render(
+        _atom("C", np.diag([0.05, 0.04, 0.03])),
+        ortep_adp_mode="crystallographic",
+        ortep_hydrogen_radius=0.3,
+    )
+    np.testing.assert_allclose(lengths, _expected_lengths(np.diag([0.05, 0.04, 0.03])))
 
 
 @pytest.mark.parametrize("mode", ["visual_clamped", "crystallographic", "fixed_hydrogen_radius"])
@@ -213,6 +269,104 @@ def test_flat_publication_pdf_and_receipt_use_the_same_policy(tmp_path):
     )
     path = tmp_path / "thermal-ellipsoids.pdf"
     result.save(path)
-    assert result.ortep_adp == {"mode": "crystallographic", "probability": 0.5}
-    assert b"/Subject" in path.read_bytes()
-    assert b'"mode": "crystallographic"' in path.read_bytes()
+    assert result.ortep_adp["mode"] == "crystallographic"
+    assert result.ortep_adp["probability"] == 0.5
+    assert result.ortep_adp["visual_cap"] is False
+    payload = path.read_bytes()
+    assert b"/Subject" in payload
+    assert b'"mode": "crystallographic"' in payload
+    import re
+    import zlib
+
+    drawing = b""
+    for stream in re.findall(rb"stream\r?\n(.*?)\r?\nendstream", payload, re.S):
+        try:
+            drawing += zlib.decompress(stream)
+        except zlib.error:
+            drawing += stream
+    assert b" m\n" in drawing and b" l\n" in drawing
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    canvas = FigureCanvasAgg(result._mpl)
+    canvas.draw()
+    rgba = np.asarray(canvas.buffer_rgba())
+    assert int((rgba[:, :, :3].min(axis=2) < 250).sum()) > 20
+
+
+def test_default_flat_ortep_keeps_the_historical_hydrogen_radius():
+    """Neither mode nor radius: flat H/D stays a 0.15 Å display circle.
+
+    That radius is the historical flat display size, not a measured ADP.
+    A site with no ADP still draws. An explicit visual cap is a different
+    choice and is not this default.
+    """
+    import matplotlib.pyplot as plt
+    from mat_viewer.render.api import render
+    from mat_viewer.render.ortep_policy import FLAT_DISPLAY_HYDROGEN_RADIUS_A
+    from mat_viewer.render.style.core import validate_style_schema
+
+    riding = _atom("H", 0.08)
+    missing = {"elem": "H", "label": "H2", "cart": [1.2, 0.0, 0.0], "color": "#CCCCCC"}
+    carbon = _atom("C", np.diag([0.05, 0.04, 0.03]))
+    style = validate_style_schema({"material": "flat", "style": "ortep"})
+    assert style["ortep_hydrogen_radius"] == FLAT_DISPLAY_HYDROGEN_RADIUS_A
+    assert "ortep_adp_mode" not in style or style.get("ortep_adp_mode") in (None, "fixed_hydrogen_radius")
+    result = render(_scene(riding, missing, carbon), {"material": "flat", "style": "ortep"})
+    figure = result._mpl
+    try:
+        radii = np.array([patch.width / 2 for patch in figure.axes[0].patches])
+    finally:
+        plt.close(figure)
+    assert int(np.isclose(radii, FLAT_DISPLAY_HYDROGEN_RADIUS_A).sum()) >= 2
+    from mat_viewer.ortep.core import _probability_scale
+
+    ratio = _probability_scale(0.5, dimensions=2) / _probability_scale(0.5, dimensions=3)
+    carbon_3d = float(_expected_lengths(np.diag([0.05, 0.04, 0.03]))[0])
+    assert float(radii.max()) == pytest.approx(carbon_3d * ratio)
+    assert float(radii.max()) < carbon_3d
+    explicit = validate_style_schema(
+        {"material": "flat", "style": "ortep", "ortep_adp_mode": "visual_clamped"}
+    )
+    assert not explicit.get("ortep_hydrogen_radius")
+
+
+def test_probability_contours_have_a_stable_ratio():
+    from mat_viewer.ortep.core import CHI2_2D_50, CHI2_3D_50, _probability_scale
+
+    k2 = _probability_scale(0.5, dimensions=2)
+    k3 = _probability_scale(0.5, dimensions=3)
+    assert k2 == pytest.approx(np.sqrt(CHI2_2D_50))
+    assert k3 == pytest.approx(np.sqrt(CHI2_3D_50))
+    # Scientific probability definitions. About 1.306 at p=0.5 and 1.413 at p=0.3.
+    assert k3 / k2 == pytest.approx(1.306403228306846)
+    low = _probability_scale(0.3, dimensions=3) / _probability_scale(0.3, dimensions=2)
+    assert low == pytest.approx(1.4127023242759154)
+    assert low > k3 / k2
+
+
+def test_none_and_visual_clamped_share_a_cache_identity():
+    from mat_viewer.render.ortep_policy import effective_adp_cache_fields
+
+    assert effective_adp_cache_fields(None, None) == effective_adp_cache_fields(
+        "visual_clamped", None
+    )
+    assert effective_adp_cache_fields(None, 0.15)[0] == "fixed_hydrogen_radius"
+
+
+def test_plotly_policy_text_does_not_change_png_pixels():
+    from io import BytesIO
+
+    from PIL import Image
+
+    from mat_viewer.render.export import tag_plotly_png
+
+    image = Image.fromarray(
+        np.linspace(0, 255, 80 * 60, dtype=np.uint8).reshape(60, 80), mode="L"
+    ).convert("RGBA")
+    buffer = BytesIO()
+    image.save(buffer, format="PNG")
+    original = buffer.getvalue()
+    tagged = tag_plotly_png(original, {"mode": "visual_clamped", "probability": 0.5})
+    with Image.open(BytesIO(original)) as before, Image.open(BytesIO(tagged)) as after:
+        assert np.array_equal(np.asarray(before), np.asarray(after))
+        assert "visual_clamped" in after.info["Description"]

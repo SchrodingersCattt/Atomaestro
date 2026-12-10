@@ -105,6 +105,7 @@ LEGACY_STYLE_FIELDS = frozenset(
         "ortep_silhouette_linewidth", "ortep_atom_fill", "ortep_atom_fill_color",
         "ortep_z_lift_fill", "ortep_z_lift_hatch", "ortep_z_lift_outline",
         "ortep_lat_steps", "ortep_lon_steps", "mesh_lighting", "ortep_hydrogen_radius",
+        "ortep_outline_contour",
         "force_bond_color", "element_colors", "element_colors_light",
         # Older scripts used these short names for global atom/isosurface
         # overrides. They remain opaque to the reducer but must survive the

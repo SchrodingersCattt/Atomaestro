@@ -906,9 +906,24 @@ def register_state_callbacks(app, backend):
             "atom_property_color": property_spec,
         }
         if {"ortep-adp-selector", "ortep-radius-input"}.intersection(triggered_props):
-            radius = ortep_hydrogen_radius if ortep_adp_mode == "fixed_hydrogen_radius" else None
-            if ortep_adp_mode == "fixed_hydrogen_radius" and (radius is None or radius <= 0):
-                return no_update, checklist_out, no_update
+            from .scene_controls import DEFAULT_FIXED_HYDROGEN_RADIUS
+
+            if ortep_adp_mode == "fixed_hydrogen_radius":
+                if ortep_hydrogen_radius in (None, ""):
+                    radius = DEFAULT_FIXED_HYDROGEN_RADIUS
+                else:
+                    try:
+                        radius = float(ortep_hydrogen_radius)
+                    except (TypeError, ValueError) as exc:
+                        raise ValueError(
+                            "Hydrogen display radius must be a positive number of angstroms."
+                        ) from exc
+                    if not np.isfinite(radius) or radius <= 0:
+                        raise ValueError(
+                            "Hydrogen display radius must be a positive number of angstroms."
+                        )
+            else:
+                radius = None
             # Hydrating the sidebar exposes the inferred mode in older and default
             # scenes. Only a change to the effective policy needs a new figure.
             saved_radius = prev.get("ortep_hydrogen_radius")

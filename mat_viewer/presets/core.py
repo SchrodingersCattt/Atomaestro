@@ -73,6 +73,9 @@ DEFAULT_STYLE = {
     "monochrome": False,
     "ortep_probability": 0.5,
     "ortep_adp_mode": None,
+    # Flat and billboard outlines. marginal_2d is the 2D confidence contour.
+    # ellipsoid_silhouette is the explicit 3D probability silhouette.
+    "ortep_outline_contour": "marginal_2d",
     "ortep_mode": "ortep_solid",
     "ortep_mode_minor": None,
     "ortep_octant_shading": False,

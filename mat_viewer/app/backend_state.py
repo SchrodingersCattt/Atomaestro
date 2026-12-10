@@ -137,12 +137,17 @@ class _StateBackendMixin:
             if key in patch:
                 state[key] = copy.deepcopy(patch[key])
         if "ortep_adp_mode" in patch or "ortep_hydrogen_radius" in patch:
-            from ..render.ortep_policy import resolve_adp_mode
+            from ..render.ortep_policy import normalize_adp_selection
 
-            mode = patch.get("ortep_adp_mode")
-            if mode in {"crystallographic", "visual_clamped"} and "ortep_hydrogen_radius" not in patch:
-                state["ortep_hydrogen_radius"] = None
-            state["ortep_adp_mode"] = resolve_adp_mode(mode, state.get("ortep_hydrogen_radius"))
+            mode = patch["ortep_adp_mode"] if "ortep_adp_mode" in patch else state.get("ortep_adp_mode")
+            radius = (
+                patch["ortep_hydrogen_radius"]
+                if "ortep_hydrogen_radius" in patch
+                else state.get("ortep_hydrogen_radius")
+            )
+            resolved, effective = normalize_adp_selection(mode, radius, warn=False)
+            state["ortep_adp_mode"] = resolved
+            state["ortep_hydrogen_radius"] = effective if resolved == "fixed_hydrogen_radius" else None
         if "geometry_entities" in patch:
             entities = patch["geometry_entities"]
             if entities is not None and (not isinstance(entities, list) or any(not isinstance(item, dict) for item in entities)):

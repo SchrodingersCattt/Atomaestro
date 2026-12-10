@@ -28,7 +28,11 @@ from .core import (
     _atom_u,
     _probability_scale,
 )
-from ..render.ortep_policy import OrtepPolicy
+from ..render.ortep_policy import (
+    OrtepPolicy,
+    outline_projects_ellipsoid,
+    with_flat_ortep_defaults,
+)
 
 
 # ── Projection helpers ──────────────────────────────────────────────────────
@@ -39,13 +43,20 @@ def _project_2d(point_3d, view_x, view_y):
     return float(np.dot(p, view_x)), float(np.dot(p, view_y))
 
 
-def _ellipse_params_2d(atom, view_x, view_y, policy: OrtepPolicy):
+def _ellipse_params_2d(atom, view_x, view_y, policy: OrtepPolicy, *, contour_3d: bool):
     """Compute 2D ellipse parameters for an atom.
 
     Returns (cx, cy, width, height, angle_deg) for matplotlib Ellipse.
+    A fixed H/D radius is that display radius, not a probability contour.
+    Other atoms use ``k_2D`` unless ``contour_3d`` selects the 3D silhouette.
+    Both probability factors are scientific definitions, not visual caps.
     """
     center = np.asarray(atom["cart"], dtype=float)
     cx, cy = _project_2d(center, view_x, view_y)
+    element = str(atom.get("elem", "")).strip().capitalize()
+    if policy.mode == "fixed_hydrogen_radius" and element in {"H", "D"}:
+        radius = float(policy.hydrogen_radius)
+        return cx, cy, 2.0 * radius, 2.0 * radius, 0.0
 
     U, uiso = _atom_u(atom, policy)
     mat = _as_u_matrix(U, uiso=uiso)
@@ -58,7 +69,7 @@ def _ellipse_params_2d(atom, view_x, view_y, policy: OrtepPolicy):
     eigvals, eigvecs = np.linalg.eigh(U2)
     eigvals = np.clip(eigvals, 0.0, None)
 
-    scale = _probability_scale(policy.probability, dimensions=3)
+    scale = _probability_scale(policy.probability, dimensions=3 if contour_3d else 2)
     a = scale * math.sqrt(float(eigvals[0]))
     b = scale * math.sqrt(float(eigvals[1]))
 
@@ -140,10 +151,10 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
     -------
     matplotlib.figure.Figure
     """
-    if style is None:
-        style = {}
+    style = with_flat_ortep_defaults({} if style is None else style)
 
     policy = OrtepPolicy.from_style(style)
+    contour_3d = outline_projects_ellipsoid(style)
     show_h = bool(style.get("show_hydrogen", True))
     show_labels = bool(style.get("show_labels", True))
     bond_lw = max(1.0, 12.0 * float(style.get("bond_radius", 0.12)))
@@ -190,7 +201,9 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
     atom_2d: dict[int, tuple] = {}  # original index → (cx, cy)
     for atom in draw_atoms:
         idx = id(atom)
-        atom_ellipses[idx] = _ellipse_params_2d(atom, view_x, view_y, policy)
+        atom_ellipses[idx] = _ellipse_params_2d(
+            atom, view_x, view_y, policy, contour_3d=contour_3d
+        )
         cx, cy = atom_ellipses[idx][0], atom_ellipses[idx][1]
         atom_2d[idx] = (cx, cy)
 

@@ -10,6 +10,7 @@ from ..render.ortep_policy import (
     DEFAULT_MAX_ORTEP_UISO,  # noqa: F401 -- compatibility export
     MAX_ORTEP_UISO_BY_ELEMENT,  # noqa: F401 -- compatibility export
     OrtepPolicy,
+    outline_projects_ellipsoid,
 )
 
 
@@ -197,6 +198,20 @@ def _atom_element(atom: dict) -> str:
     return str(atom.get("elem") or atom.get("element") or "").strip().capitalize()
 
 
+def _project_ellipsoid(atom: dict, style: dict, policy: OrtepPolicy) -> bool:
+    """Select the billboard probability factor for one atom.
+
+    A fixed H/D matrix is built so ``k_3D * sqrt(U)`` equals the display
+    radius. That radius is a display size, not a measured ADP. Other atoms
+    use the two-dimensional confidence contour unless the style requests
+    the three-dimensional ellipsoid silhouette. Both factors are probability
+    definitions, not visual caps.
+    """
+    if policy.mode == "fixed_hydrogen_radius" and _atom_element(atom) in {"H", "D"}:
+        return True
+    return outline_projects_ellipsoid(style)
+
+
 def _default_uiso_for_atom(atom: dict) -> float:
     if _atom_element(atom) == "H":
         return DEFAULT_HYDROGEN_ORTEP_UISO
@@ -372,7 +387,7 @@ def ortep_atom_mesh_traces(scene: dict, style: dict):
         U, uiso = _atom_u(atom, policy)
         if _minor_axes_outline_only(atom, style):
             ring, _, _ = ortep_billboard_polygon(
-                atom["cart"], U, view_x, view_y, probability=probability, project_ellipsoid=True, uiso=uiso
+                atom["cart"], U, view_x, view_y, probability=probability, project_ellipsoid=_project_ellipsoid(atom, style, policy), uiso=uiso
             )
             outline_segments.append(ring)
             continue
@@ -438,7 +453,7 @@ def ortep_atom_billboard_traces(scene: dict, style: dict):
             continue
         U, uiso = _atom_u(atom, policy)
         ring, _, _ = ortep_billboard_polygon(
-            atom["cart"], U, view_x, view_y, probability=probability, project_ellipsoid=True, uiso=uiso
+            atom["cart"], U, view_x, view_y, probability=probability, project_ellipsoid=_project_ellipsoid(atom, style, policy), uiso=uiso
         )
         if _minor_axes_outline_only(atom, style):
             outline_segments.append(ring)
@@ -856,7 +871,7 @@ def ortep_atom_fill_traces(scene: dict, style: dict):
             view_x,
             view_y,
             probability=probability,
-            project_ellipsoid=True,
+            project_ellipsoid=_project_ellipsoid(atom, style, policy),
             uiso=uiso,
             n_pts=32,
         )
@@ -964,7 +979,7 @@ def ortep_silhouette_outline_traces(scene: dict, style: dict):
             view_x,
             view_y,
             probability=probability,
-            project_ellipsoid=True,
+            project_ellipsoid=_project_ellipsoid(atom, style, policy),
             uiso=uiso,
         )
         ring = np.asarray(ring, dtype=float) + camera_offset[None, :]

@@ -9,10 +9,30 @@ from dash import dcc, html, no_update
 
 from .display_controls import visible_display_options
 from ..properties import web_colormap_options
-from ..render.ortep_policy import resolve_adp_mode
+from ..render.ortep_policy import (
+    FLAT_DISPLAY_HYDROGEN_RADIUS_A,
+    resolve_adp_mode,
+)
 
 # Offered when a user explicitly switches to fixed-radius H/D.
-DEFAULT_FIXED_HYDROGEN_RADIUS = 0.15
+# The same historical display radius the flat figure uses. Not a measured ADP.
+DEFAULT_FIXED_HYDROGEN_RADIUS = FLAT_DISPLAY_HYDROGEN_RADIUS_A
+
+
+def displayed_hydrogen_radius(state) -> float | None:
+    """Radius shown in the fixed-H control.
+
+    Other size modes leave the field empty so a stored absence is not
+    presented as 0.15 Å. Fixed mode shows the radius that will be drawn,
+    including the 0.15 Å display default.
+    """
+    mode = resolve_adp_mode(
+        state.get("ortep_adp_mode"), state.get("ortep_hydrogen_radius")
+    )
+    if mode != "fixed_hydrogen_radius":
+        return None
+    radius = state.get("ortep_hydrogen_radius")
+    return DEFAULT_FIXED_HYDROGEN_RADIUS if not radius else float(radius)
 
 
 # Clocks that move when a server edit is committed. A poll may publish
@@ -99,7 +119,7 @@ def _scene_control_values(state, *, property_options=(), visible_range=None):
         str(property_payload.get("nan_color", "#BDBDBD"))[:7],
         ["show"] if property_payload.get("show_colorbar", True) else [],
         resolve_adp_mode(state.get("ortep_adp_mode"), state.get("ortep_hydrogen_radius")),
-        state.get("ortep_hydrogen_radius") or DEFAULT_FIXED_HYDROGEN_RADIUS,
+        displayed_hydrogen_radius(state),
     )
 
 

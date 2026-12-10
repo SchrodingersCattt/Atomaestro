@@ -9,6 +9,7 @@ floor follows the bond radius by default and can be overridden by the public
 from __future__ import annotations
 
 from collections.abc import Mapping
+from functools import lru_cache
 from typing import Any
 
 import numpy as np
@@ -150,13 +151,25 @@ def clamp_displacement_radius(
     *,
     probability: float = 0.5,
 ) -> np.ndarray:
-    """Scale an ADP matrix only when its displayed ellipsoid is too small."""
-    matrix = np.asarray(displacement, dtype=float)
+    """Scale an ADP matrix only when its displayed ellipsoid is too small.
+
+    The floor is a visual size, not a measured ADP. Repeated builders share
+    one decomposition of the same matrix.
+    """
+    matrix = np.asarray(displacement, dtype=np.float64)
     if matrix.shape != (3, 3) or not np.all(np.isfinite(matrix)):
         raise ValueError("displacement must be a finite 3x3 matrix")
     minimum = float(minimum_radius)
     if minimum <= 0.0:
         return 0.5 * (matrix + matrix.T)
+    raw = np.ascontiguousarray(matrix).tobytes()
+    cached = _clamped_displacement_bytes(raw, minimum, float(probability))
+    return np.frombuffer(cached, dtype=np.float64).reshape(3, 3).copy()
+
+
+@lru_cache(maxsize=4096)
+def _clamped_displacement_bytes(raw: bytes, minimum: float, probability: float) -> bytes:
+    matrix = np.frombuffer(raw, dtype=np.float64).reshape(3, 3).copy()
     matrix = 0.5 * (matrix + matrix.T)
     eigenvalues = np.linalg.eigvalsh(matrix)
     if float(eigenvalues.min()) < -1e-10:
@@ -171,7 +184,7 @@ def clamp_displacement_radius(
         matrix *= factor * factor
     elif displayed_max <= 0.0:
         matrix = np.eye(3) * (minimum / chi_square_radius(probability)) ** 2
-    return matrix
+    return np.ascontiguousarray(matrix, dtype=np.float64).tobytes()
 
 
 def display_sphere_radius(

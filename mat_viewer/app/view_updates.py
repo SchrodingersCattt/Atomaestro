@@ -121,6 +121,7 @@ _COMPLETE_FRAME_FIELDS = (
     "ortep_mode",
     "ortep_adp_mode",
     "ortep_hydrogen_radius",
+    "ortep_outline_contour",
     "ortep_probability",
     "label_mode",
     "atom_property_color",

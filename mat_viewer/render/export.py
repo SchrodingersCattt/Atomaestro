@@ -77,8 +77,19 @@ def ortep_png_metadata(policy):
 
 
 def tag_plotly_png(data: bytes, policy) -> bytes:
+    """Insert the policy text chunk without decoding the image.
+
+    Re-encoding the IDAT payload changes compression and costs a full PNG
+    write. The pixels stay the bytes Plotly already produced.
+    """
     if not policy:
         return data
+    text = ortep_figure_metadata(policy, "png")["Description"]
+    chunk = _png_text_chunk("Description", text)
+    signature = b"\x89PNG\r\n\x1a\n"
+    index = data.rfind(b"IEND")
+    if data.startswith(signature) and index >= 8:
+        return data[: index - 4] + chunk + data[index - 4 :]
     from io import BytesIO
 
     from PIL import Image
@@ -87,3 +98,13 @@ def tag_plotly_png(data: bytes, policy) -> bytes:
     with Image.open(BytesIO(data)) as image:
         image.save(output, format="PNG", pnginfo=ortep_png_metadata(policy))
     return output.getvalue()
+
+
+def _png_text_chunk(keyword: str, text: str) -> bytes:
+    import struct
+    import zlib
+
+    payload = keyword.encode("latin-1") + b"\x00" + text.encode("latin-1")
+    kind = b"tEXt"
+    crc = zlib.crc32(kind + payload) & 0xFFFFFFFF
+    return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", crc)

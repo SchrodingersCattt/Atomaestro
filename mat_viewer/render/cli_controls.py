@@ -233,14 +233,23 @@ def add_ortep_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--ortep-adp-mode", choices=ADP_MODES,
-        help="ADP sizing policy (default: visual_clamped, or fixed when a hydrogen radius is supplied).",
+        help=(
+            "ORTEP size policy: visual_clamped (display ceilings; the default), "
+            "crystallographic (measured ADPs), or fixed_hydrogen_radius "
+            "(H/D at a display radius; other atoms keep the 0.08 Å² display ceiling). "
+            "A hydrogen radius without this flag selects fixed_hydrogen_radius."
+        ),
     )
     parser.add_argument(
         "--ortep-hydrogen-radius",
         type=float,
         default=None,
         metavar="ANGSTROM",
-        help="Fixed isotropic ORTEP hydrogen display radius in Å.",
+        help=(
+            "H/D display radius in angstroms for fixed_hydrogen_radius. "
+            "Not a measured ADP. Defaults to 0.15 when that mode is selected "
+            "without a number. The other size modes ignore it."
+        ),
     )
     parser.add_argument(
         "--ortep-mode",

@@ -380,6 +380,26 @@ def test_candidate_callback_generation_drops_the_stale_job():
     assert candidate_comparison_current(backend, "scene", second)
 
 
+def test_repeated_begin_before_note_keeps_generation():
+    from mat_viewer.app.callbacks_candidates import (
+        begin_candidate_comparison,
+        note_candidate_comparison,
+    )
+
+    class _Backend:
+        def __init__(self):
+            self._lock = threading.Lock()
+
+    backend = _Backend()
+    key = ["job", "source", "a"]
+    first, existing, _old, stale = begin_candidate_comparison(backend, "scene", key)
+    assert first == 1 and existing is None and stale is False
+    second, existing_again, _old, stale = begin_candidate_comparison(backend, "scene", key)
+    assert second == first
+    assert existing_again is None and stale is False
+    assert note_candidate_comparison(backend, "scene", first, "draw-a")
+
+
 def test_extension_rollback_withdraws_journal_rows(tmp_path, monkeypatch):
     monkeypatch.setenv("MATTERVIS_PREWARM", "0")
     from mat_viewer.app.factory import create_app

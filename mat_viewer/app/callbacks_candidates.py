@@ -44,8 +44,11 @@ def begin_candidate_comparison(backend, scene_id, key, *, seen_generation=None):
             old_job = slot.get("job_id") if isinstance(slot, dict) else None
             slots.pop(scene_key, None)
             return None, None, old_job, False
-        if isinstance(slot, dict) and slot.get("key") == key and slot.get("job_id"):
-            return slot["generation"], slot["job_id"], None, False
+        if isinstance(slot, dict) and slot.get("key") == key:
+            # Same comparison, including a begin that has not noted its job
+            # yet. Bumping generation here makes the in-flight note fail and
+            # lets an overlapping poll start a second draw.
+            return slot["generation"], slot.get("job_id"), None, False
         generation = int(slot["generation"]) + 1 if isinstance(slot, dict) else 1
         old_job = slot.get("job_id") if isinstance(slot, dict) else None
         slots[scene_key] = {"generation": generation, "key": key, "job_id": None}

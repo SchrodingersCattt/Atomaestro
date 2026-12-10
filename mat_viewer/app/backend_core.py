@@ -352,6 +352,8 @@ class _CoreBackendMixin:
             "style": default_style,
             "disorder": str(style.get("disorder", "opacity")),
             "ortep_mode": str(style.get("ortep_mode", "ortep_axes")),
+            "ortep_adp_mode": style.get("ortep_adp_mode"),
+            "ortep_hydrogen_radius": style.get("ortep_hydrogen_radius"),
             "axis_scale": float(style["axis_scale"]),
             "display_options": display_options,
             "label_mode": str(style.get("label_mode", "unique_sites")),

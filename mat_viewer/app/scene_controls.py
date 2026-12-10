@@ -6,10 +6,34 @@ import threading
 import time
 from functools import wraps
 
-from dash import dcc, html, no_update
+from dash import callback_context, dcc, html, no_update
 
 from .display_controls import visible_display_options
 from ..properties import web_colormap_options
+from ..render.ortep_policy import (
+    FLAT_DISPLAY_HYDROGEN_RADIUS_A,
+    resolve_adp_mode,
+)
+
+# Offered when a user explicitly switches to fixed-radius H/D.
+# The same historical display radius the flat figure uses. Not a measured ADP.
+DEFAULT_FIXED_HYDROGEN_RADIUS = FLAT_DISPLAY_HYDROGEN_RADIUS_A
+
+
+def displayed_hydrogen_radius(state) -> float | None:
+    """Radius shown in the fixed-H control.
+
+    Other size modes leave the field empty so a stored absence is not
+    presented as 0.15 Å. Fixed mode shows the radius that will be drawn,
+    including the 0.15 Å display default.
+    """
+    mode = resolve_adp_mode(
+        state.get("ortep_adp_mode"), state.get("ortep_hydrogen_radius")
+    )
+    if mode != "fixed_hydrogen_radius":
+        return None
+    radius = state.get("ortep_hydrogen_radius")
+    return DEFAULT_FIXED_HYDROGEN_RADIUS if not radius else float(radius)
 
 
 # Clocks that move when a server edit is committed. A poll may publish
@@ -48,7 +72,12 @@ _POLL_CLIENT_CONTROL_INDEX = (
     22,  # property-center-input
     23,  # property-nan-color-input
     24,  # property-colorbar-toggle
+    25,  # ortep-adp-selector
+    26,  # ortep-radius-input
 )
+
+# Position of the display checklist inside the poll-control tuple.
+_DISPLAY_OPTIONS_CONTROL = _POLL_CLIENT_CONTROL_INDEX.index(2)
 
 # A single Dash request can carry the poll interval and a tab click.
 # The tab is the user's scene intent; the poll must not win that batch.
@@ -93,6 +122,8 @@ def _scene_control_values(state, *, property_options=(), visible_range=None):
         property_payload.get("center"),
         str(property_payload.get("nan_color", "#BDBDBD"))[:7],
         ["show"] if property_payload.get("show_colorbar", True) else [],
+        resolve_adp_mode(state.get("ortep_adp_mode"), state.get("ortep_hydrogen_radius")),
+        displayed_hydrogen_radius(state),
     )
 
 
@@ -194,6 +225,31 @@ def _control_values_match(client, server) -> bool:
     return client == server
 
 
+def _callback_trigger_ids() -> set[str]:
+    """Component ids that fired this request.
+
+    Capture tests replace ``callbacks_state.callback_context``. The live
+    app uses Dash's context, which that module imports under the same name.
+    """
+    contexts = [callback_context]
+    try:
+        from . import callbacks_state
+
+        contexts.append(getattr(callbacks_state, "callback_context", None))
+    except Exception:
+        pass
+    ids: set[str] = set()
+    for context in contexts:
+        try:
+            triggered = getattr(context, "triggered", None) or []
+        except Exception:
+            continue
+        for item in triggered:
+            if isinstance(item, dict):
+                ids.add(str(item.get("prop_id", "")).split(".", 1)[0])
+    return ids
+
+
 def capture_sidebar_edits(backend):
     """Rebase the complete Dash input batch onto the current sidebar before capture."""
 
@@ -215,6 +271,26 @@ def capture_sidebar_edits(backend):
             edited = [
                 not _control_values_match(value, base) for value, base in zip(received, acknowledged)
             ]
+            # The stamp stores the visible checklist and can lag the server.
+            # A checklist click that returns to that stamp is still submitted
+            # when every submitted token is stored and the store has one more.
+            # The sidebar stamp's display version, not this trigger, decides
+            # whether that subset is the user's uncheck or a stale echo. An
+            # echo that still lists tokens a later edit removed is not that subset.
+            if (
+                not edited[_DISPLAY_OPTIONS_CONTROL]
+                and "display-options" in _callback_trigger_ids()
+                and scene_id in backend.scene_store.scenes
+            ):
+                state = backend.get_state(scene_id)
+                live_visible = visible_display_options(
+                    state.get("display_mode"), state.get("display_options")
+                )
+                submitted = received[_DISPLAY_OPTIONS_CONTROL]
+                submitted_tokens = {option for option in (submitted or []) if option}
+                live_tokens = {option for option in live_visible if option}
+                if submitted_tokens < live_tokens:
+                    edited[_DISPLAY_OPTIONS_CONTROL] = True
             if not any(edited):
                 # The inner callback still records the browser interaction epoch.
                 return capture(scene_id, *args, _browser_controls=(), **kwargs)
@@ -405,6 +481,54 @@ def _restore_pending_if_absent(backend, state) -> None:
             from .pending_queue import remember_pending
 
             remember_pending(backend, state, replace_slot=False)
+
+
+def acknowledged_display_options(stamp, patch=None):
+    """Checklist a capture started from, or None when the stamp has none.
+
+    When ``patch`` is writing the checklist, record that stamp and the
+    sidebar ``display_version`` it was issued at. A later stored list is
+    kept only when that display version is newer than this one.
+    """
+    parsed = _parse_controls_stamp(stamp)
+    controls = parsed.get("controls") if isinstance(parsed, dict) else None
+    acknowledged = None
+    if isinstance(controls, list) and len(controls) > 1 and isinstance(controls[1], list):
+        acknowledged = list(controls[1])
+    if (
+        isinstance(patch, dict)
+        and "display_options" in patch
+        and acknowledged is not None
+    ):
+        patch["_display_option_ack"] = acknowledged
+        if isinstance(parsed, dict) and "display_version" in parsed:
+            patch["_display_option_ack_version"] = parsed.get("display_version")
+    return acknowledged
+
+
+def held_checklist(checklist_out, stamp, state, submitted):
+    """Paint the stored checklist when the sidebar stamp is older than the scene.
+
+    The capture otherwise echoes the list the browser submitted. That
+    list is the pre-edit checklist when a newer token was stored while
+    the request was in flight. Order is the stamp's ``display_version``.
+    """
+    if not isinstance(state, dict):
+        return checklist_out
+    parsed = _parse_controls_stamp(stamp) or {}
+    if "display_version" not in parsed:
+        return checklist_out
+    try:
+        started = int(parsed.get("display_version") or 0)
+        live = int(state.get("display_version", 0) or 0)
+    except (TypeError, ValueError):
+        return checklist_out
+    if live <= started:
+        return checklist_out
+    visible = visible_display_options(state.get("display_mode"), state.get("display_options"))
+    if list(visible) == list(submitted or []):
+        return checklist_out
+    return visible
 
 
 def checklist_after_reconcile(mode, reconciled, incoming):

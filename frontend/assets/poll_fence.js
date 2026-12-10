@@ -24,6 +24,13 @@ request that follows, record the scene without opening an epoch. A poll
 is compared with the scene its own request carried. A dropped poll does
 not lose the snapshot the server already took: the control stamp did not
 advance, so the next poll re-reads the selected scene from live state.
+
+A projection click records the shared ticket: client id and scene
+generation, ordered on the server as (client id, scene id, scene
+generation). A checklist click still advances the browser generation that
+drops a response which left before that click. Projection hydration that
+starts after the click, but before the click's own ticket response, is
+held the same way: it computed the radio from the pre-click scene.
 */
 (function (root) {
   var MODIFIERS = {Shift: 1, Control: 1, Alt: 1, Meta: 1};
@@ -129,6 +136,12 @@ advance, so the next poll re-reads the selected scene from live state.
     return String(tabs.value);
   }
 
+  function interactionStoresMounted() {
+    // Dash exposes set_props before its layout has registered the Store paths.
+    // The two Stores and their acknowledgement sink mount in the same layout.
+    return !!(root.document && root.document.getElementById && root.document.getElementById("ui-interaction-sink"));
+  }
+
   function noteInteraction(sceneId) {
     root.__mvUiEpoch = Number(root.__mvUiEpoch || 0) + 1;
     if (sceneId) root.__mvSelectedSceneId = String(sceneId);
@@ -139,7 +152,7 @@ advance, so the next poll re-reads the selected scene from live state.
     var publish = function () {
       root.__mvFenceFlush = false;
       var clientside = root.dash_clientside;
-      if (!clientside || typeof clientside.set_props !== "function") return;
+      if (!clientside || typeof clientside.set_props !== "function" || !interactionStoresMounted()) return;
       if (!root.__mvClientId) {
         root.__mvClientId = "mv-" + Math.random().toString(36).slice(2, 12);
         clientside.set_props("ui-client-id", {data: root.__mvClientId});
@@ -291,6 +304,81 @@ advance, so the next poll re-reads the selected scene from live state.
     return Boolean(thenScene && nowScene && thenScene !== nowScene);
   }
 
+  function requestControlFence(bodyText) {
+    var tracked = {
+      projection: Number(root.__mvProjectionTickets || 0),
+      checklist: Number(root.__mvChecklistTickets || 0),
+      ticketWrite: false,
+      checklistWrite: false,
+    };
+    if (typeof bodyText !== "string" || !bodyText) return tracked;
+    try {
+      var body = JSON.parse(bodyText);
+      var changed = (body && body.changedPropIds) || [];
+      var index;
+      for (index = 0; index < changed.length; index += 1) {
+        var name = String(changed[index]).split(".")[0];
+        if (name === "view-projection-ticket") tracked.ticketWrite = true;
+        if (name === "display-options") tracked.checklistWrite = true;
+      }
+    } catch (error) {
+      /* A non-JSON body still carries the generation snapshot. */
+    }
+    return tracked;
+  }
+
+  function staleControlOutputs(tracked) {
+    var none = {projection: false, checklist: false};
+    if (!tracked) return none;
+    var stripProjection = Number(tracked.projection || 0) < Number(root.__mvProjectionTickets || 0);
+    var stripChecklist = Number(tracked.checklist || 0) < Number(root.__mvChecklistTickets || 0);
+    var hold = root.__mvProjectionHold;
+    if (
+      hold
+      && !tracked.ticketWrite
+      && Number(tracked.projection || 0) >= Number(hold.ticket || 0)
+    ) {
+      stripProjection = true;
+    }
+    return {projection: stripProjection, checklist: stripChecklist};
+  }
+
+  function omitStaleControls(payload, omit) {
+    if (!payload || typeof payload !== "object" || !omit) return payload;
+    var copy = {};
+    var key;
+    for (key in payload) {
+      if (Object.prototype.hasOwnProperty.call(payload, key)) copy[key] = payload[key];
+    }
+    function scrub(bucket) {
+      if (!bucket || typeof bucket !== "object" || Array.isArray(bucket)) return bucket;
+      var next = {};
+      var name;
+      for (name in bucket) {
+        if (!Object.prototype.hasOwnProperty.call(bucket, name)) continue;
+        if (omit.projection && name === "view-projection") continue;
+        if (omit.checklist && name === "display-options") continue;
+        next[name] = bucket[name];
+      }
+      return next;
+    }
+    if (copy.response) copy.response = scrub(copy.response);
+    if (copy.sideUpdate) copy.sideUpdate = scrub(copy.sideUpdate);
+    return copy;
+  }
+
+  function releaseProjectionHold(tracked) {
+    if (!tracked || !tracked.holdCounted) return;
+    var hold = root.__mvProjectionHold;
+    if (!hold || Number(hold.ticket) !== Number(tracked.holdTicket)) return;
+    if (tracked.ticketWrite) root.__mvProjectionTicketSeen = true;
+    root.__mvProjectionHoldOpens = Math.max(0, Number(root.__mvProjectionHoldOpens || 1) - 1);
+    if (root.__mvProjectionTicketSeen && root.__mvProjectionHoldOpens === 0) {
+      root.__mvProjectionHold = null;
+      root.__mvProjectionTicketSeen = false;
+    }
+  }
+
   function blankPollPayload(payload) {
     if (!payload || typeof payload !== "object") return payload;
     var copy = {};
@@ -320,7 +408,10 @@ advance, so the next poll re-reads the selected scene from live state.
           ? node
           : (label && label.querySelector ? label.querySelector("input") : null);
         var chosen = input && input.value ? String(input.value) : "";
-        if (chosen) {
+        var group = node.closest("#view-projection");
+        var checked = group && group.querySelector ? group.querySelector("input:checked") : null;
+        var currentValue = checked && checked.value ? String(checked.value) : "";
+        if (chosen && chosen !== currentValue) {
           root.__mvProjectionTickets = Number(root.__mvProjectionTickets || 0) + 1;
           var plot = documentRef.querySelector("#crystal-graph .js-plotly-plot");
           var meta = plot && plot.layout && plot.layout.meta && plot.layout.meta.mattervis_render;
@@ -333,7 +424,13 @@ advance, so the next poll re-reads the selected scene from live state.
             scene_id: meta && meta.scene_id ? String(meta.scene_id) : "",
             client_id: root.__mvClientId || ""
           };
+          root.__mvProjectionHold = {value: chosen, ticket: root.__mvProjectionTickets};
+          root.__mvProjectionHoldOpens = 0;
+          root.__mvProjectionTicketSeen = false;
         }
+      }
+      if (node.closest("#display-options")) {
+        root.__mvChecklistTickets = Number(root.__mvChecklistTickets || 0) + 1;
       }
       noteInteraction(sceneIdFromNode(node));
     }, true);
@@ -348,12 +445,9 @@ advance, so the next poll re-reads the selected scene from live state.
     }, true);
 
     function publishIdentity() {
+      if (!interactionStoresMounted()) return false;
       var clientside = root.dash_clientside;
       if (!clientside || typeof clientside.set_props !== "function") return false;
-      // Dash installs set_props before its first layout has registered these
-      // Stores. Wait for the mounted viewer rather than dispatching to an
-      // undefined component path on a slow scientific preload.
-      if (typeof documentRef.getElementById === "function" && !documentRef.getElementById("viewer-root")) return false;
       if (!root.__mvClientId) {
         root.__mvClientId = "mv-" + Math.random().toString(36).slice(2, 12);
       }
@@ -376,6 +470,7 @@ advance, so the next poll re-reads the selected scene from live state.
       var bodyText = init && typeof init.body === "string" ? init.body : "";
       var tracked = null;
       var tabWriter = false;
+      var controlTracked = null;
       var userWrite = false;
       var userWriteEpoch = 0;
       if (String(url).indexOf("_dash-update-component") !== -1) {
@@ -394,6 +489,12 @@ advance, so the next poll re-reads the selected scene from live state.
         // by a click or by the server. That value is now the selection.
         if (changedSceneTabs(parsedBody)) noteSelectedScene(requestedSceneId(parsedBody));
         tabWriter = writesSceneTabs(parsedBody);
+        controlTracked = requestControlFence(bodyText);
+        if (root.__mvProjectionHold) {
+          root.__mvProjectionHoldOpens = Number(root.__mvProjectionHoldOpens || 0) + 1;
+          controlTracked.holdCounted = true;
+          controlTracked.holdTicket = root.__mvProjectionHold.ticket;
+        }
         // A scene-tab sync is tracked and is also the tab click's own
         // write. Polls stay excluded so a mixed poll cannot release the
         // unacked flag early.
@@ -434,23 +535,40 @@ advance, so the next poll re-reads the selected scene from live state.
           });
         });
       }
-      if (!tracked || !pending || typeof pending.then !== "function") return pending;
+      if (!controlTracked || !pending || typeof pending.then !== "function") {
+        if (controlTracked && controlTracked.holdCounted) releaseProjectionHold(controlTracked);
+        return pending;
+      }
+      var fenceTracked = tracked;
       return pending.then(function (response) {
-        if (!response || typeof response.clone !== "function") return response;
+        function finish(value) {
+          releaseProjectionHold(controlTracked);
+          return value;
+        }
+        if (!response || typeof response.clone !== "function") return finish(response);
         return response.clone().json().then(function (payload) {
           var live = liveFence();
-          if (!responseIsStale(tracked, live) && !pollPayloadIsForeign(tracked, payload, live)) return response;
+          var omit = staleControlOutputs(controlTracked);
+          // A poll answered for another scene is as stale as one an edit outran.
+          var stale = fenceTracked && (
+            responseIsStale(fenceTracked, live) || pollPayloadIsForeign(fenceTracked, payload, live)
+          );
+          if (!stale && !omit.projection && !omit.checklist) return finish(response);
           var headers = new root.Headers(response.headers);
           headers.delete("content-length");
           headers.delete("content-encoding");
-          return new root.Response(JSON.stringify(blankPollPayload(payload)), {
+          var body = stale ? blankPollPayload(payload) : omitStaleControls(payload, omit);
+          return finish(new root.Response(JSON.stringify(body), {
             status: response.status,
             statusText: response.statusText,
             headers: headers,
-          });
+          }));
         }, function () {
-          return response;
+          return finish(response);
         });
+      }, function (error) {
+        releaseProjectionHold(controlTracked);
+        throw error;
       });
     };
     wrapped.__mvPollFence = true;
@@ -472,6 +590,9 @@ advance, so the next poll re-reads the selected scene from live state.
     pollPayloadIsForeign: pollPayloadIsForeign,
     responseIsStale: responseIsStale,
     blankPollPayload: blankPollPayload,
+    requestControlFence: requestControlFence,
+    staleControlOutputs: staleControlOutputs,
+    omitStaleControls: omitStaleControls,
     isUserWrite: isUserWrite,
     finishUserWrite: finishUserWrite,
     install: install,

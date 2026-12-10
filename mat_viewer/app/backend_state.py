@@ -107,7 +107,9 @@ class _StateBackendMixin:
             state = self.scene_state(scene_id)
         else:
             state = copy.deepcopy(self.current_state)
-        patch = patch or {}
+        patch = dict(patch or {})
+        acknowledged_options = patch.pop("_display_option_ack", None)
+        acknowledged_version = patch.pop("_display_option_ack_version", None)
 
         if "render_revision" in patch and patch["render_revision"] is not None:
             try:
@@ -140,12 +142,35 @@ class _StateBackendMixin:
             if key in patch and patch[key] is not None:
                 state[key] = str(patch[key])
         if "display_options" in patch and patch["display_options"] is not None:
-            state["display_options"] = list(patch["display_options"])
+            options = patch["display_options"]
+            if isinstance(acknowledged_options, list):
+                from .display_controls import retain_newer_display_options
+
+                options = retain_newer_display_options(
+                    state.get("display_options"),
+                    options,
+                    acknowledged_options,
+                    acknowledged_revision=acknowledged_version,
+                    live_revision=state.get("display_version", 0),
+                )
+            state["display_options"] = list(options)
 
         # Preserve old renderer/config fields without dedicated controls.
         for key in LEGACY_STYLE_STATE_FIELDS:
             if key in patch:
                 state[key] = copy.deepcopy(patch[key])
+        if "ortep_adp_mode" in patch or "ortep_hydrogen_radius" in patch:
+            from ..render.ortep_policy import normalize_adp_selection
+
+            mode = patch["ortep_adp_mode"] if "ortep_adp_mode" in patch else state.get("ortep_adp_mode")
+            radius = (
+                patch["ortep_hydrogen_radius"]
+                if "ortep_hydrogen_radius" in patch
+                else state.get("ortep_hydrogen_radius")
+            )
+            resolved, effective = normalize_adp_selection(mode, radius, warn=False)
+            state["ortep_adp_mode"] = resolved
+            state["ortep_hydrogen_radius"] = effective if resolved == "fixed_hydrogen_radius" else None
         if "geometry_entities" in patch:
             entities = patch["geometry_entities"]
             if entities is not None and (not isinstance(entities, list) or any(not isinstance(item, dict) for item in entities)):

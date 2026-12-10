@@ -35,6 +35,40 @@ Atomaestro supports two ORTEP-style paths:
 The CIF parser reads `_atom_site_aniso_U_*` into `atom["U"]`; missing
 anisotropic data falls back to `_atom_site_U_iso_or_equiv`.
 
+The viewer's **ORTEP displacement sizes** selector, the CLI option
+`--ortep-adp-mode`, and the Python field `ortep_adp_mode` select the same policy.
+
+| Mode | Displayed dimensions |
+| --- | --- |
+| `crystallographic` | Uses the measured tensor at the requested three-dimensional probability. Both the eigenvalue ceiling and hydrogen size floor are disabled. This is a scientific probability scale, not a visual cap. |
+| `visual_clamped` (default for mesh and CPU) | Scales tensors exceeding the largest-eigenvalue ceiling of 0.025 Å² for H/D or 0.08 Å² for other elements. Those ceilings are visual caps, not measured ADPs. The hydrogen display floor then applies; that floor is also a visual size. Heavy atoms use the 0.08 Å² ceiling. |
+| `fixed_hydrogen_radius` | Draws H/D at `ortep_hydrogen_radius` in Å, including sites without a measured ADP. The number is a display radius, not a measured ADP. Other elements still use the 0.08 Å² visual ceiling. Omitting the number uses 0.15 Å, the same default as the GUI. |
+
+A radius without a mode selects the fixed-H/D policy for existing scripts and
+presets. A non-fixed mode ignores a stored radius. All three modes preserve
+stored ADPs. At 50% probability, H with Uiso = 0.200 Å² has a physical radius
+of 0.688 Å. The visual ceiling gives 0.243 Å before any display floor.
+Choose `crystallographic` for a figure whose axes report measured displacement.
+
+Flat publication figures (`material="flat"`, `style="ortep"`) that set
+neither mode nor radius keep the historical H/D circle of 0.15 Å, including
+sites that have no ADP. That default is a display radius. It is not the
+visual ceiling and it is not applied when the caller selects
+`visual_clamped` or `crystallographic`.
+
+Flat and billboard outlines default to `ortep_outline_contour="marginal_2d"`,
+the two-dimensional confidence contour `k_2D`. Set
+`ellipsoid_silhouette` to draw the orthographic silhouette of the
+three-dimensional probability ellipsoid, `k_3D`. At probability 0.5,
+`k_3D / k_2D` is 1.306; at 0.3 it is 1.413. Both factors are probability
+definitions, not visual caps. A fixed H/D radius is drawn at that display
+radius on every figure.
+
+Backend-neutral export receipts and Plotly HTML record `ortep_adp` with the
+resolved mode, probability, applied ceilings, and any H/D radius rule.
+CPU and Matplotlib PNG/SVG/PDF exports embed the record in the image description
+or PDF subject. The GUI includes it in the downloaded ORTEP PDF and mesh PNG.
+
 ## Layers
 
 - Pure math:
@@ -84,5 +118,38 @@ one layer down, never monkey-patch the wrapper.
 - `ortep_axis_color`, `ortep_axis_linewidth` — principal-axis styling.
 - `ortep_octant_shading`, `ortep_octant_shadow_color`,
   `ortep_octant_shadow_alpha` — optional flat publication shading hooks.
+- `ortep_octant_hatching` — draw principal sections and the front-octant
+  hatch. `ortep_mode="ortep_hatch"` turns this on together with the
+  silhouette outline.
 
 All styling remains caller-overridable via kwargs or the `style` dict.
+
+## Principal sections
+
+`visible_principal_hatch` in `render/ellipsoid_sections.py` is the shared
+curve builder. `ellipsoid_hatch_primitive` (CPU, Matplotlib, and the GPU
+line overlay), `ortep_octant_hatch_traces` (Plotly and HTML), and
+`render_ortep_flat` (the flat publication figure) all consume it.
+
+Each of the three principal sections keeps the arc with
+`normal · view > 0`, where `view` points from the atom toward the camera.
+The hidden half is omitted rather than trusted to a depth test, because a
+translucent ellipsoid does not write depth and would otherwise show the
+far curve. A section whose plane is perpendicular to the view is the
+silhouette and is closed. Hatch arcs stay in the one octant that faces
+the camera and end on the sections. A zero eigenvalue collapses to a
+finite segment and does not produce NaN.
+
+The curves are drawn at `HATCH_SURFACE_SCALE` (1.003) times the semi-axes
+of the ellipsoid being rendered. That factor is a visual depth bias so
+the stroke is not coplanar with the surface. It is not a probability
+radius and it is not an ADP display cap.
+
+Callers pass semi-axis lengths that already use their figure's probability
+factor. Mesh, CPU, and Plotly bodies use the three-dimensional factor.
+The default flat ellipse is the two-dimensional confidence contour, so
+`render_ortep_flat` scales that tensor by `k_2D / k_3D` before sampling.
+At probability 0.5 that ratio is about 0.766. `ellipsoid_silhouette`
+keeps the three-dimensional semi-axes so the sections meet that outline.
+Either scale is the figure's probability definition, not a size cap.
+The tensor is the one selected by the ORTEP size policy before this scale.

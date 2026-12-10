@@ -16,6 +16,8 @@ from .style_helpers import (
     _status_class,
 )
 from ..properties import web_colormap_options
+from .scene_controls import DEFAULT_FIXED_HYDROGEN_RADIUS, displayed_hydrogen_radius
+from ..render.ortep_policy import resolve_adp_mode
 from ..capabilities import resolve_requirements
 
 # Dash 4 turns a tab strip into a vertical stack below an 800px window.
@@ -386,6 +388,39 @@ def build_left_panel(
                 value=first_state.get("ortep_mode", "ortep_solid"),
                 clearable=False,
                 style={"marginBottom": "10px"},
+            ),
+            html.Label("ORTEP displacement sizes", htmlFor="ortep-adp-selector"),
+            dcc.Dropdown(
+                id="ortep-adp-selector",
+                options=[
+                    {"label": "Capped for display (not true ADPs)", "value": "visual_clamped"},
+                    {"label": "Crystallographic ADPs", "value": "crystallographic"},
+                    {
+                        "label": "Fixed H/D radius (other atoms stay capped)",
+                        "value": "fixed_hydrogen_radius",
+                    },
+                ],
+                value=resolve_adp_mode(first_state.get("ortep_adp_mode"), first_state.get("ortep_hydrogen_radius")),
+                clearable=False,
+            ),
+            html.Div(
+                "Capped for display limits the drawn size and is not a measured ADP: "
+                "H/D eigenvalues stop at 0.025 Å², other atoms at 0.08 Å², and small "
+                "H/D ellipsoids are raised to a display floor. Crystallographic ADPs "
+                "use the measured tensor. Fixed H/D radius draws hydrogen at the "
+                "number below (0.15 Å when it is empty); other atoms still use the "
+                "0.08 Å² display ceiling.",
+                style={"fontSize": "12px", "color": "#555", "margin": "6px 0 8px"},
+            ),
+            html.Label("Fixed H/D radius (Å)", htmlFor="ortep-radius-input"),
+            dcc.Input(
+                id="ortep-radius-input", type="number", min=0, debounce=True,
+                placeholder=str(DEFAULT_FIXED_HYDROGEN_RADIUS),
+                value=displayed_hydrogen_radius(first_state),
+                disabled=resolve_adp_mode(
+                    first_state.get("ortep_adp_mode"),
+                    first_state.get("ortep_hydrogen_radius"),
+                ) != "fixed_hydrogen_radius",
             ),
             html.Label("Atom Scale"),
             dcc.Slider(

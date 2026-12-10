@@ -29,7 +29,6 @@ _STYLES = (
     "flat_illustration",
 )
 _SHADINGS = ("smooth", "flat")
-_ORTEP_MODES = ("ortep_solid", "ortep_axes", "ortep_octant", "ortep_hatch")
 _IMAGE_EXTENSIONS = (".png", ".pdf", ".svg")
 _ANIMATION_EXTENSIONS = (".gif", ".mp4")
 _SUPPORTED_EXTENSIONS = _IMAGE_EXTENSIONS + (".html",) + _ANIMATION_EXTENSIONS
@@ -368,26 +367,9 @@ def _build_render_parser(
         help="Image scale factor / supersampling (default: 2).",
     )
 
-    # ORTEP
-    p.add_argument(
-        "--ortep-probability",
-        type=float,
-        default=0.5,
-        help="ORTEP ellipsoid probability (0.0–1.0, default: 0.5).",
-    )
-    p.add_argument(
-        "--ortep-hydrogen-radius",
-        type=float,
-        default=None,
-        metavar="ANGSTROM",
-        help="Fixed isotropic ORTEP hydrogen display radius in Å.",
-    )
-    p.add_argument(
-        "--ortep-mode",
-        choices=_ORTEP_MODES,
-        default="ortep_axes",
-        help="ORTEP rendering variant (default: ortep_axes).",
-    )
+    from .cli_controls import add_ortep_arguments
+
+    add_ortep_arguments(p)
 
     # Config escape-hatch
     p.add_argument(
@@ -695,6 +677,10 @@ def _build_style_overrides(args: argparse.Namespace) -> Dict[str, Any]:
     overrides["background"] = args.background
     overrides["ortep_probability"] = args.ortep_probability
     overrides["ortep_mode"] = args.ortep_mode
+    if args.ortep_adp_mode is not None:
+        overrides["ortep_adp_mode"] = args.ortep_adp_mode
+    if args.ortep_hydrogen_radius is not None:
+        overrides["ortep_hydrogen_radius"] = args.ortep_hydrogen_radius
     # Suppress title in static exports for cleaner publication figures
     overrides["show_title"] = False
 

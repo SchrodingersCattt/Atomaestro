@@ -262,7 +262,13 @@ def test_shutdown_removes_readonly_candidates_when_windows_rejects_unlink(
     def gone() -> bool:
         if not storage.exists():
             return True
-        return list(storage.glob("*.cif")) == []
+        try:
+            return list(storage.glob("*.cif")) == []
+        except FileNotFoundError:
+            # Python 3.10's pathlib raises when the directory disappears
+            # between the exists() check and scandir. That is the same
+            # outcome as a directory that is already gone.
+            return True
 
     assert _wait_until(gone)
 

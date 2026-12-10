@@ -15,6 +15,7 @@ from .view_updates import UpdateKind, classify_change, make_update, mounted_scen
 from .projection_controls import (
     accept_projection_ticket,
     click_generation,
+    clear_remembered_projection,
     projection_command,
     projection_command_lock,
     selected_scene_projection,
@@ -585,23 +586,46 @@ def register_view_callbacks(app, backend):
             command_generation, stale = click_generation(backend, scene_id, ticket)
             if stale:
                 return (no_update,) * 4
+            # Record the click on the shared ticket key before the fit. A
+            # hydration that reads the scene while this commit is still
+            # running must not put the previous radio back.
             if not accept_projection_ticket(
                 scene_id,
                 command_ticket,
                 client_id=command_client,
                 generation=command_generation,
+                projection=command,
             ):
                 return (no_update,) * 4
             # Skip the redraw if the user clicked the radio that was
             # already selected -- avoids ratcheting the figure JSON cache
-            # for a no-op.
+            # for a no-op. Still publish the command: a hydration that
+            # already wrote the previous radio is corrected by this response.
             current = backend.get_state(scene_id).get("projection", "perspective")
             if str(command) == str(current):
-                return (no_update,) * 4
+                clear_remembered_projection(
+                    scene_id,
+                    command_ticket,
+                    client_id=command_client,
+                    generation=command_generation,
+                )
+                return no_update, no_update, no_update, command
             try:
                 camera = backend.set_projection(command, scene_id=scene_id, broadcast=False)
             except Exception:  # pragma: no cover
+                clear_remembered_projection(
+                    scene_id,
+                    command_ticket,
+                    client_id=command_client,
+                    generation=command_generation,
+                )
                 return (no_update,) * 4
+            clear_remembered_projection(
+                scene_id,
+                command_ticket,
+                client_id=command_client,
+                generation=command_generation,
+            )
             state = backend.get_state(scene_id)
             camera_payload = _camera_store_for_state(state, camera)
             update = make_update(
@@ -614,7 +638,7 @@ def register_view_callbacks(app, backend):
                 camera_payload,
                 update,
                 _fast_view_metadata(backend, state, camera_payload),
-                no_update,
+                command,
             )
 
     from .camera_clientside import register_camera_clientside
@@ -937,7 +961,12 @@ def register_view_callbacks(app, backend):
                 style = backend.style_for_state(state, scene=scene)
                 result = unified_render(scene, style)
                 buf = io.BytesIO()
-                result.mpl_figure.savefig(buf, format="pdf", bbox_inches="tight")
+                from ..render.export import ortep_figure_metadata
+
+                result.mpl_figure.savefig(
+                    buf, format="pdf", bbox_inches="tight",
+                    metadata=ortep_figure_metadata(result.ortep_adp, "pdf"),
+                )
                 import matplotlib.pyplot as plt
                 plt.close(result.mpl_figure)
                 buf.seek(0)

@@ -11,6 +11,8 @@ from .session_limits import PROJECTION_TICKET_LIMIT, remember_bounded
 # A slow orthographic commit must not land after the later perspective click.
 # Keys are ``_projection_ticket_key``. The table keeps the newest
 # ``PROJECTION_TICKET_LIMIT`` keys; a page that reloads uses a new client id.
+# The value is ``(ticket, projection or None)``. The projection is only the
+# click remembered until that commit settles; acceptance uses the ticket.
 _TICKET_LOCK = threading.Lock()
 _PROJECTION_TICKETS: dict = {}
 _PROJECTION_COMMAND_LOCKS = {}
@@ -35,8 +37,14 @@ def selected_scene_projection(backend, state, scene_tab, *, tab_changed):
     ):
         return no_update
     # The payload may predate a newer camera command on the same scene.
+    # A click recorded before that command commits is the radio to show.
     live = backend.get_state(scene_tab)
-    return _coerce_projection(live.get("projection") or "perspective")
+    chosen = _coerce_projection(live.get("projection") or "perspective")
+    return pending_projection(
+        scene_tab,
+        chosen,
+        generation=live.get("scene_generation"),
+    )
 
 
 def projection_command(ticket, projection):
@@ -86,7 +94,33 @@ def _projection_ticket_key(scene_id, client_id=None, generation=None):
     return str(scene_id)
 
 
-def accept_projection_ticket(scene_id, ticket, *, client_id=None, generation=None) -> bool:
+def _ticket_of(value):
+    if isinstance(value, tuple):
+        return value[0]
+    return value
+
+
+def _choice_of(value):
+    if isinstance(value, tuple) and len(value) > 1:
+        return value[1]
+    return None
+
+
+def _scene_of(key) -> str:
+    if isinstance(key, tuple) and len(key) >= 2:
+        return str(key[1])
+    return str(key)
+
+
+def _generation_of(key):
+    if isinstance(key, tuple) and len(key) >= 3:
+        return key[2]
+    return None
+
+
+def accept_projection_ticket(
+    scene_id, ticket, *, client_id=None, generation=None, projection=None
+) -> bool:
     """Keep the newest radio click for this tab and scene generation.
 
     An unversioned caller (tests and server-side projection changes) is
@@ -96,6 +130,9 @@ def accept_projection_ticket(scene_id, ticket, *, client_id=None, generation=Non
     generation keep the historical per-scene key, so ticket 2 still
     supersedes ticket 1. A browser tab sends its own client id, so a reload
     or a new tab starts its own counter, and so does a new scene generation.
+
+    ``projection``, when passed, is remembered on that same key until the
+    commit settles. Remembering the click does not accept a second ticket.
     """
 
     if ticket is None or not scene_id:
@@ -105,12 +142,89 @@ def accept_projection_ticket(scene_id, ticket, *, client_id=None, generation=Non
     except (TypeError, ValueError):
         return True
     key = _projection_ticket_key(scene_id, client_id, generation)
+    chosen = _coerce_projection(projection) if projection else None
     with _TICKET_LOCK:
-        previous = _PROJECTION_TICKETS.get(key)
+        previous_value = _PROJECTION_TICKETS.get(key)
+        previous = _ticket_of(previous_value)
         if previous is not None and current < previous:
             return False
-        remember_bounded(_PROJECTION_TICKETS, key, current, PROJECTION_TICKET_LIMIT)
+        if chosen is None and previous == current:
+            chosen = _choice_of(previous_value)
+        remember_bounded(
+            _PROJECTION_TICKETS, key, (current, chosen), PROJECTION_TICKET_LIMIT
+        )
         return True
+
+
+def clear_remembered_projection(
+    scene_id, ticket=None, *, client_id=None, generation=None
+) -> None:
+    """Drop a click's projection once its commit has settled.
+
+    The accepted ticket number stays, so an older click still loses.
+    """
+    key = _projection_ticket_key(scene_id, client_id, generation)
+    try:
+        current = None if ticket is None else int(ticket)
+    except (TypeError, ValueError):
+        current = None
+    with _TICKET_LOCK:
+        value = _PROJECTION_TICKETS.get(key)
+        if value is None:
+            return
+        stored = _ticket_of(value)
+        if current is not None and stored is not None and stored != current:
+            return
+        if stored is None:
+            return
+        _PROJECTION_TICKETS[key] = (stored, None)
+
+
+def _best_remembered(scene_id, client_id=None, generation=None):
+    """Newest uncommitted projection for this scene. Caller holds the lock."""
+    exact_key = _projection_ticket_key(scene_id, client_id, generation)
+    exact_choice = _choice_of(_PROJECTION_TICKETS.get(exact_key))
+    if exact_choice:
+        return exact_choice, exact_key
+    wanted = None if generation in (None, "") else str(generation)
+    best_ticket = None
+    best = (None, None)
+    for key, value in _PROJECTION_TICKETS.items():
+        if _scene_of(key) != str(scene_id):
+            continue
+        key_generation = _generation_of(key)
+        if wanted is not None and key_generation not in (None, "", wanted):
+            continue
+        if client_id and isinstance(key, tuple) and key[0] not in ("", str(client_id)):
+            continue
+        choice = _choice_of(value)
+        if not choice:
+            continue
+        ticket = _ticket_of(value)
+        if ticket is None:
+            ticket = -1
+        if best_ticket is None or ticket >= best_ticket:
+            best_ticket = ticket
+            best = (choice, key)
+    return best
+
+
+def pending_projection(
+    scene_id, live_projection: str, *, client_id=None, generation=None
+) -> str:
+    """Return a click the live scene has not stored yet."""
+    live = _coerce_projection(live_projection or "perspective")
+    with _TICKET_LOCK:
+        choice, key = _best_remembered(scene_id, client_id, generation)
+        if not choice:
+            return live
+        chosen = _coerce_projection(choice)
+        if chosen == live and key is not None:
+            stored = _ticket_of(_PROJECTION_TICKETS.get(key))
+            if stored is not None:
+                _PROJECTION_TICKETS[key] = (stored, None)
+            return live
+        return chosen
 
 
 def projection_command_lock(scene_id):

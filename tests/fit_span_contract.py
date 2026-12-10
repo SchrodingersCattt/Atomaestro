@@ -1,16 +1,16 @@
 """Painted WebGL span limits for the elongated NaCl supercell.
 
-The matrix browser used to reject any x-range wider than 32. Comparing
-the painted span only with the server span reopened that hole from the
-other side: the layout matcher already requires those two to agree, so
-a Fit box that is short of the structure or blown past it still passes
-as long as it is wider than the 22.56 Å cell.
+A painted x span has to satisfy the fixed exclusive cap
+``ELONGATED_SPAN_MIN_ANGSTROM < span < ELONGATED_SPAN_MAX_ANGSTROM``
+before the Fit box is computed. 32.256 Å was a race: the cell-box
+checkbox applied to the previous scene. Matching the server Fit box
+does not make that span legal.
 
-The reference is the x width of the Fit data box for the public
-4×1×1 supercell, computed by the same Fit action the browser stores.
-Painted and server spans both have to land on that box. The slack is
-the frame tolerance (1.5 px on the short side, or one eighth of the fit
-margin). A range that cannot hold the cell still fails on its own.
+Spans that pass the cap still have to land on the x width of the Fit
+data box for the public 4×1×1 supercell, on both the painted side and
+the server side. The slack is the frame tolerance (1.5 px on the short
+side, or one eighth of the fit margin). A range that cannot hold the
+cell still fails on its own.
 """
 
 from __future__ import annotations
@@ -26,6 +26,11 @@ from mat_viewer.render.screen_projection import FIT_MARGIN_FRACTION
 NACL_A_ANGSTROM = 5.64
 ELONGATED_A_REPEAT = 4
 ELONGATED_CELL_EXTENT = NACL_A_ANGSTROM * ELONGATED_A_REPEAT
+# Exclusive on both ends, matching the historical browser assertion.
+# 32.256 Å was a race: the cell-box checkbox applied to the previous
+# scene. Matching the server Fit box does not make it legal.
+ELONGATED_SPAN_MIN_ANGSTROM = 18.0
+ELONGATED_SPAN_MAX_ANGSTROM = 32.0
 _FIT_PIXEL_SLACK = 1.5
 # One eighth of the 8% fit pad. The painted shutter already uses this
 # fraction when it decides the WebGL ranges match the fitted ranges.
@@ -139,8 +144,19 @@ def elongated_span_problem(
     plot_height: float,
     cell_extent: float = ELONGATED_CELL_EXTENT,
 ) -> str | None:
-    """Return why this painted span is not the fitted frame, or None."""
+    """Return why this painted span is not the fitted frame, or None.
 
+    The cap is decided before the Fit box is loaded, so a raced box
+    cannot authorize a span outside it.
+    """
+
+    if not ELONGATED_SPAN_MIN_ANGSTROM < span < ELONGATED_SPAN_MAX_ANGSTROM:
+        return (
+            f"painted span {span:.6g} Å fails the fixed "
+            f"{ELONGATED_SPAN_MAX_ANGSTROM:g} Å cap "
+            f"({ELONGATED_SPAN_MIN_ANGSTROM:g} < span < "
+            f"{ELONGATED_SPAN_MAX_ANGSTROM:g})"
+        )
     if span <= cell_extent:
         return (
             f"x span {span:.6g} does not contain the {cell_extent:.6g} Å supercell"

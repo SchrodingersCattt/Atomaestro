@@ -1,4 +1,4 @@
-"""The elongated-frame tolerance accepts the Fit box and rejects a crop."""
+"""Painted elongated spans stay inside the fixed cap and on the Fit box."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ from pathlib import Path
 from fit_span_contract import (
     ELONGATED_A_REPEAT,
     ELONGATED_CELL_EXTENT,
+    ELONGATED_SPAN_MAX_ANGSTROM,
+    ELONGATED_SPAN_MIN_ANGSTROM,
     NACL_A_ANGSTROM,
     elongated_span_problem,
     expected_elongated_span,
@@ -17,9 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 MATRIX = Path(__file__).resolve().parent / "fit_projection_matrix_browser.js"
 NACL = ROOT / "tests" / "fixtures" / "structures" / "synthetic_nacl.cif"
 
-# A browser once read 32.256 for this frame, past the old ``< 32`` cap.
-# That reading is not a second reference: on some interpreters it is the
-# Fit box, and on others it is not. The cases below use the measured box.
+# 32.256 Å was a race: the cell-box checkbox applied to the previous
+# scene. Matching the server Fit box does not make that painted span legal.
 PLOT_1280 = (1280.0, 800.0)
 
 
@@ -47,6 +48,7 @@ def test_cell_extent_matches_the_public_nacl_fixture_and_the_browser_repeat():
 def test_expected_span_is_the_server_fit_box():
     expected = expected_elongated_span()
     assert expected > ELONGATED_CELL_EXTENT
+    assert ELONGATED_SPAN_MIN_ANGSTROM < expected < ELONGATED_SPAN_MAX_ANGSTROM
     assert expected == expected_elongated_span()
 
 
@@ -59,8 +61,49 @@ def test_the_server_fit_box_is_inside_the_frame_tolerance():
     assert _problem(expected + pixel, expected) is None
 
 
+def test_painted_32_256_fails_the_fixed_32_angstrom_cap_even_if_the_server_matches(
+    monkeypatch,
+):
+    """32.256 Å stays illegal when the server span is the same number.
+
+    The cell-box checkbox raced onto the previous scene. The cap rejects
+    that painted span before the Fit box is computed, so the result does
+    not depend on what the in-process Fit action returns.
+    """
+
+    assert ELONGATED_SPAN_MIN_ANGSTROM == 18.0
+    assert ELONGATED_SPAN_MAX_ANGSTROM == 32.0
+
+    def _fit_box_must_not_be_consulted():
+        raise AssertionError("fixed cap must reject before the Fit box is computed")
+
+    monkeypatch.setattr(
+        "fit_span_contract.expected_elongated_span",
+        _fit_box_must_not_be_consulted,
+    )
+    problem = elongated_span_problem(
+        32.256,
+        server_span=32.256,
+        plot_width=1280,
+        plot_height=800,
+    )
+    assert problem is not None
+    assert "fixed 32 Å cap" in problem
+    for edge in (ELONGATED_SPAN_MIN_ANGSTROM, ELONGATED_SPAN_MAX_ANGSTROM):
+        edge_problem = elongated_span_problem(
+            edge,
+            server_span=edge,
+            plot_width=1280,
+            plot_height=800,
+        )
+        assert edge_problem is not None
+        assert "fixed 32 Å cap" in edge_problem
+
+
 def test_a_range_that_crops_the_supercell_fails_even_if_paint_matches_the_server():
-    cropped = ELONGATED_CELL_EXTENT * 0.5
+    # Above the lower cap, so the cell-extent gate is what rejects it.
+    cropped = ELONGATED_CELL_EXTENT - 1.0
+    assert ELONGATED_SPAN_MIN_ANGSTROM < cropped <= ELONGATED_CELL_EXTENT
     problem = _problem(cropped)
     assert problem is not None
     assert "does not contain" in problem
@@ -77,6 +120,7 @@ def test_agreed_span_above_the_cell_but_short_of_the_fit_fails():
     expected = expected_elongated_span()
     slack = span_slack(expected, *PLOT_1280)
     short = expected - 2.0 * slack
+    assert ELONGATED_SPAN_MIN_ANGSTROM < short < ELONGATED_SPAN_MAX_ANGSTROM
     assert short > ELONGATED_CELL_EXTENT
     assert expected - short > slack
     problem = _problem(short)
@@ -88,14 +132,16 @@ def test_agreed_span_above_the_cell_but_short_of_the_fit_fails():
 def test_agreed_span_larger_than_the_fit_fails():
     """Both sides can agree on a box wider than the Fit action stored.
 
-    Two frame tolerances over the measured box is the miss. A historical
-    browser reading of 32.256 is not used as this value, because that
-    reading can be the box itself.
+    Two frame tolerances over the measured box is still inside the fixed
+    cap. The fit-box check is what rejects the pair. A painted span at
+    or above 32 Å is a separate failure, and matching the server span
+    does not make it legal.
     """
 
     expected = expected_elongated_span()
     slack = span_slack(expected, *PLOT_1280)
     wide = expected + 2.0 * slack
+    assert ELONGATED_SPAN_MIN_ANGSTROM < wide < ELONGATED_SPAN_MAX_ANGSTROM
     assert wide - expected > slack
     problem = _problem(wide)
     assert problem is not None
@@ -104,7 +150,10 @@ def test_agreed_span_larger_than_the_fit_fails():
 
 def test_a_painted_span_far_from_a_matching_server_fit_fails():
     expected = expected_elongated_span()
-    problem = _problem(expected * 2.0, expected)
+    painted = ELONGATED_CELL_EXTENT + 1.0
+    assert ELONGATED_SPAN_MIN_ANGSTROM < painted < ELONGATED_SPAN_MAX_ANGSTROM
+    assert abs(painted - expected) > span_slack(expected, *PLOT_1280)
+    problem = _problem(painted, expected)
     assert problem is not None
     assert "frame tolerance" in problem
 

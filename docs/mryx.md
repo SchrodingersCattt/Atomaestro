@@ -23,7 +23,9 @@ Selecting one frame does not make that read lazy. Stored structures are
 document indices, not a physical time trajectory.
 
 Browser upload and `build_loaded_crystal` show the first stored structure and
-do not start a playback clock. CLI and TUI selection uses `--frame`, which is
+do not start a playback clock. In the Dash viewer the **Stored structure**
+selector then switches that scene to another stored structure by document
+index; it has no Play control. CLI and TUI selection uses `--frame`, which is
 that document index. Animation export does not draw a simulation-time label
 from the index. `--display-time` is accepted only when every selected frame
 already carries `time_fs`, `time_ps`, or `time_ns`. A missing step field is not
@@ -33,8 +35,10 @@ turned into femtoseconds. To print the index, pass
 `build_loaded_crystal(cif_path="document.mryx", ...)` and browser/Dash/native
 uploads load the **first stored structure only**. Native upload retains the
 `.mryx` suffix and existing filename sanitization / asynchronous job handling.
-Other structures are accessible through frame-aware APIs/CLI; uploading a
-multi-structure document does not create a tab for every structure.
+Other structures are accessible through frame-aware APIs/CLI and through the
+Dash selector, which loads one structure at a time into the same scene (see
+[source frames](agents/source_frames_api.md)); uploading a multi-structure
+document does not create a tab for every structure.
 
 ## Import scope
 

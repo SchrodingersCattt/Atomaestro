@@ -401,6 +401,11 @@ Notes for callers:
   `{"ok": true, "version": N, "state": {...}}` plus action-specific
   details such as `scene` or `removed`.
 
+  `set_source_frame` switches a scene to another frame of a multi-frame
+  input (`{"index": N}` or `{"step": ±N}`) and adds `source_frame` to the
+  response. It commits through `patch_state`, so the ordering and broadcast
+  rules above apply. See [`source_frames_api.md`](source_frames_api.md).
+
   A drag `set_camera` may also send `expected_scene_generation` and
   `expected_camera_revision`. When either key is present, the write
   compares both values inside the backend lock and leaves the camera
@@ -902,6 +907,10 @@ The full list (authoritative; the diagram only groups them):
   block is display only; preset load and save use the same file.
 - `export-btn`
 - `export-cif-btn` and `cif-download`
+- `source-frame-panel`, `source-frame-slider`, `source-frame-input`,
+  `source-frame-play`, `source-frame-status`: source-frame selector for a
+  multi-frame input, hidden for single-frame sources. See
+  [`source_frames_api.md`](source_frames_api.md) for the full list.
 
 ## Suggested automation pattern
 

@@ -13,6 +13,7 @@ from .callbacks_editors import register_editor_callbacks
 from .callbacks_analysis import register_analysis_callbacks
 from .callbacks_operations import register_operations_callbacks
 from .callbacks_disorder import register_disorder_callbacks
+from .callbacks_frames import register_frame_callbacks
 from .callbacks_state import interaction_fence_children, register_state_callbacks, _scene_controls_stamp
 from .callbacks_view import register_view_callbacks
 from .backend import ViewerBackend
@@ -130,6 +131,7 @@ def _create_app(
         if bundle.name not in backend.structure_names:
             backend.structure_names.append(bundle.name)
         backend.create_scene(structure=bundle.name, label=bundle.title)
+        backend.register_source_frames(bundle, loaded, type_map=type_map)
     if cif_paths or input_path:
         backend._drop_placeholder()
     if (
@@ -1034,6 +1036,7 @@ def _create_app(
     register_analysis_callbacks(app, backend)
     register_operations_callbacks(app, backend)
     register_disorder_callbacks(app, backend)
+    register_frame_callbacks(app, backend)
     register_science_panel(app)
     register_view_callbacks(app, backend)
     register_api(app, backend)

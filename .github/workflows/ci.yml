@@ -353,6 +353,7 @@ jobs:
           python -m pip install -c requirements/ci-constraints.txt -e ".[all,test]" build "setuptools-scm[toml]"
           node --version
           test -n "$(command -v node)"
+          python .github/scripts/record_ci_environment.py --output-dir ci-diagnostics --expected-runner ubuntu-24.04
 
       - name: Run JS contract tests
         env:

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 import pytest
 
@@ -17,7 +18,14 @@ def test_missing_node_fails_the_session_and_a_workstation_may_skip():
     if os.environ.get("MATTERVIS_NODE_GATE_CHILD") == "1":
         pytest.skip("Node.js is needed to execute the frontend regression")
     env = os.environ.copy()
-    env["PATH"] = "/usr/bin:/bin"
+    # An empty directory, not a fixed prefix. Node may be installed in
+    # /usr/bin, so stripping only the usual extra locations is not enough.
+    with TemporaryDirectory() as empty_path:
+        _assert_node_gate(env, empty_path)
+
+
+def _assert_node_gate(env: dict[str, str], empty_path: str) -> None:
+    env["PATH"] = empty_path
     env["MATTERVIS_NODE_GATE_CHILD"] = "1"
     env["MATTERVIS_REQUIRE_NODE"] = "1"
     required = subprocess.run(

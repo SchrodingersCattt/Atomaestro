@@ -177,9 +177,13 @@ def test_timeout_names_the_test_and_does_not_replace_the_worker(tmp_path: Path):
     assert payload["kind"] == "timeout"
     assert "test_sleeps_past_the_timeout" in payload["nodeid"]
     assert payload["elapsed_s"] >= 1
-    assert payload["rss_kb"] > 0
-    assert "cpu_user_s" in payload
     assert payload["stack"]
+    if payload["rss_kb"] is None:
+        assert payload["max_rss_kb"] is None
+        assert payload["cpu_user_s"] is None
+    else:
+        assert payload["rss_kb"] > 0
+        assert payload["cpu_user_s"] is not None
 
 
 def test_slow_test_inside_its_timeout_is_not_a_stall(tmp_path: Path):

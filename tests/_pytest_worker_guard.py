@@ -33,7 +33,6 @@ from __future__ import annotations
 import faulthandler
 import json
 import os
-import resource
 import sys
 import tempfile
 import threading
@@ -41,6 +40,13 @@ import time
 from pathlib import Path
 
 import pytest
+
+try:
+    import resource
+except ImportError:
+    # ``resource`` is Unix-only. Windows still records the exit; it omits
+    # the RSS and CPU counters that this module would have supplied.
+    resource = None
 
 _STATE_ENV = "MATTERVIS_PYTEST_STALL_DIR"
 _SILENCE_ENV = "MATTERVIS_PYTEST_STALL_SILENCE"
@@ -77,6 +83,14 @@ def _exit_dir() -> Path:
 
 
 def _resource_metrics() -> dict[str, object]:
+    if resource is None:
+        return {
+            "rss_kb": None,
+            "max_rss_kb": None,
+            "cpu_user_s": None,
+            "cpu_system_s": None,
+            "loadavg": None,
+        }
     usage = resource.getrusage(resource.RUSAGE_SELF)
     rss_kb = None
     status = Path("/proc/self/status")

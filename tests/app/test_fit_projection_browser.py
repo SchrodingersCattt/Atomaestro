@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from fit_span_contract import ELONGATED_CELL_EXTENT, elongated_span_problem
 
 from tests.app.fit_gap_artifacts import (
     ink_box,
@@ -202,12 +203,28 @@ def test_painted_fit_frames_elongated_triclinic_and_water(tmp_path):
     )
     assert len(shots) == 9
     assert all(shot.get("boundaryChecked") is shot["boundary"] for shot in shots)
+    # The server's display_options for the painted scene, read before
+    # Fit, must already agree with the checkbox. 32.256 Å came from a
+    # box written onto the previous scene while this one was fitted bare.
+    stored = [(shot["file"], shot.get("serverUnitCellBox"), shot["boundary"]) for shot in shots]
+    assert all(server is boundary for _file, server, boundary in stored), stored
     _assert_painted_gaps(shots, shots_dir)
     elongated = [shot for shot in shots if shot["file"].startswith("elongated-")]
     assert elongated
     for shot in elongated:
+        assert shot.get("serverUnitCellBox") is True, (shot["file"], shot.get("sceneId"))
         span = abs(shot["ranges"]["x"][1] - shot["ranges"]["x"][0])
         assert 18.0 < span < 32.0, (shot["file"], span)
+        server = float(shot["serverSpans"][0])
+        plot = shot["plot"]
+        problem = elongated_span_problem(
+            span,
+            server_span=server,
+            plot_width=float(plot["width"]),
+            plot_height=float(plot["height"]),
+            cell_extent=ELONGATED_CELL_EXTENT,
+        )
+        assert problem is None, (shot["file"], span, server, plot["width"], plot["height"], problem)
 
 
 def _same_frame(left, right) -> bool:

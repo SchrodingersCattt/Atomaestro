@@ -104,6 +104,9 @@ jobs:
       - name: Run fast tests
         env:
           MATTERVIS_RASTER_EVIDENCE_DIR: ci-diagnostics/raster
+          MATTERVIS_PYTEST_EXIT_DIR: ci-diagnostics/worker-exits
+          MATTERVIS_REQUIRE_CAPABILITY: "1"
+          MATTERVIS_TIMING_LOG: ci-diagnostics/timings.jsonl
         run: |
           set -o pipefail
           python -m pytest tests/ -n 4 --dist loadfile \
@@ -166,6 +169,10 @@ jobs:
           python .github/scripts/record_ci_environment.py --output-dir ci-diagnostics --expected-runner ubuntu-24.04
 
       - name: Run tests
+        env:
+          MATTERVIS_PYTEST_EXIT_DIR: ci-diagnostics/worker-exits
+          MATTERVIS_REQUIRE_CAPABILITY: "1"
+          MATTERVIS_TIMING_LOG: ci-diagnostics/timings.jsonl
         run: |
           set -o pipefail
           python -m pytest tests/ -n 4 --dist loadfile \
@@ -173,6 +180,14 @@ jobs:
             --durations=50 --durations-min=0.25 \
             --junitxml=pytest-full-${{ matrix.python-version }}.xml \
             | tee pytest-full-${{ matrix.python-version }}.log
+
+      - name: Require optional-extra tests to execute
+        run: |
+          python .github/scripts/assert_junit_executed.py \
+            pytest-full-${{ matrix.python-version }}.xml \
+            --require-file tests/render/test_mask_clip_frame.py \
+            --require-file tests/render/test_kaleido_capability.py \
+            --require-file tests/render/test_vtk_cube.py
 
       - name: Write full-test failure signatures
         if: always()
@@ -280,7 +295,17 @@ jobs:
       - name: Run orthographic, perspective, and reset browser regression
         env:
           MATTERVIS_REQUIRE_BROWSER: "1"
-        run: python -m pytest tests/app/test_camera_browser_regression.py tests/app/test_real_app_browser_regression.py tests/app/test_layout_responsive.py tests/app/test_status_bar_browser.py tests/app/test_flat_ortep_camera_browser.py tests/app/test_fit_projection_browser.py tests/app/test_supercell_commit_browser.py tests/app/test_disorder_candidates_browser.py tests/app/test_single_point_view_browser.py tests/app/test_selector_browser.py -q --tb=short --junitxml=pytest-browser.xml
+          # test_kaleido_capability needs the plotly-export extra. Without
+          # this a missing Kaleido is a skip, not the required real write.
+          MATTERVIS_REQUIRE_CAPABILITY: "1"
+          MATTERVIS_REQUIRE_KALEIDO_WRITE: "1"
+          MATTERVIS_TIMING_LOG: ci-diagnostics/browser-timings.jsonl
+        run: python -m pytest tests/app/test_camera_browser_regression.py tests/app/test_real_app_browser_regression.py tests/app/test_layout_responsive.py tests/app/test_status_bar_browser.py tests/app/test_flat_ortep_camera_browser.py tests/app/test_fit_projection_browser.py tests/app/test_supercell_commit_browser.py tests/app/test_disorder_candidates_browser.py tests/app/test_single_point_view_browser.py tests/app/test_selector_browser.py tests/render/test_kaleido_capability.py -q --tb=short --junitxml=pytest-browser.xml
+
+      - name: Require the Kaleido write to execute
+        run: |
+          python .github/scripts/assert_junit_executed.py pytest-browser.xml \
+            --require-file tests/render/test_kaleido_capability.py
 
       - name: Run scientific workbench browser tests
         env:
@@ -308,6 +333,66 @@ jobs:
         with:
           name: browser-artifacts
           path: browser-artifacts/
+          if-no-files-found: ignore
+
+  js-contracts:
+    name: Frontend JS contracts require Node
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.CI_NODE_VERSION }}
+
+      - name: Install pinned molcrys-kit and test dependencies
+        run: |
+          python -m pip install "pip==${CI_PIP_VERSION}"
+          python -m pip install -c requirements/ci-constraints.txt -e ".[all,test]" build "setuptools-scm[toml]"
+          node --version
+          test -n "$(command -v node)"
+          python .github/scripts/record_ci_environment.py --output-dir ci-diagnostics --expected-runner ubuntu-24.04
+
+      - name: Run JS contract tests
+        env:
+          MATTERVIS_REQUIRE_NODE: "1"
+          MATTERVIS_TIMING_LOG: ci-diagnostics/js-timings.jsonl
+        run: |
+          set -euo pipefail
+          # A plain redirect, not process substitution: a failing generator
+          # fails this step, and an empty list must not fall through to the
+          # default testpaths.
+          python .github/scripts/list_node_contract_tests.py > ci-diagnostics/node-contract-tests.txt
+          mapfile -t files < ci-diagnostics/node-contract-tests.txt
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::list_node_contract_tests.py listed no test files"
+            exit 1
+          fi
+          python -m pytest "${files[@]}" -q --tb=short \
+            --junitxml=pytest-js.xml
+          python .github/scripts/assert_junit_executed.py pytest-js.xml \
+            --forbid-skip-substring "Node.js" \
+            --forbid-skip-substring "node required" \
+            --min-executed 1
+
+      - name: Upload JS contract timings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-diagnostics-js-contracts
+          path: |
+            ci-diagnostics/
+            pytest-js.xml
           if-no-files-found: ignore
 
   benchmark-smoke:
@@ -467,7 +552,12 @@ jobs:
           python -m pip install -c requirements/ci-constraints.txt -e ".[all,test]" build "setuptools-scm[toml]"
           python .github/scripts/record_ci_environment.py --output-dir ci-diagnostics --expected-runner windows-latest
 
+      - name: Run install, CLI, and CPU render smoke
+        run: python tests/windows_representative_smoke.py
+
       - name: Run Windows file-lock tests
+        env:
+          MATTERVIS_PYTEST_EXIT_DIR: ci-diagnostics/worker-exits
         run: |
           python -m pytest tests/app/test_windows_file_cleanup.py -q --tb=short \
             --junitxml=windows-file-locks.xml

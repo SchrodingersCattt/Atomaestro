@@ -3,6 +3,8 @@ from __future__ import annotations
 import copy
 from hashlib import sha256
 import json
+import os
+import shutil
 import sys
 from pathlib import Path
 import threading
@@ -239,3 +241,43 @@ def _isolated_local_state(
     finally:
         for backend in reversed(created_backends):
             backend.close(wait=False)
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """A job that claims Node must fail when the binary is absent.
+
+    Individual frontend tests skip with a Node.js reason on a workstation
+    that has no Node. ``MATTERVIS_REQUIRE_NODE=1`` is the contract job:
+    a missing binary is an install failure, not a green skip.
+    """
+
+    if os.environ.get("MATTERVIS_REQUIRE_NODE") != "1":
+        return
+    if shutil.which("node"):
+        return
+    raise pytest.UsageError("MATTERVIS_REQUIRE_NODE=1 but node is not on PATH")
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):
+    outcome = yield
+    report = outcome.get_result()
+    if report.when != "call":
+        return
+    destination = os.environ.get("MATTERVIS_TIMING_LOG")
+    if not destination:
+        return
+    path = Path(destination)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = {
+        "nodeid": item.nodeid,
+        "outcome": report.outcome,
+        "duration_s": report.duration,
+    }
+    line = (json.dumps(record, sort_keys=True) + "\n").encode("utf-8")
+    # O_APPEND writes up to PIPE_BUF are atomic, so xdist workers can share the log.
+    descriptor = os.open(path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o644)
+    try:
+        os.write(descriptor, line)
+    finally:
+        os.close(descriptor)

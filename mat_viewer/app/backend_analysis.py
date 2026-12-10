@@ -188,6 +188,11 @@ class _AnalysisBackendMixin:
         bundle = self.get_bundle(str(state.get("structure") or ""))
         summaries, stash = resolve_disorder_with_crystals(bundle, method=method, count=count, seed=seed)
         bundle._disorder_candidate_crystals = stash
+        resolution = getattr(summaries, "resolution", None)
+        if resolution is not None:
+            from ..loader.disorder import publish_disorder_resolution
+
+            publish_disorder_resolution(bundle, resolution)
         return summaries
 
     def run_analysis(

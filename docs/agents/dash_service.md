@@ -38,6 +38,9 @@ Upload a CIF, open **Operations → Resolve disorder**, select a method and
 count, and click **Resolve**. Random sampling accepts a seed. Each row
 names one retained MolCrysKit candidate and gives the number of scientific
 sites. Hover a row to outline its visible alternate sites on the main canvas.
+A recorded status of `candidates` with an empty row list stays
+`candidates`. The panel says candidates were recorded and no rows were
+returned. It does not describe that result as no disorder.
 
 Select a row to see the source revision and the candidate side by side.
 The reference selector also accepts a second candidate from the same set.
@@ -581,6 +584,10 @@ Notes for callers:
   counts read `instance_kind`. The line reads
   loader disorder flags (`is_disordered`, `_is_minor`,
   `disorder_resolved`). It does not infer disorder from occupancy.
+  When the scene carries `disorder_resolution.status=failure`, the line
+  says disorder resolution failed and does not say the loaded structure
+  is ordered. `degraded` keeps the disorder counts and appends the
+  resolver detail. Bundle metadata repeats that object.
 - `POST /topology`
   JSON body: `{"structure": "SY", "center_index": 0, "cutoff": 10.0}`.
   `center_index` is the fragment-table `index` returned by

@@ -334,6 +334,29 @@ shorten those bounds in tests.
 and the removal condition. No numbered upstream issue is recorded in this
 repository. Do not copy these helpers back into workbench adapters.
 
+`require_supported_molcryskit()` refuses a release outside the declared
+range `>=0.9.0,<0.10.0`. `SUPPORTED_RELEASES` (`0.9.0`, `0.9.1`) is the
+subset the adapter tests verified. Another release inside the range still
+runs the resolver and the 0.9 workarounds, and the disorder resolution
+records an `UnverifiedMolCrysKit` warning. A release outside the range
+raises `MolCrysKitCompatibilityError`. `resolve_disorder` turns that into
+`failure` rather than an exception, and does not report the structure as
+ordered. PKG records the pin in `pyproject.toml`; this module does not.
+`networkx` is imported by the isomorphism workaround. The disorder loader
+and `resolve_disorder` report `failure` instead of an ordered structure
+when the solver fails or the installed release is outside the range.
+
+Disorder scans and deterministic replica calls are cached by SHA-256 of the
+CIF bytes. A failed scan or a failed replica call is not stored. Rewriting
+the same path changes the hash and misses the cache. Scientific warnings are
+captured only for the duration of `capture_scientific_warnings` and then the
+previous `warnings.warn` is restored. A nested capture on the same thread
+keeps the outer `molcrys_kit` log records; each capture owns its own bucket.
+Sidecar alignment raises `ValueError` when a required values path or
+`atoms.ids` array is missing, including under `python -O`. The legacy
+candidate cutoff asks for each covalent radius directly. A radius lookup
+that fails propagates; it is not replaced by the 12 Å guard.
+
 - `cli-periodic-chain-request` calls `molcrys_kit.cli.periodic_chain_cmd.load_chain_request`.
   Remove it when a public loader outside `molcrys_kit.cli` returns the same templates, rules, and chain spec.
 - `reorient-bond-records` rewrites declared bond vectors and integer images after `reorient_crystal`.

@@ -305,6 +305,16 @@ def _structure_summary(scene: dict) -> str:
         )
     else:
         loaded_text = " This does not establish that the loaded structure is ordered."
+    resolution = scene.get("disorder_resolution")
+    if isinstance(resolution, dict) and resolution.get("status") == "failure":
+        loaded_text = (
+            " Loaded structure: disorder resolution failed."
+            " The structure is not reported as ordered."
+        )
+    elif isinstance(resolution, dict) and resolution.get("status") == "degraded":
+        detail = str(resolution.get("detail") or "").strip()
+        if detail:
+            loaded_text += f" Disorder resolution is degraded: {detail}."
     return f"{drawn_text}{loaded_text}{overflow_text}"
 
 

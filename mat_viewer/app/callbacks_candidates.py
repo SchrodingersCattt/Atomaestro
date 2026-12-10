@@ -8,6 +8,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from dash import Input, Output, State, callback_context, dcc, html, no_update
 
+from ..structure.disorder_status import candidate_resolution
 from ..style.disorder import atom_is_disordered
 from .disorder_presenter import (
     _coerce_count,
@@ -259,10 +260,13 @@ def register_candidate_callbacks(app, backend):
                     return (no_update,) * 6
                 result = _checked_set(backend, scene_id, job)
                 if not result["candidates"]:
+                    resolution = candidate_resolution(result)
+                    if resolution == "candidates":
+                        resolution = "no_disorder"
                     return (
                         None,
                         True,
-                        *_rows_state(scene_id, "no_disorder"),
+                        *_rows_state(scene_id, resolution),
                         _warnings(result),
                         no_update,
                     )

@@ -15,3 +15,13 @@ def test_no_disorder_result_has_explicit_ui_message():
 
     assert len(rows) == 1
     assert "No SHELX-style disorder replicas found" in str(rows[0].children)
+
+
+def test_failure_and_empty_degraded_are_not_described_as_ordered():
+    failure = _replica_rows([], status="failure")
+    degraded = _replica_rows([], status="degraded")
+
+    assert "not treated as ordered" in str(failure[0].children)
+    assert "No SHELX-style disorder replicas found" not in str(failure[0].children)
+    assert "no ordered candidates" in str(degraded[0].children)
+    assert "No SHELX-style disorder replicas found" not in str(degraded[0].children)

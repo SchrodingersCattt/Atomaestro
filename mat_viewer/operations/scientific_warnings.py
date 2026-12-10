@@ -1,4 +1,9 @@
-"""Collect MolCrysKit diagnostics on the calling worker thread."""
+"""Collect MolCrysKit diagnostics on the calling worker thread.
+
+The warning hook is installed only while a capture is active and is restored
+to the previous ``warnings.warn`` when the last capture exits. Importing this
+module does not replace the process warning functions.
+"""
 from __future__ import annotations
 
 import logging
@@ -10,9 +15,9 @@ from functools import wraps
 _MCK_LOGGER = "molcrys_kit"
 _NOISE_WARNINGS = (DeprecationWarning, PendingDeprecationWarning, FutureWarning)
 _HOOK_LOCK = threading.Lock()
-_DISPATCH_INSTALLED = False
-_ORIGINAL_WARN = warnings.warn
-_ORIGINAL_WARN_EXPLICIT = warnings.warn_explicit
+_CAPTURE_DEPTH = 0
+_SAVED_WARN = None
+_SAVED_WARN_EXPLICIT = None
 _THREAD_WARNINGS = threading.local()
 
 
@@ -74,8 +79,8 @@ def _record(message, category, filename="", lineno=0, file=None, line=None) -> N
 def _dispatch_warn(message, category=None, stacklevel=1, source=None, **kwargs):
     if getattr(_THREAD_WARNINGS, "items", None) is not None:
         _record(message, category)
-        return
-    return _ORIGINAL_WARN(
+        return None
+    return _SAVED_WARN(
         message, category=category, stacklevel=stacklevel + 1, source=source, **kwargs
     )
 
@@ -85,37 +90,52 @@ def _dispatch_warn_explicit(
 ):
     if getattr(_THREAD_WARNINGS, "items", None) is not None:
         _record(message, category, filename, lineno)
-        return
-    return _ORIGINAL_WARN_EXPLICIT(
+        return None
+    return _SAVED_WARN_EXPLICIT(
         message, category, filename, lineno, module=module, registry=registry,
         module_globals=module_globals, source=source, **kwargs
     )
 
 
-def _ensure_hooks() -> None:
-    """Install process-wide, thread-routing wrappers once. Filters stay untouched."""
-    global _DISPATCH_INSTALLED
+def _acquire_hook() -> None:
+    """Route warnings only while at least one capture is open."""
+
+    global _CAPTURE_DEPTH, _SAVED_WARN, _SAVED_WARN_EXPLICIT
     with _HOOK_LOCK:
-        if not _DISPATCH_INSTALLED:
+        if _CAPTURE_DEPTH == 0:
+            _SAVED_WARN = warnings.warn
+            _SAVED_WARN_EXPLICIT = warnings.warn_explicit
             warnings.warn = _dispatch_warn
             warnings.warn_explicit = _dispatch_warn_explicit
             logging.getLogger(_MCK_LOGGER).addHandler(_LOG_HUB)
-            _DISPATCH_INSTALLED = True
+        _CAPTURE_DEPTH += 1
+
+
+def _release_hook() -> None:
+    global _CAPTURE_DEPTH
+    with _HOOK_LOCK:
+        _CAPTURE_DEPTH -= 1
+        if _CAPTURE_DEPTH == 0:
+            warnings.warn = _SAVED_WARN
+            warnings.warn_explicit = _SAVED_WARN_EXPLICIT
+            logging.getLogger(_MCK_LOGGER).removeHandler(_LOG_HUB)
 
 
 @contextmanager
 def capture_scientific_warnings():
     captured: list[dict[str, str]] = []
     thread_id = threading.get_ident()
-    _ensure_hooks()
+    previous = getattr(_THREAD_WARNINGS, "items", None)
+    _acquire_hook()
     _THREAD_WARNINGS.items = []
     _LOG_HUB.register(thread_id)
     try:
         yield captured
     finally:
         caught = list(getattr(_THREAD_WARNINGS, "items", []) or [])
-        _THREAD_WARNINGS.items = None
+        _THREAD_WARNINGS.items = previous
         records = _LOG_HUB.take(thread_id)
+        _release_hook()
     captured.extend(
         {"source": "molcrys_kit", "category": record.levelname, "message": record.getMessage()}
         for record in records

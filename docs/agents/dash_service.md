@@ -560,6 +560,10 @@ Notes for callers:
   counts read `instance_kind`. The line reads
   loader disorder flags (`is_disordered`, `_is_minor`,
   `disorder_resolved`). It does not infer disorder from occupancy.
+  When the scene carries `disorder_resolution.status=failure`, the line
+  says disorder resolution failed and does not say the loaded structure
+  is ordered. `degraded` keeps the disorder counts and appends the
+  resolver detail. Bundle metadata repeats that object.
 - `POST /topology`
   JSON body: `{"structure": "SY", "center_index": 0, "cutoff": 10.0}`.
   `center_index` is the fragment-table `index` returned by

@@ -6,6 +6,14 @@ from typing import Any
 
 import numpy as np
 
+from ..structure.disorder_status import (
+    CANDIDATES,
+    DEGRADED,
+    FAILURE,
+    NO_DISORDER,
+    DisorderResolution,
+)
+
 def _partial_occupancy_value(atom: dict[str, Any]) -> float:
     try:
         return float(atom.get("occ", 1.0))
@@ -330,10 +338,64 @@ def _tag_simple_explicit_assembly_disorder(
     return out
 
 
+class TaggedAtoms(list):
+    """Atom rows plus the resolution that explains them."""
+
+    def __init__(self, atoms, resolution: DisorderResolution) -> None:
+        super().__init__(atoms)
+        self.resolution = resolution
+
+
+def _tagged(atoms, resolution: DisorderResolution) -> TaggedAtoms:
+    return TaggedAtoms(list(atoms), resolution)
+
+
+def _solver_crystal(crystal):
+    """Return a crystal the solver can consume without writing the caller's object."""
+
+    if crystal is None:
+        return None
+    clone = getattr(crystal, "copy", None)
+    if not callable(clone):
+        return crystal
+    return clone()
+
+
+def publish_disorder_resolution(bundle, resolution: DisorderResolution) -> None:
+    """Store a resolution on the bundle and the scene the summary reads."""
+
+    payload = resolution.as_dict()
+    bundle.disorder_resolution = payload
+    scene = getattr(bundle, "scene", None)
+    if isinstance(scene, dict):
+        scene["disorder_resolution"] = dict(payload)
+
+
+def load_crystal_disorder(raw_atoms, crystal):
+    """Resolve disorder and return ``(atoms, resolution)``.
+
+    The input atom mappings and the caller's crystal are not modified. A
+    solver failure still marks recognised disorder sites unresolved so the
+    structure is not reported as ordered.
+    """
+
+    tagged = _tag_shelx_occupancy_disorder(
+        raw_atoms, None, getattr(crystal, "lattice", None), crystal=crystal
+    )
+    resolution = getattr(
+        tagged,
+        "resolution",
+        DisorderResolution(NO_DISORDER, "no disorder resolution was recorded", path="detector"),
+    )
+    atoms = _tag_unresolved_partial_disorder(tagged)
+    return _tagged(atoms, resolution), resolution
+
+
 def crystal_disorder_atoms(raw_atoms, crystal):
     """Apply the same display provenance to CIF and in-memory site records."""
-    atoms = _tag_shelx_occupancy_disorder(raw_atoms, None, crystal.lattice, crystal=crystal)
-    return _tag_unresolved_partial_disorder(atoms)
+
+    atoms, _resolution = load_crystal_disorder(raw_atoms, crystal)
+    return atoms
 
 
 def _tag_shelx_occupancy_disorder(raw_atoms, cif_path: str | None, M, *, crystal=None):
@@ -352,35 +414,70 @@ generate_ordered_replicas_from_disordered_sites` for the optimal
     ``return_kept_indices=True``; MatterVis only mirrors that selection
     onto its raw atom dicts for rendering.
 
-    All steps are wrapped in a single ``try`` block: if MolCrysKit
-    can't resolve the disorder for any reason (missing dependency,
-    parser error, CIF rejected by ``scan_cif_disorder``) we leave
-    ``raw_atoms`` untouched. Blank partial occupancy alone is not enough
-    evidence to mark atoms minor because ordered special-position sites
-    use the same CIF shape.
+    Solver failures and empty replica sets keep a real resolution. They do
+    not return the input rows as if the structure had no disorder. Blank
+    partial occupancy alone is not enough evidence to mark atoms minor
+    because ordered special-position sites use the same CIF shape. The
+    input mappings are not modified.
     """
     if not _has_shelx_occupancy_disorder(raw_atoms):
-        return raw_atoms
+        return _tagged(
+            raw_atoms,
+            DisorderResolution(
+                NO_DISORDER,
+                "no competing SHELX disorder was detected",
+                path="detector",
+            ),
+        )
 
     simple_major_groups = _simple_explicit_assembly_major_groups(raw_atoms)
     if simple_major_groups:
-        return _tag_simple_explicit_assembly_disorder(raw_atoms, simple_major_groups)
+        tagged = _tag_simple_explicit_assembly_disorder(raw_atoms, simple_major_groups)
+        return _tagged(
+            tagged,
+            DisorderResolution(
+                CANDIDATES,
+                "explicit assemblies selected by crystallographic occupancy",
+                path="occupancy_major",
+            ),
+        )
 
     try:
         from molcrys_kit.analysis.disorder import generate_ordered_replicas_from_disordered_sites
 
+        from ..mck_compat.registry import require_supported_molcryskit
+
+        require_supported_molcryskit()
         if crystal is None:
             from ..structure.cif_parse import load_cif
 
             crystal = load_cif(cif_path).crystal
+        else:
+            crystal = _solver_crystal(crystal)
         replicas = generate_ordered_replicas_from_disordered_sites(
             method="optimal", crystal=crystal, return_kept_indices=True
         )
         if not replicas:
-            return raw_atoms
+            return _tagged(
+                raw_atoms,
+                DisorderResolution(
+                    DEGRADED,
+                    "the ordered-replica solver returned no candidates; "
+                    "recognised disorder stays unresolved",
+                    path="mck_empty",
+                ),
+            )
         first = replicas[0]
         if not isinstance(first, tuple) or len(first) != 2:
-            return raw_atoms
+            return _tagged(
+                raw_atoms,
+                DisorderResolution(
+                    DEGRADED,
+                    "the ordered-replica solver returned no usable candidate; "
+                    "recognised disorder stays unresolved",
+                    path="mck_malformed",
+                ),
+            )
         _crystal, kept_indices = first
         # DisorderInfo.from_crystal and the loader projection both preserve
         # the public global site order. No second CIF scan or spatial match.
@@ -406,8 +503,17 @@ generate_ordered_replicas_from_disordered_sites` for the optimal
                 disordered_idx.append(idx)
 
         if not disordered_idx:
-            return out
+            return _tagged(
+                out,
+                DisorderResolution(
+                    DEGRADED,
+                    "the solver result did not match a recognised disorder site; "
+                    "recognised disorder stays unresolved",
+                    path="mck_unmatched",
+                ),
+            )
 
+        overrode_occupancy = False
         # --- Validate MCK's choice against crystallographic occupancy ---
         # For explicit-assembly disorder (CIFs with non-blank
         # _atom_site_disorder_assembly + _atom_site_disorder_group),
@@ -450,6 +556,7 @@ generate_ordered_replicas_from_disordered_sites` for the optimal
                         for i in disordered_idx
                         if i not in kept_raw and i in explicit_assembly_idx
                     } | (kept_raw - explicit_assembly_idx)
+                    overrode_occupancy = True
 
         # Explicit major / minor labels on every disordered atom: a
         # chosen atom must have ``_is_minor=False`` set (NOT just
@@ -467,6 +574,32 @@ generate_ordered_replicas_from_disordered_sites` for the optimal
                 out[idx]["_is_minor"] = True
                 out[idx]["_mv_auto_disorder_assembly"] = "mv_auto"
                 out[idx]["_mv_auto_disorder_group"] = "2"
-        return out
-    except Exception:
-        return raw_atoms
+        if overrode_occupancy:
+            return _tagged(
+                out,
+                DisorderResolution(
+                    DEGRADED,
+                    "the ordered-replica solver chose the lower-occupancy group; "
+                    "the major set follows crystallographic occupancy",
+                    path="occupancy_override",
+                ),
+            )
+        return _tagged(
+            out,
+            DisorderResolution(
+                CANDIDATES,
+                "the ordered-replica solver selected a major set",
+                path="mck",
+            ),
+        )
+    except Exception as exc:
+        return _tagged(
+            raw_atoms,
+            DisorderResolution.from_error(
+                FAILURE,
+                "disorder resolution failed; recognised disorder stays unresolved "
+                "and is not reported as an ordered structure",
+                exc,
+                path="mck_error",
+            ),
+        )

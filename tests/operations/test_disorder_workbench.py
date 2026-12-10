@@ -140,6 +140,7 @@ Cl1 Cl 0.6 0.7 0.8 1.0
     response = session.preview_disorder_candidates(ref, method="optimal", count=1)
     assert response["candidates"] == []
     assert response["warnings"][-1]["category"] == "NoExclusiveSites"
+    assert response["resolution"] == "no_disorder"
     assert session.snapshot(ref).sites[0].occupancy == .5
 
 

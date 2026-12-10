@@ -23,17 +23,21 @@ selects.
 from __future__ import annotations
 
 import re
+from collections import OrderedDict
 from collections.abc import Iterable
-from functools import lru_cache
 from typing import Any
 
 import numpy as np
+
+from .disorder_status import content_token_is_hash, disorder_content_token
 
 # Squared fractional-distance tolerance. Real matches are ~0 (the two parsers
 # apply the same symmetry math), so a tight tolerance avoids snapping a major
 # site onto its nearby minor alternate.
 _MATCH_TOL = 0.03
 _MATCH_TOL_SQ = _MATCH_TOL * _MATCH_TOL
+_SCAN_CACHE_SIZE = 16
+_SCAN_CACHE: OrderedDict[str, tuple[tuple[float, ...], ...]] = OrderedDict()
 
 
 def _element(atom: dict[str, Any]) -> str:
@@ -67,17 +71,25 @@ def _wrapped(frac: Any) -> np.ndarray | None:
     return arr - np.floor(arr)
 
 
-@lru_cache(maxsize=16)
-def _scan_disorder_info(cif_path: str) -> tuple[tuple[float, ...], ...] | None:
-    """Return ``DisorderInfo`` ``(symbol, fx, fy, fz)`` rows, cached per CIF."""
-    try:
-        from molcrys_kit.io.cif import scan_cif_disorder
+def clear_disorder_scan_cache() -> None:
+    """Drop cached disorder scans. Tests use this between rewritten fixtures."""
 
-        info = scan_cif_disorder(cif_path)
-        frac = np.asarray(info.frac_coords, dtype=float)
-        symbols = list(info.symbols)
-    except Exception:
-        return None
+    _SCAN_CACHE.clear()
+
+
+def _remember_scan(token: str, rows: tuple[tuple[float, ...], ...]) -> None:
+    _SCAN_CACHE[token] = rows
+    _SCAN_CACHE.move_to_end(token)
+    while len(_SCAN_CACHE) > _SCAN_CACHE_SIZE:
+        _SCAN_CACHE.popitem(last=False)
+
+
+def _read_disorder_rows(cif_path: str) -> tuple[tuple[float, ...], ...]:
+    from molcrys_kit.io.cif import scan_cif_disorder
+
+    info = scan_cif_disorder(cif_path)
+    frac = np.asarray(info.frac_coords, dtype=float)
+    symbols = list(info.symbols)
     rows: list[tuple[float, ...]] = []
     for idx in range(len(frac)):
         sym = _normalise_element(symbols[idx]) if idx < len(symbols) else ""
@@ -85,6 +97,29 @@ def _scan_disorder_info(cif_path: str) -> tuple[tuple[float, ...], ...] | None:
             (sym, float(frac[idx][0]), float(frac[idx][1]), float(frac[idx][2]))
         )
     return tuple(rows)
+
+
+def _scan_disorder_info(cif_path: str) -> tuple[tuple[float, ...], ...] | None:
+    """Return ``DisorderInfo`` rows, cached by file content.
+
+    A failed scan returns ``None`` and is not stored. Rewriting the same path
+    changes the content hash, so the next call reads the new bytes. A path
+    that cannot be read is not content-addressed.
+    """
+
+    token = disorder_content_token(str(cif_path))
+    if content_token_is_hash(token):
+        cached = _SCAN_CACHE.get(token)
+        if cached is not None:
+            _SCAN_CACHE.move_to_end(token)
+            return cached
+    try:
+        rows = _read_disorder_rows(str(cif_path))
+    except Exception:
+        return None
+    if content_token_is_hash(token):
+        _remember_scan(token, rows)
+    return rows
 
 
 def map_mck_indices_to_raw(

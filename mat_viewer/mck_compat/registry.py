@@ -3,10 +3,48 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, version
 
 
 # CI installs this exact release. The project range is >=0.9.0,<0.10.0.
+# PKG owns pyproject.toml. This tuple is the release the adapter tests verified.
 PIN = "0.9.0"
+SUPPORTED_RELEASES = (PIN,)
+
+
+class MolCrysKitCompatibilityError(RuntimeError):
+    """The installed MolCrysKit is outside the verified adapter set."""
+
+
+def installed_molcryskit_version() -> str:
+    """Return the installed distribution version of ``molcrys-kit``."""
+
+    try:
+        return version("molcrys-kit")
+    except PackageNotFoundError as exc:
+        raise MolCrysKitCompatibilityError(
+            "molcrys-kit is not installed; the verified adapter release is "
+            f"molcrys-kit=={PIN}"
+        ) from exc
+
+
+def require_supported_molcryskit() -> str:
+    """Refuse to apply a 0.9.0 workaround on an unverified MolCrysKit release.
+
+    The check is a runtime gate, not a change to the package metadata. PKG
+    records the verified pin in ``pyproject.toml``.
+    """
+
+    found = installed_molcryskit_version()
+    if found not in SUPPORTED_RELEASES:
+        supported = ", ".join(SUPPORTED_RELEASES)
+        raise MolCrysKitCompatibilityError(
+            f"MolCrysKit {found} is outside the verified adapter set ({supported}). "
+            "Refusing to apply 0.9.0 workarounds or to treat resolver output as "
+            f"success. PKG should require molcrys-kit=={PIN} until a newer release "
+            "is revalidated."
+        )
+    return found
 
 
 @dataclass(frozen=True)

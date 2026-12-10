@@ -1,9 +1,24 @@
 from __future__ import annotations
 
 import warnings
+from collections import OrderedDict
 from collections.abc import Iterable
+from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
+
+from ..mck_compat.registry import require_supported_molcryskit
+from ..structure.disorder_status import (
+    CANDIDATES,
+    DEGRADED,
+    FAILURE,
+    NO_DISORDER,
+    DisorderResolution,
+    DisorderSolverError,
+    DisorderSummaries,
+    content_token_is_hash,
+    disorder_content_token,
+)
 
 _VALID_METHODS = {"optimal", "enumerate", "random"}
 # Both desktop and phone preview sets use these MCK request limits.
@@ -50,22 +65,65 @@ def _coerce_seed(seed: Any) -> int | None:
         return None
 
 
-def _call_mck_replicas(
+@dataclass
+class _ReplicaBatch:
+    """One solver call, including whether a fallback path produced it."""
+
+    replicas: list[tuple[Any, tuple[int, ...]]]
+    resolution: DisorderResolution
+
+    @property
+    def status(self) -> str:
+        return self.resolution.status
+
+
+_REPLICA_CACHE_SIZE = 32
+_REPLICA_CACHE: OrderedDict[tuple[Any, ...], _ReplicaBatch] = OrderedDict()
+
+
+def clear_disorder_replica_cache() -> None:
+    """Drop cached ordered-replica calls, including the legacy index cache."""
+
+    _REPLICA_CACHE.clear()
+    _cached_mck_replicas.cache_clear()
+
+
+def _parse_replica_items(replicas) -> list[tuple[Any, tuple[int, ...]]]:
+    out: list[tuple[Any, tuple[int, ...]]] = []
+    for item in replicas or []:
+        if not isinstance(item, tuple) or len(item) != 2:
+            continue
+        crystal, kept_indices = item
+        try:
+            kept = tuple(sorted({int(idx) for idx in kept_indices}))
+        except (TypeError, ValueError):
+            continue
+        cloned = crystal.copy() if callable(getattr(crystal, "copy", None)) else crystal
+        out.append((cloned, kept))
+    return out
+
+
+def _invoke_mck_replicas(
     cif_path: str,
     *,
     method: str,
     count: int,
     seed: int | None,
-) -> list[tuple[Any, tuple[int, ...]]]:
-    """One MolCrysKit generation, retaining each ordered crystal."""
+) -> _ReplicaBatch:
+    """Run one generation. A primary failure is retried on the in-memory crystal.
+
+    The retry is reported as ``degraded`` when it returns candidates. If both
+    calls fail, the result is ``failure`` and nothing is cached.
+    """
 
     from molcrys_kit.analysis.disorder import (
         generate_ordered_replicas_from_disordered_sites,
     )
 
+    require_supported_molcryskit()
     with warnings.catch_warnings():
         # MCK's resolver currently trips NumPy 2.5's shape-assignment
-        # deprecation inside its geometry path.  The warning is unrelated to
+        # deprecation inside its geometry path. The warning is unrelated to
         # the caller's operation and pytest treats deprecations as errors.
         warnings.filterwarnings(
             "ignore",
@@ -80,32 +138,109 @@ def _call_mck_replicas(
                 random_seed=seed,
                 return_kept_indices=True,
             )
-        except Exception:
-            # The loader accepts charged type symbols (Fe3+, O2-, …) by feeding
-            # normalised CIF text through MolCrysKit's public in-memory reader.
-            # Use the same canonical crystal for the operation so Resolve does
-            # not turn a valid uploaded CIF into an empty result.
-            from ..structure.cif_parse import load_cif
+        except Exception as primary:
+            try:
+                from ..structure.cif_parse import load_cif
 
-            parsed = load_cif(cif_path)
-            replicas = generate_ordered_replicas_from_disordered_sites(
-                generate_count=count,
-                method=method,
-                random_seed=seed,
-                return_kept_indices=True,
-                crystal=parsed.crystal,
+                parsed = load_cif(cif_path)
+                # The loaded crystal is a new object. The caller's crystal is untouched.
+                replicas = generate_ordered_replicas_from_disordered_sites(
+                    generate_count=count,
+                    method=method,
+                    random_seed=seed,
+                    return_kept_indices=True,
+                    crystal=parsed.crystal,
+                )
+            except Exception as secondary:
+                return _ReplicaBatch(
+                    [],
+                    DisorderResolution.from_error(
+                        FAILURE,
+                        "the primary disorder resolver and the in-memory crystal "
+                        "fallback both failed",
+                        secondary,
+                        path="crystal_fallback",
+                    ),
+                )
+            parsed_rows = _parse_replica_items(replicas)
+            if not parsed_rows:
+                return _ReplicaBatch(
+                    [],
+                    DisorderResolution.from_error(
+                        FAILURE,
+                        "the in-memory crystal fallback returned no ordered candidates",
+                        primary,
+                        path="empty_candidates",
+                    ),
+                )
+            return _ReplicaBatch(
+                parsed_rows,
+                DisorderResolution.from_error(
+                    DEGRADED,
+                    "the primary disorder resolver failed; candidates come from the "
+                    "in-memory crystal fallback",
+                    primary,
+                    path="crystal_fallback",
+                ),
             )
-    out: list[tuple[Any, tuple[int, ...]]] = []
-    for item in replicas or []:
-        if not isinstance(item, tuple) or len(item) != 2:
-            continue
-        crystal, kept_indices = item
-        try:
-            kept = tuple(sorted({int(idx) for idx in kept_indices}))
-        except (TypeError, ValueError):
-            continue
-        out.append((crystal, kept))
-    return out
+    parsed_rows = _parse_replica_items(replicas)
+    if not parsed_rows:
+        return _ReplicaBatch(
+            [],
+            DisorderResolution(
+                FAILURE,
+                "the disorder resolver returned no ordered candidates",
+                path="empty_candidates",
+            ),
+        )
+    return _ReplicaBatch(
+        parsed_rows,
+        DisorderResolution(
+            CANDIDATES,
+            "the disorder resolver returned ordered candidates",
+            path="primary",
+        ),
+    )
+
+
+def _replica_cache_key(cif_path: str, method: str, count: int, seed: int | None):
+    return (disorder_content_token(cif_path), cif_path, method, count, seed)
+
+
+def _cache_replica_batch(key, batch: _ReplicaBatch) -> None:
+    token = key[0]
+    if not content_token_is_hash(token) or batch.status == FAILURE:
+        return
+    _REPLICA_CACHE[key] = batch
+    _REPLICA_CACHE.move_to_end(key)
+    while len(_REPLICA_CACHE) > _REPLICA_CACHE_SIZE:
+        _REPLICA_CACHE.popitem(last=False)
+
+
+def _call_mck_replicas(
+    cif_path: str,
+    *,
+    method: str,
+    count: int,
+    seed: int | None,
+) -> _ReplicaBatch:
+    """One MolCrysKit generation, retaining each ordered crystal.
+
+    Deterministic calls are cached by CIF content. Unseeded random calls and
+    failed calls are not stored, so a later success is not stuck on the failure.
+    """
+
+    cacheable = not (method == "random" and seed is None)
+    key = _replica_cache_key(cif_path, method, count, seed) if cacheable else None
+    if key is not None and content_token_is_hash(key[0]):
+        cached = _REPLICA_CACHE.get(key)
+        if cached is not None:
+            _REPLICA_CACHE.move_to_end(key)
+            return cached
+    batch = _invoke_mck_replicas(cif_path, method=method, count=count, seed=seed)
+    if key is not None:
+        _cache_replica_batch(key, batch)
+    return batch
 
 
 def _generate_mck_replicas(
@@ -115,29 +250,27 @@ def _generate_mck_replicas(
     count: int,
     seed: int | None,
 ) -> tuple[tuple[int, ...], ...]:
-    return tuple(kept for _crystal, kept in _call_mck_replicas(cif_path, method=method, count=count, seed=seed))
+    batch = _call_mck_replicas(cif_path, method=method, count=count, seed=seed)
+    if batch.status == FAILURE:
+        raise DisorderSolverError(batch.resolution.detail)
+    return tuple(kept for _crystal, kept in batch.replicas)
 
 
-@lru_cache(maxsize=32)
+@lru_cache(maxsize=_REPLICA_CACHE_SIZE)
 def _cached_mck_replicas(
+    token: str,
     cif_path: str,
-    *,
     method: str,
     count: int,
     seed: int | None,
 ) -> tuple[tuple[int, ...], ...]:
-    """Cache deterministic resolver calls only.
+    """Cache deterministic index tuples by content token and path.
 
-    A random resolve with ``seed=None`` is intentionally excluded from this
-    cache.  Caching that call would turn the UI's unseeded "Random sample"
-    mode into a one-time sample that repeats forever for the same CIF.
+    A failed generation raises and is therefore not stored. Unseeded random
+    calls never reach this function.
     """
-    return _generate_mck_replicas(
-        cif_path,
-        method=method,
-        count=count,
-        seed=seed,
-    )
+
+    return _generate_mck_replicas(cif_path, method=method, count=count, seed=seed)
 
 
 def _mck_replicas(
@@ -155,14 +288,15 @@ def _mck_replicas(
             seed=seed,
         )
     return _cached_mck_replicas(
+        disorder_content_token(cif_path),
         cif_path,
-        method=method,
-        count=count,
-        seed=seed,
+        method,
+        count,
+        seed,
     )
 
 
-def _source_disorder_detected(bundle: Any) -> bool | None:
+def _source_disorder_detected(bundle: Any) -> tuple[bool | None, dict[str, str] | None]:
     """Return source disorder status when the CIF scanner can determine it.
 
     MolCrysKit emits one ordered structure even for a fully ordered CIF, so
@@ -174,33 +308,38 @@ def _source_disorder_detected(bundle: Any) -> bool | None:
     """
     cif_path = str(getattr(bundle, "cif_path", "") or "")
     scanner_status: bool | None = None
+    scanner_warning: dict[str, str] | None = None
     if cif_path:
         try:
             from molcrys_kit.io import scan_cif_disorder
 
             info = scan_cif_disorder(cif_path)
             scanner_status = bool(getattr(info, "has_disorder", False))
-        except Exception:
-            pass
+        except Exception as exc:
+            scanner_warning = {
+                "source": "molcrys_kit",
+                "category": type(exc).__name__,
+                "message": str(exc),
+            }
 
     raw_atoms = list(getattr(bundle, "raw_atoms", []) or [])
     if not raw_atoms:
-        return scanner_status
+        return scanner_status, scanner_warning
     for atom in raw_atoms:
         if not isinstance(atom, dict):
             continue
         try:
             if float(atom.get("occ", 1.0)) < 0.999:
-                return True
+                return True, scanner_warning
         except (TypeError, ValueError):
             pass
         for key in ("dg", "da", "_atom_site_disorder_group", "_atom_site_disorder_assembly"):
             value = str(atom.get(key) or "").strip()
             if value and value not in {".", "?", "0"}:
-                return True
+                return True, scanner_warning
     if scanner_status is not None:
-        return scanner_status
-    return None
+        return scanner_status, scanner_warning
+    return None, scanner_warning
 
 
 def _disorder_raw_indices(raw_atoms: list[dict[str, Any]]) -> set[int]:
@@ -224,13 +363,21 @@ def _disorder_raw_indices(raw_atoms: list[dict[str, Any]]) -> set[int]:
     return out
 
 
+def _finish(
+    rows,
+    resolution: DisorderResolution,
+    retained: dict[str, dict[str, Any]] | None = None,
+) -> tuple[DisorderSummaries, dict[str, dict[str, Any]]]:
+    return DisorderSummaries(rows, resolution=resolution), retained or {}
+
+
 def resolve_disorder(
     bundle: Any,
     *,
     method: str,
     count: int,
     seed: int | None = None,
-) -> list[dict[str, Any]]:
+) -> DisorderSummaries:
     summaries, _crystals = resolve_disorder_with_crystals(bundle, method=method, count=count, seed=seed)
     return summaries
 
@@ -254,17 +401,40 @@ def resolve_disorder_with_crystals(
     index -- the proven, label/coordinate-independent path.
     """
     cif_path = str(getattr(bundle, "cif_path", "") or "")
-    if not cif_path:
-        return [], {}
-
     raw_atoms = list(getattr(bundle, "raw_atoms", []) or [])
+    if not cif_path:
+        if raw_atoms and not _disorder_raw_indices(raw_atoms):
+            return _finish(
+                [],
+                DisorderResolution(
+                    NO_DISORDER,
+                    "no partial-occupancy sites were found",
+                    path="occupancy",
+                ),
+            )
+        return _finish(
+            [],
+            DisorderResolution(
+                FAILURE,
+                "disorder resolution has no CIF source to inspect",
+                path="missing_source",
+            ),
+        )
+
     # Occupancy below 1 is this resolver's membership test. The structure
     # summary does not decide it. Enumerating an ordered atom list still
     # used to return MolCrysKit replicas. An empty raw-atom list is not
     # that signal: callers that only have a CIF path still go through
     # MolCrysKit.
     if raw_atoms and not _disorder_raw_indices(raw_atoms):
-        return [], {}
+        return _finish(
+            [],
+            DisorderResolution(
+                NO_DISORDER,
+                "no partial-occupancy sites were found",
+                path="occupancy",
+            ),
+        )
 
     from .scientific_warnings import capture_scientific_warnings
 
@@ -275,31 +445,78 @@ def resolve_disorder_with_crystals(
         if Path(cif_path).is_file():
             from ..structure.cif_parse import load_cif
 
-            with capture_scientific_warnings():
-                source_crystal = load_cif(cif_path).crystal
+            try:
+                with capture_scientific_warnings():
+                    source_crystal = load_cif(cif_path).crystal
+            except Exception as exc:
+                return _finish(
+                    [],
+                    DisorderResolution.from_error(
+                        FAILURE,
+                        "the CIF could not be loaded for disorder resolution",
+                        exc,
+                        path="load",
+                    ),
+                )
     if source_crystal is not None:
-        with capture_scientific_warnings():
-            if not confirmed_disorder_sites(source_crystal):
-                return [], {}
+        try:
+            with capture_scientific_warnings():
+                confirmed = confirmed_disorder_sites(source_crystal)
+        except Exception as exc:
+            return _finish(
+                [],
+                DisorderResolution.from_error(
+                    FAILURE,
+                    "disorder inspection failed",
+                    exc,
+                    path="inspect",
+                ),
+            )
+        if not confirmed:
+            return _finish(
+                [],
+                DisorderResolution(
+                    NO_DISORDER,
+                    "the exclusive disorder policy found no competing sites",
+                    path="exclusive",
+                ),
+            )
 
     method = _coerce_method(method)
     count = _coerce_count(count, method=method)
     seed = _coerce_seed(seed)
 
-    source_disorder = _source_disorder_detected(bundle)
+    source_disorder, scanner_warning = _source_disorder_detected(bundle)
     if source_disorder is False:
-        return [], {}
+        return _finish(
+            [],
+            DisorderResolution(
+                NO_DISORDER,
+                "the CIF scanner found no disorder",
+                path="scanner",
+                warnings=(scanner_warning,) if scanner_warning else (),
+            ),
+        )
 
-    try:
-        optimal_full = _call_mck_replicas(cif_path, method="optimal", count=1, seed=None)
-        replica_full = _call_mck_replicas(cif_path, method=method, count=count, seed=seed)
-    except Exception:
-        return [], {}
+    optimal_batch = _call_mck_replicas(cif_path, method="optimal", count=1, seed=None)
+    replica_batch = _call_mck_replicas(cif_path, method=method, count=count, seed=seed)
+    if replica_batch.status == FAILURE or not replica_batch.replicas:
+        resolution = replica_batch.resolution
+        if scanner_warning:
+            resolution = DisorderResolution(
+                resolution.status,
+                resolution.detail,
+                path=resolution.path,
+                error_type=resolution.error_type,
+                error_message=resolution.error_message,
+                warnings=resolution.warnings + (scanner_warning,),
+            )
+        return _finish([], resolution)
 
+    optimal_full = optimal_batch.replicas
+    replica_full = replica_batch.replicas
     optimal_sets = tuple(kept for _crystal, kept in optimal_full)
     replica_sets = tuple(kept for _crystal, kept in replica_full)
-    if not replica_sets:
-        return [], {}
 
     disorder_sites = _disorder_raw_indices(raw_atoms)
 
@@ -362,7 +579,28 @@ def resolve_disorder_with_crystals(
             continue
         summary["candidate_id"] = str(summary["id"])
         retained[str(summary["id"])] = {
-            "crystal": crystal.copy(),
+            "crystal": crystal.copy() if callable(getattr(crystal, "copy", None)) else crystal,
             "kept_indices": list(kept_tuple),
         }
-    return out, retained
+    status = CANDIDATES
+    detail = replica_batch.resolution.detail
+    path = replica_batch.resolution.path
+    resolution_warnings = list(replica_batch.resolution.warnings)
+    if replica_batch.status == DEGRADED or optimal_batch.status != CANDIDATES:
+        status = DEGRADED
+        if optimal_batch.status != CANDIDATES and optimal_batch.resolution.detail not in detail:
+            detail = f"{detail} {optimal_batch.resolution.detail}".strip()
+    if scanner_warning:
+        resolution_warnings.append(scanner_warning)
+    return _finish(
+        out,
+        DisorderResolution(
+            status,
+            detail,
+            path=path,
+            error_type=replica_batch.resolution.error_type,
+            error_message=replica_batch.resolution.error_message,
+            warnings=tuple(resolution_warnings),
+        ),
+        retained,
+    )

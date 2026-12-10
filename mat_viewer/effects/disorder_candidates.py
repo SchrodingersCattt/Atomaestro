@@ -10,6 +10,7 @@ from __future__ import annotations
 from importlib.metadata import version
 
 from ..operations.disorder_ensemble import disorder_request, generate_realizations
+from ..structure.disorder_status import candidate_resolution
 from .errors import OperationRejected, RevisionConflict
 from .refs import StructureRef
 
@@ -68,4 +69,5 @@ def preview_disorder_candidates(
     except Exception:
         session.release_previews(retained)
         raise
+    result["resolution"] = candidate_resolution(result)
     return result

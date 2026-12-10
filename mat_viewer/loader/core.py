@@ -94,6 +94,7 @@ class LoadedCrystal:
     )
 
     source_sha256: str | None = None
+    disorder_resolution: Dict[str, Any] = field(default_factory=dict)
 
     def metadata(self) -> Dict[str, Any]:
         meta = scene_metadata(self.scene)
@@ -111,6 +112,8 @@ class LoadedCrystal:
                 "asu_atom_count": len(self.raw_atoms or []),
             }
         )
+        if self.disorder_resolution:
+            meta["disorder_resolution"] = dict(self.disorder_resolution)
         return meta
 
 
@@ -892,9 +895,9 @@ def build_loaded_crystal(
         structure=name,
         cif_path=cif_path,
     ):
-        from .disorder import crystal_disorder_atoms
+        from .disorder import load_crystal_disorder, publish_disorder_resolution
 
-        raw_atoms = crystal_disorder_atoms(parsed.atoms, parsed.crystal)
+        raw_atoms, resolution = load_crystal_disorder(parsed.atoms, parsed.crystal)
     from .bundle_builder import build_loaded_crystal_from_atoms
 
     bundle = build_loaded_crystal_from_atoms(
@@ -913,4 +916,5 @@ def build_loaded_crystal(
         bond_thresholds=bond_thresholds,
     )
     bundle.source_sha256 = parsed.source_sha256
+    publish_disorder_resolution(bundle, resolution)
     return bundle

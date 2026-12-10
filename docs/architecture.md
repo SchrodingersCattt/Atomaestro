@@ -153,14 +153,27 @@ these boundaries before running the rest of the suite.
 
 ## Live API session
 
-An already-open Dash page and an external script share one `SceneStore`.
+An already-open Dash page and an external script share one `SceneStore`
+in one process. `WEB_CONCURRENCY`, `MATTERVIS_WORKERS`, and
+`GUNICORN_WORKERS` greater than 1 are refused, as is a gunicorn
+`-w`/`--workers` count greater than 1 in `GUNICORN_CMD_ARGS` or on its
+command line: the journal, poll fence, and scene snapshots are not
+shared across worker processes. Per-page tables (intent locks, watched
+scenes, comparison slots, projection tickets) keep a bounded number of
+entries and drop the oldest idle ones.
 `POST /api/v2/state`, `POST /api/v2/intent`, scene CRUD, and the figure
 WebSocket all commit through `ViewerBackend`. That commit schedules a
 complete frame on `AsyncRenderWorker` when the change needs one, and
 publishes a lightweight `view_update` when it does not. The page applies
 those journal envelopes over the existing WebSocket, falling back to
-`GET /api/v2/view-updates`. Scene-list changes travel in the same snapshot
-and journal as `scene_catalog`. The page rebuilds the existing tab strip
+`GET /api/v2/view-updates`. Both transports read one journal. The `cursor`
+on that response is the sequence counter from the same snapshot as
+`updates`, not a later counter read after the copy. Scene-list changes
+travel in the same snapshot and journal as `scene_catalog`. A broadcast
+write queues a poll snapshot for the scene it changed. Another scene keeps
+its own queued snapshot. A WebSocket `subscribe_figure` may name
+`scene_id` and `client_id`; the snapshot for that connection is that
+scene, and its `version` is the version stamped on that state. The page rebuilds the existing tab strip
 and keeps the selected tab unless the caller explicitly focuses a scene,
 the selected scene has been removed, this page clicked Duplicate, or this
 page committed a structural supercell. Duplicate and Commit each select
@@ -208,6 +221,23 @@ The read-only deletion case and the Win32 `CreateFileW` share-mode cases
 run in CI on `windows-latest`. A result that skips those cases does not
 meet this contract.
 
+The upload manifest and a saved preset are replaced with `os.replace`
+after `fsync`, keeping the file's permission bits, retrying a Windows
+sharing violation a few times, and syncing the directory where the
+platform allows it. A failed write leaves the previous file. Each
+manifest copy carries a sequence; a copy older than the one already
+written is skipped, so a slow writer cannot put back an older upload
+record. Loading a preset
+builds the replacement scene store and its generation clocks first, then
+publishes that store, the preset, and a cleared journal together, and
+drops every queued poll snapshot of the replaced store.
+Scientific blobs are leased in the catalog from staging until
+publication. Orphan cleanup decides and deletes inside one catalog write
+transaction, skips leased and young blobs, and leaves a file it cannot
+delete for a later pass; a cleanup failure never fails a publication.
+Reloading bond policy rebuilds bundles outside the bundle lock, then
+advances each open scene's render revision and queues a new figure.
+
 ## Documentation of the render interface
 
 Atomaestro is a pure render interface. Stable docs describe geometry, bond
@@ -228,9 +258,9 @@ the pull request template are in
 
 ## Scene-store shutdown
 
-`ViewerBackend.close()` signals the persistence thread, stops render
-executors with a fixed wait, joins that thread, and flushes the scene
-store in a `finally` block. Workers still running after that wait are
+`ViewerBackend.close()` signals the persistence thread, stops scientific
+jobs and the extension writer, stops render executors with a fixed wait,
+joins that thread, and flushes the scene store in a `finally` block. Workers still running after that wait are
 detached from interpreter shutdown and `workers_quiescent` is false.
 The detach drops CPython's private shutdown registries because a running
 thread cannot be marked daemon through the public setter. A registry

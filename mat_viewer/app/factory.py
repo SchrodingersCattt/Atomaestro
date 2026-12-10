@@ -47,6 +47,9 @@ def create_app(
     """
     import atexit
 
+    from .session_limits import refuse_multiworker_session
+
+    refuse_multiworker_session()
     host = _ExtensionHost(extensions)
     try:
         app = _create_app(
@@ -1087,6 +1090,9 @@ def _build_parser():
 
 
 def main(argv=None):
+    from .session_limits import refuse_multiworker_session
+
+    refuse_multiworker_session()
     args = _build_parser().parse_args(argv)
     from ..properties.cli import atom_property_spec
 

@@ -4,6 +4,9 @@ import copy
 from collections.abc import Mapping
 import json
 import os
+import secrets
+import stat
+import time
 from typing import Any, Dict, Iterable, Optional
 
 import numpy as np
@@ -276,10 +279,88 @@ def load_preset(path: Optional[str]) -> Dict[str, Any]:
     return _deep_merge(default_preset(), raw)
 
 
+# ``os.replace`` onto a file another process has open fails on Windows with
+# a sharing violation. An indexer or reader usually lets go quickly, so
+# the replace is retried a few times with a growing pause before failing.
+_REPLACE_ATTEMPTS = 6
+_REPLACE_PAUSE_S = 0.05
+# Same flags as ``tempfile.mkstemp``, but the file is created with the
+# default ``0o666 & ~umask`` that ``open(path, "w")`` uses, not 0600.
+_TEMP_FLAGS = (
+    os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOINHERIT", 0) | getattr(os, "O_CLOEXEC", 0)
+)
+_NEW_FILE_MODE = 0o666
+
+
+def _replace_with_retry(source: str, target: str) -> None:
+    for attempt in range(_REPLACE_ATTEMPTS):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt + 1 >= _REPLACE_ATTEMPTS:
+                raise
+            time.sleep(_REPLACE_PAUSE_S * (attempt + 1))
+
+
+def _fsync_directory(directory: str) -> None:
+    """Persist the rename where the platform can ``fsync`` a directory."""
+    flag = getattr(os, "O_DIRECTORY", None)
+    if flag is None:
+        # Windows has no directory descriptor to flush.
+        return
+    try:
+        descriptor = os.open(directory, os.O_RDONLY | flag)
+    except OSError:
+        return
+    try:
+        os.fsync(descriptor)
+    except OSError:
+        pass
+    finally:
+        os.close(descriptor)
+
+
+def replace_json_file(path: str, payload: Any) -> None:
+    """Replace a JSON file without exposing a partial document.
+
+    The temporary file is flushed and ``fsync``ed in the destination
+    directory, then ``os.replace`` installs it and the directory is synced
+    where supported. A failed dump leaves the previous file in place. An
+    existing file keeps its permission bits; a new file gets the same mode
+    a plain ``open(path, "w")`` would give it. This uses the portable ``os``
+    calls, not a POSIX-only lock.
+    """
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    os.makedirs(directory, exist_ok=True)
+    try:
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+    except OSError:
+        mode = None
+    temporary = os.path.join(directory, f".atomaestro-{secrets.token_hex(8)}.tmp")
+    descriptor = os.open(temporary, _TEMP_FLAGS, _NEW_FILE_MODE)
+    installed = False
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(_json_safe(payload), handle, indent=2, ensure_ascii=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if mode is not None:
+            os.chmod(temporary, mode)
+        _replace_with_retry(temporary, path)
+        installed = True
+    finally:
+        if not installed:
+            try:
+                os.remove(temporary)
+            except OSError:
+                pass
+    _fsync_directory(directory)
+
+
 def save_preset(path: str, preset: Dict[str, Any]) -> None:
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(_json_safe(preset), handle, indent=2, ensure_ascii=False)
+    replace_json_file(path, preset)
 
 
 def scene_from_camera(position: Iterable[float], focal_point: Iterable[float], up: Iterable[float]):

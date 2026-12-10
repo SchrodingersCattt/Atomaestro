@@ -196,6 +196,33 @@ def test_stale_poll_restores_pending_it_already_took(tmp_path, monkeypatch):
         backend.close()
 
 
+def test_a_dropped_poll_snapshot_is_delivered_by_the_next_poll(tmp_path, monkeypatch):
+    """The page dropped a poll after the server took its queued snapshot.
+
+    The control stamp did not advance, so the next poll re-reads the
+    selected scene and delivers the same values.
+    """
+    backend, sync = _sync(tmp_path, monkeypatch)
+    try:
+        scene_id = backend.active_scene_id()
+        backend.pop_pending_state()
+        state = backend.get_state(scene_id)
+        stamp = callbacks_state._scene_controls_stamp(state)
+        sidebar = _sidebar(state)
+        backend.patch_state({"axis_scale": 0.3}, scene_id=scene_id, broadcast=True)
+        _trigger(monkeypatch, "agent-state-poll.n_intervals")
+        # A first-paint poll (no stamp yet) takes the queued snapshot.
+        taken = sync(1, None, None, scene_id, None, None, *sidebar, 0, "browser-replay")
+        assert taken[10] == 0.3
+        assert backend.peek_pending_state(scene_id) is None
+        # The browser blanked that response; it still sends the old stamp.
+        again = sync(2, None, None, scene_id, stamp, None, *sidebar, 0, "browser-replay")
+        assert again[10] == 0.3
+        assert again[-3]["axis_scale"] == 0.3
+    finally:
+        backend.close()
+
+
 def test_poll_fence_drops_a_response_after_the_browser_moves():
     node = shutil.which("node")
     if node is None:
@@ -272,6 +299,89 @@ sandbox.fetch("/_dash-update-component", {body: pollBody}).then(function (respon
 });
 setTimeout(function () {
   console.error("poll fence did not drop the late response");
+  process.exit(1);
+}, 1000);
+"""
+    completed = subprocess.run(
+        ["node", "-e", program, str(script)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0, completed.stderr + completed.stdout
+
+
+def test_poll_fence_drops_a_snapshot_for_another_scene():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is needed to execute the frontend regression")
+
+    script = Path(__file__).resolve().parents[2] / "frontend" / "assets" / "poll_fence.js"
+    program = r"""
+const fs = require("node:fs");
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+const document = {addEventListener() {}, readyState: "complete"};
+const foreign = {
+  multi: true,
+  response: {"agent-state-store": {data: {scene_id: "scene-a", axis_scale: 1}}},
+};
+const current = {
+  multi: true,
+  response: {"agent-state-store": {data: {scene_id: "scene-b", axis_scale: 2}}},
+};
+const sandbox = {
+  console, JSON, Math, Number, Object, String, Boolean, Array, Promise,
+  document,
+  setTimeout() {},
+  setInterval() { return 0; },
+  clearInterval() {},
+  Headers: function () { this.delete = function () {}; },
+  Response: function (body) { this.body = body; },
+  __mvUiEpoch: 4,
+  __mvSelectedSceneId: "scene-b",
+};
+sandbox.window = sandbox;
+let answer = foreign;
+sandbox.fetch = function () {
+  return Promise.resolve({
+    status: 200,
+    statusText: "OK",
+    headers: {},
+    clone() { return this; },
+    json() { return Promise.resolve(JSON.parse(JSON.stringify(answer))); },
+  });
+};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), sandbox);
+const fence = sandbox.MatterVisPollFence;
+const pollBody = JSON.stringify({
+  output: [
+    {id: "scene-tab-rename-input", property: "value"},
+    {id: "agent-state-store", property: "data"},
+  ],
+  changedPropIds: ["agent-state-poll.n_intervals"],
+});
+const tracked = fence.requestFence(pollBody, {epoch: 4, scene: "scene-b", unacked: 0});
+assert.equal(fence.pollPayloadIsForeign(tracked, foreign, {scene: "scene-b"}), true);
+assert.equal(fence.pollPayloadIsForeign(tracked, current, {scene: "scene-b"}), false);
+assert.equal(fence.responseIsStale(tracked, {epoch: 4, scene: "scene-b", unacked: 0}), false);
+sandbox.fetch("/_dash-update-component", {body: pollBody}).then(function (response) {
+  const dropped = JSON.parse(response.body);
+  assert.equal(JSON.stringify(dropped.response), "{}");
+  answer = current;
+  return sandbox.fetch("/_dash-update-component", {body: pollBody});
+}).then(function (response) {
+  return response.json();
+}).then(function (kept) {
+  assert.equal(kept.response["agent-state-store"].data.scene_id, "scene-b");
+  process.exit(0);
+}).catch(function (error) {
+  console.error(error);
+  process.exit(1);
+});
+setTimeout(function () {
+  console.error("poll fence did not classify the foreign snapshot");
   process.exit(1);
 }, 1000);
 """

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from functools import wraps
 
 from dash import dcc, html, no_update
@@ -243,6 +244,26 @@ _POLL_FENCE_EXTRA = 2
 _fence_lock = threading.Lock()
 _browser_scenes: dict[str, str] = {}
 _browser_epochs: dict[str, int] = {}
+_browser_seen: dict[str, float] = {}
+# A browser that has been gone this long no longer owns its epoch. The
+# next page that reuses the id starts clean. One client's expiry does not
+# clear the others.
+_FENCE_CLIENT_TTL_SECONDS = 1800.0
+
+
+def _touch_fence_client_locked(client_id: str | None) -> None:
+    now = time.monotonic()
+    if client_id:
+        _browser_seen[str(client_id)] = now
+    expired = [
+        key
+        for key, seen in _browser_seen.items()
+        if now - seen > _FENCE_CLIENT_TTL_SECONDS
+    ]
+    for key in expired:
+        _browser_seen.pop(key, None)
+        _browser_scenes.pop(key, None)
+        _browser_epochs.pop(key, None)
 
 
 def split_poll_fence(client_controls):
@@ -267,7 +288,9 @@ def note_interaction_epoch(client_id, epoch) -> None:
     except (TypeError, ValueError):
         return
     with _fence_lock:
+        _touch_fence_client_locked(None)
         key = str(client_id)
+        _browser_seen[key] = time.monotonic()
         if observed > _browser_epochs.get(key, 0):
             _browser_epochs[key] = observed
 
@@ -280,6 +303,7 @@ def claim_browser_scene(client_id, scene_id, filled: dict, epoch=None) -> None:
     """
     delivered = str(scene_id or "")
     with _fence_lock:
+        _touch_fence_client_locked(str(client_id) if client_id else None)
         if client_id and delivered:
             _browser_scenes[str(client_id)] = delivered
         if epoch is not None and client_id:
@@ -306,15 +330,20 @@ def _remember_filled_scene_locked(filled: dict, client_id, scene_id) -> None:
         clients = {}
         filled["by_client"] = clients
     clients[str(client_id)] = delivered
+    # A browser whose fence entry expired leaves this guard too.
+    for key in [key for key in clients if key not in _browser_seen]:
+        clients.pop(key, None)
 
 
 def remember_filled_scene(filled: dict, client_id, scene_id) -> None:
     """Record the scene whose controls were just published for one browser.
 
     ``filled["id"]`` stays the last writer so an unfenced caller keeps the
-    historical guard. ``filled["by_client"]`` is the per-browser guard.
+    historical guard. ``filled["by_client"]`` is the per-browser guard and
+    expires with that browser's fence entry.
     """
     with _fence_lock:
+        _touch_fence_client_locked(str(client_id) if client_id else None)
         _remember_filled_scene_locked(filled, client_id, scene_id)
 
 
@@ -327,19 +356,30 @@ def _drop_acknowledged_pending(backend, state) -> None:
     the snapshot queued makes the next poll write the same label again and
     replace text the user has started typing. A snapshot that moved past the
     state being delivered (a rename that landed mid-switch) stays queued.
+    Only this scene's queue entry is dropped.
     """
     with backend._lock:
-        pending = backend.pending_state
+        scene_id = str(state.get("scene_id") or "")
+        mapping = getattr(backend, "_pending_by_scene", None) or {}
+        pending = mapping.get(scene_id) if isinstance(mapping, dict) else None
+        if not isinstance(pending, dict):
+            slot = backend.pending_state
+            if isinstance(slot, dict) and str(slot.get("scene_id") or "") == scene_id:
+                pending = slot
         if not isinstance(pending, dict):
             return
-        if str(pending.get("scene_id") or "") != str(state.get("scene_id") or ""):
+        if str(pending.get("scene_id") or "") != scene_id:
             return
         if any(
             int(pending.get(key, 0) or 0) > int(state.get(key, 0) or 0)
             for key in _STATE_VERSION_KEYS
         ):
             return
-        backend.pending_state = None
+        if isinstance(mapping, dict):
+            mapping.pop(scene_id, None)
+        slot = backend.pending_state
+        if isinstance(slot, dict) and str(slot.get("scene_id") or "") == scene_id:
+            backend._pending_slot = None
 
 
 def _restore_pending_if_absent(backend, state) -> None:
@@ -352,8 +392,19 @@ def _restore_pending_if_absent(backend, state) -> None:
     if not isinstance(state, dict):
         return
     with backend._lock:
-        if backend.pending_state is None:
+        scene_id = str(state.get("scene_id") or "")
+        mapping = getattr(backend, "_pending_by_scene", None) or {}
+        if scene_id and isinstance(mapping, dict) and isinstance(mapping.get(scene_id), dict):
+            return
+        slot = backend.pending_state
+        if isinstance(slot, dict) and str(slot.get("scene_id") or "") == scene_id:
+            return
+        if slot is None:
             backend.pending_state = state
+        else:
+            from .pending_queue import remember_pending
+
+            remember_pending(backend, state, replace_slot=False)
 
 
 def checklist_after_reconcile(mode, reconciled, incoming):
@@ -413,6 +464,7 @@ def claim_poll_publish(
     """
     delivered = str(scene_id or "")
     with _fence_lock:
+        _touch_fence_client_locked(str(client_id) if client_id else None)
         if supplied and client_id:
             key = str(client_id)
             if _poll_is_stale_locked(key, scene_id, epoch):

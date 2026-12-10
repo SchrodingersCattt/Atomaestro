@@ -14,6 +14,7 @@ from ..cache_keys import topology_side_panel_cache_key
 from .view_updates import UpdateKind, classify_change, make_update, mounted_scene_id
 from .projection_controls import (
     accept_projection_ticket,
+    click_generation,
     projection_command,
     projection_command_lock,
     selected_scene_projection,
@@ -570,7 +571,9 @@ def register_view_callbacks(app, backend):
             return no_update, no_update, no_update, radio
         if "view-projection-ticket" not in triggered_ids:
             return (no_update,) * 4
-        command, command_ticket = projection_command(ticket, projection)
+        command, command_ticket, command_generation, command_client = projection_command(
+            ticket, projection
+        )
         if not command or not scene_tab or scene_tab not in backend.scene_store.scenes:
             return (no_update,) * 4
         scene_id = scene_tab
@@ -578,7 +581,15 @@ def register_view_callbacks(app, backend):
         # Otherwise a newer same-as-current click can return while an older
         # differing command is still fitting and later overwrites it.
         with projection_command_lock(scene_id):
-            if not accept_projection_ticket(scene_id, command_ticket):
+            command_generation, stale = click_generation(backend, scene_id, ticket)
+            if stale:
+                return (no_update,) * 4
+            if not accept_projection_ticket(
+                scene_id,
+                command_ticket,
+                client_id=command_client,
+                generation=command_generation,
+            ):
                 return (no_update,) * 4
             # Skip the redraw if the user clicked the radio that was
             # already selected -- avoids ratcheting the figure JSON cache

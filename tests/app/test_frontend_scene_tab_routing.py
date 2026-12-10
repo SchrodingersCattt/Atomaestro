@@ -56,6 +56,7 @@ def test_scene_resync_runs_for_programmatic_selection_and_scene_cursor():
     select_idx = source.index("window.MatterVisSelectScene")
     select_body = source[select_idx:source.index("function fastViewMetadata", select_idx)]
     assert "resyncScene(sceneTabIntentId)" in select_body
+    assert "__mvSelectedSceneId = String(sceneId)" in select_body
     assert "scene_id=" in source
 
 
@@ -398,8 +399,9 @@ def test_http_figure_fallback_does_not_use_global_scene_cursor():
     poll_idx = source.index("function poll()")
     poll_body = source[poll_idx:source.index("function stopHttpFallback", poll_idx)]
 
-    assert "var since = 0;" in poll_body
-    assert "per-scene cursors" in poll_body
+    assert "__mattervisFigureFallbackCursor" in poll_body
+    assert "__mattervisFigureLastSeq" not in poll_body
+    assert "encodeURIComponent(since)" in poll_body
 
 
 def test_upload_frame_is_queued_until_new_scene_tab_is_selected():
@@ -410,8 +412,9 @@ def test_upload_frame_is_queued_until_new_scene_tab_is_selected():
     rebind_idx = source.index("function rebindAll")
     rebind_body = source[rebind_idx:source.index("new MutationObserver", rebind_idx)]
     assert "flushQueuedSceneFigure();" in rebind_body
-    ws_idx = source.index("if (!isCurrentFigurePush(p))")
+    ws_idx = source.index("if (!isCurrentFigurePush(p) || !stampAgrees)")
     ws_body = source[ws_idx:source.index("if (interactionActive)", ws_idx)]
+    assert "sidebarHasScene" in source[source.index("function handleFigurePayload"):ws_idx]
     assert "pendingFigureByScene[String(p.scene_id)] = p;" in ws_body
 
 

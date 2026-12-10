@@ -22,10 +22,14 @@ the flush that races with that shutdown.
    The on-disk perf append still happens inside it; that write is not
    the shutdown hang.
 
-`close()` sets the persist-stop signal, shuts the render pools down,
-joins the persist thread, then flushes. The flush and the `atexit`
-unregister run in `finally`, so a shutdown exception still persists a
-dirty store and does not leave a second flush registered.
+`close()` sets the persist-stop signal, stops scientific jobs, stops the
+extension structure writer, shuts the render pools down, joins the
+persist thread, then flushes. The flush and the `atexit` unregister run
+in `finally`, so a shutdown exception still persists a dirty store and
+does not leave a second flush registered. `close(wait=True)` joins the
+extension pool with `_POOL_SHUTDOWN_WAIT_SECONDS` and then deletes
+retained candidate files. `close(wait=False)` still returns before that
+cleanup thread finishes, so a Textual event thread is not joined.
 
 ## Bounds
 

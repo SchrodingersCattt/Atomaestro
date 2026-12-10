@@ -431,6 +431,12 @@ class _SceneBackendMixin:
             # Poll clients consume ``pending_state`` asynchronously; take a
             # full snapshot instead of sharing the canonical active-scene dict.
             self.pending_state = self._state_snapshot(self.current_state, scene_id)
+        else:
+            from .pending_queue import remember_pending
+
+            remember_pending(
+                self, self._state_snapshot(state_after, scene_id), replace_slot=False
+            )
         self._bump_version()
         self._request_scene_store_save()
         if state_before.get("scene_label") != state_after.get("scene_label"):
@@ -452,6 +458,9 @@ class _SceneBackendMixin:
         self._render_revisions.pop(str(scene_id), None)
         self._scene_generations.pop(str(scene_id), None)
         self._camera_revisions.pop(str(scene_id), None)
+        pending_map = getattr(self, "_pending_by_scene", None)
+        if isinstance(pending_map, dict):
+            pending_map.pop(str(scene_id), None)
         self._queue_scene_render_release(str(scene_id), str(removed.structure_name))
         if self.scene_store.active_id:
             self.current_state = self.scene_state(self.scene_store.active_id)
@@ -487,6 +496,9 @@ class _SceneBackendMixin:
             self._render_revisions.pop(str(scene_id), None)
             self._scene_generations.pop(str(scene_id), None)
             self._camera_revisions.pop(str(scene_id), None)
+            pending_map = getattr(self, "_pending_by_scene", None)
+            if isinstance(pending_map, dict):
+                pending_map.pop(str(scene_id), None)
             self._queue_scene_render_release(
                 str(scene_id), str(removed_scene.structure_name)
             )

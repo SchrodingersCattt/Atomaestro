@@ -15,8 +15,11 @@ def register_ws_routes(server, backend) -> None:
         last_version = -1
         last_figure_seq = 0
         include_figure = False
+        watched_scene = None
         while True:
-            snapshot = backend.websocket_snapshot(include_figure=include_figure)
+            snapshot = backend.websocket_snapshot(
+                include_figure=include_figure, scene_id=watched_scene
+            )
             version = snapshot["version"]
             if version != last_version:
                 socket.send(json.dumps(snapshot, ensure_ascii=False))
@@ -40,10 +43,22 @@ def register_ws_routes(server, backend) -> None:
                 if isinstance(payload, dict) and payload.get("type") == "subscribe_figure":
                     include_figure = bool(payload.get("enabled", True))
                     last_version = -1
+                    raw_scene = payload.get("scene_id")
+                    if raw_scene:
+                        watched_scene = str(raw_scene)
+                    client_id = payload.get("client_id")
+                    if client_id and watched_scene:
+                        note = getattr(backend, "note_session_scene", None)
+                        if note is not None:
+                            note(str(client_id), watched_scene)
                     if include_figure:
-                        ensure = getattr(backend, "ensure_active_scene_figure", None)
-                        if ensure is not None:
-                            ensure()
+                        ensure = getattr(backend, "ensure_scene_figure", None)
+                        if ensure is not None and watched_scene:
+                            ensure(watched_scene)
+                        else:
+                            ensure_active = getattr(backend, "ensure_active_scene_figure", None)
+                            if ensure_active is not None:
+                                ensure_active()
                     continue
                 handle_ws_message(backend, payload)
 

@@ -90,9 +90,17 @@ def reload_bond_policy(backend: Any, config: Any) -> None:
                 backend.scene_store.patch_scene(
                     key, {"render_revision": revisions[key]}, save=False
                 )
-            if str(getattr(backend.scene_store, "active_id", "") or "") == key:
+            active_id = str(getattr(backend.scene_store, "active_id", "") or "")
+            snapshot = backend._state_snapshot(backend.scene_state(key), key)
+            if active_id == key:
                 backend.current_state = backend.scene_state(key)
-            backend.pending_state = backend._state_snapshot(backend.scene_state(key), key)
+                backend.pending_state = snapshot
+            else:
+                from .pending_queue import remember_pending
+
+                # Keep a background scene in its own map. The unscoped slot is
+                # the active scene's poll snapshot and must not be replaced.
+                remember_pending(backend, snapshot, replace_slot=False)
             scene_ids.append(key)
         backend._bump_version()
     worker = getattr(backend, "_render_worker", None)

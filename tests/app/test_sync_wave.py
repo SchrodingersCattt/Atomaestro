@@ -184,6 +184,35 @@ def test_bond_policy_reload_advances_render_revision(tmp_path, monkeypatch):
         backend.close(wait=False)
 
 
+def test_bond_policy_reload_keeps_active_poll_slot(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from mat_viewer.app import backend_core
+
+    backend = _backend(tmp_path)
+    try:
+        first = backend.active_scene_id()
+        second = backend.create_scene(
+            structure=backend.get_state(first)["structure"], label="Second"
+        )["id"]
+        backend.set_active_scene(first, broadcast=True)
+        assert backend.active_scene_id() == first
+        monkeypatch.setattr(
+            backend_core,
+            "current_config",
+            lambda: SimpleNamespace(mck_overrides={"bond_scale": 1.0}),
+        )
+        backend.reload_bond_policy()
+        slot = backend.pending_state
+        assert isinstance(slot, dict)
+        assert slot["scene_id"] == first
+        background = backend.peek_pending_state(second)
+        assert isinstance(background, dict)
+        assert background["scene_id"] == second
+    finally:
+        backend.close(wait=False)
+
+
 def test_replace_json_file_keeps_the_previous_document(tmp_path, monkeypatch):
     path = tmp_path / "preset.json"
     path.write_text('{\n  "ok": 1\n}', encoding="utf-8")

@@ -1,14 +1,23 @@
 """Painted WebGL span limits for the elongated NaCl supercell.
 
-The matrix browser used to reject any x-range wider than 32. The same
-frame measured 32.256, which is the fitted range rather than a crop.
-The limit now follows the supercell length and the fitted span, with a
-slack taken from the frame size. A range that cannot hold the cell still
-fails, including when the painted span and the server span agree on that
-crop.
+The matrix browser used to reject any x-range wider than 32. Comparing
+the painted span only with the server span reopened that hole from the
+other side: the layout matcher already requires those two to agree, so
+a Fit box that is short of the structure or blown past it still passes
+as long as it is wider than the 22.56 Å cell.
+
+The reference is the x width of the Fit data box for the public
+4×1×1 supercell, computed by the same Fit action the browser stores.
+Painted and server spans both have to land on that box. The slack is
+the frame tolerance (1.5 px on the short side, or one eighth of the fit
+margin). A range that cannot hold the cell still fails on its own.
 """
 
 from __future__ import annotations
+
+import json
+import tempfile
+from pathlib import Path
 
 from mat_viewer.render.screen_projection import FIT_MARGIN_FRACTION
 
@@ -21,20 +30,105 @@ _FIT_PIXEL_SLACK = 1.5
 # One eighth of the 8% fit pad. The painted shutter already uses this
 # fraction when it decides the WebGL ranges match the fitted ranges.
 _SHUTTER_RELATIVE = FIT_MARGIN_FRACTION / 8.0
+_NACL_CIF = Path(__file__).resolve().parent / "fixtures" / "structures" / "synthetic_nacl.cif"
+_EXPECTED_ELONGATED_SPAN: float | None = None
 
 
-def span_slack(server_span: float, plot_width: float, plot_height: float) -> float:
+def span_slack(reference_span: float, plot_width: float, plot_height: float) -> float:
     """Data-unit tolerance for one fitted axis on this canvas.
 
     ``1.5`` px is the CPU fit's projection slack, converted with this
     plot's short side so a smaller frame gets a larger data allowance.
     The other term is one eighth of the fit margin, as a fraction of
-    the fitted span. The larger of the two is the tolerance.
+    the reference span. The larger of the two is the tolerance. The
+    reference is the fitted box, so a wrong server span cannot widen it.
     """
 
     short = max(min(float(plot_width), float(plot_height)), 1.0)
-    pixel = float(server_span) / short
-    return max(_FIT_PIXEL_SLACK * pixel, _SHUTTER_RELATIVE * float(server_span))
+    pixel = float(reference_span) / short
+    return max(_FIT_PIXEL_SLACK * pixel, _SHUTTER_RELATIVE * float(reference_span))
+
+
+def expected_elongated_span() -> float:
+    """X width of the Fit data box for the public 4×1×1 NaCl supercell.
+
+    This is the range the Fit action stores, not a span passed in by the
+    test that is being judged. Callers that agree with each other but
+    not with this box are a crop or a blown-up frame.
+    """
+
+    global _EXPECTED_ELONGATED_SPAN
+    if _EXPECTED_ELONGATED_SPAN is None:
+        _EXPECTED_ELONGATED_SPAN = _load_expected_elongated_span()
+    return _EXPECTED_ELONGATED_SPAN
+
+
+def _load_expected_elongated_span() -> float:
+    from mat_viewer.app import ViewerBackend
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        local = root / ".local"
+        local.mkdir()
+        (local / "catalog.local.json").write_text(
+            json.dumps(
+                {
+                    "structures": {
+                        "nacl": {
+                            "cif_path": str(_NACL_CIF.resolve()),
+                            "title": "nacl",
+                        }
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        backend = ViewerBackend(
+            preset_path=str(root / "preset.json"),
+            root_dir=str(root),
+            names=["nacl"],
+        )
+        try:
+            scene_id = backend.active_scene_id()
+            grown = backend.operate(
+                "build_supercell",
+                {"a": ELONGATED_A_REPEAT, "b": 1, "c": 1},
+                scene_id=scene_id,
+                expected_revision=1,
+            )
+            elongated = grown["scene_id"]
+            state = backend.get_state(elongated)
+            options = [
+                item
+                for item in (state.get("display_options") or [])
+                if item != "unit_cell_box"
+            ]
+            options.append("unit_cell_box")
+            backend.patch_state(
+                {
+                    "display_mode": "unit_cell",
+                    "display_options": options,
+                    "projection": "perspective",
+                },
+                scene_id=elongated,
+                broadcast=False,
+            )
+            backend.camera_action(
+                "fit",
+                scene_id=elongated,
+                broadcast=False,
+                width=1280,
+                height=800,
+            )
+            ranges = backend.get_state(elongated)["fit_axis_ranges"]["x"]
+            span = float(ranges[1]) - float(ranges[0])
+        finally:
+            backend.close(wait=False)
+    if not span > ELONGATED_CELL_EXTENT:
+        raise RuntimeError(
+            f"fitted elongated span {span} does not contain the supercell"
+        )
+    return span
 
 
 def elongated_span_problem(
@@ -51,11 +145,24 @@ def elongated_span_problem(
         return (
             f"x span {span:.6g} does not contain the {cell_extent:.6g} Å supercell"
         )
-    slack = span_slack(server_span, plot_width, plot_height)
-    delta = abs(span - server_span)
-    if delta > slack:
+    expected = expected_elongated_span()
+    slack = span_slack(expected, plot_width, plot_height)
+    paint_delta = abs(float(span) - expected)
+    if paint_delta > slack:
         return (
-            f"painted span {span:.6g} differs from fitted span {server_span:.6g} "
-            f"by {delta:.6g}, past the {slack:.6g} frame tolerance"
+            f"painted span {span:.6g} differs from fitted span {expected:.6g} "
+            f"by {paint_delta:.6g}, past the {slack:.6g} frame tolerance"
+        )
+    server_delta = abs(float(server_span) - expected)
+    if server_delta > slack:
+        return (
+            f"server span {server_span:.6g} differs from fitted span {expected:.6g} "
+            f"by {server_delta:.6g}, past the {slack:.6g} frame tolerance"
+        )
+    pair_delta = abs(float(span) - float(server_span))
+    if pair_delta > slack:
+        return (
+            f"painted span {span:.6g} differs from server span {server_span:.6g} "
+            f"by {pair_delta:.6g}, past the {slack:.6g} frame tolerance"
         )
     return None

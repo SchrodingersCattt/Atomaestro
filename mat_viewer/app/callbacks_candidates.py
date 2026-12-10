@@ -56,10 +56,18 @@ def begin_candidate_comparison(backend, scene_id, key, *, seen_generation=None):
 
 
 def note_candidate_comparison(backend, scene_id, generation, job_id) -> bool:
-    """Bind ``job_id`` only if ``generation`` is still the scene's current one."""
+    """Bind ``job_id`` only if ``generation`` is still the scene's current one.
+
+    A generation that already names a different job keeps that job. Two
+    callbacks can both observe an empty slot before either note lands, and
+    the later note must not replace the draw the first one published.
+    """
     with backend._lock:
         slot = (getattr(backend, "_comparison_slots", None) or {}).get(str(scene_id or ""))
         if not isinstance(slot, dict) or slot.get("generation") != generation:
+            return False
+        current = slot.get("job_id")
+        if current and current != job_id:
             return False
         slot["job_id"] = job_id
         return True

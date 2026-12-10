@@ -398,6 +398,9 @@ def test_repeated_begin_before_note_keeps_generation():
     assert second == first
     assert existing_again is None and stale is False
     assert note_candidate_comparison(backend, "scene", first, "draw-a")
+    assert not note_candidate_comparison(backend, "scene", first, "draw-b")
+    again, bound, _old, stale = begin_candidate_comparison(backend, "scene", key)
+    assert again == first and bound == "draw-a" and stale is False
 
 
 def test_extension_rollback_withdraws_journal_rows(tmp_path, monkeypatch):

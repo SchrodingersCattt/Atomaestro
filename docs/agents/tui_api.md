@@ -336,7 +336,17 @@ and do not mutate the source structure or manifested topology.
 
 ## Visual verification artifacts
 
-The checked-in `verification_screens/tui_controller/` text frames are generated
-by `scripts/10_tui_controller_visuals.py`. They cover initial/orbited mono
-views, focused mono context, disorder-visible molecule mode, and ANSI-colour
-molecule mode for DAP-4 at 80×22, plus an active monochrome atom selection.
+Terminal frames are generated on demand and are not stored in the repository.
+`verification_screens/` is gitignored. Do not commit captures there, and do
+not treat that path as a source of checked-in evidence.
+
+`python scripts/10_tui_controller_visuals.py` writes DAP-4 text frames at
+80×22 into a temporary directory. Pass `--output` to choose another directory
+outside the repository. The frames cover initial and orbited monochrome
+views, focused monochrome context, molecule mode with minor disorder visible,
+the same view with ANSI colour, and an active monochrome atom selection.
+
+`python scripts/11_tui_depth_visuals.py` writes headless 160×48 Textual
+captures for DAP-4 and the COD 1000043 fixture into a temporary directory.
+Pass `--output` when comparing two checkouts. The historical before/after
+set is not part of the tree.

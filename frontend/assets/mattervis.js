@@ -3243,9 +3243,10 @@
       }
       return;
     }
-    const tool = event.target && event.target.closest && event.target.closest("#canvas-view-reset, #canvas-view-fit");
+    const tool = event.target && event.target.closest && event.target.closest("#canvas-view-reset, #canvas-view-fit, #canvas-view-recommend");
     if (!tool) return;
-    const action = tool.id === "canvas-view-fit" ? "fit" : "reset";
+    // Reset restores the stored scene camera; Recommend re-runs the viewpoint scorer.
+    const action = tool.id === "canvas-view-fit" ? "fit" : (tool.id === "canvas-view-recommend" ? "recommend" : "reset");
     const plot = document.querySelector("#crystal-graph .js-plotly-plot");
     const canvas = plot && plot.querySelector("canvas");
     const rect = (canvas || plot) && (canvas || plot).getBoundingClientRect ? (canvas || plot).getBoundingClientRect() : null;

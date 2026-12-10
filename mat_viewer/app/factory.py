@@ -493,6 +493,7 @@ def _create_app(
                                     className="mv-canvas-tool",
                                     title="Fit the structure in the canvas",
                                 ),
+                                recommend_tool_button(),
                             ],
                             className="mv-canvas-toolbar",
                         ),

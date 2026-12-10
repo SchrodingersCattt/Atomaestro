@@ -578,6 +578,7 @@ one recorded direction, up vector, projection, and viewport
 | `--camera-axis a|b|c|a*|b*|c*` | auto | Override automatic orientation with a real or reciprocal lattice axis. Structure auto-view uses the largest face; isosurface auto-view does not |
 | `--view-direction X Y Z` | — | Cartesian direction from scene toward camera |
 | `--camera-position X Y Z` | — | Explicit absolute Cartesian camera position in Å |
+| `--view-strategy occlusion\|largest_face\|content_pca\|auto` | `largest_face` (`content_pca` for an isosurface) | Default-camera strategy from the shared recommendation ([`agents/viewpoint_api.md`](agents/viewpoint_api.md)). Cannot be combined with the three flags above. `--view-weights JSON` reaches the occlusion scorer only with `occlusion` or `auto` and is rejected otherwise. A strategy other than `largest_face` uses the general renderer. `--json` reports the choice under `camera_fit.viewpoint` |
 | `--camera-up X Y Z` | `+b` / `+Y`, or the long content axis for an isosurface | Preferred screen-up direction |
 | `--camera-target X Y Z` | content or scene centre | Explicit Cartesian look-at target in scene angstroms, not the cube-file origin |
 | `--camera-distance D` | `1.8` | Positive scene-fit multiplier for axis/direction views. Not a distance in Å |

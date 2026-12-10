@@ -56,6 +56,7 @@ The same routing as a quick table:
 | Construct symmetry mates or a statistical disorder model, choose an ordered realization, or open a periodic fragment graph with its sidecar | [`scientific_construction_models.md`](scientific_construction_models.md) |
 | Preflight CIF, ExtXYZ, POSCAR or XYZ exports and recover the original native scientific operand | [`scientific_io.md`](scientific_io.md) |
 | Fit the camera to unit-cell corners or atom extents in either projection | [`dash_service.md`](dash_service.md) |
+| Recommend one less-occluded initial view, with diagnostics, the same way from catalog, upload, `serve --cif`, `render` and the Recommend button | [`viewpoint_api.md`](viewpoint_api.md) |
 | Update an already-open viewer from an external script without reloading the page | [`dash_service.md`](dash_service.md) |
 | Download the active loaded source structure as CIF | [`dash_service.md#rest-endpoints`](dash_service.md) |
 | Detect a running server whose code is older than the files on disk | [`dash_service.md`](dash_service.md) |

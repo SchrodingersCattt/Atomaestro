@@ -24,6 +24,18 @@ module level. `callbacks_disorder.register_disorder_callbacks` still
 imports the candidate registration function inside that function so one
 panel can install the other.
 
+The `confirmed_disorder_sites` count from `inspect`,
+`operations.disorder.resolve_disorder` (including the `highlight_indices`
+of each summary) and the candidate generator all take disorder membership
+from `operations.disorder.confirmed_disorder_sites`, which reads
+MolCrysKit's exclusive realizations. A partial occupancy that no other site
+competes with, such as a lone group-0 site, is counted only under
+`partial_occupancy_sites`. Resolve lists no candidate for it and does not
+highlight it. MolCrysKit 0.9.0 keeps its refined occupancy on an ordered
+replica of the rest of the structure. Do not add an occupancy threshold to
+these paths. `_disorder_raw_indices` is only an early exit for an input
+with no partial sites.
+
 Artifact panels, path movies, and figure packages live in
 `workbench.artifact_projection`. `app.science_views` keeps scene context
 and passes `build_sha()` into those downloads. Benchmarks import the

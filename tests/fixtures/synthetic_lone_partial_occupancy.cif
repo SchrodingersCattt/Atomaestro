@@ -1,0 +1,28 @@
+# Synthetic P1 cell. Not a published structure.
+#
+# Na1 is a refined partial occupancy (0.5) in disorder group 0 with no
+# competing component. Cl1 is ordered. Nothing else claims the Na1 site,
+# so the input has a partial occupancy but no disorder alternative.
+data_synthetic_lone_partial_occupancy
+_symmetry_space_group_name_H-M   'P 1'
+_symmetry_Int_Tables_number       1
+_cell_length_a                    10.0
+_cell_length_b                    10.0
+_cell_length_c                    10.0
+_cell_angle_alpha                 90
+_cell_angle_beta                  90
+_cell_angle_gamma                 90
+loop_
+_symmetry_equiv_pos_as_xyz
+x,y,z
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+_atom_site_disorder_assembly
+_atom_site_disorder_group
+Na1 Na 0.10 0.20 0.30 0.50 . 0
+Cl1 Cl 0.60 0.70 0.80 1.00 . 0

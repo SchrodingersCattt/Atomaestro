@@ -704,20 +704,20 @@ configure Python `requests` with `session.trust_env = False` (or
 
 ## Dash version
 
-The web extra requires Dash 2.18.2 or newer. Scene selection is always
-`scene-tabs`. Dash 4.0.0 is the first stable release that accepts a
-component as `dcc.Tab.label`. On that release and later, the per-tab
-close control is inside that label (`scene-tab-label-{id}` and
-`scene-tab-close-{id}`). On Dash 2.18.2 through 3.x the label is the
-scene name string, and the same close control is a child of
-`scene-tab-close-row`. The scene catalog message is the only label
-source (`MatterVisSceneLabels`). HTML projections carry
-`data-scene-id` and `data-display-name` on the component label or the
-close-row span. `dcc.Tab` is not given those attributes, and the
-adapter does not extend its private wildcard list. Tab text is not
-read back as the scene name. Passing a component label to Dash 2.18.2
-through 3.x raises `TypeError` while the layout is built and the page
-falls back to the error screen.
+The web extra requires Dash 4.5.0 and Plotly 7.1.0. `dash>=2.18.2` is
+not a supported range. Scene selection is always `scene-tabs`. Dash
+4.5.0 accepts a component as `dcc.Tab.label`, and the per-tab close
+control is inside that label (`scene-tab-label-{id}` and
+`scene-tab-close-{id}`). Dash 2.18.2 through 3.x are unsupported. On
+those releases the label is the scene name string and the close control
+is a child of `scene-tab-close-row`; passing a component label raises
+`TypeError` while the layout is built and the page falls back to the
+error screen. The scene catalog message is the only label source
+(`MatterVisSceneLabels`). HTML projections carry `data-scene-id` and
+`data-display-name` on the component label or the close-row span.
+`dcc.Tab` is not given those attributes, and the adapter does not
+extend its private wildcard list. Tab text is not read back as the
+scene name.
 
 A sidebar edit that arrives after `scene-tabs` has selected another scene,
 but before that scene's controls are recorded as filled, is not stored.
@@ -911,9 +911,14 @@ call:
   {"type": "set_state", "scene_id": "scene-2", "payload": {"atom_scale": 1.2}}
   ```
 
-## Local-only data
+## Local data
 
-- No CIF files are bundled in the repository.
-- Default presets are written under `.local/`.
+- The wheel includes `mat_viewer/distribution/data/synthetic_nacl.cif`
+  (catalog key `synthetic-nacl`). `scripts/data/DAP-4.cif` is a checkout
+  catalog entry and is not in the wheel.
+- A checkout keeps presets and scene files under the repository
+  `.local/`. An installed wheel writes that same `.local/` directory
+  under the platform user data directory. See
+  [user state](../architecture/user-state.md).
 - Optional local catalog files can be provided via
   `catalog.local.json` or `.local/catalog.local.json`.

@@ -12,7 +12,7 @@ tested range replaces it.
 | networkx | `==3.4.2` | runtime |
 | pymatgen | `==2025.10.7` | runtime |
 | platformdirs | `>=4.2,<5` | runtime |
-| plotly | `==7.1.0` | `plotly`, `web`, `all` |
+| plotly | `==7.1.0` | runtime, and `plotly`, `web`, `all` |
 | dash | `==4.5.0` | `web`, `all` |
 
 `matplotlib` and `pillow` stay unbounded. `kaleido`, `textual`,
@@ -22,7 +22,9 @@ resolution and satisfies `>=4.2,<5`.
 
 `networkx` and `pymatgen` are imported by this package. Declaring them
 keeps an environment from resolving a different version than the one
-next to MolCrysKit 0.9.0.
+next to MolCrysKit 0.9.0. `pymatgen` also requires `plotly>=5`. The
+base install pins `plotly==7.1.0` so that requirement cannot select a
+newer Plotly. The `plotly`, `web`, and `all` extras repeat the same pin.
 
 ## Unsupported combinations
 

@@ -297,6 +297,7 @@ CAPABILITY_REGISTRY: Mapping[str, CapabilitySpec] = {
             "platformdirs",
             "networkx",
             "pymatgen",
+            "plotly",
         ),
         imports=(
             "numpy",
@@ -308,6 +309,7 @@ CAPABILITY_REGISTRY: Mapping[str, CapabilitySpec] = {
             "platformdirs",
             "networkx",
             "pymatgen",
+            "plotly",
         ),
         note=(
             "Requires BondRecord.role and "

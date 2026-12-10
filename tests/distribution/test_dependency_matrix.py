@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 
+import pytest
 from packaging.requirements import Requirement
 
 from mat_viewer.distribution.dependencies import (
@@ -31,7 +36,7 @@ def _pyproject():
 def test_runtime_pins_match_the_merge_gate_lock() -> None:
     project = _pyproject()["project"]
     dependencies = project["dependencies"]
-    for name in ("numpy", "ase", "networkx", "pymatgen"):
+    for name in ("numpy", "ase", "networkx", "pymatgen", "plotly"):
         assert requirement(name) in dependencies
     assert requirement("molcrys-kit") in dependencies
     assert PLATFORMDIRS_SPEC in dependencies
@@ -49,6 +54,49 @@ def test_runtime_pins_match_the_merge_gate_lock() -> None:
     platformdirs = Requirement(PLATFORMDIRS_SPEC)
     assert platformdirs.name == "platformdirs"
     assert platformdirs.specifier.contains("4.12.4")
+
+
+def _resolved_versions(target: str, report_path: Path) -> dict[str, str]:
+    env = os.environ.copy()
+    env.pop("PIP_CONSTRAINT", None)
+    env.pop("PIP_REQUIREMENTS", None)
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "--dry-run",
+            "--ignore-installed",
+            "--no-input",
+            "--report",
+            str(report_path),
+            target,
+        ],
+        cwd=REPO,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    versions: dict[str, str] = {}
+    for item in report["install"]:
+        metadata = item["metadata"]
+        versions[str(metadata["name"]).lower()] = str(metadata["version"])
+    return versions
+
+
+@pytest.mark.timeout(120)
+@pytest.mark.parametrize("target", [".", ".[web]"])
+def test_clean_install_resolves_tested_plotly(target: str, tmp_path: Path) -> None:
+    versions = _resolved_versions(target, tmp_path / "report.json")
+    assert versions["plotly"] == TESTED_PINS["plotly"]
+    if target == ".[web]":
+        assert versions["dash"] == TESTED_PINS["dash"]
+    else:
+        assert "dash" not in versions
 
 
 def test_unsupported_combinations_are_explicit() -> None:

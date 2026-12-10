@@ -34,8 +34,11 @@ dependencies = [
     "pydantic>=2,<3",
     "platformdirs>=4.2,<5",
     # Imported directly. Versions are the ones resolved next to the pins above.
+    # pymatgen requires plotly>=5. Without this pin a base install resolves
+    # a newer Plotly than the tested 7.1.0.
     "networkx==3.4.2",
     "pymatgen==2025.10.7",
+    "plotly==7.1.0",
     # The desktop extra includes the optional parser dependencies used by read_mryx.
     # 0.9.0 matches mck_compat.registry.PIN. A wider range waits on the
     # science package's runtime gate.

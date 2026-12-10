@@ -160,6 +160,16 @@ shape measure 0, is unchanged.
 A JSON `disorder_policy` on one CLI `--polyhedron` object overrides
 `--polyhedron-disorder` for that overlay. Unknown values are rejected.
 
+Library callers can restyle one overlay on the CPU backend by setting any of
+`feature_angle`, `edge_width`, or `edge_color` on its `scene["polyhedra"]` entry.
+Neighbouring hull faces whose outward normals differ by less than
+`feature_angle` degrees (default `0`) are drawn and shaded as one flat facet;
+`edge_width` is in output pixels (default `1`); `edge_color` defaults to a darker
+shade of the face colour. Without these keys the drawing is unchanged.
+`mat_viewer.render.facets.polyhedron_facets` returns the facet groups, facet
+normals and facet-bounding edges of a convex shell. The CLI `--polyhedron` object
+does not accept these keys.
+
 Atomaestro forwards `disorder_policy` to MolCrysKit and does not build a second
 shell from guessed coordinates. The centre moiety is taken from each
 realization of the indexed molecule. The displayed fragment formula selects

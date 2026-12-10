@@ -9,6 +9,7 @@ from typing import Any, Mapping
 import numpy as np
 
 from .contracts import LinePrimitive, Primitive, RenderSpec
+from .facets import polyhedron_facets
 from .geometry import (
     color_to_rgba,
     mesh_primitive,
@@ -16,7 +17,14 @@ from .geometry import (
     polyhedron_primitive,
     triangle_mesh_edge_index_pairs,
     triangle_mesh_edge_segments,
+    triangulate_faces,
 )
+
+_EDGE_STYLE_KEYS = ("edge_width", "edge_color", "feature_angle")
+# Toward-camera depth allowance for restyled edges, as a fraction of the mean
+# centre-to-vertex distance. Without it the faces that meet at an edge clip part
+# of a wide stroke.
+_EDGE_DEPTH_BIAS = 0.03
 
 
 def _value(record: Any, *names: str, default: Any = ...):
@@ -40,6 +48,66 @@ def _polyhedron_edge_color(color: Any) -> tuple[float, float, float, float]:
         min(1.0, max(0.30, saturation * 1.10)),
     )
     return (*edge_rgb, alpha)
+
+
+def _styled_polyhedron(
+    semantic_id: str,
+    vertices: Any,
+    faces: Any,
+    *,
+    color: Any,
+    opacity: float,
+    edge_opacity: float,
+    edge_color: Any,
+    edge_width: float,
+    feature_angle: float,
+    metadata: dict[str, Any],
+) -> list[Primitive]:
+    """One polyhedron with flat facets and a caller-styled edge stroke."""
+    points = np.asarray(vertices, dtype=float)
+    results: list[Primitive] = []
+    groups, normals, edges = polyhedron_facets(
+        points, faces, feature_angle=feature_angle
+    )
+    if opacity > 0.0:
+        corners: list[np.ndarray] = []
+        corner_normals: list[np.ndarray] = []
+        for group, normal in zip(groups, normals):
+            for face in group:
+                triangles = triangulate_faces([faces[face]], len(points))
+                corners.extend(points[triangles.ravel()])
+                corner_normals.extend([normal] * triangles.size)
+        results.append(
+            mesh_primitive(
+                semantic_id,
+                corners,
+                np.arange(len(corners)).reshape(-1, 3),
+                color,
+                normals=corner_normals,
+                alpha=opacity,
+                metadata=metadata,
+            )
+        )
+    if edge_opacity > 0.0 and edge_width > 0.0 and edges:
+        radius = float(np.linalg.norm(points - points.mean(axis=0), axis=1).mean())
+        stroke = (
+            _polyhedron_edge_color(color)[:3]
+            if edge_color is None
+            else color_to_rgba(edge_color)[:3]
+        )
+        results.append(
+            LinePrimitive(
+                semantic_id=f"{semantic_id}:edges",
+                segments=np.asarray([points[list(edge)] for edge in edges]),
+                rgba=(*stroke, edge_opacity),
+                width_px=edge_width,
+                metadata={
+                    "kind": "polyhedron_edges",
+                    "depth_bias": _EDGE_DEPTH_BIAS * radius,
+                },
+            )
+        )
+    return results
 
 
 def polyhedron_primitives(
@@ -73,6 +141,28 @@ def polyhedron_primitives(
         color = _value(item, "color", default="#7C5CBF")
         opacity = float(_value(item, "opacity", default=0.50))
         edge_opacity = float(_value(item, "edge_opacity", default=0.40))
+        style = {key: _value(item, key, default=None) for key in _EDGE_STYLE_KEYS}
+        if any(value is not None for value in style.values()):
+            results.extend(
+                _styled_polyhedron(
+                    semantic_id,
+                    vertices,
+                    faces,
+                    color=color,
+                    opacity=opacity,
+                    edge_opacity=edge_opacity,
+                    edge_color=style["edge_color"],
+                    edge_width=float(
+                        1.0 if style["edge_width"] is None else style["edge_width"]
+                    ),
+                    feature_angle=float(style["feature_angle"] or 0.0),
+                    metadata={
+                        "kind": "polyhedron",
+                        "spec_id": _value(item, "spec_id", default=None),
+                    },
+                )
+            )
+            continue
         if opacity > 0.0:
             results.append(
                 polyhedron_primitive(

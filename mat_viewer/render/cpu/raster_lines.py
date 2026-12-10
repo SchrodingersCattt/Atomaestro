@@ -78,6 +78,7 @@ def rasterize_lines(
 
     height, width = z_buffer.shape
     half_width = max(0.5, primitive.width_px * width_scale * 0.5)
+    depth_bias = float(primitive.metadata.get("depth_bias", 0.0))
     for segment_index, segment in enumerate(primitive.segments):
         clipped = transform.clip_segment_world(segment[0], segment[1])
         if clipped is None:
@@ -126,6 +127,7 @@ def rasterize_lines(
                         (1.0 - parameter) * projected.depth[0]
                         + parameter * projected.depth[1]
                     )
+                depth -= depth_bias
                 if not primitive.depth_test:
                     depth = -np.inf
                 if endpoint_rgb is None:

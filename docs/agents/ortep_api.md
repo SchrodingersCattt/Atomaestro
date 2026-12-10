@@ -84,5 +84,37 @@ one layer down, never monkey-patch the wrapper.
 - `ortep_axis_color`, `ortep_axis_linewidth` — principal-axis styling.
 - `ortep_octant_shading`, `ortep_octant_shadow_color`,
   `ortep_octant_shadow_alpha` — optional flat publication shading hooks.
+- `ortep_octant_hatching` — draw principal sections and the front-octant
+  hatch. `ortep_mode="ortep_hatch"` turns this on together with the
+  silhouette outline.
 
 All styling remains caller-overridable via kwargs or the `style` dict.
+
+## Principal sections
+
+`visible_principal_hatch` in `render/ellipsoid_sections.py` is the shared
+curve builder. `ellipsoid_hatch_primitive` (CPU, Matplotlib, and the GPU
+line overlay), `ortep_octant_hatch_traces` (Plotly and HTML), and
+`render_ortep_flat` (the flat publication figure) all consume it.
+
+Each of the three principal sections keeps the arc with
+`normal · view > 0`, where `view` points from the atom toward the camera.
+The hidden half is omitted rather than trusted to a depth test, because a
+translucent ellipsoid does not write depth and would otherwise show the
+far curve. A section whose plane is perpendicular to the view is the
+silhouette and is closed. Hatch arcs stay in the one octant that faces
+the camera and end on the sections. A zero eigenvalue collapses to a
+finite segment and does not produce NaN.
+
+The curves are drawn at `HATCH_SURFACE_SCALE` (1.003) times the semi-axes
+of the ellipsoid being rendered. That factor is a visual depth bias so
+the stroke is not coplanar with the surface. It is not a probability
+radius and it is not an ADP display cap.
+
+Callers pass semi-axis lengths that already use their figure's probability
+factor. Mesh, CPU, and Plotly bodies use the three-dimensional factor.
+The flat ellipse is the two-dimensional confidence contour, so
+`render_ortep_flat` scales the same tensor by `k_2D / k_3D` before
+sampling. At probability 0.5 that ratio is about 0.766. It is the flat
+figure's probability definition, not a size cap, and it keeps the section
+on the ellipse that figure already draws.

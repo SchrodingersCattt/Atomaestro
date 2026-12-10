@@ -740,6 +740,20 @@ separate contract.
 smooth or flat surface shading independently. `--ortep-mode` independently
 adds no marks, principal axes, or hatch marks.
 
+`ortep_hatch` draws the three principal-section ellipses of each thermal
+ellipsoid and the hatch arcs in the octant that faces the camera. Each
+section keeps the arc whose outward normal points toward the camera
+(`normal · view > 0`). The hidden half is not drawn, including when the
+ellipsoid is translucent and does not write a depth value. A section
+viewed straight on is the silhouette and stays a closed ellipse. CPU,
+Matplotlib, the GPU overlay, Plotly/HTML, and `material=flat` publication
+figures use those same curves. Samples sit 0.3% outside the probability
+ellipsoid so the stroke clears the surface; that factor is a visual depth
+bias, not a probability radius. Flat figures scale the sections with the
+two-dimensional probability factor of the flat ellipse. Mesh, CPU, and
+Plotly figures use the three-dimensional probability factor of the
+ellipsoid body. Neither scale is an ADP display cap.
+
 Legacy `--config`, `--view-weights`, `--publication-*`, `--title`, and
 `--subtitle` options are rejected by this agent-facing path instead of being
 silently ignored. Polyhedron overlays remain available through repeatable

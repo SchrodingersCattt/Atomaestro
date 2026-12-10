@@ -10,7 +10,6 @@ from .editor_transforms import *
 from .rightclick import *
 from .status_helpers import status_banner_payload
 from ..cache_keys import fragment_options_cache_key
-from ..render.ortep_policy import resolve_adp_mode
 from .backend import ViewerBackend
 from .display_controls import (
     display_option_hint,
@@ -42,6 +41,7 @@ from .scene_controls import (
     poll_request_is_stale,
     split_poll_fence,
 )
+from .ortep_control_sync import ortep_size_patch, register_ortep_radius_callback
 
 
 def register_state_callbacks(app, backend):
@@ -49,10 +49,7 @@ def register_state_callbacks(app, backend):
     # ``scene-tabs`` before those widgets, and a capture that runs in
     # between would write the previous scene's scope into the new one.
     filled_controls_scene = {"id": str(backend.active_scene_id() or "")}
-
-    @app.callback(Output("ortep-radius-input", "disabled"), Input("ortep-adp-selector", "value"))
-    def disable_fixed_hydrogen_radius(mode):
-        return mode != "fixed_hydrogen_radius"
+    register_ortep_radius_callback(app)
 
     @app.callback(
         Output("display-options", "options"),
@@ -905,31 +902,11 @@ def register_state_callbacks(app, backend):
             "topology_enabled": "enabled" in (topology_toggle or []),
             "atom_property_color": property_spec,
         }
-        if {"ortep-adp-selector", "ortep-radius-input"}.intersection(triggered_props):
-            from .scene_controls import DEFAULT_FIXED_HYDROGEN_RADIUS
-
-            if ortep_adp_mode == "fixed_hydrogen_radius":
-                if ortep_hydrogen_radius in (None, ""):
-                    radius = DEFAULT_FIXED_HYDROGEN_RADIUS
-                else:
-                    try:
-                        radius = float(ortep_hydrogen_radius)
-                    except (TypeError, ValueError) as exc:
-                        raise ValueError(
-                            "Hydrogen display radius must be a positive number of angstroms."
-                        ) from exc
-                    if not np.isfinite(radius) or radius <= 0:
-                        raise ValueError(
-                            "Hydrogen display radius must be a positive number of angstroms."
-                        )
-            else:
-                radius = None
-            # Hydrating the sidebar exposes the inferred mode in older and default
-            # scenes. Only a change to the effective policy needs a new figure.
-            saved_radius = prev.get("ortep_hydrogen_radius")
-            saved_mode = resolve_adp_mode(prev.get("ortep_adp_mode"), saved_radius)
-            if (ortep_adp_mode, radius) != (saved_mode, saved_radius):
-                patch.update(ortep_adp_mode=ortep_adp_mode, ortep_hydrogen_radius=radius)
+        patch.update(
+            ortep_size_patch(
+                triggered_props, prev, ortep_adp_mode, ortep_hydrogen_radius
+            )
+        )
         # Skip the write -- and the cascade through ``update_view`` --
         # if every captured field already matches the persisted state.
         # The chain ``Labels click -> capture_state -> agent-state-store

@@ -3,6 +3,11 @@
 The warning hook is installed only while a capture is active and is restored
 to the previous ``warnings.warn`` when the last capture exits. Importing this
 module does not replace the process warning functions.
+
+The dispatcher is never saved as the function to restore. If other code
+replaces ``warnings.warn`` during a capture and later puts the dispatcher
+back, the next capture keeps the earlier saved function instead of saving the
+dispatcher, which would make it call itself.
 """
 from __future__ import annotations
 
@@ -18,6 +23,10 @@ _HOOK_LOCK = threading.Lock()
 _CAPTURE_DEPTH = 0
 _SAVED_WARN = None
 _SAVED_WARN_EXPLICIT = None
+# Fallbacks when no saved function is usable. Reading them does not install
+# anything.
+_IMPORT_WARN = warnings.warn
+_IMPORT_WARN_EXPLICIT = warnings.warn_explicit
 _THREAD_WARNINGS = threading.local()
 
 
@@ -84,11 +93,18 @@ def _record(message, category, filename="", lineno=0, file=None, line=None) -> N
     bucket.append(warnings.WarningMessage(message, category, filename, lineno, file, line))
 
 
+def _usable(saved, dispatcher, fallback):
+    """The function a dispatcher forwards to. Never the dispatcher itself."""
+
+    return saved if saved is not None and saved is not dispatcher else fallback
+
+
 def _dispatch_warn(message, category=None, stacklevel=1, source=None, **kwargs):
     if getattr(_THREAD_WARNINGS, "items", None) is not None:
         _record(message, category)
         return None
-    return _SAVED_WARN(
+    target = _usable(_SAVED_WARN, _dispatch_warn, _IMPORT_WARN)
+    return target(
         message, category=category, stacklevel=stacklevel + 1, source=source, **kwargs
     )
 
@@ -99,10 +115,19 @@ def _dispatch_warn_explicit(
     if getattr(_THREAD_WARNINGS, "items", None) is not None:
         _record(message, category, filename, lineno)
         return None
-    return _SAVED_WARN_EXPLICIT(
+    target = _usable(_SAVED_WARN_EXPLICIT, _dispatch_warn_explicit, _IMPORT_WARN_EXPLICIT)
+    return target(
         message, category, filename, lineno, module=module, registry=registry,
         module_globals=module_globals, source=source, **kwargs
     )
+
+
+def _restorable(current, saved, dispatcher, fallback):
+    """Pick the function to restore later. The dispatcher is never chosen."""
+
+    if current is not dispatcher:
+        return current
+    return _usable(saved, dispatcher, fallback)
 
 
 def _acquire_hook() -> None:
@@ -111,8 +136,15 @@ def _acquire_hook() -> None:
     global _CAPTURE_DEPTH, _SAVED_WARN, _SAVED_WARN_EXPLICIT
     with _HOOK_LOCK:
         if _CAPTURE_DEPTH == 0:
-            _SAVED_WARN = warnings.warn
-            _SAVED_WARN_EXPLICIT = warnings.warn_explicit
+            _SAVED_WARN = _restorable(
+                warnings.warn, _SAVED_WARN, _dispatch_warn, _IMPORT_WARN
+            )
+            _SAVED_WARN_EXPLICIT = _restorable(
+                warnings.warn_explicit,
+                _SAVED_WARN_EXPLICIT,
+                _dispatch_warn_explicit,
+                _IMPORT_WARN_EXPLICIT,
+            )
             warnings.warn = _dispatch_warn
             warnings.warn_explicit = _dispatch_warn_explicit
             logging.getLogger(_MCK_LOGGER).addHandler(_LOG_HUB)
@@ -124,8 +156,12 @@ def _release_hook() -> None:
     with _HOOK_LOCK:
         _CAPTURE_DEPTH -= 1
         if _CAPTURE_DEPTH == 0:
-            warnings.warn = _SAVED_WARN
-            warnings.warn_explicit = _SAVED_WARN_EXPLICIT
+            # Restore only our own hook. A function another owner installed
+            # during the capture stays in place; that owner restores it.
+            if warnings.warn is _dispatch_warn:
+                warnings.warn = _SAVED_WARN
+            if warnings.warn_explicit is _dispatch_warn_explicit:
+                warnings.warn_explicit = _SAVED_WARN_EXPLICIT
             logging.getLogger(_MCK_LOGGER).removeHandler(_LOG_HUB)
 
 

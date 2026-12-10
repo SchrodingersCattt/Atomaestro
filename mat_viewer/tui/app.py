@@ -425,7 +425,8 @@ class CrystalTUI(App):
         if handled:
             event.prevent_default()
             event.stop()
-            assert observation is not None
+            if observation is None:
+                raise TypeError(f"terminal controller returned no observation for key {key!r}")
             self._apply_observation(observation)
 
     def _handle_selection_key(

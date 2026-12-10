@@ -30,6 +30,7 @@ from ..render.retention import (
     scene_geometry_nbytes,
     touch_plain_lru,
 )
+from ..structure.disorder_status import copy_resolutions
 # Preserve the original loader.core exports used by crystal loaders and callers.
 from .disorder import (  # noqa: F401
     _PARTIAL_SOLVENT_LABEL,
@@ -94,7 +95,10 @@ class LoadedCrystal:
     )
 
     source_sha256: str | None = None
+    # Load-time disorder resolution, and the latest Resolve result. Resolve
+    # never writes the load-time record.
     disorder_resolution: Dict[str, Any] = field(default_factory=dict)
+    analysis_disorder_resolution: Dict[str, Any] = field(default_factory=dict)
 
     def metadata(self) -> Dict[str, Any]:
         meta = scene_metadata(self.scene)
@@ -114,6 +118,10 @@ class LoadedCrystal:
         )
         if self.disorder_resolution:
             meta["disorder_resolution"] = dict(self.disorder_resolution)
+        if self.analysis_disorder_resolution:
+            meta["analysis_disorder_resolution"] = dict(
+                self.analysis_disorder_resolution
+            )
         return meta
 
 
@@ -708,6 +716,10 @@ def build_bundle_scene(
             },
         )
 
+    # The bundle owns the load-time and Resolve records. A rebuilt or cached
+    # scene for another display mode, hydrogen setting, or bond policy must
+    # not lose them, and a cached scene must show a later Resolve.
+    copy_resolutions(base_scene, bundle)
     if not transforms:
         return base_scene
 
@@ -756,7 +768,7 @@ def build_bundle_scene(
             for transform in transforms
             if transform.get("enabled", True)
         ]
-        return cached_view
+        return copy_resolutions(cached_view, bundle)
 
     transformed = apply_transforms(
         base_scene,
@@ -789,6 +801,7 @@ def build_bundle_scene(
     transformed["view_direction"] = base_scene.get("view_direction")
     transformed["up"] = base_scene.get("up")
     transformed["unwrap_overflow"] = []
+    copy_resolutions(transformed, bundle)
     if isinstance(transformed_cache, dict):
         ordered = remember_plain_lru(
             transformed_cache,

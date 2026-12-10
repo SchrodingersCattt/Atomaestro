@@ -512,6 +512,10 @@ def commit_disorder_candidate(crystal, params: Mapping[str, Any]) -> Outcome:
             generate_ordered_replicas_from_disordered_sites,
         )
 
+        from ..mck_compat.registry import require_supported_molcryskit
+
+        # Regenerating a candidate runs the solver, so it takes the same gate.
+        require_supported_molcryskit()
         method = str(params.get("method") or "enumerate")
         if method not in {"optimal", "enumerate", "random"}:
             raise ValidationError("disorder method must be optimal, enumerate, or random")

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import time
 from dataclasses import replace
 
 import numpy as np
@@ -402,10 +401,16 @@ def test_translucent_raster_and_vector_omit_the_back_half(tmp_path):
         ]
     )
 
-    started = time.perf_counter()
+    # arc_samples=18 draws 72 samples on a full section. The facing half of
+    # each of the three sections is 36 segments (108). The front-octant
+    # hatch is 85. A wall-clock cap is the wrong check: this SVG+PDF export
+    # was 6.3 s locally and 13.3 s on the Python 3.10 full-test runner.
+    assert hatch.metadata["section_segments"] == 108
+    assert hatch.metadata["hatch_segments"] == 85
+    assert len(hatch_pieces) <= 4 * int(hatch.segments.shape[0])
+
     svg = render(plan, format="svg").data
     pdf = render(plan, format="pdf").data
-    elapsed = time.perf_counter() - started
     assert svg.startswith(b"<svg") or svg.startswith(b"<?xml")
     assert pdf.startswith(b"%PDF")
     assert b"/Length" in pdf or b"stream" in pdf
@@ -414,7 +419,6 @@ def test_translucent_raster_and_vector_omit_the_back_half(tmp_path):
     # One translucent atom: the clipped sections keep the vector export small.
     assert len(svg) < 400_000
     assert len(pdf) < 200_000
-    assert elapsed < 10.0
 
 
 def _front_and_back_samples(displacement, view):

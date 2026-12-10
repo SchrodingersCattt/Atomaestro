@@ -88,3 +88,21 @@ def reconcile_display_options(mode, incoming, previous_mode, previous_options):
         if previous_mode != "unit_cell" and stored and token not in incoming:
             result.append(token)
     return result
+
+
+def retain_newer_display_options(live, proposed, acknowledged):
+    """Apply one checklist edit without dropping a token stored after it started.
+
+    ``acknowledged`` is the checklist that edit started from. Tokens it
+    turns on or off are applied to ``live``. A cell boundary checked by
+    a later edit stays when this edit had not seen it yet.
+    """
+    proposed_options = [option for option in (proposed or []) if option]
+    acknowledged_options = {option for option in (acknowledged or []) if option}
+    proposed_set = set(proposed_options)
+    removed = acknowledged_options - proposed_set
+    retained = list(proposed_options)
+    for option in live or []:
+        if option and option not in proposed_set and option not in removed and option not in retained:
+            retained.append(option)
+    return retained

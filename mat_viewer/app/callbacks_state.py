@@ -31,6 +31,7 @@ from .scene_controls import (
     _drop_acknowledged_pending,
     _restore_pending_if_absent,
     capture_sidebar_edits,
+    acknowledged_display_options,
     checklist_after_reconcile,
     claim_browser_scene,
     claim_poll_publish,
@@ -915,20 +916,19 @@ def register_state_callbacks(app, backend):
                 "topology_enabled": "enabled" in (topology_toggle or []),
                 "atom_property_color": property_spec,
             }
-            patch.update(
-                ortep_size_patch(
-                    triggered_props, prev, ortep_adp_mode, ortep_hydrogen_radius
-                )
-            )
+            patch.update(ortep_size_patch(triggered_props, prev, ortep_adp_mode, ortep_hydrogen_radius))
         # Skip the write -- and the cascade through ``update_view`` --
         # if every captured field already matches the persisted state.
         # The chain ``Labels click -> capture_state -> agent-state-store
         # -> refresh_fragment_options -> topology-site-index.value ->
-        # capture_state -> agent-state-store`` would otherwise double up
-        # every figure render, doubling the 1.4 MB-per-frame cost.
+        # capture_state -> agent-state-store`` would otherwise double the render.
         patch = {
             key: value for key, value in patch.items() if key != "scene_id" and prev.get(key) != value
         }
+        if "display_options" in patch and (
+            acknowledged := acknowledged_display_options(controls_scene_id)
+        ) is not None:
+            patch["_display_option_ack"] = acknowledged
         if not patch:
             return no_update, checklist_out, no_update
         captured_state = backend.apply_intent(

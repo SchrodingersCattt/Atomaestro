@@ -97,7 +97,8 @@ class _StateBackendMixin:
             state = self.scene_state(scene_id)
         else:
             state = copy.deepcopy(self.current_state)
-        patch = patch or {}
+        patch = dict(patch or {})
+        acknowledged_options = patch.pop("_display_option_ack", None)
 
         if "render_revision" in patch and patch["render_revision"] is not None:
             try:
@@ -130,7 +131,14 @@ class _StateBackendMixin:
             if key in patch and patch[key] is not None:
                 state[key] = str(patch[key])
         if "display_options" in patch and patch["display_options"] is not None:
-            state["display_options"] = list(patch["display_options"])
+            options = patch["display_options"]
+            if isinstance(acknowledged_options, list):
+                from .display_controls import retain_newer_display_options
+
+                options = retain_newer_display_options(
+                    state.get("display_options"), options, acknowledged_options
+                )
+            state["display_options"] = list(options)
 
         # Preserve old renderer/config fields without dedicated controls.
         for key in LEGACY_STYLE_STATE_FIELDS:

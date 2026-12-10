@@ -384,6 +384,16 @@ def _restore_pending_if_absent(backend, state) -> None:
             backend.pending_state = state
 
 
+def acknowledged_display_options(stamp):
+    """Checklist a capture started from, or None when the stamp has none."""
+    parsed = _parse_controls_stamp(stamp)
+    controls = parsed.get("controls") if isinstance(parsed, dict) else None
+    if not isinstance(controls, list) or len(controls) <= 1:
+        return None
+    acknowledged = controls[1]
+    return list(acknowledged) if isinstance(acknowledged, list) else None
+
+
 def checklist_after_reconcile(mode, reconciled, incoming):
     """Checklist value after display options are reconciled.
 

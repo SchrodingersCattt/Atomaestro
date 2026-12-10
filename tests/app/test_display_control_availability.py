@@ -7,6 +7,7 @@ from mat_viewer.app.display_controls import (
     display_option_hint,
     display_option_items,
     reconcile_display_options,
+    retain_newer_display_options,
     visible_display_options,
 )
 
@@ -80,6 +81,64 @@ def test_explicit_cell_boundary_outside_unit_cell_is_stored():
     )
     assert stored == ["labels", "unit_cell_box", "wrap_into_cell"]
     assert visible_display_options("formula_unit", stored) == ["labels"]
+
+
+def test_late_checklist_keeps_a_cell_boundary_checked_while_it_ran():
+    """A slow axes write must not drop a cell boundary stored after it started."""
+    assert retain_newer_display_options(
+        ["hydrogens", "unit_cell_box"],
+        ["hydrogens"],
+        ["axes", "hydrogens"],
+    ) == ["hydrogens", "unit_cell_box"]
+    assert retain_newer_display_options(
+        ["hydrogens", "unit_cell_box"],
+        ["hydrogens"],
+        ["hydrogens", "unit_cell_box"],
+    ) == ["hydrogens"]
+
+
+def test_committed_checklist_keeps_a_newer_cell_boundary(tmp_path):
+    backend = ViewerBackend(
+        preset_path=str(tmp_path / "preset.json"), root_dir=str(tmp_path)
+    )
+    try:
+        scene_id = backend.active_scene_id()
+        backend.patch_state(
+            {"display_options": ["axes", "hydrogens"]},
+            scene_id=scene_id,
+            broadcast=False,
+        )
+        backend.patch_state(
+            {
+                "display_options": ["hydrogens", "unit_cell_box"],
+                "_display_option_ack": ["axes", "hydrogens"],
+            },
+            scene_id=scene_id,
+            broadcast=False,
+        )
+        stored = backend.get_state(scene_id)["display_options"]
+        assert "unit_cell_box" in stored
+        backend.patch_state(
+            {
+                "display_options": ["hydrogens"],
+                "_display_option_ack": ["axes", "hydrogens"],
+            },
+            scene_id=scene_id,
+            broadcast=False,
+        )
+        stored = backend.get_state(scene_id)["display_options"]
+        assert stored == ["hydrogens", "unit_cell_box"]
+        backend.patch_state(
+            {
+                "display_options": ["hydrogens"],
+                "_display_option_ack": ["hydrogens", "unit_cell_box"],
+            },
+            scene_id=scene_id,
+            broadcast=False,
+        )
+        assert "unit_cell_box" not in backend.get_state(scene_id)["display_options"]
+    finally:
+        backend.close(wait=False)
 
 
 def test_unchecking_cell_boundary_in_unit_cell_clears_it():

@@ -18,6 +18,7 @@ from .normalizers import (
 )
 from .reducer import LEGACY_STYLE_STATE_FIELDS
 from .rightclick import _normalize_polyhedron_specs
+from .pending_queue import pending_slot, queued_pending, remember_pending, set_pending_slot
 from .selectors import scene_uirevision, show_hydrogen, viewport_signature
 from .shared import build_bundle_scene, style_from_controls
 from .view_updates import (
@@ -31,6 +32,15 @@ from .view_updates import (
 
 
 class _StateBackendMixin:
+    @property
+    def pending_state(self):
+        """Last armed poll snapshot. Per-scene copies live in ``_pending_by_scene``."""
+        return pending_slot(self)
+
+    @pending_state.setter
+    def pending_state(self, value):
+        set_pending_slot(self, value)
+
     def _backend_lock_local(self) -> threading.local:
         local = getattr(self, "_backend_lock_tls", None)
         if local is None:
@@ -352,16 +362,19 @@ class _StateBackendMixin:
 
     def get_state(self, scene_id: Optional[str] = None) -> dict[str, Any]:
         with self._lock:
+            # ``scene_state`` already returns a private dict. Copy the shared
+            # active snapshot before stamping it so ``setdefault`` cannot
+            # mutate ``current_state``. One copy is enough.
             if scene_id is not None:
                 state = self.scene_state(scene_id)
             else:
-                state = self.current_state
+                state = copy.deepcopy(self.current_state)
             versions = state_versions(state)
             state.setdefault("geometry_version", versions.geometry)
             state.setdefault("display_version", versions.display)
             state.setdefault("camera_version", versions.camera)
             state.setdefault("camera_revision", versions.camera)
-            return self._state_snapshot(state, scene_id)
+            return self._state_snapshot(state, scene_id, duplicate=False)
 
     def patch_state(
         self,
@@ -523,15 +536,28 @@ class _StateBackendMixin:
             )
             if str(target_scene_id or "") == str(active_scene_id or ""):
                 self.current_state = working_state
-            if broadcast and str(target_scene_id or "") == str(active_scene_id or ""):
-                self.pending_state = copy.deepcopy(working_state)
-            elif not broadcast and str(target_scene_id or "") == str(active_scene_id or ""):
+            if broadcast:
+                # Only the active scene arms the unscoped poll slot. Another
+                # scene keeps its snapshot in the per-scene map.
+                remember_pending(
+                    self,
+                    copy.deepcopy(working_state),
+                    replace_slot=str(target_scene_id or "") == str(active_scene_id or ""),
+                )
+            elif queued_pending(self, target_scene_id) is not None:
                 # A UI-originated write is already authoritative in the browser.
-                # If an agent/REST update is already queued, keep it queued but
-                # refresh it with the latest camera/UI fields so the poll does
-                # not lose the earlier agent value.
-                if self.pending_state is not None:
-                    self.pending_state = copy.deepcopy(working_state)
+                # If an agent/REST update is already queued for this scene, keep
+                # it queued but refresh it so the poll does not lose that edit.
+                slot = self.pending_state
+                same_slot = (
+                    isinstance(slot, dict)
+                    and str(slot.get("scene_id") or "") == str(target_scene_id or "")
+                )
+                remember_pending(
+                    self,
+                    copy.deepcopy(working_state),
+                    replace_slot=same_slot,
+                )
             self._bump_version()
             state = copy.deepcopy(working_state)
             state["version"] = self.version
@@ -631,11 +657,20 @@ class _StateBackendMixin:
             return bool(worker.request_figure_build(state, force=True))
         return bool(worker.request_figure_build(state))
 
-    def pop_pending_state(self) -> Optional[dict[str, Any]]:
+    def pop_pending_state(self, scene_id: Optional[str] = None) -> Optional[dict[str, Any]]:
         with self._lock:
-            pending = self.pending_state
+            if scene_id:
+                mapping = getattr(self, "_pending_by_scene", None) or {}
+                pending = mapping.pop(str(scene_id), None)
+                slot = getattr(self, "_pending_slot", None)
+                if pending is None and isinstance(slot, dict) and str(slot.get("scene_id") or "") == str(scene_id):
+                    pending = slot
+                if isinstance(slot, dict) and str(slot.get("scene_id") or "") == str(scene_id):
+                    self._pending_slot = None
+                return copy.deepcopy(pending) if isinstance(pending, dict) else None
+            pending = getattr(self, "_pending_slot", None)
             self.pending_state = None
-            return copy.deepcopy(pending) if pending else None
+            return copy.deepcopy(pending) if isinstance(pending, dict) else None
 
     def show_hydrogen_for_state(self, state: Optional[dict[str, Any]] = None) -> bool:
         state = self.current_state if state is None else state

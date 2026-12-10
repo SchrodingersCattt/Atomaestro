@@ -12,7 +12,7 @@ import tempfile
 import time
 import zipfile
 from collections.abc import Callable
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -167,27 +167,48 @@ class Artifacts:
         if not write and not self._index.is_file():
             yield None
             return
-        with closing(sqlite3.connect(self._index)) as db, db:
+        db = sqlite3.connect(self._index, timeout=5.0)
+        try:
+            db.execute("PRAGMA busy_timeout=5000")
             if write:
-                db.execute("BEGIN IMMEDIATE")
-            initialized = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='published'").fetchone()
-            if not initialized:
-                if not write:
-                    yield None
-                    return
-                db.execute("""CREATE TABLE published (
-                    id TEXT PRIMARY KEY, published_ns INTEGER NOT NULL, summary BLOB NOT NULL, blob TEXT
-                )""")
-                db.execute("CREATE INDEX latest_publications ON published(published_ns, id)")
-                db.execute("CREATE TABLE reports (recipe TEXT PRIMARY KEY, id TEXT NOT NULL)")
-                for stamp, identity in self._legacy_entries():
-                    try:
-                        manifest = _read_archive(self.directory / f"{identity}.zip", identity)
-                    except (ValueError, KeyError, zipfile.BadZipFile) as exc:
-                        logging.getLogger(__name__).warning("Skipping invalid legacy scientific archive %s: %s", identity, exc)
-                        continue
-                    db.execute("INSERT INTO published VALUES (?, ?, ?, NULL)", (identity, stamp, encoded(_summary(manifest))))
-            yield db
+                db.execute("PRAGMA journal_mode=WAL")
+            with db:
+                if write:
+                    db.execute("BEGIN IMMEDIATE")
+                initialized = db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='published'"
+                ).fetchone()
+                if not initialized:
+                    if not write:
+                        yield None
+                        return
+                    db.execute("""CREATE TABLE published (
+                        id TEXT PRIMARY KEY, published_ns INTEGER NOT NULL, summary BLOB NOT NULL, blob TEXT
+                    )""")
+                    db.execute("CREATE INDEX latest_publications ON published(published_ns, id)")
+                    db.execute("CREATE TABLE reports (recipe TEXT PRIMARY KEY, id TEXT NOT NULL)")
+                    for stamp, identity in self._legacy_entries():
+                        try:
+                            manifest = _read_archive(self.directory / f"{identity}.zip", identity)
+                        except (ValueError, KeyError, zipfile.BadZipFile) as exc:
+                            logging.getLogger(__name__).warning(
+                                "Skipping invalid legacy scientific archive %s: %s", identity, exc
+                            )
+                            continue
+                        db.execute(
+                            "INSERT INTO published VALUES (?, ?, ?, NULL)",
+                            (identity, stamp, encoded(_summary(manifest))),
+                        )
+                if write:
+                    db.execute(
+                        "CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+                    )
+                    row = db.execute("SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
+                    if row is None:
+                        db.execute("INSERT INTO schema_meta (key, value) VALUES ('version', '1')")
+                yield db
+        finally:
+            db.close()
 
     def _published_path(self, artifact_id: str) -> Path:
         if not isinstance(artifact_id, str) or not _ARTIFACT_ID.fullmatch(artifact_id):
@@ -279,7 +300,40 @@ class Artifacts:
                 db.execute("INSERT OR REPLACE INTO reports VALUES (?, ?)", (staged.report_key, identity))
             if staged.check_publication is not None:
                 staged.check_publication()
+        self.cleanup_orphans()
         return manifest
+
+    def cleanup_orphans(self, *, min_age_s: float = 60.0) -> list[str]:
+        """Delete blob zips that are not in the catalog and are no longer new.
+
+        A staged file that has not been published yet is left alone until it
+        is older than ``min_age_s``. The catalog row for a blob being
+        published is already committed before this runs.
+        """
+        if not self._blobs.is_dir():
+            return []
+        known: set[str] = set()
+        with self._catalog() as db:
+            if db is not None:
+                known = {
+                    str(row[0])
+                    for row in db.execute("SELECT blob FROM published WHERE blob IS NOT NULL")
+                    if row[0]
+                }
+        removed: list[str] = []
+        now = time.time()
+        for path in self._blobs.glob("*.zip"):
+            if path.stem in known:
+                continue
+            try:
+                age = now - path.stat().st_mtime
+            except OSError:
+                continue
+            if age < min_age_s:
+                continue
+            path.unlink(missing_ok=True)
+            removed.append(path.name)
+        return removed
 
     def put(self, metadata: dict, files: dict[str, bytes]) -> dict:
         return self.publish(self.stage(metadata, files))

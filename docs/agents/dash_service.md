@@ -28,7 +28,10 @@ source sites and uses that world-space camera, target, projection and
 scale for both images. **Enlarge comparison**
 opens both images together. **Cancel candidates** discards the generation.
 **Commit selected candidate** creates one revision and selects its scene on
-the committing page. A stale parent revision is refused.
+the committing page. A stale parent revision is refused. Each comparison
+request carries the generation it last observed. A callback that still
+holds an older generation does not replace the newer ticket or release
+its job, so a late poll cannot publish the superseded preview.
 
 Under **Current structure**, **Export CIF and provenance** downloads a ZIP
 for the revision displayed in the selected scene. It contains
@@ -145,7 +148,7 @@ sequenceDiagram
     B->>S: mutate scene row, bump version → N+1
     B-->>B: mark SceneStore dirty (debounced save)
     B-->>B: schedule the complete frame on the render worker
-    B-->>B: arm pending_state when the patched scene is the active scene
+    B-->>B: arm that scene's pending snapshot; other scenes keep theirs
     API-->>C: 200 OK
 
     loop WS tick
@@ -174,13 +177,18 @@ Notes for callers:
   vector uses the existing finite eye fallback. The orbit scene background
   is transparent so its paper image stays visible; an opaque background
   covers the raster and leaves the caption.
-- `pending_state` is armed for a broadcast write to the active scene
+- A broadcast write arms a poll snapshot for the scene it changed
   (REST `POST /state`, WebSocket `set_state`, and external `/intent`
-  calls). The existing agent-state poll writes the matching page's
-  controls from that snapshot, and it also re-reads the selected scene
-  when the browser's control acknowledgement is behind the live
-  versions. A write to some other scene does not switch the selected
-  tab. Selecting that tab later shows the committed state.
+  calls). Each scene keeps its own snapshot, so a write to scene B does
+  not drop scene A's queued poll. The existing agent-state poll writes
+  the matching page's controls from that scene's snapshot, and it also
+  re-reads the selected scene when the browser's control acknowledgement
+  is behind the live versions. A write to some other scene does not
+  switch the selected tab. Selecting that tab later shows the committed
+  state. A failed intent does not consume `client_seq`; the same sequence
+  can be retried. A later sequence cannot be overwritten by an older one
+  from the same client. The process serves one worker. `WEB_CONCURRENCY`,
+  `MATTERVIS_WORKERS`, or `GUNICORN_WORKERS` greater than 1 is refused.
 - Scene create, rename, delete, reorder, duplicate, and undo append a
   `scene_catalog` envelope to the same journal and include
   `scene_catalog` on the WebSocket snapshot and on `GET /view-updates`.

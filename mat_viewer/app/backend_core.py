@@ -19,23 +19,20 @@ from ..render.retention import (
 from ..structure.bonds import inorganic_solid_profile
 from ..topology.analysis import _MAX_REGISTERED_CN
 from .camera_helpers import StaleCameraWrite, _coerce_projection, _display_options_from_style, _structure_summary
-from .reducer import LEGACY_STYLE_STATE_FIELDS
 from .render_worker import AsyncRenderWorker
 from .rightclick import _normalize_polyhedron_specs as _normalize_polyhedron_specs
-from .selectors import scene_uirevision, show_hydrogen, viewport_signature
 from .shared import (
     ApiError, DEFAULT_CATALOG, DEFAULT_STYLE, LOCAL_STATE_DIRNAME, PLACEHOLDER_STRUCTURE,
-    WORKSPACE_DIR, LoadedCrystal, SceneStore, build_bundle_scene, build_empty_bundle,
+    WORKSPACE_DIR, LoadedCrystal, SceneStore,
+    build_bundle_scene,  # noqa: F401 - historic embedder/test patch point
+    build_empty_bundle,
     build_loaded_crystal, default_preset, get_default_catalog, load_preset, scene_json,
-    style_from_controls,
 )
 from .style_helpers import _json_safe
 from .view_updates import (
     UpdateKind,
-    classify_change,
     display_state_key,
     geometry_state_key,
-    make_update,
     state_versions,
     update_applies,
 )
@@ -653,8 +650,10 @@ class _CoreBackendMixin:
         self,
         state: dict[str, Any],
         scene_id: Optional[str] = None,
+        *,
+        duplicate: bool = True,
     ) -> dict[str, Any]:
-        snapshot = copy.deepcopy(state)
+        snapshot = copy.deepcopy(state) if duplicate else state
         target = scene_id or snapshot.get("scene_id") or self.scene_store.active_id
         snapshot["server_started_at"] = self.server_started_iso()
         snapshot["version"] = self.version
@@ -772,34 +771,6 @@ class _CoreBackendMixin:
             self._note_journal_locked(payload)
             return payload
 
-    def figure_broadcasts_since(self, seq: int = 0) -> list[dict[str, Any]]:
-        with self._figure_broadcast_lock:
-            candidates = [copy.deepcopy(payload) for payload in self._figure_broadcasts
-                          if int(payload.get("figure_seq", 0) or 0) > int(seq)]
-        return [
-            payload for payload in candidates
-            if self._figure_revision_matches_current(
-                payload.get("scene_id"), payload.get("state")
-            )
-            and self._figure_state_matches_current(
-                payload.get("scene_id"), payload.get("state")
-            )
-        ]
-
-    def latest_figure_broadcast(self, scene_id: Optional[str] = None) -> Optional[dict[str, Any]]:
-        with self._figure_broadcast_lock:
-            candidates = [copy.deepcopy(payload) for payload in reversed(self._figure_broadcasts)
-                          if payload.get("type") == "figure"
-                          and (scene_id is None or payload.get("scene_id") == scene_id)]
-        for payload in candidates:
-            if self._figure_revision_matches_current(
-                payload.get("scene_id"), payload.get("state")
-            ) and self._figure_state_matches_current(
-                payload.get("scene_id"), payload.get("state")
-            ):
-                return payload
-        return None
-
     def latest_figure_seq(self) -> int:
         with self._figure_broadcast_lock:
             return self._figure_broadcast_seq
@@ -835,9 +806,63 @@ class _CoreBackendMixin:
             print(f"[mat_viewer] could not persist scene store: {exc}", file=sys.stderr)
         self._flush_effect_session()
 
+    def _client_intent_lock(self, client_id: str) -> threading.Lock:
+        """Serialize one client's intents without blocking another client.
+
+        The sequence is stored only after the body succeeds, so a failed
+        intent can be retried. An older sequence cannot pass a newer one
+        that is already inside this lock.
+        """
+        guard = getattr(self, "_intent_client_guard", None)
+        if guard is None:
+            guard = self._intent_client_guard = threading.Lock()
+        with guard:
+            locks = getattr(self, "_intent_client_locks", None)
+            if locks is None:
+                locks = self._intent_client_locks = {}
+            key = str(client_id or "default")
+            lock = locks.get(key)
+            if lock is None:
+                lock = threading.Lock()
+                locks[key] = lock
+            return lock
+
+    def note_session_scene(self, client_id: str, scene_id: str) -> None:
+        """Remember which scene one browser connection is watching."""
+        if not client_id or not scene_id:
+            return
+        with self._lock:
+            sessions = getattr(self, "_session_scenes", None)
+            if sessions is None:
+                sessions = self._session_scenes = {}
+            sessions[str(client_id)] = str(scene_id)
+
     def apply_intent(self, payload: dict[str, Any], *, broadcast: bool | None = None) -> dict[str, Any]:
         if not isinstance(payload, dict):
             raise ValueError("intent payload must be an object")
+        client_id = str(payload.get("client_id") or "default")
+        client_seq = None
+        if "client_seq" in payload and payload["client_seq"] is not None:
+            try:
+                client_seq = int(payload["client_seq"])
+            except (TypeError, ValueError) as exc:
+                raise ApiError("client_seq must be an integer", status_code=409) from exc
+        with self._client_intent_lock(client_id):
+            return self._apply_intent_body(
+                payload,
+                client_id=client_id,
+                client_seq=client_seq,
+                broadcast=broadcast,
+            )
+
+    def _apply_intent_body(
+        self,
+        payload: dict[str, Any],
+        *,
+        client_id: str,
+        client_seq: int | None,
+        broadcast: bool | None,
+    ) -> dict[str, Any]:
         base_version = payload.get("base_version")
         if base_version is not None:
             try:
@@ -849,9 +874,7 @@ class _CoreBackendMixin:
                     f"stale intent base_version {expected_version} != {self.version}",
                     status_code=409,
                 )
-        client_id = str(payload.get("client_id") or "default")
-        if "client_seq" in payload and payload["client_seq"] is not None:
-            client_seq = int(payload["client_seq"])
+        if client_seq is not None:
             with self._intent_lock:
                 previous = self._intent_seq_by_client.get(client_id, -1)
                 if client_seq <= previous:
@@ -859,7 +882,6 @@ class _CoreBackendMixin:
                         f"out-of-order intent for client {client_id}: {client_seq} <= {previous}",
                         status_code=409,
                     )
-                self._intent_seq_by_client[client_id] = client_seq
         intent_type = str(payload.get("type") or "")
         data = payload.get("payload") or {}
         if not isinstance(data, dict):
@@ -876,11 +898,13 @@ class _CoreBackendMixin:
             # WebSocket pass True so the same command reaches an open page.
             return default if broadcast is None else bool(broadcast)
 
-        # Phase 3 bridge: translate the wire envelope once, then use the pure
-        # reducer to calculate the transition's invalidation facts.  The
-        # existing normalizer/patch path remains responsible for compatibility
-        # coercion and persistence during this migration phase.
-        operation, invalidations = self._prepare_operation(payload, scene_id=scene_id)
+        # Translate the wire envelope once. ``apply_operation`` is the single
+        # reducer for view patches. Scene and operate branches do not reduce
+        # the same snapshot a second time before they commit.
+        from .reducer import operation_from_intent
+
+        operation = operation_from_intent(payload)
+        invalidations: frozenset = frozenset()
 
         if intent_type in {"set_style", "set_display_options"}:
             state, invalidations = self.apply_operation(
@@ -956,6 +980,11 @@ class _CoreBackendMixin:
         else:
             raise ValueError(f"unknown intent type: {intent_type}")
 
+        if client_seq is not None:
+            with self._intent_lock:
+                stored = self._intent_seq_by_client.get(client_id, -1)
+                if client_seq > stored:
+                    self._intent_seq_by_client[client_id] = client_seq
         return {
             "ok": True,
             "type": intent_type,
@@ -1008,11 +1037,14 @@ class _CoreBackendMixin:
         return payload
 
     def _save_upload_manifest(self) -> None:
-        os.makedirs(
-            os.path.dirname(os.path.abspath(self.upload_manifest_path)), exist_ok=True
-        )
-        with open(self.upload_manifest_path, "w", encoding="utf-8") as handle:
-            json.dump(self.upload_manifest, handle, indent=2, ensure_ascii=False)
+        """Write the upload manifest without truncating it in place.
+
+        Callers snapshot under the backend lock and invoke this after
+        releasing it. A crash mid-write leaves the previous manifest.
+        """
+        from ..presets.core import replace_json_file
+
+        replace_json_file(self.upload_manifest_path, copy.deepcopy(self.upload_manifest))
 
     def _restore_uploaded_bundles(self) -> None:
         """Register previously-uploaded structures into ``self.catalog``
@@ -1115,397 +1147,3 @@ class _CoreBackendMixin:
             "topology_fragment_table": copy.deepcopy(bundle.topology_fragment_table),
             "summary": _structure_summary(scene),
         }
-
-    def get_state(self, scene_id: Optional[str] = None) -> dict[str, Any]:
-        with self._lock:
-            if scene_id is not None:
-                state = self.scene_state(scene_id)
-            else:
-                state = self.current_state
-            versions = state_versions(state)
-            state.setdefault("geometry_version", versions.geometry)
-            state.setdefault("display_version", versions.display)
-            state.setdefault("camera_version", versions.camera)
-            state.setdefault("camera_revision", versions.camera)
-            return self._state_snapshot(state, scene_id)
-
-    def patch_state(
-        self,
-        patch: Optional[dict[str, Any]],
-        scene_id: Optional[str] = None,
-        *,
-        broadcast: bool = True,
-    ) -> dict[str, Any]:
-        # ``broadcast`` controls whether ``pending_state`` is armed for
-        # the next ``sync_agent_state`` poll. REST/WS callers want this
-        # so the browser UI picks up the change. Dash callbacks that
-        # originate *from* the same UI (``capture_camera`` in
-        # particular) must pass ``broadcast=False``: otherwise the next
-        # 5 s poll echoes that camera back into ``camera-state-store``,
-        # ``update_view`` rebuilds with the stale-by-debounce camera
-        # value, and the user sees the view "snap back" to where the
-        # last ``relayoutData`` left it. The same logic applies to any
-        # other UI-originated patch where the browser is already
-        # authoritative for the field being changed.
-        with self._lock:
-            target_scene_id = (
-                scene_id or (patch or {}).get("scene_id") or self.scene_store.active_id
-            )
-            state_before = (
-                self.scene_state(target_scene_id)
-                if target_scene_id
-                else copy.deepcopy(self.current_state)
-            )
-            self.current_state = self.normalize_state(patch, scene_id=target_scene_id)
-            change_kind = classify_change(state_before, self.current_state)
-            before_versions = state_versions(state_before)
-            # Maintain independent clocks.  A display patch can reuse the
-            # current geometry; a camera patch never invalidates either.
-            geometry_version = before_versions.geometry
-            display_version = before_versions.display
-            camera_version = max(
-                before_versions.camera,
-                int(self.current_state.get("camera_revision", 0) or 0),
-            )
-            if change_kind == UpdateKind.GEOMETRY:
-                geometry_version += 1
-                display_version += 1
-            elif change_kind in {
-                UpdateKind.DISPLAY,
-                UpdateKind.OVERLAY,
-                UpdateKind.ANALYSIS,
-            }:
-                display_version += 1
-            elif change_kind == UpdateKind.CAMERA:
-                # Browser drag persistence changes the camera value without
-                # invalidating a command revision. Explicit Reset/align and
-                # projection commands carry a revision/projection marker.
-                if "camera_revision" in (patch or {}) or "projection" in (patch or {}):
-                    camera_version += 1
-            self.current_state["geometry_version"] = geometry_version
-            self.current_state["display_version"] = display_version
-            self.current_state["camera_version"] = camera_version
-            self.current_state["camera_revision"] = camera_version
-            self._last_update_kind_by_scene[str(target_scene_id)] = change_kind.value
-            if target_scene_id:
-                scene_payload = copy.deepcopy(self.current_state)
-                scene_payload.pop("scene_id", None)
-                scene_payload.pop("scene_label", None)
-                self.scene_store.patch_scene(target_scene_id, scene_payload, save=False)
-                self._bump_render_revision_if_changed(
-                    target_scene_id, state_before, self.current_state
-                )
-            self.current_state["render_revision"] = self.render_revision(
-                target_scene_id
-            )
-            if broadcast:
-                self.pending_state = copy.deepcopy(self.current_state)
-            self._bump_version()
-            state = copy.deepcopy(self.current_state)
-            state["version"] = self.version
-            state["server_started_at"] = self.server_started_iso()
-            state["render_revision"] = self.render_revision(target_scene_id)
-            self._request_scene_store_save()
-            if broadcast and change_kind in {
-                UpdateKind.CAMERA,
-                UpdateKind.OVERLAY,
-                UpdateKind.DISPLAY,
-                UpdateKind.ANALYSIS,
-            }:
-                update_payload = {}
-                if change_kind == UpdateKind.CAMERA:
-                    update_payload["camera"] = copy.deepcopy(state.get("camera"))
-                elif change_kind in {UpdateKind.OVERLAY, UpdateKind.DISPLAY}:
-                    update_payload.update(
-                        {
-                            "display_options": list(state.get("display_options") or []),
-                            "axis_scale": state.get("axis_scale"),
-                            "minor_opacity": state.get("minor_opacity"),
-                            "topology_enabled": bool(state.get("topology_enabled", False)),
-                            "polyhedron_specs": copy.deepcopy(
-                                state.get("polyhedron_specs") or []
-                            ),
-                        }
-                    )
-                self.broadcast_view_update(
-                    make_update(
-                        state,
-                        before=state_before,
-                        payload=update_payload,
-                        reason="state-confirmed",
-                    ),
-                    state=state,
-                )
-            return state
-
-    def pop_pending_state(self) -> Optional[dict[str, Any]]:
-        with self._lock:
-            pending = self.pending_state
-            self.pending_state = None
-            return copy.deepcopy(pending) if pending else None
-
-    def show_hydrogen_for_state(self, state: Optional[dict[str, Any]] = None) -> bool:
-        state = self.current_state if state is None else state
-        return show_hydrogen(state)
-
-    def scene_for_state(self, state: Optional[dict[str, Any]] = None) -> dict[str, Any]:
-        state = self.current_state if state is None else state
-        bundle = self.get_bundle(state["structure"])
-        # Display transforms derive the rendered scene. They do not commit
-        # a scientific structure. ``build_bundle_scene`` short-circuits
-        # when the list is empty so the no-transform path stays a lookup.
-        transforms = list(state.get("transforms") or [])
-        scene = build_bundle_scene(
-            bundle,
-            display_mode=state.get("display_mode", "formula_unit"),
-            show_hydrogen=self.show_hydrogen_for_state(state),
-            preset=self.preset,
-            transforms=transforms,
-        )
-        scene_label = state.get("scene_label")
-        if scene_label:
-            scene["display_title"] = str(scene_label)
-        property_spec = state.get("atom_property_color")
-        if property_spec:
-            from ..properties import (
-                map_property_colors,
-                property_metadata,
-                resolve_source_property_context,
-                rgba_to_hex,
-            )
-
-            source = getattr(bundle, "_property_structure_input", None)
-            if source is None:
-                from pathlib import Path
-
-                from ..loader.structure_input import StructureFrame, StructureInput
-
-                frame_index = int(bundle.frame_info.get("frame_index", 0))
-                frame = StructureFrame(
-                    frame_index,
-                    bundle,
-                    dict(bundle.frame_info),
-                    dict(bundle.atom_arrays),
-                )
-                source = StructureInput(
-                    Path(bundle.cif_path),
-                    str(scene.get("input_format") or "cif"),
-                    (frame,),
-                    1,
-                    getattr(bundle, "_property_manifest", None),
-                )
-            context = resolve_source_property_context(source, property_spec)
-            frame_index = int(scene.get("frame_index", context.source_frame_indices[0]))
-            reduced = context.frame(frame_index)
-            colors = rgba_to_hex(
-                map_property_colors(
-                    reduced.values,
-                    context.scale,
-                    nan_color=context.spec.nan_color,
-                )
-            )
-            draw_atoms = []
-            for display_index, original in enumerate(scene.get("draw_atoms") or []):
-                atom = dict(original)
-                source_index = int(atom.get("_source_index", display_index))
-                if not 0 <= source_index < len(colors):
-                    raise ValueError(
-                        f"display atom {display_index} maps outside property array"
-                    )
-                atom["_property_color"] = colors[source_index]
-                atom["_property_value"] = float(reduced.values[source_index])
-                draw_atoms.append(atom)
-            scene = dict(scene)
-            scene["draw_atoms"] = draw_atoms
-            scene["atom_property_color"] = property_metadata(
-                context.spec,
-                reduced,
-                context.scale,
-                manifest_hash=context.manifest_hash,
-            )
-        return scene
-
-    def atom_properties(
-        self,
-        state: Optional[dict[str, Any]] = None,
-    ) -> dict[str, Any]:
-        """Return bounded field descriptors and the active public spec."""
-
-        from ..properties import catalog_from_arrays, merge_catalogs
-
-        state = self.get_state() if state is None else state
-        bundle = self.get_bundle(state["structure"])
-        catalogs = [catalog_from_arrays(bundle.atom_arrays)]
-        manifest = getattr(bundle, "_property_manifest", None)
-        source = getattr(bundle, "_property_structure_input", None)
-        if manifest is None and source is not None:
-            manifest = getattr(source, "property_manifest", None)
-        if manifest is not None:
-            catalogs.append(manifest.catalog())
-        catalog = merge_catalogs(*catalogs)
-        return {
-            "fields": catalog.to_dict(),
-            "active": copy.deepcopy(state.get("atom_property_color")),
-        }
-
-    def resolved_atom_property_range(
-        self,
-        state: Optional[dict[str, Any]] = None,
-    ) -> tuple[float, float] | None:
-        """Return the visible range for the active auto-scaled field.
-
-        ``AtomPropertyColorSpec.value_range`` deliberately stays ``None`` in
-        auto mode so the persisted state continues to mean *derive this from
-        the selected source frames*.  The panel still needs to show the range
-        that was derived, though.  Resolve just the property context here
-        (without assembling geometry) so control refreshes can populate the
-        two range inputs while retaining auto mode.
-        """
-
-        state = self.get_state() if state is None else state
-        spec = state.get("atom_property_color") or {}
-        if not spec or not spec.get("fields"):
-            return None
-        if spec.get("value_range") is not None:
-            try:
-                lower, upper = spec["value_range"]
-                return float(lower), float(upper)
-            except (TypeError, ValueError):
-                return None
-
-        try:
-            bundle = self.get_bundle(state["structure"])
-            source = getattr(bundle, "_property_structure_input", None)
-            if source is None:
-                from pathlib import Path
-
-                from ..loader.structure_input import StructureFrame, StructureInput
-
-                frame_index = int(bundle.frame_info.get("frame_index", 0))
-                frame = StructureFrame(
-                    frame_index,
-                    bundle,
-                    dict(bundle.frame_info),
-                    dict(bundle.atom_arrays),
-                )
-                source = StructureInput(
-                    Path(bundle.cif_path),
-                    str(bundle.scene.get("input_format") or "cif"),
-                    (frame,),
-                    1,
-                    getattr(bundle, "_property_manifest", None),
-                )
-            from ..properties import resolve_source_property_context
-
-            context = resolve_source_property_context(source, spec)
-        except (OSError, TypeError, ValueError, KeyError, IndexError):
-            # The renderer reports malformed/missing fields through its normal
-            # state validation path. A control refresh should remain usable if
-            # an externally edited scene briefly contains such a spec.
-            return None
-        return tuple(float(value) for value in context.scale.value_range)
-
-    def style_for_state(
-        self,
-        state: Optional[dict[str, Any]] = None,
-        scene: Optional[dict[str, Any]] = None,
-    ) -> dict[str, Any]:
-        state = self.current_state if state is None else state
-        scene = self.scene_for_state(state) if scene is None else scene
-        if state.get("bfdh_morphology") is not None:
-            scene["bfdh_morphology"] = copy.deepcopy(state.get("bfdh_morphology"))
-        style = dict(scene.get("style", {}))
-        style.update(
-            style_from_controls(
-                state["atom_scale"],
-                state["bond_radius"],
-                state["minor_opacity"],
-                state["axis_scale"],
-                state["display_options"],
-                material=state.get("material"),
-                render_style=state.get("style"),
-                disorder=state.get("disorder"),
-                ortep_mode=state.get("ortep_mode"),
-            )
-        )
-        style["display_mode"] = state.get(
-            "display_mode", scene.get("display_mode", "formula_unit")
-        )
-        style["material"] = state.get("material", style.get("material", "mesh"))
-        style["style"] = state.get("style", style.get("style", "ball_stick"))
-        style["disorder"] = state.get(
-            "disorder", style.get("disorder", "opacity")
-        )
-        style["ortep_mode"] = state.get(
-            "ortep_mode", style.get("ortep_mode", "ortep_axes")
-        )
-        style["label_mode"] = state.get(
-            "label_mode", style.get("label_mode", "unique_sites")
-        )
-        style["fast_rendering"] = bool(state.get("fast_rendering", False))
-        style["topology_enabled"] = bool(state.get("topology_enabled", False))
-        style["topology_hull_color"] = str(state.get("topology_hull_color", "#7C5CBF"))
-        # Pass through publication, isosurface, and axis-key style options.
-        for key in LEGACY_STYLE_STATE_FIELDS:
-            if key in state:
-                style[key] = copy.deepcopy(state[key])
-        # The renderer applies each scene's atom and bond rules when assembling its figure.
-        style["atom_groups"] = list(state.get("atom_groups") or [])
-        style["bond_groups"] = list(state.get("bond_groups") or [])
-        style["atom_property_color"] = copy.deepcopy(
-            scene.get("atom_property_color") or state.get("atom_property_color")
-        )
-        style["selection"] = copy.deepcopy(
-            state.get("selection")
-            or {"atom_labels": [], "active_label": None, "order": [], "targets": [], "active_target": None}
-        )
-        style["style_overrides"] = copy.deepcopy(state.get("style_overrides") or {})
-        style["selection_highlight"] = current_config().colors.get(
-            "selection_highlight", "#74808C"
-        )
-        # Phase 4 (view tools): persist the camera projection choice
-        # onto the style dict so the renderer's
-        # ``_plotly_camera_from_scene`` picks orthographic vs.
-        # perspective without rebuilding the scene.
-        style["projection"] = _coerce_projection(
-            state.get("projection", style.get("projection", "perspective")),
-            fallback=str(style.get("projection", "perspective")),
-        )
-        style["bfdh_morphology_color"] = str(
-            state.get("bfdh_morphology_color", "#4f7cff")
-        )
-        if isinstance(state.get("camera"), dict):
-            style["camera"] = copy.deepcopy(state["camera"])
-        # Plotly's ``layout.scene.uirevision`` makes the WebGL camera
-        # state persist across redraws -- reusing the same revision
-        # means a mouse-drag rotation survives a Labels toggle. The
-        # flip side: when the user clicks Reset / down-a / down-b /
-        # ... the layout's new camera is silently ignored unless the
-        # revision changes. ``camera_revision`` (bumped by
-        # ``camera_action`` and ``align_camera``) gives the renderer
-        # exactly that signal: Reset triggers a fresh revision so
-        # Plotly accepts the new camera, while pan/orbit updates that
-        # flow through ``patch_state`` directly leave it untouched.
-        #
-        # We also bake ``display_mode`` / ``unit_cell_box`` /
-        # ``topology_enabled`` into the uirevision: those toggles change
-        # the *scene cube extent* (``unit_cell`` mode owns the box and
-        # all polyhedra extras, the others don't — see ``_scene_ranges``).
-        # If the same revision string covered an old state with a 25 Å
-        # cube and a new state with a 12 Å cube, Plotly would silently
-        # "preserve UI state" for the cube too, which is what made the
-        # molecule look squashed after switching back to ``formula_unit``.
-        # The scene id keeps a duplicate from inheriting the source scene's
-        # WebGL camera when the structure name and viewport still match.
-        layout_signature = viewport_signature(state)
-        style["uirevision"] = scene_uirevision(
-            state.get("scene_id"),
-            scene.get("name"),
-            state.get("camera_revision", 0),
-            layout_signature,
-        )
-        # The interactive Dash app uses a separate SVG overlay for the
-        # compass to avoid Plotly.relayout calls that interrupt gl3d's
-        # render cycle during drag.
-        style["axis_key_via_svg_overlay"] = True
-        return style

@@ -236,7 +236,14 @@ late sync is dropped so it cannot put the previous controls back.
         var chosen = input && input.value ? String(input.value) : "";
         if (chosen) {
           root.__mvProjectionTickets = Number(root.__mvProjectionTickets || 0) + 1;
-          root.__mvProjectionClick = {value: chosen, ticket: root.__mvProjectionTickets};
+          var plot = documentRef.querySelector("#crystal-graph .js-plotly-plot");
+          var meta = plot && plot.layout && plot.layout.meta && plot.layout.meta.mattervis_render;
+          root.__mvProjectionClick = {
+            value: chosen,
+            ticket: root.__mvProjectionTickets,
+            scene_generation: meta ? meta.scene_generation : null,
+            client_id: root.__mvClientId || ""
+          };
         }
       }
       noteInteraction(sceneIdFromNode(node));

@@ -571,14 +571,9 @@ def register_state_callbacks(app, backend):
             if isinstance(_native_upload_sync, dict):
                 uploaded_scene = str(_native_upload_sync.get("scene_id") or "")
             if uploaded_scene and uploaded_scene in backend.scene_store.scenes:
-                peeked = backend.peek_pending_state()
-                peeked_scene = (
-                    str(peeked.get("scene_id") or "") if isinstance(peeked, dict) else ""
-                )
-                # A snapshot for a different scene belongs to the other
-                # browser and must stay queued for its next poll.
-                if peeked_scene in {"", uploaded_scene}:
-                    backend.pop_pending_state()
+                # Consume only the uploaded scene. Another browser's queued
+                # snapshot stays in its own slot.
+                backend.pop_pending_state(uploaded_scene)
                 state = backend.get_state(uploaded_scene)
             else:
                 backend.pop_pending_state()
@@ -601,7 +596,11 @@ def register_state_callbacks(app, backend):
             # A server-side "filled" flag is not an acknowledgement.
             state = selected_state
         else:
-            peeked = backend.peek_pending_state()
+            peeked = (
+                backend.peek_pending_state(scene_id)
+                if scene_id
+                else backend.peek_pending_state()
+            )
             # Each page follows its own selected scene. A pending payload for
             # a different scene belongs to another client and must stay
             # queued for that client's next poll.
@@ -616,7 +615,11 @@ def register_state_callbacks(app, backend):
                 client_id, scene_id, interaction_epoch, supplied=fence_supplied
             ):
                 return (no_update,) * n_outputs
-            state = backend.pop_pending_state()
+            state = (
+                backend.pop_pending_state(scene_id)
+                if scene_id
+                else backend.pop_pending_state()
+            )
         # A poll can race a tab switch or an upload.  ``pending_state`` is
         # tagged with the scene that produced it; never apply that snapshot
         # to another selected tab, otherwise labels and display controls from

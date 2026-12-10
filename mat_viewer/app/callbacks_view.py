@@ -570,7 +570,9 @@ def register_view_callbacks(app, backend):
             return no_update, no_update, no_update, radio
         if "view-projection-ticket" not in triggered_ids:
             return (no_update,) * 4
-        command, command_ticket = projection_command(ticket, projection)
+        command, command_ticket, command_generation, command_client = projection_command(
+            ticket, projection
+        )
         if not command or not scene_tab or scene_tab not in backend.scene_store.scenes:
             return (no_update,) * 4
         scene_id = scene_tab
@@ -578,7 +580,15 @@ def register_view_callbacks(app, backend):
         # Otherwise a newer same-as-current click can return while an older
         # differing command is still fitting and later overwrites it.
         with projection_command_lock(scene_id):
-            if not accept_projection_ticket(scene_id, command_ticket):
+            if command_generation not in (None, ""):
+                if str(command_generation) != str(backend.scene_generation(scene_id)):
+                    return (no_update,) * 4
+            if not accept_projection_ticket(
+                scene_id,
+                command_ticket,
+                client_id=command_client,
+                generation=command_generation,
+            ):
                 return (no_update,) * 4
             # Skip the redraw if the user clicked the radio that was
             # already selected -- avoids ratcheting the figure JSON cache

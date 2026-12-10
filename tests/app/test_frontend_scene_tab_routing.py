@@ -398,8 +398,9 @@ def test_http_figure_fallback_does_not_use_global_scene_cursor():
     poll_idx = source.index("function poll()")
     poll_body = source[poll_idx:source.index("function stopHttpFallback", poll_idx)]
 
-    assert "var since = 0;" in poll_body
-    assert "per-scene cursors" in poll_body
+    assert "__mattervisFigureFallbackCursor" in poll_body
+    assert "__mattervisFigureLastSeq" not in poll_body
+    assert "encodeURIComponent(since)" in poll_body
 
 
 def test_upload_frame_is_queued_until_new_scene_tab_is_selected():

@@ -37,23 +37,31 @@ def selected_scene_projection(backend, state, scene_tab, *, tab_changed):
 
 
 def projection_command(ticket, projection):
-    """Return the clicked projection and its ticket.
+    """Return the clicked projection, ticket, generation, and client.
 
     A ticket store payload wins over the radio value so the command that
     was current at pointerdown is the one the server orders.
     """
 
     if isinstance(ticket, dict):
-        return ticket.get("projection"), ticket.get("ticket")
-    return projection, None
+        return (
+            ticket.get("projection"),
+            ticket.get("ticket"),
+            ticket.get("scene_generation"),
+            ticket.get("client_id"),
+        )
+    return projection, None, None, None
 
 
-def accept_projection_ticket(scene_id, ticket) -> bool:
-    """Keep the newest radio click for this scene.
+def accept_projection_ticket(scene_id, ticket, *, client_id=None, generation=None) -> bool:
+    """Keep the newest radio click for this tab and scene generation.
 
     An unversioned caller (tests and server-side projection changes) is
     always accepted and does not erase a browser ticket. An older ticket
-    than one already accepted for the scene is ignored.
+    than one already accepted for the same key is ignored. Callers that
+    omit the client and generation keep the historical per-scene key, so
+    ticket 2 still supersedes ticket 1. A browser tab sends its own client
+    id, and a new scene generation starts its own counter.
     """
 
     if ticket is None or not scene_id:
@@ -62,7 +70,11 @@ def accept_projection_ticket(scene_id, ticket) -> bool:
         current = int(ticket)
     except (TypeError, ValueError):
         return True
-    key = str(scene_id)
+    if client_id or generation not in (None, ""):
+        generation_key = "" if generation in (None, "") else str(generation)
+        key = (str(client_id or ""), str(scene_id), generation_key)
+    else:
+        key = str(scene_id)
     with _TICKET_LOCK:
         previous = _PROJECTION_TICKETS.get(key)
         if previous is not None and current < previous:

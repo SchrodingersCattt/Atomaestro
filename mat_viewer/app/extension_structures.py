@@ -74,6 +74,9 @@ class WebStructureHost:
             for name in ("_render_revisions", "_scene_generations", "_camera_revisions")
         }
         version_before = backend.version
+        journal_seq = int(getattr(backend, "_figure_broadcast_seq", 0) or 0)
+        catalog_seq = backend.scene_catalog_seq() if hasattr(backend, "scene_catalog_seq") else 0
+        pending_map = deepcopy(getattr(backend, "_pending_by_scene", {}) or {})
         backend.bundles[bundle.name] = bundle
         backend.structure_names.append(bundle.name)
         try:
@@ -143,6 +146,11 @@ class WebStructureHost:
             backend.version = version_before
             for name, values in clocks.items():
                 setattr(backend, name, values)
+            backend._pending_by_scene = pending_map
+            backend._scene_catalog_seq = catalog_seq
+            withdraw = getattr(backend, "withdraw_journal_after", None)
+            if withdraw is not None:
+                withdraw(journal_seq)
             backend.bundles.pop(bundle.name, None)
             backend.structure_names.remove(bundle.name)
             # ``replace_scene_state_with_defaults`` and ``create_scene`` mark

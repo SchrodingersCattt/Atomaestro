@@ -3405,17 +3405,20 @@
       }
       function poll() {
         if (!window.__mattervisFigureFallbackActive) return;
-        // The journal sequence is global, but a global cursor can strand a
-        // scene whose newest frame has a lower sequence than another scene's
-        // frame already observed by this browser. Read the current journal
-        // head on every fallback poll and let the per-scene cursors in
-        // ``parkFallbackFigure``/``handleFigurePayload`` suppress duplicates.
-        var since = 0;
+        // This cursor belongs to the HTTP fallback only. It starts at zero
+        // and then follows the snapshot head from the response. It does not
+        // jump to the WebSocket high-water, which can belong to another scene.
+        var since = Number(window.__mattervisFigureFallbackCursor || 0);
+        if (!Number.isFinite(since) || since < 0) since = 0;
         window.fetch("/api/v2/view-updates?since=" + encodeURIComponent(since), {credentials:"same-origin"})
           .then(function(response){ return response.ok ? response.json() : null; })
           .then(function(body){
             if (body && body.scene_catalog) reconcileSceneCatalog(body.scene_catalog);
             (body && body.updates || []).forEach(deliverFallbackPayload);
+            var cursor = Number(body && body.cursor);
+            if (Number.isFinite(cursor) && cursor > since) {
+              window.__mattervisFigureFallbackCursor = cursor;
+            }
           })
           .catch(function(){})
           .then(function(){

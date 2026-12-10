@@ -66,6 +66,8 @@
       .then(function (response) { return response.ok ? response.json() : null; })
       .then(function (body) {
         (body && body.updates || []).forEach(deliver);
+        var cursor = Number(body && body.cursor || 0);
+        if (cursor > lastSeq) lastSeq = cursor;
         if (!stopped) reconnectTimer = setTimeout(fallback, 1000);
       }).catch(function () { if (!stopped) reconnectTimer = setTimeout(fallback, 2000); });
   }

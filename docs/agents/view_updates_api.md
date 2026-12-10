@@ -88,8 +88,16 @@ The same journal also carries scene-list envelopes:
 }
 ```
 
+`GET /view-updates` and the WebSocket figure loop read one journal.
+`cursor` is the sequence counter observed with that snapshot. A frame
+appended while the snapshot is copied has a higher sequence and stays
+available to the next poll. The HTTP fallback keeps its own cursor,
+starting at 0, and advances it from `cursor`. It does not restart from 0
+on every poll and it does not adopt the WebSocket high-water mark.
 `GET /view-updates` repeats the current catalog as `scene_catalog`, and the
-WebSocket state snapshot includes the same object. `focus` is false for
+WebSocket state snapshot includes the same object. A `subscribe_figure`
+message may include `scene_id` and `client_id`. The following state
+snapshot is that scene, and `version` is the version on that state. `focus` is false for
 create, rename, delete, reorder, duplicate, and undo. It is true only for an
 explicit active-scene request. The browser applies one catalog reconciler to
 the existing scene-tab callback and ignores an older `scene_catalog_seq`.

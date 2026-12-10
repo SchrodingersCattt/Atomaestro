@@ -403,6 +403,8 @@ class _IOBackendMixin:
             self._upload_reserved_names.discard(safe_name)
 
         # Persist manifest early (idempotent protection for restarts).
+        # The file replace runs after the backend lock so a slow disk
+        # does not stall scene commits.
         with self._lock:
             self.upload_manifest.setdefault("uploads", {})[digest] = {
                 "name": safe_name,
@@ -412,10 +414,14 @@ class _IOBackendMixin:
                 "title": stem,
                 "status": "pending",
             }
-            try:
-                self._save_upload_manifest()
-            except OSError:
-                pass
+            manifest_path = self.upload_manifest_path
+            manifest_payload = copy.deepcopy(self.upload_manifest)
+        try:
+            from ..presets.core import replace_json_file
+
+            replace_json_file(manifest_path, manifest_payload)
+        except OSError:
+            pass
 
         # Submit only after the pending bundle and scene are registered.
         self._submit_load_job(job_id, safe_name, path, stem, filename, digest)
@@ -491,10 +497,14 @@ class _IOBackendMixin:
                 "original_filename": filename,
                 "title": stem,
             }
-            try:
-                self._save_upload_manifest()
-            except OSError as exc:  # pragma: no cover - read-only / disk-full
-                print(f"[mat_viewer] could not persist upload manifest: {exc}", file=sys.stderr)
+            manifest_path = self.upload_manifest_path
+            manifest_payload = copy.deepcopy(self.upload_manifest)
+        try:
+            from ..presets.core import replace_json_file
+
+            replace_json_file(manifest_path, manifest_payload)
+        except OSError as exc:  # pragma: no cover - read-only / disk-full
+            print(f"[mat_viewer] could not persist upload manifest: {exc}", file=sys.stderr)
         setattr(bundle, "_upload_existing", False)
         return bundle
 
@@ -550,10 +560,14 @@ class _IOBackendMixin:
                         if isinstance(record, dict):
                             record.pop("status", None)
                             record.pop("error", None)
-                        try:
-                            self._save_upload_manifest()
-                        except OSError:
-                            pass
+                        manifest_path = self.upload_manifest_path
+                        manifest_payload = copy.deepcopy(self.upload_manifest)
+                    try:
+                        from ..presets.core import replace_json_file
+
+                        replace_json_file(manifest_path, manifest_payload)
+                    except OSError:
+                        pass
                     # ``get_state`` acquires ``self._lock``.  Never call it
                     # while holding that non-reentrant lock: doing so left
                     # every successful upload's placeholder in place and made
@@ -605,13 +619,17 @@ class _IOBackendMixin:
                     if isinstance(record, dict):
                         record["status"] = "error"
                         record["error"] = message
-                        try:
-                            self._save_upload_manifest()
-                        except OSError:
-                            pass
                     self._remove_failed_upload_locked(
                         safe_name, digest, remove_manifest=False
                     )
+                    manifest_path = self.upload_manifest_path
+                    manifest_payload = copy.deepcopy(self.upload_manifest)
+                try:
+                    from ..presets.core import replace_json_file
+
+                    replace_json_file(manifest_path, manifest_payload)
+                except OSError:
+                    pass
 
         load_executor.submit(_job)
 
@@ -674,11 +692,10 @@ class _IOBackendMixin:
         if not path:
             raise ValueError("path is required")
         target = self._safe_preset_path(path, allow_external=allow_external)
-        self.preset = load_preset(target)
-        self.preset_path = target
-        if isinstance(self.preset.get("scenes"), list):
+        loaded = load_preset(target)
+        if isinstance(loaded.get("scenes"), list):
             store = SceneStore(self.scene_store.path)
-            for item in self.preset.get("scenes") or []:
+            for item in loaded.get("scenes") or []:
                 try:
                     scene = Scene.from_dict(item)
                 except Exception:
@@ -689,39 +706,49 @@ class _IOBackendMixin:
                     continue
                 store.scenes[scene.id] = scene
                 store.order.append(scene.id)
-            order = [str(item) for item in (self.preset.get("order") or [])]
+            order = [str(item) for item in (loaded.get("order") or [])]
             if order and set(order) == set(store.scenes):
                 store.order = order
-            active_id = self.preset.get("active_id")
-            store.active_id = str(active_id) if active_id in store.scenes else (store.order[0] if store.order else None)
-            if store.scenes:
+            active_id = loaded.get("active_id")
+            store.active_id = (
+                str(active_id) if active_id in store.scenes else (store.order[0] if store.order else None)
+            )
+            scenes_replaced = bool(store.scenes)
+        else:
+            store = None
+            scenes_replaced = False
+        # Build the replacement clocks before publishing them. A failure
+        # while reading the preset leaves the live session untouched.
+        revisions: dict[str, int] = {}
+        generations: dict[str, int] = {}
+        camera_revisions: dict[str, int] = {}
+        generation_counter = int(getattr(self, "_scene_generation_counter", 0) or 0)
+        if scenes_replaced and store is not None:
+            # Do not restart the counter at zero: a replacement store with
+            # one scene must not receive the same generation number as the
+            # old store's one scene.
+            for scene_id in store.order:
+                key = str(scene_id)
+                generation_counter += 1
+                revisions[key] = 0
+                generations[key] = generation_counter
+                camera_revisions[key] = int(
+                    (store.scenes[key].state_patch or {}).get("camera_revision", 0) or 0
+                )
+        with self._lock:
+            self.preset = loaded
+            self.preset_path = target
+            if scenes_replaced and store is not None:
                 self.scene_store = store
-                self._render_revisions = {
-                    str(scene_id): 0 for scene_id in self.scene_store.scenes
-                }
-                # A loaded preset can reuse scene IDs from an earlier
-                # server lifetime.  Reset delivery generations and camera
-                # clocks so an in-flight frame for the old scene cannot pass
-                # the revision checks and paint over the newly loaded state.
-                # Do not restart the counter at zero: a replacement store
-                # with one scene must not receive the same generation number
-                # as the old store's one scene.
-                generation_epoch = int(getattr(self, "_scene_generation_counter", 0) or 0)
-                self._scene_generation_counter = generation_epoch
-                self._scene_generations = {}
-                self._camera_revisions = {}
+                self._render_revisions = revisions
+                self._scene_generation_counter = generation_counter
+                self._scene_generations = generations
+                self._camera_revisions = camera_revisions
                 self._last_update_kind_by_scene = {}
-                for scene_id in self.scene_store.order:
-                    key = str(scene_id)
-                    self._scene_generation_counter += 1
-                    self._scene_generations[key] = self._scene_generation_counter
-                    self._camera_revisions[key] = int(
-                        self.scene_state(key).get("camera_revision", 0) or 0
-                    )
                 with self._figure_broadcast_lock:
                     # Keep the sequence monotonic for clients, but discard
                     # envelopes whose scene payload belongs to the replaced
-                    # store.  Their IDs may be identical to the new scenes.
+                    # store. Their IDs may be identical to the new scenes.
                     self._figure_broadcasts.clear()
                     sizes = getattr(self, "_figure_broadcast_bytes", None)
                     if isinstance(sizes, dict):
@@ -729,12 +756,8 @@ class _IOBackendMixin:
                     drop_ids = getattr(self, "_journal_drop_scene_ids", None)
                     if isinstance(drop_ids, set):
                         drop_ids.clear()
-                self.scene_store.save()
-                scenes_replaced = True
-            else:
-                scenes_replaced = False
-        else:
-            scenes_replaced = False
+        if scenes_replaced:
+            self.scene_store.save()
         from ..render.retention import clear_bundle_render_caches
 
         for bundle in self.bundles.values():
@@ -853,12 +876,20 @@ class _IOBackendMixin:
             payload["output_path"] = output_path
         return payload
 
-    def websocket_snapshot(self, *, include_figure: bool = False) -> dict[str, Any]:
+    def websocket_snapshot(
+        self,
+        *,
+        include_figure: bool = False,
+        scene_id: Optional[str] = None,
+    ) -> dict[str, Any]:
         from .build_info import asset_sha, build_sha
 
-        state = self.get_state()
+        try:
+            state = self.get_state(scene_id) if scene_id else self.get_state()
+        except KeyError:
+            state = self.get_state()
         snapshot = {
-            "version": self.version,
+            "version": int(state.get("version", self.version) or 0),
             "state": state,
             "structures": self.list_structures(),
             "build_sha": build_sha(),

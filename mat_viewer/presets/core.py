@@ -4,6 +4,7 @@ import copy
 from collections.abc import Mapping
 import json
 import os
+import tempfile
 from typing import Any, Dict, Iterable, Optional
 
 import numpy as np
@@ -276,10 +277,37 @@ def load_preset(path: Optional[str]) -> Dict[str, Any]:
     return _deep_merge(default_preset(), raw)
 
 
+def replace_json_file(path: str, payload: Any) -> None:
+    """Replace a JSON file without exposing a partial document.
+
+    The temporary file is flushed and ``fsync``ed in the destination
+    directory, then ``os.replace`` installs it. A failed dump leaves the
+    previous file in place. This uses the portable ``os`` calls, not a
+    POSIX-only lock.
+    """
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    os.makedirs(directory, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(
+        prefix=".atomaestro-", suffix=".tmp", dir=directory
+    )
+    installed = False
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(_json_safe(payload), handle, indent=2, ensure_ascii=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+        installed = True
+    finally:
+        if not installed:
+            try:
+                os.remove(temporary)
+            except OSError:
+                pass
+
+
 def save_preset(path: str, preset: Dict[str, Any]) -> None:
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(_json_safe(preset), handle, indent=2, ensure_ascii=False)
+    replace_json_file(path, preset)
 
 
 def scene_from_camera(position: Iterable[float], focal_point: Iterable[float], up: Iterable[float]):

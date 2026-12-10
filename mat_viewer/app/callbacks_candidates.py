@@ -18,6 +18,65 @@ from .disorder_presenter import (
 from .candidate_comparison import candidate_pair
 
 
+def begin_candidate_comparison(backend, scene_id, key, *, seen_generation=None):
+    """Start or reuse one scene's comparison generation.
+
+    Returns ``(generation, existing_job_id, superseded_job_id, stale)``.
+    A newer key increments the generation. The superseded job is returned
+    so the caller can release it after this lock, not while a worker holds
+    it. ``key is None`` clears the slot. A callback that still carries an
+    older ``seen_generation`` does not replace or clear the newer slot.
+    """
+    with backend._lock:
+        slots = getattr(backend, "_comparison_slots", None)
+        if slots is None:
+            slots = backend._comparison_slots = {}
+        scene_key = str(scene_id or "")
+        slot = slots.get(scene_key)
+        if (
+            isinstance(slot, dict)
+            and seen_generation is not None
+            and int(slot["generation"]) > int(seen_generation)
+            and slot.get("key") != key
+        ):
+            return slot["generation"], slot.get("job_id"), None, True
+        if key is None:
+            old_job = slot.get("job_id") if isinstance(slot, dict) else None
+            slots.pop(scene_key, None)
+            return None, None, old_job, False
+        if isinstance(slot, dict) and slot.get("key") == key and slot.get("job_id"):
+            return slot["generation"], slot["job_id"], None, False
+        generation = int(slot["generation"]) + 1 if isinstance(slot, dict) else 1
+        old_job = slot.get("job_id") if isinstance(slot, dict) else None
+        slots[scene_key] = {"generation": generation, "key": key, "job_id": None}
+        return generation, None, old_job, False
+
+
+def note_candidate_comparison(backend, scene_id, generation, job_id) -> bool:
+    """Bind ``job_id`` only if ``generation`` is still the scene's current one."""
+    with backend._lock:
+        slot = (getattr(backend, "_comparison_slots", None) or {}).get(str(scene_id or ""))
+        if not isinstance(slot, dict) or slot.get("generation") != generation:
+            return False
+        slot["job_id"] = job_id
+        return True
+
+
+def candidate_comparison_current(backend, scene_id, generation) -> bool:
+    with backend._lock:
+        slot = (getattr(backend, "_comparison_slots", None) or {}).get(str(scene_id or ""))
+        return isinstance(slot, dict) and slot.get("generation") == generation
+
+
+def _release_comparison_job(jobs, job_id) -> None:
+    if not job_id:
+        return
+    try:
+        jobs.release(job_id)
+    except Exception:
+        return
+
+
 def _checked_set(backend, scene_id, job):
     if not job or job["scene_id"] != scene_id:
         raise ValueError("Select the scene used to generate these candidates.")
@@ -367,19 +426,35 @@ def register_candidate_callbacks(app, backend):
     )
     def compare(job, selected, reference, scene_id, _tick, ticket):
         jobs = backend.scientific_jobs()
+        generation = None
         try:
             active = job and job["scene_id"] == scene_id and job["phase"] == "ready"
             choice = bool(
                 active and any(row["value"] == selected for row in job["options"])
             )
             key = [job["job_id"], reference, selected] if choice else None
-            if ticket and ticket["key"] != key:
-                if ticket.get("job_id"):
-                    jobs.release(ticket["job_id"])
-                ticket = None
+            seen_generation = (
+                ticket.get("generation") if isinstance(ticket, dict) else None
+            )
             if not choice:
+                _generation, _existing, old_job, stale = begin_candidate_comparison(
+                    backend, scene_id, None, seen_generation=seen_generation
+                )
+                if stale:
+                    return (no_update,) * 4
+                _release_comparison_job(jobs, old_job)
                 return None, True, "", True
-            if ticket is None:
+            generation, existing, old_job, stale = begin_candidate_comparison(
+                backend, scene_id, key, seen_generation=seen_generation
+            )
+            if stale:
+                return (no_update,) * 4
+            _release_comparison_job(jobs, old_job)
+            if ticket and ticket.get("job_id") not in {existing, None}:
+                # A Dash store can still name a job this generation replaced.
+                if ticket.get("job_id") != existing:
+                    _release_comparison_job(jobs, ticket.get("job_id"))
+            if not existing:
                 result = _checked_set(backend, scene_id, job)
                 draw = jobs.submit(
                     lambda cancelled: candidate_pair(
@@ -387,13 +462,20 @@ def register_candidate_callbacks(app, backend):
                     ),
                     pool="display",
                 )
+                if not note_candidate_comparison(
+                    backend, scene_id, generation, draw["job_id"]
+                ):
+                    _release_comparison_job(jobs, draw["job_id"])
+                    return (no_update,) * 4
                 return (
-                    {"job_id": draw["job_id"], "key": key},
+                    {"job_id": draw["job_id"], "key": key, "generation": generation},
                     False,
                     "Rendering comparison…",
                     True,
                 )
-            draw = jobs.status(ticket["job_id"])
+            if not candidate_comparison_current(backend, scene_id, generation):
+                return (no_update,) * 4
+            draw = jobs.status(existing)
             if draw["status"] in {"running", "queued", "pending"}:
                 return (no_update,) * 4
             if draw["status"] != "ready":
@@ -402,6 +484,10 @@ def register_candidate_callbacks(app, backend):
             # different choice (or cancelling the group) releases this ticket.
             return no_update, True, _comparison_figures(draw["result"]["panels"]), False
         except Exception as exc:
+            if generation is not None and not candidate_comparison_current(
+                backend, scene_id, generation
+            ):
+                return (no_update,) * 4
             return None, True, str(exc), True
 
     @app.callback(

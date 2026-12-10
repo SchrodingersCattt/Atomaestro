@@ -91,7 +91,7 @@ def reconcile_display_options(mode, incoming, previous_mode, previous_options):
 
 
 def _revision_predates(acknowledged_revision, live_revision) -> bool:
-    """True when the stamp was issued before the stored checklist changed."""
+    """True when the sidebar stamp's display version predates the scene."""
     if acknowledged_revision is None or live_revision is None:
         return False
     try:
@@ -115,10 +115,10 @@ def retain_newer_display_options(
     a later edit stays when this edit had not seen it yet.
 
     A submitted list that matches the stamp is the user's uncheck when
-    that stamp's checklist revision is still current: the visible list
+    that stamp's display version is still current: the visible list
     can omit a token the store already held. The same list is a stale
-    echo when the stored checklist changed after the stamp was issued,
-    and tokens stored since then stay. A matching list that still
+    echo when the scene's display version moved after the stamp was
+    issued, and tokens stored since then stay. A matching list that still
     contains tokens a later edit removed is left alone.
     """
     proposed_options = [option for option in (proposed or []) if option]

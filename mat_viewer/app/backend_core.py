@@ -414,7 +414,6 @@ class _CoreBackendMixin:
             "camera": default_camera,
             "geometry_version": 0,
             "display_version": 0,
-            "display_options_revision": 0,
             "camera_version": 0,
             "camera_revision": 0,
             # Phase 4: camera projection mode mirrored onto state so a

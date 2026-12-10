@@ -739,3 +739,65 @@ setTimeout(function () {
         text=True,
     )
     assert completed.returncode == 0, completed.stderr + completed.stdout
+
+
+def test_projection_click_carries_scene_generation_and_client():
+    """The radio click uses the same ticket fields the server orders."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is needed to execute the frontend regression")
+    script = Path(__file__).resolve().parents[2] / "frontend" / "assets" / "poll_fence.js"
+    program = r"""
+const fs = require("node:fs");
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+const listeners = {};
+const group = {
+  querySelector(sel) {
+    return sel === "input:checked" ? {value: "perspective"} : null;
+  },
+};
+const input = {
+  tagName: "INPUT",
+  value: "orthographic",
+  closest(sel) {
+    if (sel === "#view-projection") return group;
+    return null;
+  },
+};
+const sandbox = {
+  console, JSON, Math, Number, Object, String, Boolean, Array, Promise,
+  document: {
+    addEventListener(type, fn) { listeners[type] = fn; },
+    querySelector(sel) {
+      if (sel === "#crystal-graph .js-plotly-plot") {
+        return {layout: {meta: {mattervis_render: {scene_generation: 7}}}};
+      }
+      return null;
+    },
+    readyState: "complete",
+  },
+  setTimeout() {},
+  setInterval() { return 0; },
+  clearInterval() {},
+  __mvClientId: "browser-a",
+  __mvProjectionTickets: 0,
+};
+sandbox.window = sandbox;
+sandbox.fetch = function () { return Promise.resolve({}); };
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), sandbox);
+listeners.pointerdown({isTrusted: true, target: input});
+const click = sandbox.__mvProjectionClick;
+assert.equal(click.value, "orthographic");
+assert.equal(click.ticket, 1);
+assert.equal(click.scene_generation, 7);
+assert.equal(click.client_id, "browser-a");
+"""
+    completed = subprocess.run(
+        ["node", "-e", program, str(script)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0, completed.stderr + completed.stdout

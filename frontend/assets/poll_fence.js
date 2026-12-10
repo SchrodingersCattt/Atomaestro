@@ -17,11 +17,12 @@ epoch only: the tab click itself sets the unacked flag, so that flag must
 not drop the tab's own response. A later edit bumps the epoch, and the
 late sync is dropped so it cannot put the previous controls back.
 
-A projection click and a checklist click each advance their own generation.
-A Dash response that left the browser before that click cannot write the
-radio or the checklist back. Projection hydration that starts after the
-click, but before the click's own ticket response, is held the same way:
-it computed the radio from the pre-click scene.
+A projection click records the shared ticket: client id and scene
+generation, ordered on the server as (client id, scene id, scene
+generation). A checklist click still advances the browser generation that
+drops a response which left before that click. Projection hydration that
+starts after the click, but before the click's own ticket response, is
+held the same way: it computed the radio from the pre-click scene.
 */
 (function (root) {
   var MODIFIERS = {Shift: 1, Control: 1, Alt: 1, Meta: 1};
@@ -326,7 +327,14 @@ it computed the radio from the pre-click scene.
         var currentValue = checked && checked.value ? String(checked.value) : "";
         if (chosen && chosen !== currentValue) {
           root.__mvProjectionTickets = Number(root.__mvProjectionTickets || 0) + 1;
-          root.__mvProjectionClick = {value: chosen, ticket: root.__mvProjectionTickets};
+          var plot = documentRef.querySelector("#crystal-graph .js-plotly-plot");
+          var meta = plot && plot.layout && plot.layout.meta && plot.layout.meta.mattervis_render;
+          root.__mvProjectionClick = {
+            value: chosen,
+            ticket: root.__mvProjectionTickets,
+            scene_generation: meta ? meta.scene_generation : null,
+            client_id: root.__mvClientId || ""
+          };
           root.__mvProjectionHold = {value: chosen, ticket: root.__mvProjectionTickets};
           root.__mvProjectionHoldOpens = 0;
           root.__mvProjectionTicketSeen = false;

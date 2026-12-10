@@ -150,11 +150,17 @@ re-emits the selected scene's controls even without a pending state. A camera
 command on the same scene also needs this acknowledgement so the projection
 radio cannot remain on the previous value after a superseded poll. A
 server-side "filled controls" flag alone cannot confirm browser delivery.
-The same stamp carries `display_options_revision`. A checklist write older
-than the stored revision cannot drop a token stored after the stamp was
-issued; a stamp at the current revision is the user's uncheck. A projection
-click is recorded before its commit, and a Dash response that left the
-browser before that click cannot put the radio or the checklist back.
+The only projection ticket key is `(client_id, scene_id, scene_generation)`.
+Checklist order uses that same generation: within one generation, the
+sidebar stamp's existing `display_version` orders a checklist write. A
+write whose stamp is older than the stored display version cannot drop a
+token stored after the stamp was issued; a stamp at the current display
+version is the user's uncheck. Do not add another revision clock in this
+PR. Dash polling, WebSocket, and HTTP still all exist; a later design
+replaces them with one channel. This PR does not add that design. A
+projection click is recorded on that ticket key before its commit, and a
+Dash response that left the browser before that click cannot put the radio
+or the checklist back.
 
 A pointer-drag relayout whose gesture scene is not the mounted canvas is
 not applied there. The canvas is restored only from a camera saved for

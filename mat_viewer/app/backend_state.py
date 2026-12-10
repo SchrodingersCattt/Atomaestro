@@ -99,7 +99,7 @@ class _StateBackendMixin:
             state = copy.deepcopy(self.current_state)
         patch = dict(patch or {})
         acknowledged_options = patch.pop("_display_option_ack", None)
-        acknowledged_revision = patch.pop("_display_option_ack_revision", None)
+        acknowledged_version = patch.pop("_display_option_ack_version", None)
 
         if "render_revision" in patch and patch["render_revision"] is not None:
             try:
@@ -140,8 +140,8 @@ class _StateBackendMixin:
                     state.get("display_options"),
                     options,
                     acknowledged_options,
-                    acknowledged_revision=acknowledged_revision,
-                    live_revision=state.get("display_options_revision", 0),
+                    acknowledged_revision=acknowledged_version,
+                    live_revision=state.get("display_version", 0),
                 )
             state["display_options"] = list(options)
 
@@ -384,7 +384,6 @@ class _StateBackendMixin:
             versions = state_versions(state)
             state.setdefault("geometry_version", versions.geometry)
             state.setdefault("display_version", versions.display)
-            state.setdefault("display_options_revision", 0)
             state.setdefault("camera_version", versions.camera)
             state.setdefault("camera_revision", versions.camera)
             return self._state_snapshot(state, scene_id)
@@ -526,12 +525,6 @@ class _StateBackendMixin:
                     camera_version += 1
             working_state["geometry_version"] = geometry_version
             working_state["display_version"] = display_version
-            options_before = list(state_before.get("display_options") or [])
-            options_after = list(working_state.get("display_options") or [])
-            options_revision = int(state_before.get("display_options_revision", 0) or 0)
-            if options_before != options_after:
-                options_revision += 1
-            working_state["display_options_revision"] = options_revision
             working_state["camera_version"] = camera_version
             working_state["camera_revision"] = camera_version
             # Keep the in-memory command clock in step with the persisted

@@ -14,10 +14,9 @@ from ..cache_keys import topology_side_panel_cache_key
 from .view_updates import UpdateKind, classify_change, make_update, mounted_scene_id
 from .projection_controls import (
     accept_projection_ticket,
-    note_projection_intent,
+    clear_remembered_projection,
     projection_command,
     projection_command_lock,
-    release_projection_intent,
     selected_scene_projection,
     triggered_component_ids,
 )
@@ -572,7 +571,9 @@ def register_view_callbacks(app, backend):
             return no_update, no_update, no_update, radio
         if "view-projection-ticket" not in triggered_ids:
             return (no_update,) * 4
-        command, command_ticket = projection_command(ticket, projection)
+        command, command_ticket, command_generation, command_client = projection_command(
+            ticket, projection
+        )
         if not command or not scene_tab or scene_tab not in backend.scene_store.scenes:
             return (no_update,) * 4
         scene_id = scene_tab
@@ -580,13 +581,21 @@ def register_view_callbacks(app, backend):
         # Otherwise a newer same-as-current click can return while an older
         # differing command is still fitting and later overwrites it.
         with projection_command_lock(scene_id):
-            # Record the click before the fit. A hydration that reads the
-            # scene while this commit is still running must not put the
-            # previous radio back.
-            if not note_projection_intent(scene_id, command_ticket, command):
+            if (
+                command_generation not in (None, "")
+                and str(command_generation) != str(backend.scene_generation(scene_id))
+            ):
                 return (no_update,) * 4
-            if not accept_projection_ticket(scene_id, command_ticket):
-                release_projection_intent(scene_id, command_ticket)
+            # Record the click on the shared ticket key before the fit. A
+            # hydration that reads the scene while this commit is still
+            # running must not put the previous radio back.
+            if not accept_projection_ticket(
+                scene_id,
+                command_ticket,
+                client_id=command_client,
+                generation=command_generation,
+                projection=command,
+            ):
                 return (no_update,) * 4
             # Skip the redraw if the user clicked the radio that was
             # already selected -- avoids ratcheting the figure JSON cache
@@ -594,14 +603,29 @@ def register_view_callbacks(app, backend):
             # already wrote the previous radio is corrected by this response.
             current = backend.get_state(scene_id).get("projection", "perspective")
             if str(command) == str(current):
-                release_projection_intent(scene_id, command_ticket)
+                clear_remembered_projection(
+                    scene_id,
+                    command_ticket,
+                    client_id=command_client,
+                    generation=command_generation,
+                )
                 return no_update, no_update, no_update, command
             try:
                 camera = backend.set_projection(command, scene_id=scene_id, broadcast=False)
             except Exception:  # pragma: no cover
-                release_projection_intent(scene_id, command_ticket)
+                clear_remembered_projection(
+                    scene_id,
+                    command_ticket,
+                    client_id=command_client,
+                    generation=command_generation,
+                )
                 return (no_update,) * 4
-            release_projection_intent(scene_id, command_ticket)
+            clear_remembered_projection(
+                scene_id,
+                command_ticket,
+                client_id=command_client,
+                generation=command_generation,
+            )
             state = backend.get_state(scene_id)
             camera_payload = _camera_store_for_state(state, camera)
             update = make_update(

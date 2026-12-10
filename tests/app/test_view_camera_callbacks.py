@@ -175,15 +175,15 @@ def test_projection_radio_follows_the_selected_tab(tmp_path: Path, monkeypatch):
 
 def test_hydration_keeps_a_projection_click_that_has_not_committed(tmp_path: Path, monkeypatch):
     """A sidebar refresh that started from the previous projection cannot undo the click."""
-    from mat_viewer.app.projection_controls import note_projection_intent
+    from mat_viewer.app.projection_controls import accept_projection_ticket
 
     app = create_app(preset_path=str(tmp_path / "preset.json"), root_dir=str(tmp_path))
     try:
         backend = app.crystal_backend
         scene_id = backend.active_scene_id()
         assert backend.get_state(scene_id)["projection"] == "perspective"
-        assert note_projection_intent(scene_id, 4, "orthographic")
-        assert note_projection_intent(scene_id, 3, "perspective") is False
+        assert accept_projection_ticket(scene_id, 4, projection="orthographic")
+        assert accept_projection_ticket(scene_id, 3, projection="perspective") is False
         callback = _callback(app, "sync_view_projection_from_state")
         monkeypatch.setattr(
             callbacks_view,

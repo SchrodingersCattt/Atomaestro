@@ -141,9 +141,9 @@ def test_checklist_matching_the_stamp_keeps_the_users_uncheck():
 def test_stale_stamp_keeps_a_boundary_stored_after_it_was_issued():
     """E: proposed matches the stamp, but the store changed after that stamp.
 
-    The trigger cannot tell this from the user's uncheck. The checklist
-    revision can: the stamp is older than the stored list, so the cell
-    boundary written afterwards stays.
+    The trigger cannot tell this from the user's uncheck. The sidebar
+    stamp's display version can: the stamp is older than the stored
+    scene, so the cell boundary written afterwards stays.
     """
     assert retain_newer_display_options(
         ["hydrogens", "unit_cell_box"],
@@ -411,13 +411,13 @@ def test_capture_keeps_a_boundary_written_after_the_stamp(tmp_path, monkeypatch)
             broadcast=False,
         )
         controls, stamp = _sidebar_call(backend.get_state(scene_id), ["hydrogens"])
-        issued = backend.get_state(scene_id)["display_options_revision"]
+        issued = backend.get_state(scene_id)["display_version"]
         backend.patch_state(
             {"display_options": ["hydrogens", "unit_cell_box"]},
             scene_id=scene_id,
             broadcast=False,
         )
-        assert backend.get_state(scene_id)["display_options_revision"] > issued
+        assert backend.get_state(scene_id)["display_version"] > issued
         monkeypatch.setattr(
             callbacks_state,
             "callback_context",

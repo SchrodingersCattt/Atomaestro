@@ -25,7 +25,6 @@ _VOLATILE_STATE_FIELDS = {
     "target_revision",
     "style_override_warnings",
     "display_version",
-    "display_options_revision",
     "camera_version",
     "camera_revision",
     "camera_aspect_scale",

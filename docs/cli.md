@@ -757,6 +757,25 @@ separate.
 The same polyhedron path is used for animated CPU renders, so `--polyhedron`
 stays depth-tested and frame-synchronous in GIF and MP4 output as well.
 
+Three optional JSON keys style the edges of one overlay on the CPU backend.
+Leaving all three out keeps the default drawing: every hull triangle edge, one
+pixel wide, in a darker shade of the face colour.
+
+| Key | Meaning |
+|---|---|
+| `feature_angle` | Degrees in `[0, 180)`, default `0`. Neighbouring hull faces whose outward normals differ by less than this are drawn and shaded as one flat facet, so the diagonal across a quadrilateral face disappears. |
+| `edge_width` | Stroke width in output pixels, default `1`. |
+| `edge_color` | Stroke colour, default a darker shade of the face colour. |
+
+```bash
+mat-vis render structure.cif -o cubes.png --backend cpu --orthogonal \
+  --polyhedron '{"center":"M","ligand":"X","level":"atom","fallback_max":8,"feature_angle":30,"edge_width":3}'
+```
+
+A distorted cube commonly needs `feature_angle` near `30`; an octahedron or
+tetrahedron is unaffected at that value. The animation fast path does not
+support these keys and falls back to the full topology path.
+
 `--polyhedron-disorder` chooses which crystallographic disorder component is
 used to build those shells. It is forwarded to MolCrysKit `find_polyhedra`.
 

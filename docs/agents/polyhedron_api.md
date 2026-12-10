@@ -160,6 +160,12 @@ shape measure 0, is unchanged.
 A JSON `disorder_policy` on one CLI `--polyhedron` object overrides
 `--polyhedron-disorder` for that overlay. Unknown values are rejected.
 
+CLI `--polyhedron` objects also accept `feature_angle`, `edge_width`, and
+`edge_color` for the CPU backend; see [`../cli.md`](../cli.md). Library callers
+set the same keys on a `scene["polyhedra"]` entry, or call
+`mat_viewer.render.geometry.polyhedron_facets` to get the facet groups and
+facet-bounding edges of a convex shell.
+
 Atomaestro forwards `disorder_policy` to MolCrysKit and does not build a second
 shell from guessed coordinates. The centre moiety is taken from each
 realization of the indexed molecule. The displayed fragment formula selects

@@ -33,6 +33,9 @@ _POLYHEDRON_KEYS = {
     "color",
     "opacity",
     "edge_opacity",
+    "edge_width",
+    "edge_color",
+    "feature_angle",
     "site",
     "sites",
     "center_images",
@@ -136,6 +139,28 @@ def _parse_instance_overrides(
             cleaned["visible"] = override["visible"]
         parsed[name] = cleaned
     return parsed
+
+
+def _parse_edge_style(payload: dict[str, Any], index: int) -> dict[str, Any]:
+    """Return only the edge styling keys the caller actually set."""
+    style: dict[str, Any] = {}
+    for key, upper in (("edge_width", np.inf), ("feature_angle", 180.0)):
+        if key not in payload:
+            continue
+        try:
+            value = float(payload[key])
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"polyhedron {index + 1}: {key} must be a number") from exc
+        if not np.isfinite(value) or not 0.0 <= value < upper:
+            bounds = "finite and non-negative" if key == "edge_width" else "in [0, 180)"
+            raise ValueError(f"polyhedron {index + 1}: {key} must be {bounds}")
+        style[key] = value
+    if "edge_color" in payload:
+        color = str(payload["edge_color"] or "").strip()
+        if not color:
+            raise ValueError(f"polyhedron {index + 1}: edge_color must not be empty")
+        style["edge_color"] = color
+    return style
 
 
 def parse_polyhedron_specs(
@@ -262,8 +287,10 @@ def parse_polyhedron_specs(
         spec_id = str(
             payload.get("spec_id") or payload.get("id") or f"polyhedron-{index + 1}"
         )
+        edge_style = _parse_edge_style(payload, index)
         specs.append(
             {
+                **({"edge_style": edge_style} if edge_style else {}),
                 "id": spec_id,
                 "spec_id": spec_id,
                 "center_species": center,
@@ -390,6 +417,11 @@ def prepare_fast_polyhedron_context(
             return FastPolyhedronContext(
                 (), cell, inverse_cell, False,
                 f"{spec['spec_id']} needs formula-level chemistry",
+            )
+        if spec.get("edge_style"):
+            return FastPolyhedronContext(
+                (), cell, inverse_cell, False,
+                f"{spec['spec_id']} requests custom edge styling",
             )
         center_indices = tuple(
             int(index) for index in np.flatnonzero(symbols == center)

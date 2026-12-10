@@ -790,6 +790,18 @@ def _rasterize_mesh(
             vertex_rgb_all = shade_blinn_phong(
                 shaded_base, camera_vertex_normals, surface
             )
+        elif (
+            primitive.metadata.get("kind") == "polyhedron"
+            and primitive.vertex_colors is None
+        ):
+            # Same shading as a polyhedron without normals, so styling the
+            # edges does not change the face colours.
+            vertex_rgb_all = np.asarray(
+                [
+                    _polyhedron_face_rgb(shaded_base, abs(float(normal @ light)))
+                    for normal in camera_vertex_normals
+                ]
+            )
         else:
             vertex_illumination = ambient + diffuse * np.abs(
                 camera_vertex_normals @ light

@@ -96,13 +96,28 @@ def retain_newer_display_options(live, proposed, acknowledged):
     ``acknowledged`` is the checklist that edit started from. Tokens it
     turns on or off are applied to ``live``. A cell boundary checked by
     a later edit stays when this edit had not seen it yet.
+
+    A submitted list that matches the stamp and only omits tokens stored
+    now is that user's uncheck: the stamp can lag, so it never listed the
+    token they turned off. A matching list that still contains tokens a
+    later edit removed is a stale echo, and the stored list is kept.
     """
     proposed_options = [option for option in (proposed or []) if option]
     acknowledged_options = {option for option in (acknowledged or []) if option}
     proposed_set = set(proposed_options)
+    if proposed_set == acknowledged_options:
+        live_options = [option for option in (live or []) if option]
+        if proposed_set <= set(live_options):
+            return list(proposed_options)
+        return live_options
     removed = acknowledged_options - proposed_set
     retained = list(proposed_options)
     for option in live or []:
-        if option and option not in proposed_set and option not in removed and option not in retained:
+        if (
+            option
+            and option not in proposed_set
+            and option not in removed
+            and option not in retained
+        ):
             retained.append(option)
     return retained

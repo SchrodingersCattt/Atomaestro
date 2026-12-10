@@ -97,6 +97,32 @@ def test_late_checklist_keeps_a_cell_boundary_checked_while_it_ran():
     ) == ["hydrogens"]
 
 
+def test_checklist_matching_the_stamp_keeps_the_users_uncheck():
+    """A list equal to the stamp is the user's current checklist.
+
+    C: Cell boundary was stored, the stamp never listed it, and the user
+    submitted the stamp list. The boundary stays off.
+    D: Axes was stored, the stamp listed only hydrogens, and the user
+    submitted that list. Axes stays off.
+    """
+    assert retain_newer_display_options(
+        ["axes", "unit_cell_box"],
+        ["axes"],
+        ["axes"],
+    ) == ["axes"]
+    assert retain_newer_display_options(
+        ["axes", "hydrogens"],
+        ["hydrogens"],
+        ["hydrogens"],
+    ) == ["hydrogens"]
+    # A stamp that still lists tokens a later edit removed is not an uncheck.
+    assert retain_newer_display_options(
+        ["unit_cell_box"],
+        ["axes", "hydrogens", "unit_cell_box"],
+        ["axes", "hydrogens", "unit_cell_box"],
+    ) == ["unit_cell_box"]
+
+
 def test_committed_checklist_keeps_a_newer_cell_boundary(tmp_path):
     backend = ViewerBackend(
         preset_path=str(tmp_path / "preset.json"), root_dir=str(tmp_path)
@@ -239,3 +265,124 @@ def test_cell_boundary_checkbox_returns_when_scope_returns(tmp_path, monkeypatch
         assert checklist == ["labels", "unit_cell_box", "wrap_into_cell"]
     finally:
         backend.close()
+
+
+def _sidebar_call(state, checklist):
+    """Poll inputs plus a stamp whose checklist is ``checklist``."""
+    from mat_viewer.app.scene_controls import (
+        _POLL_CLIENT_CONTROL_INDEX,
+        _scene_control_values,
+        _scene_controls_stamp,
+    )
+
+    values = list(_scene_control_values(state))
+    values[2] = list(checklist)
+    stamp = _scene_controls_stamp(state, values)
+    controls = [values[index] for index in _POLL_CLIENT_CONTROL_INDEX]
+    return controls, stamp
+
+
+def _capture_checklist(backend, registry, monkeypatch, controls, stamp, trigger):
+    monkeypatch.setattr(
+        callbacks_state,
+        "callback_context",
+        SimpleNamespace(triggered=[{"prop_id": f"{trigger}.value"}]),
+    )
+    state = backend.get_state()
+    registry.callbacks["capture_state"](state["scene_id"], *controls, stamp)
+    return backend.get_state()["display_options"]
+
+
+def test_capture_honors_an_uncheck_the_stamp_never_listed(tmp_path, monkeypatch):
+    """C and D through capture_state: the user's list matches the stamp.
+
+    The stamp is the visible checklist and can lag a token already stored.
+    Submitting that stamp from the checklist control is the user's uncheck.
+    """
+    backend = ViewerBackend(
+        preset_path=str(tmp_path / "preset.json"), root_dir=str(tmp_path)
+    )
+    try:
+        registry = _CallbackRegistry()
+        callbacks_state.register_state_callbacks(registry, backend)
+        scene_id = backend.active_scene_id()
+        backend.patch_state(
+            {"display_mode": "unit_cell", "display_options": ["axes", "unit_cell_box"]},
+            scene_id=scene_id,
+            broadcast=False,
+        )
+        controls, stamp = _sidebar_call(backend.get_state(scene_id), ["axes"])
+        stored = _capture_checklist(
+            backend, registry, monkeypatch, controls, stamp, "display-options"
+        )
+        assert stored == ["axes"]
+
+        backend.patch_state(
+            {"display_mode": "formula_unit", "display_options": ["axes", "hydrogens"]},
+            scene_id=scene_id,
+            broadcast=False,
+        )
+        controls, stamp = _sidebar_call(backend.get_state(scene_id), ["hydrogens"])
+        stored = _capture_checklist(
+            backend, registry, monkeypatch, controls, stamp, "display-options"
+        )
+        assert stored == ["hydrogens"]
+    finally:
+        backend.close(wait=False)
+
+
+def test_capture_keeps_a_boundary_stored_after_the_checklist_started(tmp_path, monkeypatch):
+    """The stale Axes write still cannot drop a boundary stored after it started."""
+    backend = ViewerBackend(
+        preset_path=str(tmp_path / "preset.json"), root_dir=str(tmp_path)
+    )
+    try:
+        registry = _CallbackRegistry()
+        callbacks_state.register_state_callbacks(registry, backend)
+        scene_id = backend.active_scene_id()
+        backend.patch_state(
+            {"display_mode": "unit_cell", "display_options": ["axes", "hydrogens"]},
+            scene_id=scene_id,
+            broadcast=False,
+        )
+        controls, stamp = _sidebar_call(backend.get_state(scene_id), ["axes", "hydrogens"])
+        controls[1] = ["hydrogens"]
+        backend.patch_state(
+            {"display_options": ["hydrogens", "unit_cell_box"]},
+            scene_id=scene_id,
+            broadcast=False,
+        )
+        stored = _capture_checklist(
+            backend, registry, monkeypatch, controls, stamp, "display-options"
+        )
+        assert stored == ["hydrogens", "unit_cell_box"]
+    finally:
+        backend.close(wait=False)
+
+
+def test_mode_return_restores_a_boundary_the_stamp_hid(tmp_path, monkeypatch):
+    """Leaving the checklist untouched while changing scope is not an uncheck."""
+    backend = ViewerBackend(
+        preset_path=str(tmp_path / "preset.json"), root_dir=str(tmp_path)
+    )
+    try:
+        registry = _CallbackRegistry()
+        callbacks_state.register_state_callbacks(registry, backend)
+        scene_id = backend.active_scene_id()
+        backend.patch_state(
+            {
+                "display_mode": "formula_unit",
+                "display_options": ["axes", "unit_cell_box"],
+            },
+            scene_id=scene_id,
+            broadcast=False,
+        )
+        controls, stamp = _sidebar_call(backend.get_state(scene_id), ["axes"])
+        controls[0] = "unit_cell"
+        stored = _capture_checklist(
+            backend, registry, monkeypatch, controls, stamp, "display-mode-selector"
+        )
+        assert "unit_cell_box" in stored
+        assert backend.get_state(scene_id)["display_mode"] == "unit_cell"
+    finally:
+        backend.close(wait=False)

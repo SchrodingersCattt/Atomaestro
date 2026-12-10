@@ -5,7 +5,7 @@ import json
 import threading
 from functools import wraps
 
-from dash import dcc, html, no_update
+from dash import callback_context, dcc, html, no_update
 
 from .display_controls import visible_display_options
 from ..properties import web_colormap_options
@@ -74,6 +74,9 @@ _POLL_CLIENT_CONTROL_INDEX = (
     25,  # ortep-adp-selector
     26,  # ortep-radius-input
 )
+
+# Position of the display checklist inside the poll-control tuple.
+_DISPLAY_OPTIONS_CONTROL = _POLL_CLIENT_CONTROL_INDEX.index(2)
 
 # A single Dash request can carry the poll interval and a tab click.
 # The tab is the user's scene intent; the poll must not win that batch.
@@ -221,6 +224,31 @@ def _control_values_match(client, server) -> bool:
     return client == server
 
 
+def _callback_trigger_ids() -> set[str]:
+    """Component ids that fired this request.
+
+    Capture tests replace ``callbacks_state.callback_context``. The live
+    app uses Dash's context, which that module imports under the same name.
+    """
+    contexts = [callback_context]
+    try:
+        from . import callbacks_state
+
+        contexts.append(getattr(callbacks_state, "callback_context", None))
+    except Exception:
+        pass
+    ids: set[str] = set()
+    for context in contexts:
+        try:
+            triggered = getattr(context, "triggered", None) or []
+        except Exception:
+            continue
+        for item in triggered:
+            if isinstance(item, dict):
+                ids.add(str(item.get("prop_id", "")).split(".", 1)[0])
+    return ids
+
+
 def capture_sidebar_edits(backend):
     """Rebase the complete Dash input batch onto the current sidebar before capture."""
 
@@ -242,6 +270,25 @@ def capture_sidebar_edits(backend):
             edited = [
                 not _control_values_match(value, base) for value, base in zip(received, acknowledged)
             ]
+            # The stamp stores the visible checklist and can lag the server.
+            # A checklist click that returns to that stamp is still the
+            # user's uncheck when every submitted token is stored and the
+            # store has one more. An echo of the stamp that still lists
+            # tokens a later edit removed is not that subset.
+            if (
+                not edited[_DISPLAY_OPTIONS_CONTROL]
+                and "display-options" in _callback_trigger_ids()
+                and scene_id in backend.scene_store.scenes
+            ):
+                state = backend.get_state(scene_id)
+                live_visible = visible_display_options(
+                    state.get("display_mode"), state.get("display_options")
+                )
+                submitted = received[_DISPLAY_OPTIONS_CONTROL]
+                submitted_tokens = {option for option in (submitted or []) if option}
+                live_tokens = {option for option in live_visible if option}
+                if submitted_tokens < live_tokens:
+                    edited[_DISPLAY_OPTIONS_CONTROL] = True
             if not any(edited):
                 # The inner callback still records the browser interaction epoch.
                 return capture(scene_id, *args, _browser_controls=(), **kwargs)

@@ -271,13 +271,137 @@ def test_text_plain_and_form_mutations_are_rejected(guarded) -> None:
         data=b'{"atom_scale": 1}',
         content_type="application/json; charset=utf-8",
     )
+    empty = client.post("/api/v2/state")
+    upload = client.post(
+        "/api/v2/state",
+        data={"note": (io.BytesIO(b"cif"), "note.cif")},
+    )
 
     assert plain.status_code == 415
     assert form.status_code == 415
     assert missing.status_code == 415
     assert allowed.status_code == 200
+    assert empty.status_code == 200
+    assert upload.status_code == 200
     assert plain.get_json()["error"] == ERROR_CONTENT_TYPE
-    assert hits["state"] == 1
+    assert hits["state"] == 3
+
+
+def test_bodyless_perf_clear_post_returns_200(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``POST /api/v1/perf/clear`` has no body and no content type."""
+
+    monkeypatch.delenv(API_TOKEN_ENV, raising=False)
+    from flask import Blueprint
+
+    from mat_viewer.api.v1_legacy import register_v1_routes
+    from mat_viewer.api.v2_perf import register_perf_routes
+
+    app = Flask("perf-clear-boundary")
+    v1 = Blueprint("perf_clear_v1", __name__, url_prefix="/api/v1")
+    register_v1_routes(
+        v1,
+        object(),
+        {
+            "_perf_payload": lambda: None,
+            "healthz_v2": lambda: None,
+            "upload_cif": lambda: None,
+            "structures": lambda: None,
+            "scene": lambda: None,
+            "screenshot": lambda: None,
+            "preset_save": lambda: None,
+            "preset_load": lambda: None,
+            "export_static": lambda: None,
+            "export_cif": lambda: None,
+        },
+    )
+    v2 = Blueprint("perf_clear_v2", __name__, url_prefix="/api/v2")
+    register_perf_routes(v2, object())
+    app.register_blueprint(v1)
+    app.register_blueprint(v2)
+    register_error_handler(app)
+    install_web_boundary(app)
+    client = app.test_client()
+
+    cleared = client.post("/api/v1/perf/clear")
+    also = client.post("/api/v2/perf/clear")
+    form = client.post(
+        "/api/v1/perf/clear",
+        data=b"x=1",
+        content_type="application/x-www-form-urlencoded",
+    )
+
+    assert cleared.status_code == 200
+    assert cleared.get_json() == {"cleared": True}
+    assert also.status_code == 200
+    assert also.get_json() == {"cleared": True}
+    assert form.status_code == 415
+
+
+def test_documented_bodyless_posts_pass_the_mime_gate() -> None:
+    from mat_viewer.app.web_boundary import decide_request
+
+    for path in (
+        "/api/v1/perf/clear",
+        "/api/v2/perf/clear",
+        "/api/v2/config/reload",
+        "/api/v2/selection/all",
+        "/api/v2/selection/invert",
+        "/api/v2/operate/undo",
+        "/api/v2/operate/redo",
+    ):
+        decision = decide_request(
+            method="POST",
+            path=path,
+            remote_addr="127.0.0.1",
+            host="127.0.0.1:50001",
+            origin=None,
+            referer=None,
+            content_type=None,
+            authorization=None,
+            token_header=None,
+            session_cookie=None,
+            api_token="",
+            untyped_body_present=False,
+        )
+        assert decision.allowed, path
+
+
+def test_rebound_loopback_host_requires_a_token(guarded) -> None:
+    client, hits, app = guarded
+    evil = {
+        "Host": "r.evil.example:50001",
+        "Origin": "http://r.evil.example:50001",
+    }
+    unbound = client.post("/api/v2/state", json={"atom_scale": 1}, headers=evil)
+    app.config["ATOMAESTRO_API_TOKEN"] = _TOKEN
+    api = client.post("/api/v2/state", json={"atom_scale": 1}, headers=evil)
+    dash = client.post(
+        "/_dash-update-component",
+        data=b"{}",
+        content_type="application/json",
+        headers=evil,
+    )
+    socket = client.get("/api/v2/ws", headers=evil)
+    authed = client.post(
+        "/api/v2/state",
+        json={"atom_scale": 1},
+        headers={**evil, "Authorization": f"Bearer {_TOKEN}"},
+    )
+
+    assert unbound.status_code == 401
+    assert api.status_code == 401
+    assert api.get_json()["error"] == ERROR_AUTH
+    assert dash.status_code == 401
+    assert dash.get_data(as_text=True) == ERROR_AUTH
+    assert socket.status_code == 401
+    assert authed.status_code == 200
+    assert _TOKEN not in authed.get_data(as_text=True)
+    assert hits == {"state": 1, "dash": 0, "ws": 0}
+
+    fresh = app.test_client()
+    for host in ("localhost", "localhost:50001", "127.0.0.1", "127.0.0.1:50001", "[::1]:50001"):
+        response = fresh.get("/api/v2/state", headers={"Host": host})
+        assert response.status_code == 200, host
 
 
 def test_non_loopback_requires_a_presented_secret_not_a_query_token(guarded) -> None:

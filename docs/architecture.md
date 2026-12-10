@@ -161,14 +161,17 @@ refused at startup unless the operator set `ATOMAESTRO_API_TOKEN` in the
 environment. The token is not a command-line flag and is not written into
 responses, the page, or the perf log.
 
-REST and WebSocket share one request decision. A loopback TCP peer needs
-no token, so the local Dash page and a local client keep working. Any
-other peer must present the token. When `Origin` or `Referer` is present
-it must match `Host`; `Origin: null` is rejected. A missing browser source
-is a non-browser client and is allowed only under the token rule.
-`POST /api/` requests must use `application/json` or
-`multipart/form-data`. Other methods stay available to a local client
-that sends no body. Preset save and load ignore any client
+REST and WebSocket share one request decision. A loopback TCP peer whose
+`Host` is `localhost` or a loopback address needs no token, so the local
+Dash page and a local client keep working. A loopback peer that presents
+any other `Host` must present the token, as must every non-loopback peer.
+When `Origin` or `Referer` is present it must match `Host`; `Origin: null`
+is rejected. A missing browser source is a non-browser client and is
+allowed only under the host and token rules. `POST /api/` accepts
+`application/json`, `multipart/form-data`, and a request with no content
+type and no body. `text/plain` and form-urlencoded bodies are rejected.
+Other methods stay available to a local client that sends no body. Preset
+save and load ignore any client
 `allow_external` field. Paths stay inside the process-local directory
 unless the process was started with `mat-vis serve --allow-external-presets`
 or `ATOMAESTRO_ALLOW_EXTERNAL_PRESETS`. The operator's startup preset path

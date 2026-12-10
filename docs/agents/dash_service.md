@@ -11,15 +11,18 @@ preset save/load.
 
 The development server binds loopback unless the operator sets
 `ATOMAESTRO_API_TOKEN` and chooses another host. REST and WebSocket use
-that same rule. A loopback client does not send a token. A non-loopback
-client sends `Authorization: Bearer <token>`, HTTP Basic with the token
-as the password, or `X-Atomaestro-Token`. Query-string tokens are ignored.
+that same rule. A loopback client whose `Host` is `localhost` or a
+loopback address does not send a token. Any other `Host` requires the
+token even when the TCP peer is loopback. A non-loopback client sends
+`Authorization: Bearer <token>`, HTTP Basic with the token as the
+password, or `X-Atomaestro-Token`. Query-string tokens are ignored.
 A presented secret receives an HttpOnly `SameSite=Strict` session cookie
 that is not the token itself. A browser `Origin` or `Referer` must match
-this host. `POST` under `/api/` requires `application/json` or
-`multipart/form-data`. `text/plain` and form-urlencoded bodies are
-rejected because an HTML form can send them without a preflight.
-`PUT`, `PATCH`, and `DELETE` are rejected when the
+this host. `POST` under `/api/` accepts `application/json`,
+`multipart/form-data`, and a request with no content type and no body.
+`text/plain` and form-urlencoded bodies are rejected because an HTML
+form can send them without a preflight. `PUT`, `PATCH`, and `DELETE`
+are rejected when the
 browser source does not match this host, and a body-less `DELETE` stays
 valid. Rejected calls return
 `401`, `403`, or `415` with a fixed `error` string and no credential.
@@ -715,8 +718,9 @@ Use status codes to distinguish caller mistakes from service state:
 `400` for malformed payloads, `401` when a non-loopback client has not
 authenticated, `403` for a cross-origin browser request, `404` for
 unknown ids, `409` for missing scene preconditions, `413` for an upload
-over 32 MiB, `415` for a `POST /api/` body that is not JSON or
-multipart, `503` for temporary renderer/export failures, and `500` for
+over 32 MiB, `415` for a `POST /api/` body that is `text/plain`,
+form-urlencoded, or untyped and non-empty, `503` for temporary
+renderer/export failures, and `500` for
 unexpected server errors. Layout generation and background upload
 failures return a fixed summary. The traceback and exception text stay
 in the server log and are not written into the page or the perf event.

@@ -834,14 +834,17 @@ local tool, not a production WSGI boundary, and it does not trust
 forwarded client addresses. The default listen address is loopback.
 Binding any other address is refused unless `ATOMAESTRO_API_TOKEN` is set
 in the server environment. Do not put that token on the command line.
-Loopback clients, including the local Dash page and a local REST or
-WebSocket client, do not send the token. A non-loopback client
-authenticates with `Authorization: Bearer`, `Authorization: Basic` (the
-password is the token), or `X-Atomaestro-Token`. A successful presented
-secret sets an HttpOnly `SameSite=Strict` session cookie; the cookie is
-not the token, and query-string tokens are ignored. Browser requests that
-carry `Origin` or `Referer` must name this host. A `POST` under `/api/`
-must be `application/json` or `multipart/form-data`. `PUT`, `PATCH`,
+A loopback client whose Host is localhost or a loopback address,
+including the local Dash page and a local REST or WebSocket client, does
+not send the token. A loopback connection that presents any other Host
+must authenticate, as must every non-loopback client. Authentication is
+`Authorization: Bearer`, `Authorization: Basic` (the password is the
+token), or `X-Atomaestro-Token`. A successful presented secret sets an
+HttpOnly `SameSite=Strict` session cookie; the cookie is not the token,
+and query-string tokens are ignored. Browser requests that carry `Origin`
+or `Referer` must name this host. A `POST` under `/api/` may be
+`application/json`, `multipart/form-data`, or empty with no content type.
+`text/plain` and form-urlencoded bodies are rejected. `PUT`, `PATCH`,
 and `DELETE` are not form submissions; a body-less `DELETE` remains
 valid, and a cross-origin one is still rejected. The same decision
 covers `/api/v1/ws` and `/api/v2/ws`.

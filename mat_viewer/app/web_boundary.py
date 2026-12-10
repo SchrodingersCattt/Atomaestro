@@ -8,9 +8,11 @@ That token is never read from a query string and is not written into
 responses.
 
 Browser entry checks compare ``Origin`` (or ``Referer`` when Origin is
-absent) with the ``Host`` header. ``POST /api/`` requests must use
-``application/json`` or ``multipart/form-data`` because those are the
-bodies an HTML form can submit. Preset paths stay inside
+absent) with the ``Host`` header. An unauthenticated loopback peer is
+accepted only when that ``Host`` is itself loopback, so a rebound name
+still needs the token. ``POST /api/`` accepts JSON, multipart, and a
+request with neither a content type nor a body. ``text/plain`` and
+form-urlencoded bodies are rejected. Preset paths stay inside
 the server's local directory unless the process was started with external
 preset paths enabled. Upload bodies are read up to a fixed ceiling.
 """
@@ -76,6 +78,35 @@ def external_presets_enabled() -> bool:
 
     raw = os.environ.get(ALLOW_EXTERNAL_PRESETS_ENV, "")
     return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def is_loopback_request_host(host: str | None) -> bool:
+    """True when the request ``Host`` is loopback, with an optional port.
+
+    ``localhost``, ``127.0.0.0/8``, and ``::1`` qualify. A public name does
+    not, even when the TCP peer is loopback.
+    """
+
+    text = (host or "").strip().lower()
+    if not text:
+        return False
+    if text.startswith("["):
+        end = text.find("]")
+        if end < 0:
+            return False
+        name = text[1:end]
+        rest = text[end + 1:]
+        if rest and not (rest.startswith(":") and rest[1:].isdigit()):
+            return False
+        return _name_is_loopback(name)
+    if text.count(":") > 1:
+        return _name_is_loopback(text)
+    if ":" in text:
+        name, port = text.rsplit(":", 1)
+        if not port.isdigit():
+            return False
+        text = name
+    return _name_is_loopback(text)
 
 
 def is_loopback_bind(host: str | None) -> bool:
@@ -246,6 +277,7 @@ def decide_request(
     session_cookie: str | None,
     api_token: str | None,
     upgrade: str | None = None,
+    untyped_body_present: bool = False,
 ) -> Decision:
     """Shared allow/deny decision for REST, WebSocket, and browser entry."""
 
@@ -258,11 +290,14 @@ def decide_request(
         origin=origin, referer=referer, host=host or ""
     ):
         return Decision(False, 403, ERROR_CROSS_ORIGIN)
-    # POST is the form method. PUT, PATCH, and DELETE are not, and a
-    # body-less DELETE must stay usable for local clients.
-    if verb == "POST" and api and not _accepted_api_mime(content_type):
+    # POST is the form method. An empty POST with no content type is how
+    # body-less routes such as /perf/clear are called. text/plain and
+    # form-urlencoded stay rejected; multipart stays accepted for uploads.
+    if verb == "POST" and api and _post_mime_rejected(
+        content_type, untyped_body_present=untyped_body_present
+    ):
         return Decision(False, 415, ERROR_CONTENT_TYPE)
-    if is_loopback_peer(remote_addr):
+    if is_loopback_peer(remote_addr) and is_loopback_request_host(host):
         return Decision(True)
     token = (api_token or "").strip()
     secret = _presented_secret(authorization, token_header)
@@ -304,6 +339,7 @@ def install_web_boundary(server) -> None:
             session_cookie=request.cookies.get(SESSION_COOKIE),
             api_token=server.config.get("ATOMAESTRO_API_TOKEN") or "",
             upgrade=request.headers.get("Upgrade"),
+            untyped_body_present=_untyped_post_has_body(request),
         )
         if decision.set_session:
             g.atomaestro_set_session = True
@@ -376,6 +412,33 @@ def _mime(content_type: str | None) -> str:
 
 def _accepted_api_mime(content_type: str | None) -> bool:
     return _mime(content_type) in {_JSON_MIME, _MULTIPART_MIME}
+
+
+def _post_mime_rejected(content_type: str | None, *, untyped_body_present: bool) -> bool:
+    """True when a POST body is a form type or an untyped non-empty body."""
+
+    if _accepted_api_mime(content_type):
+        return False
+    return bool(_mime(content_type) or untyped_body_present)
+
+
+def _untyped_post_has_body(request) -> bool:
+    """Whether an untyped POST carries bytes. Typed requests are not read."""
+
+    if request.method != "POST" or (request.content_type or "").strip():
+        return False
+    length = request.content_length
+    if length is not None:
+        return length > 0
+    return bool(request.stream.read(1))
+
+
+def _name_is_loopback(token: str) -> bool:
+    token = token.strip().rstrip(".")
+    if token == "localhost":
+        return True
+    address = _parse_ip(token)
+    return bool(address is not None and address.is_loopback)
 
 
 def _netloc(url: str | None) -> str | None:

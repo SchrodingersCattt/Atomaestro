@@ -94,6 +94,16 @@ Replacing an active repeat (the 2×2×2 and 3×3×3 presets) estimates the
 atom count from the home cell left after the previous repeat is removed,
 not from the already expanded scene.
 
+A lifted edge is drawn when its Cartesian length is the source contact.
+Records carrying `distance` must match that length. A record without a
+distance still omits a segment longer than 3.5 Å. Each omitted edge
+increments `_rejected_bond_count` on the rebuilt scene and emits
+`DisplayBondLengthWarning`. Finite-molecule, rank-1 chain, formula-unit,
+and boundary repeats of a consistent structure keep every manifested
+contact and leave the count at zero. Endpoint source/image identities
+stay on that contact's image shift. The repeated scene does not share
+the primitive cell's mesh or label trace cache.
+
 #### `grow_radius`
 
 ```json

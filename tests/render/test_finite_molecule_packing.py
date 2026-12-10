@@ -9,17 +9,26 @@ that molecule, requires ``include_boundary_replicas=False`` (CLI
 from __future__ import annotations
 
 import argparse
+import warnings
 from pathlib import Path
 
 import numpy as np
 from ase import Atoms
 from ase.io import write
 
+import pytest
+
 from mat_viewer.cli import _display_mode
 from mat_viewer.loader import build_bundle_scene
 from mat_viewer.loader.structure_input import load_structure_input
 from mat_viewer.render.contracts import RenderSpec, ViewSpec
 from mat_viewer.render.planning import prepare_render
+from mat_viewer.scene.drawing_identity import atom_is_visual_copy
+from mat_viewer.scene.periodic import (
+    DisplayBondLengthWarning,
+    source_image_identity,
+)
+from mat_viewer.transforms import rebuild_scene_with_atoms
 from mat_viewer.transforms.pipeline import apply_one_transform
 
 _LENGTH_ATOL = 0.05
@@ -160,6 +169,42 @@ def test_strict_wrap_folds_the_molecular_home_sites(tmp_path: Path) -> None:
     assert abs(distances[0] - _MOLECULAR_CC_A) > 1.0
 
 
+def _assert_contact_instances(scene) -> None:
+    """Every kept bond is the source contact between consistent instances."""
+    assert scene["_rejected_bond_count"] == 0
+    sources = scene["_canonical_source_atoms"]
+    seen: set[tuple] = set()
+    for index, atom in enumerate(scene["draw_atoms"]):
+        identity = source_image_identity(atom, sources, index)
+        assert identity is not None
+        assert identity not in seen
+        seen.add(identity)
+    for bond in scene["bonds"]:
+        left = scene["draw_atoms"][int(bond["i"])]
+        right = scene["draw_atoms"][int(bond["j"])]
+        length = float(
+            np.linalg.norm(
+                np.asarray(bond["end"], dtype=float)
+                - np.asarray(bond["start"], dtype=float)
+            )
+        )
+        assert abs(length - float(bond["distance"])) < _CELL_ATOL
+        left_id = source_image_identity(left, sources, int(bond["i"]))
+        right_id = source_image_identity(right, sources, int(bond["j"]))
+        assert left_id is not None and right_id is not None
+        shift = tuple(int(value) for value in bond["right_image_shift"])
+        delta = tuple(right_id[1][axis] - left_id[1][axis] for axis in range(3))
+        assert delta == shift or delta == tuple(-value for value in shift)
+
+
+def _repeat(scene, loaded, counts):
+    return apply_one_transform(
+        scene,
+        {"kind": "repeat", "params": {"a": counts[0], "b": counts[1], "c": counts[2]}},
+        bundle=loaded.frames[0].bundle,
+    )
+
+
 def test_repeat_preserves_every_bond_of_each_face_crossing_molecule(tmp_path: Path):
     path = tmp_path / "molecule.vasp"
     _write(path, _molecular_crystal())
@@ -176,11 +221,15 @@ def test_repeat_preserves_every_bond_of_each_face_crossing_molecule(tmp_path: Pa
     assert len(atoms) == 8 * 4
     assert len(repeated["bonds"]) == 8 * 3
     assert len(_bond_lengths(repeated, "C")) == 8
+    assert repeated.get("_mesh_trace_cache") is not scene.get("_mesh_trace_cache")
+    _assert_contact_instances(repeated)
     for bond in repeated["bonds"]:
         a, b = atoms[bond["i"]], atoms[bond["j"]]
         assert a["image_shift"] == b["image_shift"]
         assert abs(np.linalg.norm(a["cart"] - b["cart"]) - bond["distance"]) < _CELL_ATOL
     repeat_figure = build_figure(repeated, style, force_quality=True, include_interaction_traces=False)
+    assert repeated["_mesh_trace_cache"] is not scene["_mesh_trace_cache"]
+    assert len(scene["_mesh_trace_cache"]) >= 1
     def atom_vertices(figure):
         return sum(len(t.x) for t in figure.data if (t.meta or {}).get("mv_role") == "atom")
     assert atom_vertices(repeat_figure) == 4 * atom_vertices(base_figure)
@@ -197,6 +246,176 @@ def test_cartesian_extent_does_not_turn_a_rank_zero_fragment_into_a_framework():
     home = [a for a in shown if not a.get("_is_boundary_replica")]
     assert np.ptp([a["frac"][0] for a in home]) > 1
     np.testing.assert_allclose(np.diff([a["cart"][0] for a in home]), [3.5]*3)
+
+
+def _polymer() -> Atoms:
+    """Four carbons along a, bonded into a rank-1 chain."""
+    return Atoms(
+        symbols=["C", "C", "C", "C"],
+        scaled_positions=[
+            [0.0, 0.5, 0.5],
+            [0.25, 0.5, 0.5],
+            [0.5, 0.5, 0.5],
+            [0.75, 0.5, 0.5],
+        ],
+        cell=[6.16, 10.0, 10.0],
+        pbc=True,
+    )
+
+
+def test_rank_one_chain_repeat_keeps_every_contact(tmp_path: Path) -> None:
+    path = tmp_path / "chain.vasp"
+    _write(path, _polymer())
+    loaded, scene = _scene(path, mode="unit_cell", replicas=True)
+    assert scene["connectivity_rank"] >= 1
+    home = [atom for atom in scene["draw_atoms"] if not atom_is_visual_copy(atom)]
+    repeated = _repeat(scene, loaded, (2, 1, 1))
+    assert len(repeated["draw_atoms"]) == len(home) * 2
+    assert len(repeated["bonds"]) == len(repeated["draw_atoms"]) - 1
+    assert any(
+        repeated["draw_atoms"][int(bond["i"])]["image_shift"]
+        != repeated["draw_atoms"][int(bond["j"])]["image_shift"]
+        for bond in repeated["bonds"]
+    )
+    _assert_contact_instances(repeated)
+
+
+def test_formula_unit_chain_repeat_restores_the_intercell_contact(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "chain.vasp"
+    _write(path, _polymer())
+    loaded, scene = _scene(path, mode="formula_unit", replicas=True)
+    assert scene["display_mode"] == "formula_unit"
+    assert scene["connectivity_rank"] >= 1
+    assert len(scene["bonds"]) == len(scene["draw_atoms"]) - 1
+    repeated = _repeat(scene, loaded, (2, 1, 1))
+    assert len(repeated["draw_atoms"]) == len(scene["draw_atoms"]) * 2
+    assert len(repeated["bonds"]) == len(repeated["draw_atoms"]) - 1
+    _assert_contact_instances(repeated)
+
+
+def test_boundary_repeat_does_not_stack_replicas_or_drop_contacts(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "layer_guest.vasp"
+    _write(path, _layer_guest_crystal())
+    loaded, scene = _scene(path, mode="unit_cell", replicas=True)
+    assert any(atom_is_visual_copy(atom) for atom in scene["draw_atoms"])
+    home = [atom for atom in scene["draw_atoms"] if not atom_is_visual_copy(atom)]
+    repeated = _repeat(scene, loaded, (1, 1, 2))
+    assert len(repeated["draw_atoms"]) == len(home) * 2
+    assert len(repeated["bonds"]) == 6
+    _assert_contact_instances(repeated)
+    guest = _bond_lengths(repeated, "C")
+    assert guest
+    assert all(abs(length - _GUEST_CC_A) < _LENGTH_ATOL for length in guest)
+
+
+def test_formula_unit_repeat_keeps_guest_and_layer_contacts(tmp_path: Path) -> None:
+    path = tmp_path / "layer_guest.vasp"
+    _write(path, _layer_guest_crystal())
+    loaded, scene = _scene(path, mode="formula_unit", replicas=True)
+    assert scene["display_mode"] == "formula_unit"
+    assert scene["connectivity_rank"] >= 1
+    repeated = _repeat(scene, loaded, (1, 1, 2))
+    assert len(repeated["draw_atoms"]) == len(scene["draw_atoms"]) * 2
+    assert len(repeated["bonds"]) == len(scene["bonds"]) * 2
+    _assert_contact_instances(repeated)
+    guest = _bond_lengths(repeated, "C")
+    assert len(guest) == 2
+    assert all(abs(length - _GUEST_CC_A) < _LENGTH_ATOL for length in guest)
+
+
+def test_large_repeat_grid_keeps_contacts_and_a_private_mesh_cache(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "molecule.vasp"
+    _write(path, _molecular_crystal())
+    loaded, scene = _scene(path, mode="unit_cell", replicas=True)
+    from mat_viewer.renderer import build_figure
+
+    style = {**scene["style"], "material": "mesh", "show_axes": False, "show_labels": False}
+    build_figure(scene, style, include_interaction_traces=False)
+    home = [atom for atom in scene["draw_atoms"] if not atom_is_visual_copy(atom)]
+    repeated = _repeat(scene, loaded, (4, 4, 2))
+    assert len(repeated["draw_atoms"]) == len(home) * 32
+    assert len(repeated["bonds"]) == 32 * 3
+    _assert_contact_instances(repeated)
+    build_figure(repeated, style, include_interaction_traces=False)
+    assert repeated["_mesh_trace_cache"] is not scene["_mesh_trace_cache"]
+    assert len(scene["_mesh_trace_cache"]) >= 1
+    assert len(repeated["_mesh_trace_cache"]) >= 1
+
+
+def _contract_pair(*, distance, separation: float):
+    left = {
+        "elem": "C",
+        "label": "C1",
+        "cart": np.array([0.0, 0.0, 0.0]),
+        "frac": np.array([0.0, 0.0, 0.0]),
+        "occ": 1.0,
+        "_source_index": 0,
+        "_wrapped_frac": np.array([0.0, 0.0, 0.0]),
+        "_source_molecule_index": 0,
+    }
+    right = {
+        "elem": "C",
+        "label": "C2",
+        "cart": np.array([separation, 0.0, 0.0]),
+        "frac": np.array([0.2, 0.0, 0.0]),
+        "occ": 1.0,
+        "_source_index": 1,
+        "_wrapped_frac": np.array([0.2, 0.0, 0.0]),
+        "_source_molecule_index": 0,
+    }
+    record = {
+        "left": 0,
+        "right": 1,
+        "right_image_shift": [0, 0, 0],
+        "role": "covalent",
+    }
+    if distance is not None:
+        record["distance"] = distance
+    scene = {
+        "draw_atoms": [left, right],
+        "bonds": [],
+        "cell": (10.0, 10.0, 10.0, 90.0, 90.0, 90.0),
+        "M": np.diag([10.0, 10.0, 10.0]),
+        "view_x": np.array([1.0, 0.0, 0.0]),
+        "view_y": np.array([0.0, 1.0, 0.0]),
+        "view_z": np.array([0.0, 0.0, 1.0]),
+        "style": {},
+        "_canonical_source_atoms": [dict(left), dict(right)],
+        "_canonical_site_records": [
+            {"global_index": 0, "molecule_index": 0, "local_index": 0},
+            {"global_index": 1, "molecule_index": 0, "local_index": 1},
+        ],
+        "_canonical_bond_records": [record],
+    }
+    return scene
+
+
+def test_bond_length_filter_counts_and_warns_instead_of_dropping_silently():
+    recorded = _contract_pair(distance=1.54, separation=8.0)
+    with pytest.warns(DisplayBondLengthWarning, match="dropped 1 display bond"):
+        rebuilt = rebuild_scene_with_atoms(recorded, recorded["draw_atoms"])
+    assert rebuilt["bonds"] == []
+    assert rebuilt["_rejected_bond_count"] == 1
+
+    legacy = _contract_pair(distance=None, separation=8.0)
+    with pytest.warns(DisplayBondLengthWarning, match="dropped 1 display bond"):
+        legacy_rebuilt = rebuild_scene_with_atoms(legacy, legacy["draw_atoms"])
+    assert legacy_rebuilt["bonds"] == []
+    assert legacy_rebuilt["_rejected_bond_count"] == 1
+
+    kept = _contract_pair(distance=1.54, separation=1.54)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        kept_rebuilt = rebuild_scene_with_atoms(kept, kept["draw_atoms"])
+    assert not any(issubclass(item.category, DisplayBondLengthWarning) for item in caught)
+    assert len(kept_rebuilt["bonds"]) == 1
+    assert kept_rebuilt["_rejected_bond_count"] == 0
 
 
 def test_default_unit_cell_completes_a_guest_and_wraps_the_layer(

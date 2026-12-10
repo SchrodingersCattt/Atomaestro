@@ -8,6 +8,7 @@ from .shared import dcc, html
 from .display_controls import display_option_hint, display_option_items, visible_display_options
 from .camera_helpers import _structure_summary
 from .editor_tables import _atom_groups_table_rows, _bond_groups_table_rows
+from .frame_controls import build_frame_controls
 from .style_helpers import (
     _minor_opacity_control_style,
     _minor_opacity_disabled,
@@ -157,6 +158,7 @@ def build_left_panel(
                     "color": "#444444",
                 },
             ),
+            build_frame_controls(backend, first_state),
             html.Label("Upload structure", className="panel-section-label"),
             html.Div(
                 [

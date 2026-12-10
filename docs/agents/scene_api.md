@@ -18,12 +18,15 @@ flowchart LR
     UV --> FIG["build_figure"]
     FIG --> OUT["Plotly Figure"]
 
-    BUILD -. "cluster mode skips<br/>formula-unit + PBC bond imaging" .-> SCENE
+    BUILD -. "cluster mode skips<br/>formula-unit + periodic images" .-> SCENE
 ```
 
 - `display_mode="cluster"` is the only path that bypasses formula-unit
-  trimming and periodic bond imaging — every parsed atom is drawn and
-  bonds come from stored Cartesian coordinates only.
+  trimming and periodic image generation. Every MolCrysKit site is drawn
+  once at its stored position, where MolCrysKit keeps each molecule
+  contiguous. Bonds are the MolCrysKit `BondRecord` edges whose signed
+  image shift joins two drawn sites. Atomaestro does not perceive bonds
+  itself in this or any other mode.
 - `apply_element_colors` mutates the scene it is given; pass the same
   dict to several scenes if you want them to share a palette.
 - `uniform_viewport` is only needed when you want N panels to render at
@@ -224,11 +227,13 @@ limit of the decomposition, not an element rule. Honours `display_mode`:
   Source fractional coordinates, bond identity, and the stored periodic
   shifts on the loaded bundle stay unchanged.
 - `asymmetric_unit` — only the asymmetric unit is drawn.
-- `cluster` — **free molecular cluster mode**. Every parsed atom is
-  drawn unchanged; no formula-unit selection or periodic image
-  reassembly is performed, and bonds are found purely from the stored
-  Cartesian coordinates. The 100 Å dummy cells that CIF exporters
-  sometimes write around clusters are ignored.
+- `cluster` — **free molecular cluster mode**. Every MolCrysKit site is
+  drawn once at its stored position, where MolCrysKit already keeps each
+  molecule contiguous. No formula-unit selection, boundary replica, or
+  periodic image is added. Bonds are the MolCrysKit `BondRecord` edges
+  whose signed `right_image_shift` joins two drawn sites, so a molecule
+  that crosses a cell face keeps its bonds. The 100 Å dummy cells that CIF
+  exporters sometimes write around clusters are ignored.
 
 Both `mat_viewer.scene.build_scene_from_atoms` and `build_scene_from_cif`
 accept `show_hydrogen: bool | None = None`. Explicit `False` hides hydrogen
@@ -256,6 +261,28 @@ alternatives and every bond incident to them. The default is `True`, preserving
 the diagnostic view of both alternatives. Use the major-only option for clean
 publication formula units after the loader has assigned disorder groups; it
 does not alter the source structure or MolCrysKit connectivity.
+
+**Entry-point parity.** `build_scene_from_cif` is a compatibility adapter. It
+calls `build_loaded_crystal` and then `build_bundle_scene`, the same path as
+`agent.load_structure` followed by `prepare_render`. It forwards
+`include_boundary_replicas`, `include_cross_boundary_bond_endpoints` and
+`include_minor` to `build_bundle_scene`, and `bond_scale` and
+`bond_thresholds` to the loader. The defaults are those of
+`build_bundle_scene`. With the same display mode, policies and `RenderSpec`,
+`prepare_render` on that scene and on `load_structure(path)` draws the same
+sites, the same MolCrysKit bonds with the same signed `right_image_shift`,
+and the same atom and bond opacity for loader-confirmed disorder.
+
+A prebuilt scene keeps the policies it was built with. `prepare_render`
+rejects a different display mode. It does not rebuild the scene for another
+`ViewSpec.include_boundary_replicas`, for a sphere-only representation (a
+bundle drops cross-boundary bond endpoint images for those), or for
+`show_hydrogen=True` after the scene hid hydrogens. Pass the `StructureInput`
+or bundle when these settings change per render, or build the scene with
+matching arguments. `build_scene_from_atoms` trusts the disorder flags on the
+atoms it receives (`_is_minor`, `is_disordered`). Pass a bundle's `raw_atoms`
+with its `molcrys_analysis` to keep the loader's disorder provenance and bond
+records.
 
 **CIF input notes.** The `_asym_index` column
 (`_atom_site.label_asym_id` mapped to a 0-based index) may be `None` in CIF

@@ -84,6 +84,8 @@ def _place_fragment_in_home_cell(
 def expand_boundary_replicas(
     atoms: list[dict[str, Any]],
     M: Any,
+    *,
+    ranked_components: bool = False,
 ) -> list[dict[str, Any]]:
     """Add image-replica copies for cell-boundary atoms/fragments.
 
@@ -169,11 +171,15 @@ def expand_boundary_replicas(
         return translations
 
     def _spans_cell(molecule_atoms: list[dict[str, Any]]) -> bool:
+        # A finite fragment can be longer than one lattice period. Extent is
+        # only a fallback for legacy scenes that predate the topology rank.
         if any(
             int(atom.get("_periodic_component_rank", 0) or 0) > 0
             for atom in molecule_atoms
         ):
             return True
+        if ranked_components:
+            return False
         fractions = np.asarray(
             [atom.get("frac") for atom in molecule_atoms], dtype=float
         )

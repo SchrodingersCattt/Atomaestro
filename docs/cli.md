@@ -385,6 +385,10 @@ PNG/PDF/SVG exporter and cannot write that document. A host page that
 should stay interactive uses an embeddable fragment instead of a
 thumbnail. See [Interactive HTML](#interactive-html).
 
+The native Plotly mesh represents atomic radii and bond thicknesses in Å.
+The default molecular unit-cell placement keeps finite molecules intact
+through display repeats. See [interactive scale and molecular packing](agents/scene_api.md#interactive-scale-and-repeated-molecular-packing).
+
 `POST /api/v2/preview` is a separate, opt-in thumbnail API. It returns a
 cached CPU PNG/WebP or an explicit GPU PNG for a catalog page that
 supplies the structure, style, camera, and pixel size. Opening one

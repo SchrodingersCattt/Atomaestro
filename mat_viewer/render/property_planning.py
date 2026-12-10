@@ -12,6 +12,7 @@ from ..properties import (
     resolve_source_property_context,
     rgba_to_hex,
 )
+from ..properties.color_spec import require_color_spec
 
 
 def resolve_render_property_context(
@@ -22,8 +23,7 @@ def resolve_render_property_context(
         return None
     if isinstance(atom_property_color, SourcePropertyContext):
         return atom_property_color
-    spec = coerce_atom_property_color_spec(atom_property_color)
-    assert spec is not None
+    spec = require_color_spec(coerce_atom_property_color_spec(atom_property_color))
     return resolve_source_property_context(source, spec)
 
 

@@ -194,7 +194,9 @@ request without them is rejected and does not return a finite cluster.
 | `candidates` | MCK return order. Each row has a zero-based `index`, `label`, `n_sites`, MCK `kept_indices`, stable `kept_site_ids`, a local `candidate_id` commit handle and the scientific `fingerprint`. |
 | `realization_id`, `duplicate_of` (per row) | A digest of the input fingerprint and selected source site IDs. This identifies the same selection across independent submissions. Repeated samples point to the first local handle in `duplicate_of`. |
 | `warnings` | Structured diagnostics. An ordered input or an isolated partial occupancy without competing sites returns an empty list of candidates with `NoExclusiveSites`. |
-| `resolution` | `no_disorder`, `candidates`, `degraded`, or `failure`. An empty candidate list is ordered only when `resolution` is `no_disorder` (the `NoExclusiveSites` warning). A solver failure is `failure` and is not reported as an ordered structure. `degraded` means candidates were produced by a fallback path. |
+| `resolution` | `no_disorder`, `candidates`, `degraded`, or `failure`, as in the decision table below. An empty candidate list is ordered only when `resolution` is `no_disorder` (the `NoExclusiveSites` warning). A solver failure is `failure` and is not reported as an ordered structure. |
+
+Generation first checks the installed MolCrysKit against the declared range `>=0.9.0,<0.10.0`. A missing, non-PEP 440, or out-of-range release raises `MolCrysKitCompatibilityError` before MolCrysKit runs; a job then ends `failed` with that `error_type`. An in-range release that the adapter tests have not verified adds an `UnverifiedMolCrysKit` warning.
 
 1. Submit `POST /api/v2/operate/disorder-candidates` with a JSON object containing `scene_id`, `structure_id`, integer `expected_revision` and the generation parameters. The response is HTTP 202 with a `job_id`. Methods are `optimal`, `enumerate`, and `random`. Count is 1–64 and the expanded input limit is 2,000 sites. Optimal produces one candidate. When enumeration yields fewer alternatives, the result lists the actual outputs.
 2. Poll `GET /api/v2/operate/disorder-candidates/<job_id>`. Status is `running`, `ready` (with `result`), `failed` (with `error` and `error_type`) or `cancelled`. Each viewer has one scientific worker and a bounded queue. HTTP 429 means the queue is full. A submitted job can be cancelled while MCK is running. Its eventual output is discarded.
@@ -203,3 +205,18 @@ request without them is rejected and does not return a finite cluster.
 5. Fetch the committed revision through `GET /api/v2/export/revision?structure_id=...&revision=...&frame_ref=0` or `session.export_scientific_revision(ref)`. Save the `cif` string as UTF-8 and the `provenance` object as JSON. The sidecar records `cif_sha256`, `representation="p1"`, the committed fingerprint, the source and selection, MCK's disorder audit, export warnings and a scientific snapshot. A restored session can export the committed revision after closing its Scene.
 
 To replay, load the source with the recorded byte digest, use the recorded MCK version and parameters, and match the chosen `realization_id` and `fingerprint`. A CIF alone omits stable session handles, candidate ancestry and the evidence for the occupancy choice. The sidecar retains those fields.
+
+### Disorder resolution decision table
+
+The loader (`load_crystal_disorder`, stored as `disorder_resolution` on the bundle, its scenes, and its metadata) and Resolve (`resolve_disorder`, stored as `analysis_disorder_resolution`) follow one table. Resolve never replaces the load-time record. `path` names the branch.
+
+| Outcome | Status | Load `path` | Resolve `path` |
+|---|---|---|---|
+| No competing disorder: the detector, occupancy test, canonical classifier (`confirmed_disorder_sites`), or CIF scanner finds none | `no_disorder` | `detector` | `occupancy`, `exclusive`, `scanner` |
+| A selection from the canonical input was applied | `candidates` | `mck`, `occupancy_major` | `primary`, `crystal_fallback` |
+| The solver selected alternatives, but the selection could not be applied in full | `degraded` | `occupancy_override`, `mck_unmatched` | `optimal_reference`, `index_map` |
+| The solver raised, returned no candidate, or returned an unusable one | `failure` | `mck_error`, `mck_empty`, `mck_malformed` | `crystal_fallback`, `empty_candidates` |
+| MolCrysKit was refused by the version gate | `failure` | `mck_compat` | `mck_compat` |
+| The source could not be read or inspected | `failure` | — | `load`, `inspect`, `missing_source` |
+
+`crystal_fallback` reads the CIF through the same canonical in-memory reader as the loader, which accepts charge-typed symbols such as `Fe3+`. Its candidates are `candidates` and carry a `ResolverFallback` warning; when it fails too, the result is `failure`. A bundle without a CIF path is checked with the canonical classifier first: no competing sites is `no_disorder`, and confirmed disorder without a CIF is `failure` with `missing_source`. `degraded` rows are listed, but their highlights or diff reference are incomplete. Diagnostics captured while the source is loaded and classified are added to `warnings`.

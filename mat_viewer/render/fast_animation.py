@@ -696,9 +696,11 @@ def render_lammps_animation(
         )
         from ..loader.lammps_batch import read_lammps_property_frame
         from ..loader.property_sidecar import load_atom_property_manifest
+        from ..properties.color_spec import require_color_spec
 
-        property_spec = coerce_atom_property_color_spec(atom_property_color)
-        assert property_spec is not None
+        property_spec = require_color_spec(
+            coerce_atom_property_color_spec(atom_property_color)
+        )
         property_manifest = (
             load_atom_property_manifest(property_data)
             if property_data is not None

@@ -7,8 +7,7 @@ release when registration fails.
 
 from __future__ import annotations
 
-from importlib.metadata import version
-
+from ..mck_compat.registry import require_supported_molcryskit, unverified_release_warning
 from ..operations.disorder_ensemble import disorder_request, generate_realizations
 from ..structure.disorder_status import candidate_resolution
 from .errors import OperationRejected, RevisionConflict
@@ -19,15 +18,18 @@ def preview_disorder_candidates(
     session, ref, *, method, count, seed, coupled, independent_assemblies, property_policy, cancelled,
 ):
     request = disorder_request(method, count, seed, coupled, independent_assemblies)
+    # Refuse an unsupported MolCrysKit before any checkout or generation.
+    installed = require_supported_molcryskit()
     snapshot = session.snapshot(ref)
     source = session.checkout(ref)
     imported = session.snapshot(StructureRef(ref.id, 1, ref.frame_ref))
     source_sha = dict(imported.provenance).get("source_sha256")
+    notice = unverified_release_warning(installed)
     result = {
         "schema": "atomaestro.disorder-set/v1", "input": ref.to_dict(),
         "input_fingerprint": snapshot.fingerprint, "source_sha256": source_sha,
-        "molcryskit_version": version("molcrys-kit"), **request,
-        "candidates": [], "warnings": [],
+        "molcryskit_version": installed, **request,
+        "candidates": [], "warnings": [notice] if notice else [],
     }
 
     def check_current():

@@ -7,9 +7,11 @@ from typing import Any
 import numpy as np
 
 from ..structure.disorder_status import (
+    ANALYSIS_RESOLUTION_KEY,
     CANDIDATES,
     DEGRADED,
     FAILURE,
+    LOAD_RESOLUTION_KEY,
     NO_DISORDER,
     DisorderResolution,
 )
@@ -361,14 +363,26 @@ def _solver_crystal(crystal):
     return clone()
 
 
-def publish_disorder_resolution(bundle, resolution: DisorderResolution) -> None:
-    """Store a resolution on the bundle and the scene the summary reads."""
+def publish_disorder_resolution(
+    bundle, resolution: DisorderResolution, *, key: str = LOAD_RESOLUTION_KEY
+) -> None:
+    """Store a resolution on the bundle and the scene the summary reads.
+
+    ``key`` selects the load-time record or the Resolve record. Scenes built
+    later copy both from the bundle (``build_bundle_scene``).
+    """
 
     payload = resolution.as_dict()
-    bundle.disorder_resolution = payload
+    setattr(bundle, key, payload)
     scene = getattr(bundle, "scene", None)
     if isinstance(scene, dict):
-        scene["disorder_resolution"] = dict(payload)
+        scene[key] = dict(payload)
+
+
+def publish_analysis_resolution(bundle, resolution: DisorderResolution) -> None:
+    """Store a Resolve result without replacing the load-time record."""
+
+    publish_disorder_resolution(bundle, resolution, key=ANALYSIS_RESOLUTION_KEY)
 
 
 def load_crystal_disorder(raw_atoms, crystal):
@@ -418,8 +432,8 @@ generate_ordered_replicas_from_disordered_sites` for the optimal
     ``return_kept_indices=True``; MatterVis only mirrors that selection
     onto its raw atom dicts for rendering.
 
-    Solver failures and empty replica sets keep a real resolution. They do
-    not return the input rows as if the structure had no disorder. Blank
+    Solver failures and empty replica sets are ``failure``. They do not
+    return the input rows as if the structure had no disorder. Blank
     partial occupancy alone is not enough evidence to mark atoms minor
     because ordered special-position sites use the same CIF shape. The
     input mappings are not modified.
@@ -461,11 +475,13 @@ generate_ordered_replicas_from_disordered_sites` for the optimal
         replicas = generate_ordered_replicas_from_disordered_sites(
             method="optimal", crystal=crystal, return_kept_indices=True
         )
+        # Recognised disorder with no usable solver output is a failure, as in
+        # Resolve (see the decision table in docs/agents/effects_api.md).
         if not replicas:
             return _tagged(
                 raw_atoms,
                 DisorderResolution(
-                    DEGRADED,
+                    FAILURE,
                     "the ordered-replica solver returned no candidates; "
                     "recognised disorder stays unresolved",
                     path="mck_empty",
@@ -476,7 +492,7 @@ generate_ordered_replicas_from_disordered_sites` for the optimal
             return _tagged(
                 raw_atoms,
                 DisorderResolution(
-                    DEGRADED,
+                    FAILURE,
                     "the ordered-replica solver returned no usable candidate; "
                     "recognised disorder stays unresolved",
                     path="mck_malformed",
@@ -597,6 +613,19 @@ generate_ordered_replicas_from_disordered_sites` for the optimal
             ),
         )
     except Exception as exc:
+        from ..mck_compat.registry import MolCrysKitCompatibilityError
+
+        if isinstance(exc, MolCrysKitCompatibilityError):
+            return _tagged(
+                raw_atoms,
+                DisorderResolution.from_error(
+                    FAILURE,
+                    f"{exc.detail}; recognised disorder stays unresolved and is "
+                    "not reported as an ordered structure",
+                    exc,
+                    path="mck_compat",
+                ),
+            )
         return _tagged(
             raw_atoms,
             DisorderResolution.from_error(

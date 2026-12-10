@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 import warnings
 from collections import OrderedDict
 from collections.abc import Iterable
@@ -8,9 +9,8 @@ from functools import lru_cache
 from typing import Any
 
 from ..mck_compat.registry import (
-    DECLARED_RANGE,
     MolCrysKitCompatibilityError,
-    installed_molcryskit_version,
+    installed_version_token,
     require_supported_molcryskit,
     with_unverified_release,
 )
@@ -30,6 +30,8 @@ _VALID_METHODS = {"optimal", "enumerate", "random"}
 # Both desktop and phone preview sets use these MCK request limits.
 MAX_CANDIDATES_PER_SET = 64
 MAX_DISORDER_SEED = 2**32 - 1
+# Upper bound of one Resolve request (``_coerce_count``).
+_MAX_REPLICA_COUNT = 128
 
 
 def confirmed_disorder_sites(crystal) -> set[str]:
@@ -59,7 +61,7 @@ def _coerce_count(count: Any, *, method: str) -> int:
         value = int(count)
     except (TypeError, ValueError):
         value = 5
-    return max(1, min(value, 128))
+    return max(1, min(value, _MAX_REPLICA_COUNT))
 
 
 def _coerce_seed(seed: Any) -> int | None:
@@ -83,14 +85,22 @@ class _ReplicaBatch:
         return self.resolution.status
 
 
+# The legacy index cache holds kept-index tuples only.
 _REPLICA_CACHE_SIZE = 32
+# Cached batches retain whole crystals, so bound both the number of calls and
+# the crystals they hold. One request at the ``_coerce_count`` ceiling fits.
+_REPLICA_CACHE_ENTRIES = 8
+_REPLICA_CACHE_MAX_CRYSTALS = _MAX_REPLICA_COUNT
 _REPLICA_CACHE: OrderedDict[tuple[Any, ...], _ReplicaBatch] = OrderedDict()
+# Worker threads share the cache; get/move_to_end/evict run under one lock.
+_REPLICA_CACHE_LOCK = threading.Lock()
 
 
 def clear_disorder_replica_cache() -> None:
     """Drop cached ordered-replica calls, including the legacy index cache."""
 
-    _REPLICA_CACHE.clear()
+    with _REPLICA_CACHE_LOCK:
+        _REPLICA_CACHE.clear()
     _cached_mck_replicas.cache_clear()
 
 
@@ -109,6 +119,18 @@ def _parse_replica_items(replicas) -> list[tuple[Any, tuple[int, ...]]]:
     return out
 
 
+def _fallback_notice(primary: BaseException) -> dict[str, str]:
+    return {
+        "source": "atomaestro",
+        "category": "ResolverFallback",
+        "message": (
+            f"The CIF-path resolver raised {type(primary).__name__}: {primary}. "
+            "The candidates come from the canonical in-memory crystal the loader "
+            "reads; the status is not lowered."
+        ),
+    }
+
+
 def _invoke_mck_replicas(
     cif_path: str,
     *,
@@ -118,8 +140,11 @@ def _invoke_mck_replicas(
 ) -> _ReplicaBatch:
     """Run one generation. A primary failure is retried on the in-memory crystal.
 
-    The retry is reported as ``degraded`` when it returns candidates. If both
-    calls fail, the result is ``failure`` and nothing is cached.
+    The retry reads the CIF through ``load_cif``, the same canonical reader the
+    loader resolves (it accepts charge-typed symbols such as ``Fe3+``). Its
+    candidates are therefore ``candidates`` with a ``ResolverFallback``
+    notice, not ``degraded``. If both calls fail, or the retry returns
+    nothing, the result is ``failure`` and nothing is cached.
     """
 
     from molcrys_kit.analysis.disorder import (
@@ -181,12 +206,12 @@ def _invoke_mck_replicas(
                 )
             return _ReplicaBatch(
                 parsed_rows,
-                DisorderResolution.from_error(
-                    DEGRADED,
-                    "the primary disorder resolver failed; candidates come from the "
-                    "in-memory crystal fallback",
-                    primary,
+                DisorderResolution(
+                    CANDIDATES,
+                    "the disorder resolver returned ordered candidates from the "
+                    "canonical in-memory crystal",
                     path="crystal_fallback",
+                    warnings=(_fallback_notice(primary),),
                 ),
             )
     parsed_rows = _parse_replica_items(replicas)
@@ -209,22 +234,45 @@ def _invoke_mck_replicas(
     )
 
 
+def _compatibility_failure(exc: MolCrysKitCompatibilityError) -> DisorderResolution:
+    """The version gate refused MolCrysKit. Resolve reports it and does not raise."""
+
+    return DisorderResolution.from_error(FAILURE, exc.detail, exc, path="mck_compat")
+
+
 def _replica_cache_key(cif_path: str, method: str, count: int, seed: int | None):
-    try:
-        found = installed_molcryskit_version()
-    except MolCrysKitCompatibilityError:
-        found = "unavailable"
-    return (disorder_content_token(cif_path), found, cif_path, method, count, seed)
+    return (
+        disorder_content_token(cif_path),
+        installed_version_token(),
+        cif_path,
+        method,
+        count,
+        seed,
+    )
+
+
+def _cached_replica_batch(key) -> _ReplicaBatch | None:
+    with _REPLICA_CACHE_LOCK:
+        cached = _REPLICA_CACHE.get(key)
+        if cached is not None:
+            _REPLICA_CACHE.move_to_end(key)
+        return cached
 
 
 def _cache_replica_batch(key, batch: _ReplicaBatch) -> None:
     token = key[0]
     if not content_token_is_hash(token) or batch.status == FAILURE:
         return
-    _REPLICA_CACHE[key] = batch
-    _REPLICA_CACHE.move_to_end(key)
-    while len(_REPLICA_CACHE) > _REPLICA_CACHE_SIZE:
-        _REPLICA_CACHE.popitem(last=False)
+    if len(batch.replicas) > _REPLICA_CACHE_MAX_CRYSTALS:
+        return
+    with _REPLICA_CACHE_LOCK:
+        _REPLICA_CACHE[key] = batch
+        _REPLICA_CACHE.move_to_end(key)
+        while len(_REPLICA_CACHE) > _REPLICA_CACHE_ENTRIES or (
+            sum(len(item.replicas) for item in _REPLICA_CACHE.values())
+            > _REPLICA_CACHE_MAX_CRYSTALS
+        ):
+            _REPLICA_CACHE.popitem(last=False)
 
 
 def _call_mck_replicas(
@@ -243,23 +291,14 @@ def _call_mck_replicas(
     cacheable = not (method == "random" and seed is None)
     key = _replica_cache_key(cif_path, method, count, seed) if cacheable else None
     if key is not None and content_token_is_hash(key[0]):
-        cached = _REPLICA_CACHE.get(key)
+        cached = _cached_replica_batch(key)
         if cached is not None:
-            _REPLICA_CACHE.move_to_end(key)
             return cached
     try:
         batch = _invoke_mck_replicas(cif_path, method=method, count=count, seed=seed)
     except MolCrysKitCompatibilityError as exc:
         # The version gate must not escape the analysis entry as an exception.
-        batch = _ReplicaBatch(
-            [],
-            DisorderResolution.from_error(
-                FAILURE,
-                f"MolCrysKit is outside the declared range {DECLARED_RANGE}",
-                exc,
-                path="mck_compat",
-            ),
-        )
+        batch = _ReplicaBatch([], _compatibility_failure(exc))
     batch = _ReplicaBatch(batch.replicas, with_unverified_release(batch.resolution))
     if key is not None:
         _cache_replica_batch(key, batch)
@@ -282,12 +321,13 @@ def _generate_mck_replicas(
 @lru_cache(maxsize=_REPLICA_CACHE_SIZE)
 def _cached_mck_replicas(
     token: str,
+    mck_version: str,
     cif_path: str,
     method: str,
     count: int,
     seed: int | None,
 ) -> tuple[tuple[int, ...], ...]:
-    """Cache deterministic index tuples by content token and path.
+    """Cache deterministic index tuples by content token, MCK release, and path.
 
     A failed generation raises and is therefore not stored. Unseeded random
     calls never reach this function.
@@ -312,6 +352,7 @@ def _mck_replicas(
         )
     return _cached_mck_replicas(
         disorder_content_token(cif_path),
+        installed_version_token(),
         cif_path,
         method,
         count,
@@ -390,7 +431,11 @@ def _finish(
     rows,
     resolution: DisorderResolution,
     retained: dict[str, dict[str, Any]] | None = None,
+    diagnostics: Iterable[dict[str, str]] = (),
 ) -> tuple[DisorderSummaries, dict[str, dict[str, Any]]]:
+    """Wrap rows with their resolution. Captured diagnostics stay attached."""
+
+    resolution = resolution.with_warnings(diagnostics)
     return DisorderSummaries(rows, resolution=resolution), retained or {}
 
 
@@ -411,7 +456,7 @@ def resolve_disorder_with_crystals(
     method: str,
     count: int,
     seed: int | None = None,
-) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+) -> tuple[DisorderSummaries, dict[str, dict[str, Any]]]:
     """Return ordered-replica summaries for a loaded CIF bundle.
 
     Each summary carries ``highlight_indices`` -- the ``raw_atoms`` indices
@@ -422,28 +467,13 @@ def resolve_disorder_with_crystals(
     bridge the loader uses for ``_is_minor``), and ``draw_atoms`` carry a
     ``_source_index`` back to ``raw_atoms``, so the renderer maps these by
     index -- the proven, label/coordinate-independent path.
+
+    The summaries carry a ``resolution`` that follows the decision table in
+    ``docs/agents/effects_api.md``. Diagnostics captured while loading and
+    classifying the source are attached to it.
     """
     cif_path = str(getattr(bundle, "cif_path", "") or "")
     raw_atoms = list(getattr(bundle, "raw_atoms", []) or [])
-    if not cif_path:
-        if raw_atoms and not _disorder_raw_indices(raw_atoms):
-            return _finish(
-                [],
-                DisorderResolution(
-                    NO_DISORDER,
-                    "no partial-occupancy sites were found",
-                    path="occupancy",
-                ),
-            )
-        return _finish(
-            [],
-            DisorderResolution(
-                FAILURE,
-                "disorder resolution has no CIF source to inspect",
-                path="missing_source",
-            ),
-        )
-
     # Occupancy below 1 is this resolver's membership test. The structure
     # summary does not decide it. Enumerating an ordered atom list still
     # used to return MolCrysKit replicas. An empty raw-atom list is not
@@ -459,9 +489,26 @@ def resolve_disorder_with_crystals(
             ),
         )
 
+    source_crystal = getattr(bundle, "crystal", None)
+    if not cif_path and source_crystal is None:
+        return _finish(
+            [],
+            DisorderResolution(
+                FAILURE,
+                "disorder resolution has no CIF source or crystal to inspect",
+                path="missing_source",
+            ),
+        )
+
+    # Gate every MolCrysKit call below, including the canonical classifier.
+    try:
+        require_supported_molcryskit()
+    except MolCrysKitCompatibilityError as exc:
+        return _finish([], _compatibility_failure(exc))
+
     from .scientific_warnings import capture_scientific_warnings
 
-    source_crystal = getattr(bundle, "crystal", None)
+    diagnostics: list[dict[str, str]] = []
     if source_crystal is None:
         from pathlib import Path
 
@@ -469,7 +516,7 @@ def resolve_disorder_with_crystals(
             from ..structure.cif_parse import load_cif
 
             try:
-                with capture_scientific_warnings():
+                with capture_scientific_warnings() as captured:
                     source_crystal = load_cif(cif_path).crystal
             except Exception as exc:
                 return _finish(
@@ -481,9 +528,10 @@ def resolve_disorder_with_crystals(
                         path="load",
                     ),
                 )
+            diagnostics.extend(captured)
     if source_crystal is not None:
         try:
-            with capture_scientific_warnings():
+            with capture_scientific_warnings() as captured:
                 confirmed = confirmed_disorder_sites(source_crystal)
         except Exception as exc:
             return _finish(
@@ -494,7 +542,9 @@ def resolve_disorder_with_crystals(
                     exc,
                     path="inspect",
                 ),
+                diagnostics=diagnostics,
             )
+        diagnostics.extend(captured)
         if not confirmed:
             return _finish(
                 [],
@@ -503,7 +553,20 @@ def resolve_disorder_with_crystals(
                     "the exclusive disorder policy found no competing sites",
                     path="exclusive",
                 ),
+                diagnostics=diagnostics,
             )
+    if not cif_path:
+        # The canonical classifier confirmed competing sites on an in-memory
+        # crystal. The replica resolver and its index bridge need the CIF.
+        return _finish(
+            [],
+            DisorderResolution(
+                FAILURE,
+                "disorder was confirmed, but there is no CIF source for the resolver",
+                path="missing_source",
+            ),
+            diagnostics=diagnostics,
+        )
 
     method = _coerce_method(method)
     count = _coerce_count(count, method=method)
@@ -519,22 +582,15 @@ def resolve_disorder_with_crystals(
                 path="scanner",
                 warnings=(scanner_warning,) if scanner_warning else (),
             ),
+            diagnostics=diagnostics,
         )
+    if scanner_warning:
+        diagnostics.append(scanner_warning)
 
     optimal_batch = _call_mck_replicas(cif_path, method="optimal", count=1, seed=None)
     replica_batch = _call_mck_replicas(cif_path, method=method, count=count, seed=seed)
     if replica_batch.status == FAILURE or not replica_batch.replicas:
-        resolution = replica_batch.resolution
-        if scanner_warning:
-            resolution = DisorderResolution(
-                resolution.status,
-                resolution.detail,
-                path=resolution.path,
-                error_type=resolution.error_type,
-                error_message=resolution.error_message,
-                warnings=resolution.warnings + (scanner_warning,),
-            )
-        return _finish([], resolution)
+        return _finish([], replica_batch.resolution, diagnostics=diagnostics)
 
     optimal_full = optimal_batch.replicas
     replica_full = replica_batch.replicas
@@ -543,22 +599,34 @@ def resolve_disorder_with_crystals(
 
     disorder_sites = _disorder_raw_indices(raw_atoms)
 
-    # MCK kept indices live in ``scan_cif_disorder`` space, which does not line
-    # up with MatterVis ``raw_atoms`` (DAN-2: 1249 vs 1081). Bridge every index
-    # we touch (optimal + all replicas) to raw-atom positions by coordinate so
-    # the diff and the highlight are computed in the same space the renderer
-    # resolves via ``_source_index``.
+    # MCK kept indices from the CIF path live in ``scan_cif_disorder`` space,
+    # which does not line up with MatterVis ``raw_atoms`` (DAN-2: 1249 vs
+    # 1081). Bridge them to raw-atom positions by coordinate so the diff and
+    # the highlight are computed in the space the renderer resolves via
+    # ``_source_index``. A batch from the canonical in-memory crystal already
+    # uses its global site order, which is the raw-atom order
+    # (``cif_parse._raw_atoms_from_crystal``); the loader maps it the same way.
     from ..structure.disorder_index import map_mck_indices_to_raw
 
-    all_mck_indices: set[int] = set()
-    for kept_tuple in (*optimal_sets, *replica_sets):
-        all_mck_indices.update(int(i) for i in kept_tuple)
-    idx_map = map_mck_indices_to_raw(cif_path, raw_atoms, all_mck_indices)
+    def _index_map(batch: _ReplicaBatch) -> dict[int, int]:
+        indices = {int(i) for _crystal, kept in batch.replicas for i in kept}
+        if batch.resolution.path == "crystal_fallback":
+            return {i: i for i in indices if 0 <= i < len(raw_atoms)}
+        if not indices:
+            return {}
+        return map_mck_indices_to_raw(cif_path, raw_atoms, indices)
 
-    def _to_raw(indices: Iterable[int]) -> set[int]:
+    replica_map = _index_map(replica_batch)
+    optimal_map = _index_map(optimal_batch)
+
+    def _to_raw(indices: Iterable[int], idx_map: dict[int, int]) -> set[int]:
         return {idx_map[int(i)] for i in indices if int(i) in idx_map}
 
-    optimal = _to_raw(optimal_sets[0]) if optimal_sets else _to_raw(replica_sets[0])
+    optimal = (
+        _to_raw(optimal_sets[0], optimal_map)
+        if optimal_sets
+        else _to_raw(replica_sets[0], replica_map)
+    )
 
     out: list[dict[str, Any]] = []
     seen: set[tuple[int, ...]] = set()
@@ -566,7 +634,7 @@ def resolve_disorder_with_crystals(
         if kept_tuple in seen:
             continue
         seen.add(kept_tuple)
-        kept = _to_raw(kept_tuple)
+        kept = _to_raw(kept_tuple, replica_map)
         added = sorted(kept - optimal)
         dropped = sorted(optimal - kept)
         if added:
@@ -605,25 +673,42 @@ def resolve_disorder_with_crystals(
             "crystal": crystal.copy() if callable(getattr(crystal, "copy", None)) else crystal,
             "kept_indices": list(kept_tuple),
         }
-    status = CANDIDATES
+    status = replica_batch.status
     detail = replica_batch.resolution.detail
     path = replica_batch.resolution.path
-    resolution_warnings = list(replica_batch.resolution.warnings)
-    if replica_batch.status == DEGRADED or optimal_batch.status != CANDIDATES:
+    error_type = replica_batch.resolution.error_type
+    error_message = replica_batch.resolution.error_message
+    if optimal_batch.status == FAILURE:
+        # Rows exist, but their diff is against the first replica, not the
+        # optimal selection.
         status = DEGRADED
-        if optimal_batch.status != CANDIDATES and optimal_batch.resolution.detail not in detail:
-            detail = f"{detail} {optimal_batch.resolution.detail}".strip()
-    if scanner_warning:
-        resolution_warnings.append(scanner_warning)
+        path = "optimal_reference"
+        error_type = optimal_batch.resolution.error_type
+        error_message = optimal_batch.resolution.error_message
+        if optimal_batch.resolution.detail not in detail:
+            detail = (
+                f"{detail}; the optimal reference failed: "
+                f"{optimal_batch.resolution.detail}"
+            )
+    if raw_atoms and not replica_map:
+        # The index bridge produced nothing (for example a failed scan), so
+        # every row has empty raw indices and highlights.
+        status = DEGRADED
+        path = "index_map"
+        detail = (
+            f"{detail}; MolCrysKit site indices could not be mapped onto the "
+            "loaded atoms, so candidate highlights are unavailable"
+        )
     return _finish(
         out,
         DisorderResolution(
             status,
             detail,
             path=path,
-            error_type=replica_batch.resolution.error_type,
-            error_message=replica_batch.resolution.error_message,
-            warnings=tuple(resolution_warnings),
+            error_type=error_type,
+            error_message=error_message,
+            warnings=replica_batch.resolution.warnings,
         ),
         retained,
+        diagnostics=diagnostics,
     )

@@ -605,7 +605,13 @@ Notes for callers:
   When the scene carries `disorder_resolution.status=failure`, the line
   says disorder resolution failed and does not say the loaded structure
   is ordered. `degraded` keeps the disorder counts and appends the
-  resolver detail. Bundle metadata repeats that object.
+  resolver detail. Bundle metadata repeats that object. The load-time
+  record stays on every scene of the bundle: another display mode,
+  hidden hydrogens, a bond-policy reload, transforms, and native or
+  operation bundles keep it. A Resolve run is reported separately from
+  `analysis_disorder_resolution` with a `Resolve:` prefix and does not
+  replace the load-time record. The decision table is in
+  [effects_api.md](effects_api.md#disorder-resolution-decision-table).
 - `POST /topology`
   JSON body: `{"structure": "SY", "center_index": 0, "cutoff": 10.0}`.
   `center_index` is the fragment-table `index` returned by

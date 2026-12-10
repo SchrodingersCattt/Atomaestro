@@ -121,6 +121,37 @@ def test_checklist_matching_the_stamp_keeps_the_users_uncheck():
         ["axes", "hydrogens", "unit_cell_box"],
         ["axes", "hydrogens", "unit_cell_box"],
     ) == ["unit_cell_box"]
+    # The same lists with a current revision are still that uncheck.
+    assert retain_newer_display_options(
+        ["axes", "unit_cell_box"],
+        ["axes"],
+        ["axes"],
+        acknowledged_revision=4,
+        live_revision=4,
+    ) == ["axes"]
+    assert retain_newer_display_options(
+        ["axes", "hydrogens"],
+        ["hydrogens"],
+        ["hydrogens"],
+        acknowledged_revision=4,
+        live_revision=4,
+    ) == ["hydrogens"]
+
+
+def test_stale_stamp_keeps_a_boundary_stored_after_it_was_issued():
+    """E: proposed matches the stamp, but the store changed after that stamp.
+
+    The trigger cannot tell this from the user's uncheck. The checklist
+    revision can: the stamp is older than the stored list, so the cell
+    boundary written afterwards stays.
+    """
+    assert retain_newer_display_options(
+        ["hydrogens", "unit_cell_box"],
+        ["hydrogens"],
+        ["hydrogens"],
+        acknowledged_revision=1,
+        live_revision=2,
+    ) == ["hydrogens", "unit_cell_box"]
 
 
 def test_committed_checklist_keeps_a_newer_cell_boundary(tmp_path):
@@ -356,6 +387,48 @@ def test_capture_keeps_a_boundary_stored_after_the_checklist_started(tmp_path, m
             backend, registry, monkeypatch, controls, stamp, "display-options"
         )
         assert stored == ["hydrogens", "unit_cell_box"]
+    finally:
+        backend.close(wait=False)
+
+
+def test_capture_keeps_a_boundary_written_after_the_stamp(tmp_path, monkeypatch):
+    """E through capture: the browser still shows the pre-edit checklist.
+
+    The stamp and the submitted list are both hydrogens. The cell boundary
+    was stored after that stamp. The write must not drop it, and the
+    response must paint the stored checklist rather than the stale echo.
+    """
+    backend = ViewerBackend(
+        preset_path=str(tmp_path / "preset.json"), root_dir=str(tmp_path)
+    )
+    try:
+        registry = _CallbackRegistry()
+        callbacks_state.register_state_callbacks(registry, backend)
+        scene_id = backend.active_scene_id()
+        backend.patch_state(
+            {"display_mode": "unit_cell", "display_options": ["hydrogens"]},
+            scene_id=scene_id,
+            broadcast=False,
+        )
+        controls, stamp = _sidebar_call(backend.get_state(scene_id), ["hydrogens"])
+        issued = backend.get_state(scene_id)["display_options_revision"]
+        backend.patch_state(
+            {"display_options": ["hydrogens", "unit_cell_box"]},
+            scene_id=scene_id,
+            broadcast=False,
+        )
+        assert backend.get_state(scene_id)["display_options_revision"] > issued
+        monkeypatch.setattr(
+            callbacks_state,
+            "callback_context",
+            SimpleNamespace(triggered=[{"prop_id": "display-options.value"}]),
+        )
+        _state, checklist, _stamp = registry.callbacks["capture_state"](
+            scene_id, *controls, stamp
+        )
+        stored = backend.get_state(scene_id)["display_options"]
+        assert stored == ["hydrogens", "unit_cell_box"]
+        assert checklist == ["hydrogens", "unit_cell_box"]
     finally:
         backend.close(wait=False)
 

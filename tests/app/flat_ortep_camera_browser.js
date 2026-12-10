@@ -359,13 +359,6 @@ async function main() {
     }, null, { timeout: 90000 });
     assertHealthy(await readCamera(page), "mesh ball-stick");
 
-    // The mesh switch's sidebar response can still be in flight after the
-    // plot has dropped the flat image. That response puts the projection
-    // radio back, so the click has to wait until the controls are idle.
-    await page.waitForFunction(() => {
-      const node = document.getElementById("material-selector");
-      return !!node && node.getAttribute("data-dash-is-loading") !== "true";
-    }, null, { timeout: 90000 });
     await page.locator("#view-projection input[value='orthographic']").click();
     await page.waitForFunction(() => {
       const radio = document.querySelector("#view-projection input:checked");

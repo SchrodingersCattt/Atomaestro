@@ -134,6 +134,7 @@ def _scene_controls_stamp(state, values=None, *, visible_range=None):
         "scene_id": str(state.get("scene_id") or ""),
         "scene_label": values[0],
         "camera_revision": int(state.get("camera_revision", 0) or 0),
+        "display_options_revision": int(state.get("display_options_revision", 0) or 0),
         "controls": [values[index] for index in _POLL_CLIENT_CONTROL_INDEX],
     }
     for key in _STATE_VERSION_KEYS:
@@ -271,10 +272,11 @@ def capture_sidebar_edits(backend):
                 not _control_values_match(value, base) for value, base in zip(received, acknowledged)
             ]
             # The stamp stores the visible checklist and can lag the server.
-            # A checklist click that returns to that stamp is still the
-            # user's uncheck when every submitted token is stored and the
-            # store has one more. An echo of the stamp that still lists
-            # tokens a later edit removed is not that subset.
+            # A checklist click that returns to that stamp is still submitted
+            # when every submitted token is stored and the store has one more.
+            # The checklist revision, not this trigger, decides whether that
+            # subset is the user's uncheck or a stale echo. An echo that
+            # still lists tokens a later edit removed is not that subset.
             if (
                 not edited[_DISPLAY_OPTIONS_CONTROL]
                 and "display-options" in _callback_trigger_ids()
@@ -431,14 +433,52 @@ def _restore_pending_if_absent(backend, state) -> None:
             backend.pending_state = state
 
 
-def acknowledged_display_options(stamp):
-    """Checklist a capture started from, or None when the stamp has none."""
+def acknowledged_display_options(stamp, patch=None):
+    """Checklist a capture started from, or None when the stamp has none.
+
+    When ``patch`` is writing the checklist, record that stamp and the
+    checklist revision it was issued at. A later stored list is kept
+    only when its revision is newer than this one.
+    """
     parsed = _parse_controls_stamp(stamp)
     controls = parsed.get("controls") if isinstance(parsed, dict) else None
-    if not isinstance(controls, list) or len(controls) <= 1:
-        return None
-    acknowledged = controls[1]
-    return list(acknowledged) if isinstance(acknowledged, list) else None
+    acknowledged = None
+    if isinstance(controls, list) and len(controls) > 1 and isinstance(controls[1], list):
+        acknowledged = list(controls[1])
+    if (
+        isinstance(patch, dict)
+        and "display_options" in patch
+        and acknowledged is not None
+    ):
+        patch["_display_option_ack"] = acknowledged
+        if isinstance(parsed, dict) and "display_options_revision" in parsed:
+            patch["_display_option_ack_revision"] = parsed.get("display_options_revision")
+    return acknowledged
+
+
+def held_checklist(checklist_out, stamp, state, submitted):
+    """Paint the stored checklist when it changed after this request started.
+
+    The capture otherwise echoes the list the browser submitted. That
+    list is the pre-edit checklist when a newer token was stored while
+    the request was in flight.
+    """
+    if not isinstance(state, dict):
+        return checklist_out
+    parsed = _parse_controls_stamp(stamp) or {}
+    if "display_options_revision" not in parsed:
+        return checklist_out
+    try:
+        started = int(parsed.get("display_options_revision") or 0)
+        live = int(state.get("display_options_revision", 0) or 0)
+    except (TypeError, ValueError):
+        return checklist_out
+    if live <= started:
+        return checklist_out
+    visible = visible_display_options(state.get("display_mode"), state.get("display_options"))
+    if list(visible) == list(submitted or []):
+        return checklist_out
+    return visible
 
 
 def checklist_after_reconcile(mode, reconciled, incoming):

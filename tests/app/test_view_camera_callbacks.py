@@ -158,7 +158,7 @@ def test_projection_radio_follows_the_selected_tab(tmp_path: Path, monkeypatch):
         assert camera["scene_id"] == scene_b
         assert update["payload"]["camera"]["projection"]["type"] == "perspective"
         assert metadata is not no_update
-        assert radio is no_update
+        assert radio == "perspective"
         assert backend.get_state(scene_b)["projection"] == "perspective"
         late = callback(
             old_state,
@@ -168,6 +168,57 @@ def test_projection_radio_follows_the_selected_tab(tmp_path: Path, monkeypatch):
         )
         assert late == (no_update,) * 4
         assert backend.get_state(scene_b)["projection"] == "perspective"
+    finally:
+        app.close_extensions()
+        app.crystal_backend.close()
+
+
+def test_hydration_keeps_a_projection_click_that_has_not_committed(tmp_path: Path, monkeypatch):
+    """A sidebar refresh that started from the previous projection cannot undo the click."""
+    from mat_viewer.app.projection_controls import note_projection_intent
+
+    app = create_app(preset_path=str(tmp_path / "preset.json"), root_dir=str(tmp_path))
+    try:
+        backend = app.crystal_backend
+        scene_id = backend.active_scene_id()
+        assert backend.get_state(scene_id)["projection"] == "perspective"
+        assert note_projection_intent(scene_id, 4, "orthographic")
+        assert note_projection_intent(scene_id, 3, "perspective") is False
+        callback = _callback(app, "sync_view_projection_from_state")
+        monkeypatch.setattr(
+            callbacks_view,
+            "callback_context",
+            SimpleNamespace(
+                triggered_id="agent-state-store",
+                triggered=[{"prop_id": "agent-state-store.data"}],
+            ),
+        )
+        stale = {"scene_id": scene_id, "projection": "perspective"}
+        assert callback(stale, scene_id)[3] == "orthographic"
+        assert backend.get_state(scene_id)["projection"] == "perspective"
+
+        monkeypatch.setattr(
+            callbacks_view,
+            "callback_context",
+            SimpleNamespace(triggered=[{"prop_id": "view-projection-ticket.data"}]),
+        )
+        _camera, _update, _metadata, radio = callback(
+            stale,
+            scene_id,
+            "perspective",
+            {"projection": "orthographic", "ticket": 4},
+        )
+        assert radio == "orthographic"
+        assert backend.get_state(scene_id)["projection"] == "orthographic"
+        monkeypatch.setattr(
+            callbacks_view,
+            "callback_context",
+            SimpleNamespace(
+                triggered_id="agent-state-store",
+                triggered=[{"prop_id": "agent-state-store.data"}],
+            ),
+        )
+        assert callback(stale, scene_id)[3] == "orthographic"
     finally:
         app.close_extensions()
         app.crystal_backend.close()

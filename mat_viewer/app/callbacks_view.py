@@ -14,8 +14,10 @@ from ..cache_keys import topology_side_panel_cache_key
 from .view_updates import UpdateKind, classify_change, make_update, mounted_scene_id
 from .projection_controls import (
     accept_projection_ticket,
+    note_projection_intent,
     projection_command,
     projection_command_lock,
+    release_projection_intent,
     selected_scene_projection,
     triggered_component_ids,
 )
@@ -578,18 +580,28 @@ def register_view_callbacks(app, backend):
         # Otherwise a newer same-as-current click can return while an older
         # differing command is still fitting and later overwrites it.
         with projection_command_lock(scene_id):
+            # Record the click before the fit. A hydration that reads the
+            # scene while this commit is still running must not put the
+            # previous radio back.
+            if not note_projection_intent(scene_id, command_ticket, command):
+                return (no_update,) * 4
             if not accept_projection_ticket(scene_id, command_ticket):
+                release_projection_intent(scene_id, command_ticket)
                 return (no_update,) * 4
             # Skip the redraw if the user clicked the radio that was
             # already selected -- avoids ratcheting the figure JSON cache
-            # for a no-op.
+            # for a no-op. Still publish the command: a hydration that
+            # already wrote the previous radio is corrected by this response.
             current = backend.get_state(scene_id).get("projection", "perspective")
             if str(command) == str(current):
-                return (no_update,) * 4
+                release_projection_intent(scene_id, command_ticket)
+                return no_update, no_update, no_update, command
             try:
                 camera = backend.set_projection(command, scene_id=scene_id, broadcast=False)
             except Exception:  # pragma: no cover
+                release_projection_intent(scene_id, command_ticket)
                 return (no_update,) * 4
+            release_projection_intent(scene_id, command_ticket)
             state = backend.get_state(scene_id)
             camera_payload = _camera_store_for_state(state, camera)
             update = make_update(
@@ -602,7 +614,7 @@ def register_view_callbacks(app, backend):
                 camera_payload,
                 update,
                 _fast_view_metadata(backend, state, camera_payload),
-                no_update,
+                command,
             )
 
     from .camera_clientside import register_camera_clientside

@@ -59,6 +59,7 @@ STORED_STATE_KEYS = frozenset(
         "structure",
         "display_mode",
         "display_options",
+        "display_options_revision",
         "atom_scale",
         "bond_radius",
         "minor_opacity",

@@ -150,6 +150,11 @@ re-emits the selected scene's controls even without a pending state. A camera
 command on the same scene also needs this acknowledgement so the projection
 radio cannot remain on the previous value after a superseded poll. A
 server-side "filled controls" flag alone cannot confirm browser delivery.
+The same stamp carries `display_options_revision`. A checklist write older
+than the stored revision cannot drop a token stored after the stamp was
+issued; a stamp at the current revision is the user's uncheck. A projection
+click is recorded before its commit, and a Dash response that left the
+browser before that click cannot put the radio or the checklist back.
 
 A pointer-drag relayout whose gesture scene is not the mounted canvas is
 not applied there. The canvas is restored only from a camera saved for

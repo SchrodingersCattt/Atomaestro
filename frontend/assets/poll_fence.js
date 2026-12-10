@@ -16,6 +16,12 @@ own sync and must still apply. A scene-tab control sync is tracked by
 epoch only: the tab click itself sets the unacked flag, so that flag must
 not drop the tab's own response. A later edit bumps the epoch, and the
 late sync is dropped so it cannot put the previous controls back.
+
+A projection click and a checklist click each advance their own generation.
+A Dash response that left the browser before that click cannot write the
+radio or the checklist back. Projection hydration that starts after the
+click, but before the click's own ticket response, is held the same way:
+it computed the radio from the pre-click scene.
 */
 (function (root) {
   var MODIFIERS = {Shift: 1, Control: 1, Alt: 1, Meta: 1};
@@ -211,6 +217,81 @@ late sync is dropped so it cannot put the previous controls back.
     return Boolean(thenScene && nowScene && thenScene !== nowScene);
   }
 
+  function requestControlFence(bodyText) {
+    var tracked = {
+      projection: Number(root.__mvProjectionTickets || 0),
+      checklist: Number(root.__mvChecklistTickets || 0),
+      ticketWrite: false,
+      checklistWrite: false,
+    };
+    if (typeof bodyText !== "string" || !bodyText) return tracked;
+    try {
+      var body = JSON.parse(bodyText);
+      var changed = (body && body.changedPropIds) || [];
+      var index;
+      for (index = 0; index < changed.length; index += 1) {
+        var name = String(changed[index]).split(".")[0];
+        if (name === "view-projection-ticket") tracked.ticketWrite = true;
+        if (name === "display-options") tracked.checklistWrite = true;
+      }
+    } catch (error) {
+      /* A non-JSON body still carries the generation snapshot. */
+    }
+    return tracked;
+  }
+
+  function staleControlOutputs(tracked) {
+    var none = {projection: false, checklist: false};
+    if (!tracked) return none;
+    var stripProjection = Number(tracked.projection || 0) < Number(root.__mvProjectionTickets || 0);
+    var stripChecklist = Number(tracked.checklist || 0) < Number(root.__mvChecklistTickets || 0);
+    var hold = root.__mvProjectionHold;
+    if (
+      hold
+      && !tracked.ticketWrite
+      && Number(tracked.projection || 0) >= Number(hold.ticket || 0)
+    ) {
+      stripProjection = true;
+    }
+    return {projection: stripProjection, checklist: stripChecklist};
+  }
+
+  function omitStaleControls(payload, omit) {
+    if (!payload || typeof payload !== "object" || !omit) return payload;
+    var copy = {};
+    var key;
+    for (key in payload) {
+      if (Object.prototype.hasOwnProperty.call(payload, key)) copy[key] = payload[key];
+    }
+    function scrub(bucket) {
+      if (!bucket || typeof bucket !== "object" || Array.isArray(bucket)) return bucket;
+      var next = {};
+      var name;
+      for (name in bucket) {
+        if (!Object.prototype.hasOwnProperty.call(bucket, name)) continue;
+        if (omit.projection && name === "view-projection") continue;
+        if (omit.checklist && name === "display-options") continue;
+        next[name] = bucket[name];
+      }
+      return next;
+    }
+    if (copy.response) copy.response = scrub(copy.response);
+    if (copy.sideUpdate) copy.sideUpdate = scrub(copy.sideUpdate);
+    return copy;
+  }
+
+  function releaseProjectionHold(tracked) {
+    if (!tracked || !tracked.holdCounted) return;
+    var hold = root.__mvProjectionHold;
+    if (!hold || Number(hold.ticket) !== Number(tracked.holdTicket)) return;
+    if (tracked.ticketWrite) root.__mvProjectionTicketSeen = true;
+    root.__mvProjectionHoldOpens = Math.max(0, Number(root.__mvProjectionHoldOpens || 1) - 1);
+    if (root.__mvProjectionTicketSeen && root.__mvProjectionHoldOpens === 0) {
+      root.__mvProjectionHold = null;
+      root.__mvProjectionTicketSeen = false;
+    }
+  }
+
   function blankPollPayload(payload) {
     if (!payload || typeof payload !== "object") return payload;
     var copy = {};
@@ -240,10 +321,19 @@ late sync is dropped so it cannot put the previous controls back.
           ? node
           : (label && label.querySelector ? label.querySelector("input") : null);
         var chosen = input && input.value ? String(input.value) : "";
-        if (chosen) {
+        var group = node.closest("#view-projection");
+        var checked = group && group.querySelector ? group.querySelector("input:checked") : null;
+        var currentValue = checked && checked.value ? String(checked.value) : "";
+        if (chosen && chosen !== currentValue) {
           root.__mvProjectionTickets = Number(root.__mvProjectionTickets || 0) + 1;
           root.__mvProjectionClick = {value: chosen, ticket: root.__mvProjectionTickets};
+          root.__mvProjectionHold = {value: chosen, ticket: root.__mvProjectionTickets};
+          root.__mvProjectionHoldOpens = 0;
+          root.__mvProjectionTicketSeen = false;
         }
+      }
+      if (node.closest("#display-options")) {
+        root.__mvChecklistTickets = Number(root.__mvChecklistTickets || 0) + 1;
       }
       noteInteraction(sceneIdFromNode(node));
     }, true);
@@ -282,12 +372,19 @@ late sync is dropped so it cannot put the previous controls back.
       var url = typeof input === "string" ? input : (input && input.url) || "";
       var bodyText = init && typeof init.body === "string" ? init.body : "";
       var tracked = null;
+      var controlTracked = null;
       var userWrite = false;
       var userWriteEpoch = 0;
       if (String(url).indexOf("_dash-update-component") !== -1) {
         var live = liveFence();
         var pollTracked = requestFence(bodyText, live);
         tracked = pollTracked || sceneSyncFence(bodyText, live);
+        controlTracked = requestControlFence(bodyText);
+        if (root.__mvProjectionHold) {
+          root.__mvProjectionHoldOpens = Number(root.__mvProjectionHoldOpens || 0) + 1;
+          controlTracked.holdCounted = true;
+          controlTracked.holdTicket = root.__mvProjectionHold.ticket;
+        }
         // A scene-tab sync is tracked and is also the tab click's own
         // write. Polls stay excluded so a mixed poll cannot release the
         // unacked flag early.
@@ -315,22 +412,36 @@ late sync is dropped so it cannot put the previous controls back.
       } else if (userWrite) {
         finishUserWrite(userWriteEpoch);
       }
-      if (!tracked || !pending || typeof pending.then !== "function") return pending;
+      if (!controlTracked || !pending || typeof pending.then !== "function") {
+        if (controlTracked && controlTracked.holdCounted) releaseProjectionHold(controlTracked);
+        return pending;
+      }
+      var fenceTracked = tracked;
       return pending.then(function (response) {
-        if (!response || typeof response.clone !== "function") return response;
+        function finish(value) {
+          releaseProjectionHold(controlTracked);
+          return value;
+        }
+        if (!response || typeof response.clone !== "function") return finish(response);
         return response.clone().json().then(function (payload) {
-          if (!responseIsStale(tracked, liveFence())) return response;
+          var omit = staleControlOutputs(controlTracked);
+          var stale = fenceTracked && responseIsStale(fenceTracked, liveFence());
+          if (!stale && !omit.projection && !omit.checklist) return finish(response);
           var headers = new root.Headers(response.headers);
           headers.delete("content-length");
           headers.delete("content-encoding");
-          return new root.Response(JSON.stringify(blankPollPayload(payload)), {
+          var body = stale ? blankPollPayload(payload) : omitStaleControls(payload, omit);
+          return finish(new root.Response(JSON.stringify(body), {
             status: response.status,
             statusText: response.statusText,
             headers: headers,
-          });
+          }));
         }, function () {
-          return response;
+          return finish(response);
         });
+      }, function (error) {
+        releaseProjectionHold(controlTracked);
+        throw error;
       });
     };
     wrapped.__mvPollFence = true;
@@ -345,6 +456,9 @@ late sync is dropped so it cannot put the previous controls back.
     sceneSyncFence: sceneSyncFence,
     responseIsStale: responseIsStale,
     blankPollPayload: blankPollPayload,
+    requestControlFence: requestControlFence,
+    staleControlOutputs: staleControlOutputs,
+    omitStaleControls: omitStaleControls,
     isUserWrite: isUserWrite,
     finishUserWrite: finishUserWrite,
     install: install,

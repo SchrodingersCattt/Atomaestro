@@ -33,6 +33,7 @@ from .scene_controls import (
     capture_sidebar_edits,
     acknowledged_display_options,
     checklist_after_reconcile,
+    held_checklist,
     claim_browser_scene,
     claim_poll_publish,
     filled_scene_id,
@@ -925,10 +926,7 @@ def register_state_callbacks(app, backend):
         patch = {
             key: value for key, value in patch.items() if key != "scene_id" and prev.get(key) != value
         }
-        if "display_options" in patch and (
-            acknowledged := acknowledged_display_options(controls_scene_id)
-        ) is not None:
-            patch["_display_option_ack"] = acknowledged
+        acknowledged_display_options(controls_scene_id, patch)
         if not patch:
             return no_update, checklist_out, no_update
         captured_state = backend.apply_intent(
@@ -951,6 +949,7 @@ def register_state_callbacks(app, backend):
             },
         )
         state = backend.get_state(scene_id)
+        checklist_out = held_checklist(checklist_out, controls_scene_id, state, display_options)
         # Capture publishes the authoritative state and the checklist value
         # that belongs with it. Geometry scheduling stays in the worker.
         # This response confirms the browser's captured controls too. Without

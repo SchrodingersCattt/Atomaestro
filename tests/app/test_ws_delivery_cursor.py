@@ -57,6 +57,8 @@ def test_completion_between_history_and_latest_is_delivered(monkeypatch):
                 raise Disconnected
             return None
 
+    # The token-less loopback path applies only when no token is configured.
+    monkeypatch.delenv("ATOMAESTRO_API_TOKEN", raising=False)
     monkeypatch.setattr(ws, "Sock", Sock)
     ws.register_ws_routes(object(), Backend())
     socket = Socket()

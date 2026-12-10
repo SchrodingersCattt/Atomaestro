@@ -158,26 +158,44 @@ single-process development server. That process is the local viewer, not
 a production deployment boundary, and it does not trust forwarded client
 addresses. The default bind address is `127.0.0.1`. A non-loopback bind is
 refused at startup unless the operator set `ATOMAESTRO_API_TOKEN` in the
-environment. The token is not a command-line flag and is not written into
+environment, and a token shorter than 32 characters is refused for any
+bind. The token is not a command-line flag and is not written into
 responses, the page, or the perf log.
 
-REST and WebSocket share one request decision. A loopback TCP peer whose
-`Host` is `localhost` or a loopback address needs no token, so the local
-Dash page and a local client keep working. A loopback peer that presents
-any other `Host` must present the token, as must every non-loopback peer.
+REST and WebSocket share one request decision. With no token configured,
+a loopback TCP peer whose `Host` is `localhost` or a loopback address
+needs no token, so the local Dash page and a local client keep working
+without setup. That exemption is dropped when the request carries
+`Forwarded`, `X-Forwarded-*`, or `Via`: a same-host reverse proxy that
+rewrites `Host` would otherwise make every outside caller look local.
+A loopback peer that presents any other `Host` is rejected, as is every
+non-loopback peer. Once a token is configured, every client must present
+it, the local browser included (it prompts for the token as the HTTP
+Basic password and then holds an HttpOnly session cookie). Other local
+users on a shared machine are therefore also outside the boundary.
 When `Origin` or `Referer` is present it must match `Host`; `Origin: null`
 is rejected. A missing browser source is a non-browser client and is
 allowed only under the host and token rules. `POST /api/` accepts
 `application/json`, `multipart/form-data`, and a request with no content
-type and no body. `text/plain` and form-urlencoded bodies are rejected.
+type and no body; the check reads headers only and never consumes the
+body. `text/plain` and form-urlencoded bodies are rejected.
 Other methods stay available to a local client that sends no body. Preset
 save and load ignore any client
 `allow_external` field. Paths stay inside the process-local directory
 unless the process was started with `mat-vis serve --allow-external-presets`
 or `ATOMAESTRO_ALLOW_EXTERNAL_PRESETS`. The operator's startup preset path
-remains readable and writable, and a later save rechecks the same path.
-Upload bodies are limited to 32 MiB; the reader stops at that ceiling.
-Entry failures return a fixed summary. The traceback stays in the server log.
+remains readable and writable, and a later save rechecks the same path. A
+relative startup path is resolved against the launch directory when the
+backend starts, so it names the same file for the whole process.
+Request bodies are capped in the boundary: upload routes at 32 MiB plus
+multipart framing, every other request (JSON APIs, other multipart posts,
+Dash callbacks) at 128 MiB. A declared length over the cap is rejected
+with `413` before the body is read; a chunked body is read through a
+bounded input that stops one byte past the cap. The cap does not use
+Flask's per-request `max_content_length` setter, which only Flask 3.1
+provides. Layout failures return a fixed summary. A background upload
+failure returns one sanitized line of the parser message. The traceback
+stays in the server log.
 
 ## Live API session
 
@@ -217,7 +235,8 @@ contract is `docs/reliability-scene-delivery.md`.
 
 Uploaded CIFs are named from a content hash plus the sanitized filename.
 `POST /api/v1/upload` and `POST /api/v2/upload` stop reading at 32 MiB and
-reject a larger body before the filename is registered. The stored name
+reject a larger body, declared or chunked, before the filename is
+registered. The stored name
 still passes through the existing filename sanitizer. Artifact ids are
 still the 64-character lowercase hex digest checked before any path is used.
 Each request writes a private temporary file. The backend lock covers

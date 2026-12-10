@@ -10,22 +10,36 @@ preset save/load.
 `/api/v1` is a deprecated active-scene shim for one transition release.
 
 The development server binds loopback unless the operator sets
-`ATOMAESTRO_API_TOKEN` and chooses another host. REST and WebSocket use
-that same rule. A loopback client whose `Host` is `localhost` or a
-loopback address does not send a token. Any other `Host` requires the
-token even when the TCP peer is loopback. A non-loopback client sends
-`Authorization: Bearer <token>`, HTTP Basic with the token as the
-password, or `X-Atomaestro-Token`. Query-string tokens are ignored.
+`ATOMAESTRO_API_TOKEN` and chooses another host. A token shorter than
+32 characters is refused at startup. REST and WebSocket use the same
+rule.
+
+- No token configured: only a loopback TCP peer whose `Host` is
+  `localhost` or a loopback address, and whose request carries no
+  `Forwarded`, `X-Forwarded-*`, or `Via` header, is accepted. Any other
+  `Host` (for example a DNS-rebound name) and any request that passed
+  through a proxy is rejected with `401`.
+- Token configured: every client presents it, loopback clients and the
+  local browser included. A same-host reverse proxy that rewrites `Host`
+  therefore cannot make outside callers look local.
+
+A client sends `Authorization: Bearer <token>`, HTTP Basic with the
+token as the password (any user name; this is what a browser prompts
+for), or `X-Atomaestro-Token`. Query-string tokens are ignored.
 A presented secret receives an HttpOnly `SameSite=Strict` session cookie
 that is not the token itself. A browser `Origin` or `Referer` must match
 this host. `POST` under `/api/` accepts `application/json`,
 `multipart/form-data`, and a request with no content type and no body.
-`text/plain` and form-urlencoded bodies are rejected because an HTML
-form can send them without a preflight. `PUT`, `PATCH`, and `DELETE`
-are rejected when the
-browser source does not match this host, and a body-less `DELETE` stays
-valid. Rejected calls return
-`401`, `403`, or `415` with a fixed `error` string and no credential.
+That check reads `Content-Length` and `Transfer-Encoding` only; it never
+consumes the body. `text/plain` and form-urlencoded bodies are rejected
+because an HTML form can send them without a preflight. `PUT`, `PATCH`,
+and `DELETE` are rejected when the browser source does not match this
+host, and a body-less `DELETE` stays valid. Every request body is
+capped: uploads at 32 MiB plus multipart framing, any other request
+(JSON API calls, other multipart posts, Dash callbacks) at 128 MiB. A
+declared length over the cap is rejected before the body is read, and a
+chunked body stops one byte past it. Rejected calls return `401`, `403`,
+`413`, or `415` with a fixed `error` string and no credential.
 
 The `web` extra serves the frontend from the installed wheel. Dash uses
 the same versioned asset URLs and build fingerprint in a source checkout.
@@ -537,7 +551,11 @@ Notes for callers:
 - `POST /upload`
   Multipart form upload with field `file`. The server reads at most
   32 MiB and returns `413` with `{"error": "upload exceeds the size limit"}`
-  when the body is larger. The original filename is still sanitized by
+  when the body is larger, whether the length is declared or the body is
+  chunked. If background parsing fails, `GET /upload/{job_id}` reports
+  `status: "error"` and `error: "upload failed: <message>"`: the first
+  line of the parser message with directories removed. The exception
+  class and traceback stay in the server log. The original filename is still sanitized by
   the upload store before it is written. Uploaded CIFs are recorded
   in `.local/crystal_view_uploads.json` by SHA-256 and restored on
   service restart when the on-disk file still exists. Re-uploading the
@@ -673,7 +691,10 @@ Notes for callers:
   directory is to start the process with `mat-vis serve
   --allow-external-presets` or `ATOMAESTRO_ALLOW_EXTERNAL_PRESETS=1`.
   The preset path given at startup stays writable, and a later save uses
-  the same check as the load that selected it.
+  the same check as the load that selected it. A relative startup path
+  such as `--preset my.json` is resolved against the directory the server
+  was started from, so saving writes that same file. A relative `path`
+  in a request body still lands under `.local/`.
 - `POST /preset/load`
   JSON body: `{"path": "custom_preset.json"}`. `version: 2` presets
   rebuild scene tabs; older presets continue to load via the legacy
@@ -715,15 +736,18 @@ REST endpoints return JSON error bodies whenever possible:
 ```
 
 Use status codes to distinguish caller mistakes from service state:
-`400` for malformed payloads, `401` when a non-loopback client has not
-authenticated, `403` for a cross-origin browser request, `404` for
-unknown ids, `409` for missing scene preconditions, `413` for an upload
-over 32 MiB, `415` for a `POST /api/` body that is `text/plain`,
+`400` for malformed payloads, `401` when a client has not authenticated
+(any client once a token is configured; otherwise a non-loopback peer, a
+non-loopback `Host`, or a proxied request), `403` for a cross-origin
+browser request, `404` for unknown ids, `409` for missing scene
+preconditions, `413` for an upload over 32 MiB or any other body over
+128 MiB, `415` for a `POST /api/` body that is `text/plain`,
 form-urlencoded, or untyped and non-empty, `503` for temporary
 renderer/export failures, and `500` for
-unexpected server errors. Layout generation and background upload
-failures return a fixed summary. The traceback and exception text stay
-in the server log and are not written into the page or the perf event.
+unexpected server errors. Layout generation failures return a fixed
+summary. A background upload failure returns `upload failed: <message>`
+with directories removed. The traceback and exception class stay in the
+server log and are not written into the page or the perf event.
 
 ## Local Proxy Note
 
@@ -732,6 +756,11 @@ may accidentally route through the proxy. Use `curl --noproxy '*'` or
 configure Python `requests` with `session.trust_env = False` (or
 `proxies={"http": None, "https": None}`) when calling
 `http://127.0.0.1:<port>/api/v2`.
+
+A request that reaches the server through a proxy carries `Forwarded`,
+`X-Forwarded-*`, or `Via` and never gets the token-less loopback path.
+Put a reverse proxy in front of the viewer only with
+`ATOMAESTRO_API_TOKEN` set, and have clients present the token.
 
 ## Dash version
 
@@ -928,8 +957,11 @@ call:
 ## WebSocket messages
 
 `/api/v1/ws` and `/api/v2/ws` use the same authentication and origin
-decision as REST. A rejected handshake sends `{"error": "<fixed summary>"}`
-and no state snapshot.
+decision as REST. A rejected handshake receives an HTTP `401` or `403`
+response with the fixed `error` summary before the upgrade, so no socket
+opens and no state snapshot is sent. The socket handler repeats the
+decision; it sends `{"error": "<fixed summary>"}` and closes only when it
+runs on a server where that request boundary was not installed.
 
 - Server → client:
   `{"version": <int>, "state": {...}, "structures": [...]}`

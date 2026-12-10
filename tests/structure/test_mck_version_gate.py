@@ -1,4 +1,4 @@
-"""The bond adapter runs only on the verified MolCrysKit release."""
+"""The bond adapter runs inside the declared MolCrysKit 0.9 range."""
 
 from __future__ import annotations
 
@@ -10,7 +10,11 @@ import pytest
 
 from mat_viewer.effects import EffectSession
 from mat_viewer.mck_compat.bonds import rewrite_reoriented_bond_records
-from mat_viewer.mck_compat.registry import MolCrysKitCompatibilityError
+from mat_viewer.mck_compat.registry import (
+    MolCrysKitCompatibilityError,
+    require_supported_molcryskit,
+    unverified_release_warning,
+)
 from mat_viewer.workbench.service import import_file
 
 FIXTURE = (
@@ -18,10 +22,40 @@ FIXTURE = (
 )
 
 
-def test_unverified_release_does_not_rewrite_caller_bond_records(monkeypatch):
+@pytest.mark.parametrize(
+    ("found", "outcome"),
+    [
+        ("0.9.0", "verified"),
+        ("0.9.1", "verified"),
+        ("0.9.2", "warning"),
+        ("0.8.0", "refuse"),
+        ("0.10.0", "refuse"),
+    ],
+)
+def test_version_gate_matches_the_declared_range(monkeypatch, found, outcome):
     monkeypatch.setattr(
         "mat_viewer.mck_compat.registry.installed_molcryskit_version",
-        lambda: "0.9.1",
+        lambda: found,
+    )
+
+    if outcome == "refuse":
+        with pytest.raises(MolCrysKitCompatibilityError):
+            require_supported_molcryskit()
+        assert unverified_release_warning(found) is None
+        return
+    assert require_supported_molcryskit() == found
+    notice = unverified_release_warning(found)
+    if outcome == "verified":
+        assert notice is None
+    else:
+        assert notice["category"] == "UnverifiedMolCrysKit"
+        assert found in notice["message"]
+
+
+def test_out_of_range_release_does_not_rewrite_caller_bond_records(monkeypatch):
+    monkeypatch.setattr(
+        "mat_viewer.mck_compat.registry.installed_molcryskit_version",
+        lambda: "0.10.0",
     )
     molecule = SimpleNamespace(info={"bond_records": ["caller-owned"]})
     crystal = SimpleNamespace(molecules=[molecule])

@@ -79,6 +79,12 @@ def _options(result):
     ]
 
 
+def _empty_result_status(result) -> str:
+    """Keep a recorded empty-set status. Do not relabel candidates as ordered."""
+
+    return candidate_resolution(result)
+
+
 def _rows_state(scene_id, status, rows=()):
     return {
         "scene_id": scene_id,
@@ -260,9 +266,7 @@ def register_candidate_callbacks(app, backend):
                     return (no_update,) * 6
                 result = _checked_set(backend, scene_id, job)
                 if not result["candidates"]:
-                    resolution = candidate_resolution(result)
-                    if resolution == "candidates":
-                        resolution = "no_disorder"
+                    resolution = _empty_result_status(result)
                     return (
                         None,
                         True,

@@ -387,6 +387,10 @@ def load_crystal_disorder(raw_atoms, crystal):
         "resolution",
         DisorderResolution(NO_DISORDER, "no disorder resolution was recorded", path="detector"),
     )
+    if resolution.path not in {"detector", "occupancy_major"}:
+        from ..mck_compat.registry import with_unverified_release
+
+        resolution = with_unverified_release(resolution)
     atoms = _tag_unresolved_partial_disorder(tagged)
     return _tagged(atoms, resolution), resolution
 

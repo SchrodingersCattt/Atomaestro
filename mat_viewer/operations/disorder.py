@@ -7,7 +7,13 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
 
-from ..mck_compat.registry import require_supported_molcryskit
+from ..mck_compat.registry import (
+    DECLARED_RANGE,
+    MolCrysKitCompatibilityError,
+    installed_molcryskit_version,
+    require_supported_molcryskit,
+    with_unverified_release,
+)
 from ..structure.disorder_status import (
     CANDIDATES,
     DEGRADED,
@@ -204,7 +210,11 @@ def _invoke_mck_replicas(
 
 
 def _replica_cache_key(cif_path: str, method: str, count: int, seed: int | None):
-    return (disorder_content_token(cif_path), cif_path, method, count, seed)
+    try:
+        found = installed_molcryskit_version()
+    except MolCrysKitCompatibilityError:
+        found = "unavailable"
+    return (disorder_content_token(cif_path), found, cif_path, method, count, seed)
 
 
 def _cache_replica_batch(key, batch: _ReplicaBatch) -> None:
@@ -237,7 +247,20 @@ def _call_mck_replicas(
         if cached is not None:
             _REPLICA_CACHE.move_to_end(key)
             return cached
-    batch = _invoke_mck_replicas(cif_path, method=method, count=count, seed=seed)
+    try:
+        batch = _invoke_mck_replicas(cif_path, method=method, count=count, seed=seed)
+    except MolCrysKitCompatibilityError as exc:
+        # The version gate must not escape the analysis entry as an exception.
+        batch = _ReplicaBatch(
+            [],
+            DisorderResolution.from_error(
+                FAILURE,
+                f"MolCrysKit is outside the declared range {DECLARED_RANGE}",
+                exc,
+                path="mck_compat",
+            ),
+        )
+    batch = _ReplicaBatch(batch.replicas, with_unverified_release(batch.resolution))
     if key is not None:
         _cache_replica_batch(key, batch)
     return batch

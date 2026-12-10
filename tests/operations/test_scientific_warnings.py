@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import warnings
 
@@ -62,3 +63,20 @@ def test_nested_capture_restores_the_outer_bucket_and_the_hook():
     assert warnings.warn is original
     assert [row["message"] for row in inner] == ["inner-only"]
     assert [row["message"] for row in outer] == ["outer-only", "outer-again"]
+
+
+def test_nested_capture_keeps_outer_molcryskit_log_records():
+    log = logging.getLogger("molcrys_kit")
+    previous = log.level
+    log.setLevel(logging.WARNING)
+    try:
+        with capture_scientific_warnings() as outer:
+            log.warning("outer-log-1")
+            with capture_scientific_warnings() as inner:
+                log.warning("inner-log")
+            log.warning("outer-log-2")
+    finally:
+        log.setLevel(previous)
+
+    assert [row["message"] for row in inner] == ["inner-log"]
+    assert [row["message"] for row in outer] == ["outer-log-1", "outer-log-2"]

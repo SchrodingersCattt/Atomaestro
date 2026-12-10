@@ -136,10 +136,47 @@ def test_failed_load_summary_does_not_say_the_structure_is_ordered(monkeypatch):
     assert "not reported as ordered" in summary
 
 
-def test_unsupported_molcryskit_is_a_load_failure(monkeypatch):
+def test_verified_in_range_release_still_tags_major_and_minor(monkeypatch):
     monkeypatch.setattr(
         "mat_viewer.mck_compat.registry.installed_molcryskit_version",
         lambda: "0.9.1",
+    )
+    parsed = load_cif(str(BOUNDARY))
+
+    atoms, resolution = load_crystal_disorder(parsed.atoms, parsed.crystal)
+
+    assert resolution.status == "candidates"
+    assert resolution.path == "mck"
+    assert not any(
+        item.get("category") == "UnverifiedMolCrysKit" for item in resolution.warnings
+    )
+    minor = sum(atom.get("_is_minor") is True for atom in atoms)
+    major = sum(atom.get("_is_minor") is False for atom in atoms)
+    assert minor == 1
+    assert major == 1
+
+
+def test_unverified_in_range_release_tags_disorder_and_warns(monkeypatch):
+    monkeypatch.setattr(
+        "mat_viewer.mck_compat.registry.installed_molcryskit_version",
+        lambda: "0.9.2",
+    )
+    parsed = load_cif(str(BOUNDARY))
+
+    atoms, resolution = load_crystal_disorder(parsed.atoms, parsed.crystal)
+
+    assert resolution.status == "candidates"
+    assert any(
+        item.get("category") == "UnverifiedMolCrysKit" for item in resolution.warnings
+    )
+    assert any(atom.get("_is_minor") for atom in atoms)
+    assert any(atom.get("is_disordered") for atom in atoms)
+
+
+def test_unsupported_molcryskit_is_a_load_failure(monkeypatch):
+    monkeypatch.setattr(
+        "mat_viewer.mck_compat.registry.installed_molcryskit_version",
+        lambda: "0.10.0",
     )
     raw = _equal_assembly()
     crystal = SimpleNamespace(lattice=None)

@@ -41,22 +41,30 @@ class _LogHub(logging.Handler):
 
     def __init__(self) -> None:
         super().__init__(level=logging.WARNING)
-        self._buckets: dict[int, list[logging.LogRecord]] = {}
+        self._stacks: dict[int, list[list[logging.LogRecord]]] = {}
         self._lock = threading.Lock()
 
     def register(self, thread_id: int) -> None:
+        """Push a bucket. An inner capture does not erase the outer one."""
+
         with self._lock:
-            self._buckets[thread_id] = []
+            self._stacks.setdefault(thread_id, []).append([])
 
     def take(self, thread_id: int) -> list[logging.LogRecord]:
         with self._lock:
-            return self._buckets.pop(thread_id, [])
+            stack = self._stacks.get(thread_id)
+            if not stack:
+                return []
+            current = stack.pop()
+            if not stack:
+                self._stacks.pop(thread_id, None)
+            return current
 
     def emit(self, record: logging.LogRecord) -> None:
         with self._lock:
-            bucket = self._buckets.get(record.thread)
-        if bucket is not None:
-            bucket.append(record)
+            stack = self._stacks.get(record.thread)
+            if stack:
+                stack[-1].append(record)
 
 
 _LOG_HUB = _LogHub()

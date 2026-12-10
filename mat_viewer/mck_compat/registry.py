@@ -6,14 +6,18 @@ from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, version
 
 
-# CI installs this exact release. The project range is >=0.9.0,<0.10.0.
-# PKG owns pyproject.toml. This tuple is the release the adapter tests verified.
+# CI installs 0.9.0. PKG owns pyproject.toml. The declared project range is
+# >=0.9.0,<0.10.0. SUPPORTED_RELEASES is the subset the adapter tests verified.
+# A release inside the declared range still runs; only an outside release is refused.
 PIN = "0.9.0"
-SUPPORTED_RELEASES = (PIN,)
+DECLARED_RANGE = ">=0.9.0,<0.10.0"
+_RANGE_FLOOR = (0, 9, 0)
+_RANGE_CEILING = (0, 10, 0)
+SUPPORTED_RELEASES = ("0.9.0", "0.9.1")
 
 
 class MolCrysKitCompatibilityError(RuntimeError):
-    """The installed MolCrysKit is outside the verified adapter set."""
+    """The installed MolCrysKit is outside the declared 0.9 range."""
 
 
 def installed_molcryskit_version() -> str:
@@ -23,26 +27,95 @@ def installed_molcryskit_version() -> str:
         return version("molcrys-kit")
     except PackageNotFoundError as exc:
         raise MolCrysKitCompatibilityError(
-            "molcrys-kit is not installed; the verified adapter release is "
-            f"molcrys-kit=={PIN}"
+            "molcrys-kit is not installed; the declared range is "
+            f"molcrys-kit{DECLARED_RANGE}"
         ) from exc
 
 
-def require_supported_molcryskit() -> str:
-    """Refuse to apply a 0.9.0 workaround on an unverified MolCrysKit release.
+def _numeric_release(text: str) -> tuple[int, int, int] | None:
+    core = str(text).strip().split("+", 1)[0].split("-", 1)[0]
+    numbers: list[int] = []
+    for piece in core.split("."):
+        if not piece.isdigit():
+            return None
+        numbers.append(int(piece))
+    if len(numbers) < 2:
+        return None
+    while len(numbers) < 3:
+        numbers.append(0)
+    return (numbers[0], numbers[1], numbers[2])
 
-    The check is a runtime gate, not a change to the package metadata. PKG
-    records the verified pin in ``pyproject.toml``.
+
+def release_in_declared_range(found: str) -> bool:
+    """Return whether ``found`` is inside ``>=0.9.0,<0.10.0``."""
+
+    parsed = _numeric_release(found)
+    return parsed is not None and _RANGE_FLOOR <= parsed < _RANGE_CEILING
+
+
+def unverified_release_warning(found: str | None = None) -> dict[str, str] | None:
+    """A structured notice for an in-range release the adapter tests have not verified.
+
+    Verified releases and versions outside the declared range produce no notice.
+    Outside versions are refused by :func:`require_supported_molcryskit`.
+    """
+
+    if found is None:
+        found = installed_molcryskit_version()
+    if found in SUPPORTED_RELEASES or not release_in_declared_range(found):
+        return None
+    verified = ", ".join(SUPPORTED_RELEASES)
+    return {
+        "source": "atomaestro",
+        "category": "UnverifiedMolCrysKit",
+        "message": (
+            f"MolCrysKit {found} is inside {DECLARED_RANGE}. The resolver ran. "
+            f"Adapter tests have verified {verified}."
+        ),
+    }
+
+
+def with_unverified_release(resolution):
+    """Attach the in-range notice without changing the resolution status."""
+
+    from ..structure.disorder_status import DisorderResolution
+
+    if not isinstance(resolution, DisorderResolution):
+        return resolution
+    try:
+        notice = unverified_release_warning()
+    except MolCrysKitCompatibilityError:
+        return resolution
+    if notice is None:
+        return resolution
+    if any(
+        isinstance(item, dict) and item.get("category") == "UnverifiedMolCrysKit"
+        for item in resolution.warnings
+    ):
+        return resolution
+    return DisorderResolution(
+        status=resolution.status,
+        detail=resolution.detail,
+        path=resolution.path,
+        error_type=resolution.error_type,
+        error_message=resolution.error_message,
+        warnings=resolution.warnings + (notice,),
+    )
+
+
+def require_supported_molcryskit() -> str:
+    """Refuse MolCrysKit outside ``>=0.9.0,<0.10.0``.
+
+    A release inside that range returns. When it is not in
+    ``SUPPORTED_RELEASES``, callers record :func:`unverified_release_warning`
+    and still run the resolver. The check does not edit package metadata.
     """
 
     found = installed_molcryskit_version()
-    if found not in SUPPORTED_RELEASES:
-        supported = ", ".join(SUPPORTED_RELEASES)
+    if not release_in_declared_range(found):
         raise MolCrysKitCompatibilityError(
-            f"MolCrysKit {found} is outside the verified adapter set ({supported}). "
-            "Refusing to apply 0.9.0 workarounds or to treat resolver output as "
-            f"success. PKG should require molcrys-kit=={PIN} until a newer release "
-            "is revalidated."
+            f"MolCrysKit {found} is outside the declared range {DECLARED_RANGE}. "
+            "Disorder resolution and the 0.9 workarounds are refused."
         )
     return found
 

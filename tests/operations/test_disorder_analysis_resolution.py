@@ -172,6 +172,52 @@ def test_candidate_resolution_does_not_treat_every_empty_set_as_ordered():
     assert candidate_resolution({"candidates": [{"candidate_id": "a"}]}) == CANDIDATES
 
 
+def test_out_of_range_release_is_a_resolution_not_an_exception(monkeypatch):
+    from mat_viewer.operations.disorder import clear_disorder_replica_cache
+
+    monkeypatch.setattr(
+        "mat_viewer.mck_compat.registry.installed_molcryskit_version",
+        lambda: "0.10.0",
+    )
+    clear_disorder_replica_cache()
+    bundle, _parsed = _bundle(BOUNDARY)
+    host = SimpleNamespace(
+        get_state=lambda _scene_id: {"structure": "boundary"},
+        get_bundle=lambda _name: bundle,
+    )
+
+    summaries = _AnalysisBackendMixin.resolve_disorder(
+        host, None, method="optimal", count=1
+    )
+
+    assert summaries == []
+    assert summaries.status == FAILURE
+    assert summaries.resolution.path == "mck_compat"
+    assert summaries.resolution.error_type == "MolCrysKitCompatibilityError"
+    clear_disorder_replica_cache()
+
+
+def test_in_range_unverified_release_keeps_candidates_and_warns(monkeypatch):
+    from mat_viewer.operations.disorder import clear_disorder_replica_cache
+
+    monkeypatch.setattr(
+        "mat_viewer.mck_compat.registry.installed_molcryskit_version",
+        lambda: "0.9.2",
+    )
+    clear_disorder_replica_cache()
+    bundle, _parsed = _bundle(BOUNDARY)
+
+    summaries, _stash = resolve_disorder_with_crystals(
+        bundle, method="optimal", count=1
+    )
+
+    assert summaries
+    assert summaries.status == CANDIDATES
+    categories = [item["category"] for item in summaries.resolution.warnings]
+    assert "UnverifiedMolCrysKit" in categories
+    clear_disorder_replica_cache()
+
+
 def test_analysis_missing_source_with_partial_occupancy_is_failure():
     bundle = SimpleNamespace(
         cif_path="",

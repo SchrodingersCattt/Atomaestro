@@ -63,6 +63,11 @@ def _replica_rows(replicas: list[dict[str, Any]], *, status: str = "ok") -> list
             "Disorder is present, but the solver returned no ordered candidates.",
             className="disorder-empty disorder-empty--error",
         )]
+    if status == "candidates" and not replicas:
+        return [html.Div(
+            "Disorder candidates were recorded, but no rows were returned.",
+            className="disorder-empty disorder-empty--error",
+        )]
     if not replicas:
         return [html.Div("No SHELX-style disorder replicas found.", className="disorder-empty")]
 

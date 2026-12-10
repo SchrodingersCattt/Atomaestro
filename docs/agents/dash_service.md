@@ -20,6 +20,9 @@ Upload a CIF, open **Operations → Resolve disorder**, select a method and
 count, and click **Resolve**. Random sampling accepts a seed. Each row
 names one retained MolCrysKit candidate and gives the number of scientific
 sites. Hover a row to outline its visible alternate sites on the main canvas.
+A recorded status of `candidates` with an empty row list stays
+`candidates`. The panel says candidates were recorded and no rows were
+returned. It does not describe that result as no disorder.
 
 Select a row to see the source revision and the candidate side by side.
 The reference selector also accepts a second candidate from the same set.

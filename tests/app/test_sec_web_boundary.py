@@ -1044,14 +1044,18 @@ def test_create_app_entry_points_pass_the_boundary(
         page = client.get("/")
         layout = client.get("/_dash-layout")
         dependencies = client.get("/_dash-dependencies")
+        # Flask serves assets from an open file; close each 200 response so
+        # the handle does not surface as an unraisable ResourceWarning.
         script = client.get(asset)
+        script_status, script_data = script.status_code, script.data
+        script.close()
 
         assert page.status_code == 200
         assert layout.status_code == 200, layout.get_data(as_text=True)[:500]
         assert "crystal-graph" in layout.get_data(as_text=True)
         assert dependencies.status_code == 200
-        assert script.status_code == 200
-        assert script.data
+        assert script_status == 200
+        assert script_data
 
         remote = {"REMOTE_ADDR": _REMOTE}
         assert client.get("/_dash-layout", environ_overrides=remote).status_code == 401
@@ -1069,7 +1073,10 @@ def test_create_app_entry_points_pass_the_boundary(
         assert local.get(asset).status_code == 401
         signed_in = local.get("/_dash-layout", headers={"Authorization": f"Bearer {_TOKEN}"})
         assert signed_in.status_code == 200
-        assert local.get(asset).status_code == 200
+        signed_asset = local.get(asset)
+        signed_asset_status = signed_asset.status_code
+        signed_asset.close()
+        assert signed_asset_status == 200
     finally:
         app.crystal_backend.close(wait=True)
 

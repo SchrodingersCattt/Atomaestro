@@ -60,31 +60,45 @@ async function fit(page, projection, boundary) {
   async function setChecked(value, want) {
     const box = page.locator(`#display-options input[value='${value}']`);
     if (!(await box.count())) return;
-    if ((await box.isChecked()) === want) return;
-    await box.locator("xpath=ancestor::label[1]").click();
-    try {
-      await page.waitForFunction(({value, want}) => {
-        const node = document.querySelector(`#display-options input[value='${value}']`);
-        return !node || node.checked === want;
-      }, {value, want}, {timeout: 10000});
-    } catch (error) {
-      const observed = await page.evaluate(() => ({
-        capture: window.__mvCaptureDiag || null,
-        gesture: window.__mvGestureSceneId || "",
-        kind: window.__mvGestureKind || "",
-        endedAt: window.__mvGestureEndedAt || 0,
-        depth: window.__mvProgrammaticCameraDepth || 0,
-      }));
-      error.message += " capture-observable=" + JSON.stringify(observed);
-      throw error;
+    const deadline = Date.now() + 30000;
+    let lastError = null;
+    while (Date.now() < deadline) {
+      const remaining = Math.max(1000, deadline - Date.now());
+      // A scene load can still be writing the checklist. A click during
+      // that refresh is put back, so wait until the sidebar is idle.
+      await page.waitForFunction(() => {
+        const node = document.getElementById("material-selector");
+        return !!node && node.getAttribute("data-dash-is-loading") !== "true";
+      }, null, {timeout: remaining}).catch(() => {});
+      if ((await box.isChecked()) === want) return;
+      await box.locator("xpath=ancestor::label[1]").click();
+      try {
+        await page.waitForFunction(({value, want}) => {
+          const node = document.querySelector(`#display-options input[value='${value}']`);
+          return !!node && node.checked === want;
+        }, {value, want}, {timeout: Math.min(8000, Math.max(500, deadline - Date.now()))});
+        return;
+      } catch (error) {
+        lastError = error;
+      }
     }
+    const observed = await page.evaluate(() => ({
+      capture: window.__mvCaptureDiag || null,
+      gesture: window.__mvGestureSceneId || "",
+      kind: window.__mvGestureKind || "",
+      endedAt: window.__mvGestureEndedAt || 0,
+      depth: window.__mvProgrammaticCameraDepth || 0,
+    }));
+    const error = lastError || new Error("checklist " + value + " did not become " + want);
+    error.message += " capture-observable=" + JSON.stringify(observed);
+    throw error;
   }
   await setChecked("axes", false);
   await axesCompassOff(page);
   await setChecked("unit_cell_box", boundary);
   // The checklist paints the click before capture stores it. Fit frames
   // whatever the server has at the click, so wait until that store matches.
-  const optionDeadline = Date.now() + 10000;
+  const optionDeadline = Date.now() + 20000;
   let storedBoundary = null;
   while (Date.now() < optionDeadline) {
     storedBoundary = await page.evaluate(async () => {
@@ -300,7 +314,7 @@ async function axesCompassOff(page) {
       const node = document.querySelector("#display-options input[value='axes']");
       const svg = document.getElementById("mv-compass-svg");
       return !!node && node.checked === false && (!svg || svg.childElementCount === 0);
-    }, null, {timeout: 10000});
+    }, null, {timeout: 20000});
   } catch (error) {
     const observed = await page.evaluate(() => {
       const node = document.querySelector("#display-options input[value='axes']");

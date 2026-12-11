@@ -63,7 +63,14 @@ source sites and uses that world-space camera, target, projection and
 scale for both images. **Enlarge comparison**
 opens both images together. **Cancel candidates** discards the generation.
 **Commit selected candidate** creates one revision and selects its scene on
-the committing page. A stale parent revision is refused.
+the committing page. A stale parent revision is refused. Each comparison
+request carries the generation it last observed. A callback that still
+holds an older generation does not replace the newer ticket or release
+its job, so a late poll cannot publish the superseded preview. Tickets are
+kept per page and scene: another page opening the same scene, or choosing
+a different candidate there, does not release or supersede this page's
+preview. Generation numbers never restart, so a cleared comparison cannot
+hand an old number to a new one.
 
 Under **Current structure**, **Export CIF and provenance** downloads a ZIP
 for the revision displayed in the selected scene. It contains
@@ -180,7 +187,7 @@ sequenceDiagram
     B->>S: mutate scene row, bump version → N+1
     B-->>B: mark SceneStore dirty (debounced save)
     B-->>B: schedule the complete frame on the render worker
-    B-->>B: arm pending_state when the patched scene is the active scene
+    B-->>B: arm that scene's pending snapshot; other scenes keep theirs
     API-->>C: 200 OK
 
     loop WS tick
@@ -209,13 +216,24 @@ Notes for callers:
   vector uses the existing finite eye fallback. The orbit scene background
   is transparent so its paper image stays visible; an opaque background
   covers the raster and leaves the caption.
-- `pending_state` is armed for a broadcast write to the active scene
+- A broadcast write arms a poll snapshot for the scene it changed
   (REST `POST /state`, WebSocket `set_state`, and external `/intent`
-  calls). The existing agent-state poll writes the matching page's
-  controls from that snapshot, and it also re-reads the selected scene
-  when the browser's control acknowledgement is behind the live
-  versions. A write to some other scene does not switch the selected
-  tab. Selecting that tab later shows the committed state.
+  calls). Each scene keeps its own snapshot, so a write to scene B does
+  not drop scene A's queued poll. The existing agent-state poll writes
+  the matching page's controls from that scene's snapshot, and it also
+  re-reads the selected scene when the browser's control acknowledgement
+  is behind the live versions. A write to some other scene does not
+  switch the selected tab. Selecting that tab later shows the committed
+  state. A failed intent does not consume `client_seq`; the same sequence
+  can be retried. A later sequence cannot be overwritten by an older one
+  from the same client. Only an intent that names `client_id` or
+  `client_seq` waits on that client's lock. An anonymous intent, which
+  includes every Dash callback, takes no shared lock, so one page's drag
+  does not queue behind another caller's synchronous `operate`. The
+  process serves one worker. `WEB_CONCURRENCY`, `MATTERVIS_WORKERS`, or
+  `GUNICORN_WORKERS` greater than 1 is refused, and so is a gunicorn
+  `-w`/`--workers` count greater than 1 in `GUNICORN_CMD_ARGS` or on the
+  gunicorn command line. A count of 1 is accepted.
 - Scene create, rename, delete, reorder, duplicate, and undo append a
   `scene_catalog` envelope to the same journal and include
   `scene_catalog` on the WebSocket snapshot and on `GET /view-updates`.
@@ -417,6 +435,14 @@ Notes for callers:
   `upload_complete`. The response is
   `{"ok": true, "version": N, "state": {...}}` plus action-specific
   details such as `scene` or `removed`.
+
+  `set_source_frame` switches a scene to another frame of a multi-frame
+  input (`{"index": N}` or `{"step": ±N}`) and adds `source_frame` to the
+  response. It commits through `patch_state`, so the ordering and broadcast
+  rules above apply; a no-op frame request is checked and records
+  `client_seq` too. A frame that finished loading after the scene was
+  switched to another structure is dropped with `409`. See
+  [`source_frames_api.md`](source_frames_api.md).
 
   A drag `set_camera` may also send `expected_scene_generation` and
   `expected_camera_revision`. When either key is present, the write
@@ -816,8 +842,18 @@ The tab callback records the filled scene before it refits the camera, so a
 click after that record is an ordinary capture. A scene-tab control sync
 that lands after a later edit is dropped; the tab's own sync still applies
 while its epoch is current. A complete frame for the newly selected scene
-stays parked until that control stamp names the scene, so the canvas the
-page treats as current already has that scene's sidebar. The selection dock reserves its gutter when the column width actually changes. A hit paints its outline on the viewport the pointer sampled, without waiting for a width/height relayout when that column is already the right width. An open or close still refits the canvas. The outline is painted first and re-projected after the relayout settles. Escape and an empty-space clear drop the plot selection traces immediately, and the server clear is written only after that close relayout has settled, so the next pick uses the settled viewport.
+stays parked until that control stamp names the scene, including when an
+optimistic tab intent already matches the frame, so the canvas the
+page treats as current already has that scene's sidebar. A programmatic
+selection records that scene on the poll fence without opening a new
+interaction epoch, and a state poll whose snapshot names another scene
+is dropped. A tab value the server writes (closing the active tab, an
+agent or extension focus) is recorded the same way, from the response
+that writes it and from the scene-tab sync request that follows, so later
+polls for that scene still apply. A poll is compared with the tab value
+its own request carried. A poll the page drops leaves the control stamp
+where it was, so the next poll re-reads the selected scene from live
+state instead of losing the snapshot the server already took. The selection dock reserves its gutter when the column width actually changes. A hit paints its outline on the viewport the pointer sampled, without waiting for a width/height relayout when that column is already the right width. An open or close still refits the canvas. The outline is painted first and re-projected after the relayout settles. Escape and an empty-space clear drop the plot selection traces immediately, and the server clear is written only after that close relayout has settled, so the next pick uses the settled viewport.
 
 ## Stable UI element IDs
 
@@ -865,6 +901,10 @@ The full list (authoritative; the diagram only groups them):
 - `scene-new-tab-btn`: duplicate/new scene button
 - `scene-tab-rename-input`: active scene rename input
 - `scene-cif-upload`: upload zone
+- `status-banner`: shared status line below the upload zone. At startup
+  it names the preset by file name only (`Preset: preset.json`). A save
+  reports `Saved preset: preset.json`. The full path is in
+  `preset-file-details`.
 - `display-options`: labels / axes / minor-only / wireframe checklist
 - `display-mode-selector`: `formula_unit`, `unit_cell`,
   `asymmetric_unit`, `cluster`
@@ -913,6 +953,15 @@ The full list (authoritative; the diagram only groups them):
   `state["projection"]` and the camera's `projection.type` in both
   directions). A click mints `view-projection-ticket` at pointerdown.
   An older ticket cannot overwrite a newer projection for that scene.
+  The server orders tickets on `(client_id, scene_id, scene_generation)`,
+  where `scene_id` is the selected tab. The click carries the canvas
+  scene's id and generation. Generations come from one process-wide
+  counter and compare only within one scene, so a click made while the
+  canvas still shows the previous tab is keyed by the selected scene's
+  current generation and is applied. A click from the same scene at a
+  different generation (closed and reopened under the same id) is
+  refused, as is a ticket lower than one already accepted on that key. A
+  reload or a new tab has a new `client_id` and starts its own count.
 - `crystal-graph`
 - `topology-histogram`
 - `topology-results`
@@ -945,8 +994,17 @@ The full list (authoritative; the diagram only groups them):
 - `perf-log-level`: server-log level filter (`debug` shows all,
   `info` hides fast callbacks, `warn` and `error` are stricter)
 - `save-preset-btn`
+- `preset-file-details`, `preset-file-path`: a closed `<details>` block
+  below the Save Preset and export buttons that holds the full preset
+  file path. The path is not shown in the normal workflow, so
+  screenshots and screen sharing do not show local directory names. The
+  block is display only; preset load and save use the same file.
 - `export-btn`
 - `export-cif-btn` and `cif-download`
+- `source-frame-panel`, `source-frame-slider`, `source-frame-input`,
+  `source-frame-play`, `source-frame-status`: source-frame selector for a
+  multi-frame input, hidden for single-frame sources. See
+  [`source_frames_api.md`](source_frames_api.md) for the full list.
 
 ## Suggested automation pattern
 

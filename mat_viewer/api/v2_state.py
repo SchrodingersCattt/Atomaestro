@@ -36,7 +36,13 @@ def register_state_routes(v2, backend) -> dict:
             since = int(request.args.get("since", 0) or 0)
         except (TypeError, ValueError):
             since = 0
-        events = backend.figure_broadcasts_since(since)
+        reader = getattr(backend, "figure_broadcasts_since_with_head", None)
+        if reader is None:
+            events = backend.figure_broadcasts_since(since)
+            cursor = backend.latest_figure_seq()
+        else:
+            events, cursor = reader(since)
+            cursor = int(cursor)
         scene_id = request.args.get("scene_id")
         if scene_id:
             scene_id = str(scene_id)
@@ -79,7 +85,7 @@ def register_state_routes(v2, backend) -> dict:
             terminal = False
         body = {
             "updates": events,
-            "cursor": backend.latest_figure_seq(),
+            "cursor": cursor,
             "pending": pending,
             "terminal": terminal,
         }

@@ -13,6 +13,7 @@ from .callbacks_editors import register_editor_callbacks
 from .callbacks_analysis import register_analysis_callbacks
 from .callbacks_operations import register_operations_callbacks
 from .callbacks_disorder import register_disorder_callbacks
+from .callbacks_frames import register_frame_callbacks
 from .callbacks_state import interaction_fence_children, register_state_callbacks, _scene_controls_stamp
 from .callbacks_view import register_view_callbacks
 from .backend import ViewerBackend
@@ -24,6 +25,7 @@ from .rightclick import _closed_rightclick_items
 from ..extensions import _ExtensionHost
 from .extension_structures import create_extension_context
 from .build_info import asset_url_token, frontend_asset_dir, install_index_identity
+from .web_boundary import DEFAULT_BIND_HOST, prepare_development_bind
 
 
 def create_app(
@@ -47,6 +49,9 @@ def create_app(
     """
     import atexit
 
+    from .session_limits import refuse_multiworker_session
+
+    refuse_multiworker_session()
     host = _ExtensionHost(extensions)
     try:
         app = _create_app(
@@ -127,6 +132,7 @@ def _create_app(
         if bundle.name not in backend.structure_names:
             backend.structure_names.append(bundle.name)
         backend.create_scene(structure=bundle.name, label=bundle.title)
+        backend.register_source_frames(bundle, loaded, type_map=type_map)
     if cif_paths or input_path:
         backend._drop_placeholder()
     if (
@@ -1032,6 +1038,7 @@ def _create_app(
     register_analysis_callbacks(app, backend)
     register_operations_callbacks(app, backend)
     register_disorder_callbacks(app, backend)
+    register_frame_callbacks(app, backend)
     register_science_panel(app)
     register_view_callbacks(app, backend)
     register_api(app, backend)
@@ -1055,7 +1062,6 @@ def _create_app(
 
 
 def _build_parser():
-    from .web_boundary import DEFAULT_BIND_HOST
     parser = argparse.ArgumentParser(
         description="Standalone material viewer with topology analysis."
     )
@@ -1091,7 +1097,6 @@ def _build_parser():
 def main(argv=None):
     parser = _build_parser()
     args = parser.parse_args(argv)
-    from .web_boundary import prepare_development_bind
     prepare_development_bind(parser, args.host)
     from ..properties.cli import atom_property_spec
 

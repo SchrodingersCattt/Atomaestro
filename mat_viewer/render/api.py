@@ -6,7 +6,11 @@ Callers use ``render(scene, style).save(path)`` without knowing which backend ru
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
+
+from .export import ortep_figure_metadata, tag_plotly_png
+from .ortep_policy import OrtepPolicy
 
 
 class FigureResult:
@@ -18,7 +22,9 @@ class FigureResult:
         plotly_fig: Any = None,
         mpl_fig: Any = None,
         mpl_save_kwargs: dict[str, Any] | None = None,
+        ortep_adp: dict | None = None,
     ):
+        self.ortep_adp = ortep_adp
         self._plotly = plotly_fig
         self._mpl = mpl_fig
         self._mpl_save_kwargs = dict(mpl_save_kwargs or {})
@@ -43,6 +49,9 @@ class FigureResult:
             # Resize matplotlib figure to match requested pixel dimensions
             self._mpl.set_size_inches(width / dpi, height / dpi)
             save_kwargs = {"bbox_inches": "tight", **self._mpl_save_kwargs}
+            metadata = ortep_figure_metadata(self.ortep_adp, Path(path).suffix.lower().lstrip("."))
+            if metadata:
+                save_kwargs["metadata"] = {**(save_kwargs.get("metadata") or {}), **metadata}
             self._mpl.savefig(path, dpi=dpi, **save_kwargs)
             import matplotlib.pyplot as plt
 
@@ -65,9 +74,13 @@ class FigureResult:
                 layout["title"] = {"text": ""}
             import plotly.graph_objects as go
 
-            go.Figure(fig_dict).write_image(
-                path, width=width, height=height, scale=scale
-            )
+            figure = go.Figure(fig_dict)
+            policy = (layout.get("meta") or {}).get("ortep_adp")
+            if policy and Path(path).suffix.lower() == ".png":
+                data = figure.to_image(format="png", width=width, height=height, scale=scale)
+                Path(path).write_bytes(tag_plotly_png(data, policy))
+            else:
+                figure.write_image(path, width=width, height=height, scale=scale)
         else:
             raise RuntimeError("FigureResult has no figure")
 
@@ -209,9 +222,9 @@ def render(
         from ..ortep.flat_render import render_ortep_flat
 
         fig = render_ortep_flat(scene, full_style)
-        return FigureResult(mpl_fig=fig)
+        return FigureResult(mpl_fig=fig, ortep_adp=OrtepPolicy.from_style(full_style).metadata())
 
     from .figures import build_figure
 
     fig = build_figure(scene, full_style, force_quality=force_quality, **kwargs)
-    return FigureResult(plotly_fig=fig)
+    return FigureResult(plotly_fig=fig, ortep_adp=(fig.layout.meta or {}).get("ortep_adp"))

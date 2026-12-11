@@ -1,6 +1,7 @@
 from __future__ import annotations
 # ruff: noqa: F401,F403,F405
 
+from .ortep_policy import effective_adp_cache_fields
 from .retention import attach_budgeted_cache
 from ..style.bond_groups import bond_groups_cache_key
 from .common import *
@@ -195,7 +196,10 @@ def _cached_atom_bond_meshes(scene: dict, style: dict, *, use_fast: bool):
         style.get("ortep_lat_steps"),
         style.get("ortep_lon_steps"),
         _ml_key,
-        style.get("ortep_hydrogen_radius"),
+        *effective_adp_cache_fields(
+            style.get("ortep_adp_mode"), style.get("ortep_hydrogen_radius")
+        ),
+        str(style.get("ortep_outline_contour") or ""),
         _atom_groups_cache_key(atom_groups),
         bond_groups_cache_key(bond_groups),
         _style_overrides_cache_key(style.get("style_overrides")),

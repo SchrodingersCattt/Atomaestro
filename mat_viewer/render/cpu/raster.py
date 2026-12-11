@@ -71,7 +71,9 @@ def render_png(
             resample=Image.Resampling.LANCZOS,
         )
     buffer = BytesIO()
-    image.save(buffer, format="PNG", optimize=False, compress_level=9)
+    from ..export import ortep_png_metadata
+
+    image.save(buffer, format="PNG", optimize=False, compress_level=9, pnginfo=ortep_png_metadata(plan.metadata.get("ortep_adp")))
     data = buffer.getvalue()
     destination = Path(output) if output is not None else None
     if destination is not None:

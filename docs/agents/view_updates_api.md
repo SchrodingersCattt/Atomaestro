@@ -88,8 +88,16 @@ The same journal also carries scene-list envelopes:
 }
 ```
 
+`GET /view-updates` and the WebSocket figure loop read one journal.
+`cursor` is the sequence counter observed with that snapshot. A frame
+appended while the snapshot is copied has a higher sequence and stays
+available to the next poll. The HTTP fallback keeps its own cursor,
+starting at 0, and advances it from `cursor`. It does not restart from 0
+on every poll and it does not adopt the WebSocket high-water mark.
 `GET /view-updates` repeats the current catalog as `scene_catalog`, and the
-WebSocket state snapshot includes the same object. `focus` is false for
+WebSocket state snapshot includes the same object. A `subscribe_figure`
+message may include `scene_id` and `client_id`. The following state
+snapshot is that scene, and `version` is the version on that state. `focus` is false for
 create, rename, delete, reorder, duplicate, and undo. It is true only for an
 explicit active-scene request. The browser applies one catalog reconciler to
 the existing scene-tab callback and ignores an older `scene_catalog_seq`.
@@ -148,7 +156,11 @@ previous camera over it. The server keeps a pose that still shows the
 structure and replaces one that does not. A pointer release that does not
 emit a camera relayout paints the camera the store already accepted, so
 a pan that ends outside the plot cannot leave the WebGL eye offscreen
-after the server has refit. An inside-plot release commits on canvas
+after the server has refit. When the store has no camera for the
+mounted figure, as after a canvas Fit or on a scene that was never
+dragged, the pose from that gesture's pointer-down is painted. A press
+whose pointerup never arrives ends on the next move with no button
+held. An inside-plot release commits on canvas
 mouseup before that paint. A newer gesture or a different mounted
 scene drops it, and the paint keeps an overlapping frame from
 restoring the sampled eye. A dotted relayout of that sample is not

@@ -72,6 +72,7 @@ The same routing as a quick table:
 | Render CIF, Cube, VASP, XYZ, ASE trajectory, or LAMMPS files from the CLI | [`../cli.md`](../cli.md) |
 | Choose `vdw` (MolCrysKit/Bondi radii) or `flat_illustration` without changing the default ball-and-stick look | [`../cli.md`](../cli.md) and [`scene_api.md`](scene_api.md) |
 | Label trajectory frames with physical simulation time while keeping playback FPS independent | [`../cli.md`](../cli.md#frames-and-animations) |
+| Scrub or play the source frames of a trajectory, or pick a stored structure of a Mercury document, in the running viewer or through `set_source_frame` | [`source_frames_api.md`](source_frames_api.md) |
 | Build or compose a canonical structure scene from Python | [`scene_api.md`](scene_api.md) |
 | Render project-independent 3-D mesh or implicit geometry entities with real depth | [`scene_api.md`](scene_api.md) |
 | Match a dense coordination-polyhedron publication layout | [`static_publication.md`](static_publication.md) |
@@ -84,7 +85,7 @@ The same routing as a quick table:
 | Write one offscreen PyVista PNG of a cube isosurface | [`cube_api.md`](cube_api.md#vtk-offscreen-figures) |
 | Clip displayed cube geometry to the primitive cell (experimental PyVista entry today) | [`cube_api.md`](cube_api.md#cell-boundary-policy) |
 | Hide high-density regions of an interaction isosurface with an opt-in density ceiling | [`cube_api.md`](cube_api.md#density-mask) |
-| Render ORTEP / thermal ellipsoid figures | [`ortep_api.md`](ortep_api.md) |
+| Render measured or visually clamped ORTEP ellipsoids, or fixed-radius hydrogens | [`ortep_api.md`](ortep_api.md) |
 | Color atoms by charge, velocity, stress, or another per-atom field | [`atom_property_coloring.md`](atom_property_coloring.md) |
 | Add a/b/c (or x/y/z, k-path, dipole) direction indicators to any 3D plot | [`compass_api.md`](compass_api.md) |
 | Manage and analyse named coordination polyhedra while drawing is off (per-row colour, ligand restriction, per-instance overrides, disorder component) | [`polyhedron_api.md`](polyhedron_api.md) |

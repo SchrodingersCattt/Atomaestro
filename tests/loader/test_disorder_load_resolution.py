@@ -180,12 +180,26 @@ def test_failed_load_survives_a_bond_policy_reload(monkeypatch):
 
     bundle = _failed_boundary(monkeypatch)
     calls = []
+    state_lock = threading.RLock()
+
+    def bump_version():
+        # ``reload_bond_policy`` refreshes scene clocks under the backend
+        # state lock and bumps the version inside that same section.
+        assert state_lock._is_owned()
+        calls.append("version")
+
+    # The parts of ViewerBackend that ``reload_bond_policy`` touches: the
+    # bundle lock for the rebuild, then the state lock and the scene store
+    # (empty here, so no scene clock moves) for the refresh.
     backend = SimpleNamespace(
         _bundle_lock=threading.RLock(),
+        _lock=state_lock,
+        scene_store=SimpleNamespace(scenes={}, active_id=None),
+        _render_revisions={},
         bundles={"boundary": bundle},
         preset={},
         _invalidate_figure_cache=lambda: calls.append("figure"),
-        _bump_version=lambda: calls.append("version"),
+        _bump_version=bump_version,
     )
 
     reload_bond_policy(backend, SimpleNamespace(mck_overrides={"bond_scale": 1.1}))

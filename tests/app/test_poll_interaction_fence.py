@@ -196,6 +196,68 @@ def test_stale_poll_restores_pending_it_already_took(tmp_path, monkeypatch):
         backend.close()
 
 
+def test_poll_fence_installs_before_dash_mounts_its_identity_stores():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is needed to execute the frontend regression")
+
+    script = Path(__file__).resolve().parents[2] / "frontend" / "assets" / "poll_fence.js"
+    program = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), vm = require('node:vm');
+let mounted = false, interval, cleared;
+const writes = [];
+const sandbox = {
+  document: {addEventListener() {}, getElementById: id => mounted && ['ui-interaction-sink','viewer-root'].includes(id)},
+  dash_clientside: {set_props(id, props) {assert.ok(mounted); writes.push([id, props.data]);}},
+  fetch() {}, setTimeout() {},
+  setInterval(fn) {interval = fn; return 1;}, clearInterval(id) {cleared = id;},
+};
+sandbox.window = sandbox;
+vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), sandbox);
+assert.ok(sandbox.fetch.__mvPollFence);
+interval();
+assert.deepEqual(writes, []);
+sandbox.MatterVisPollFence.noteInteraction('scene-a');
+Promise.resolve().then(() => {
+  assert.deepEqual(writes, []);
+  mounted = true;
+  interval();
+  assert.deepEqual(writes, [['ui-client-id', sandbox.__mvClientId], ['ui-interaction-epoch', 1]]);
+  assert.equal(cleared, 1);
+}).catch(e => {console.error(e); process.exitCode = 1;});
+"""
+    result = subprocess.run([node, "-e", program, str(script)], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_dropped_poll_snapshot_is_delivered_by_the_next_poll(tmp_path, monkeypatch):
+    """The page dropped a poll after the server took its queued snapshot.
+
+    The control stamp did not advance, so the next poll re-reads the
+    selected scene and delivers the same values.
+    """
+    backend, sync = _sync(tmp_path, monkeypatch)
+    try:
+        scene_id = backend.active_scene_id()
+        backend.pop_pending_state()
+        state = backend.get_state(scene_id)
+        stamp = callbacks_state._scene_controls_stamp(state)
+        sidebar = _sidebar(state)
+        backend.patch_state({"axis_scale": 0.3}, scene_id=scene_id, broadcast=True)
+        _trigger(monkeypatch, "agent-state-poll.n_intervals")
+        # A first-paint poll (no stamp yet) takes the queued snapshot.
+        taken = sync(1, None, None, scene_id, None, None, *sidebar, 0, "browser-replay")
+        assert taken[10] == 0.3
+        assert backend.peek_pending_state(scene_id) is None
+        # The browser blanked that response; it still sends the old stamp.
+        again = sync(2, None, None, scene_id, stamp, None, *sidebar, 0, "browser-replay")
+        assert again[10] == 0.3
+        assert again[-3]["axis_scale"] == 0.3
+    finally:
+        backend.close()
+
+
 def test_poll_fence_drops_a_response_after_the_browser_moves():
     node = shutil.which("node")
     if node is None:
@@ -272,6 +334,89 @@ sandbox.fetch("/_dash-update-component", {body: pollBody}).then(function (respon
 });
 setTimeout(function () {
   console.error("poll fence did not drop the late response");
+  process.exit(1);
+}, 1000);
+"""
+    completed = subprocess.run(
+        ["node", "-e", program, str(script)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0, completed.stderr + completed.stdout
+
+
+def test_poll_fence_drops_a_snapshot_for_another_scene():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is needed to execute the frontend regression")
+
+    script = Path(__file__).resolve().parents[2] / "frontend" / "assets" / "poll_fence.js"
+    program = r"""
+const fs = require("node:fs");
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+const document = {addEventListener() {}, readyState: "complete"};
+const foreign = {
+  multi: true,
+  response: {"agent-state-store": {data: {scene_id: "scene-a", axis_scale: 1}}},
+};
+const current = {
+  multi: true,
+  response: {"agent-state-store": {data: {scene_id: "scene-b", axis_scale: 2}}},
+};
+const sandbox = {
+  console, JSON, Math, Number, Object, String, Boolean, Array, Promise,
+  document,
+  setTimeout() {},
+  setInterval() { return 0; },
+  clearInterval() {},
+  Headers: function () { this.delete = function () {}; },
+  Response: function (body) { this.body = body; },
+  __mvUiEpoch: 4,
+  __mvSelectedSceneId: "scene-b",
+};
+sandbox.window = sandbox;
+let answer = foreign;
+sandbox.fetch = function () {
+  return Promise.resolve({
+    status: 200,
+    statusText: "OK",
+    headers: {},
+    clone() { return this; },
+    json() { return Promise.resolve(JSON.parse(JSON.stringify(answer))); },
+  });
+};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), sandbox);
+const fence = sandbox.MatterVisPollFence;
+const pollBody = JSON.stringify({
+  output: [
+    {id: "scene-tab-rename-input", property: "value"},
+    {id: "agent-state-store", property: "data"},
+  ],
+  changedPropIds: ["agent-state-poll.n_intervals"],
+});
+const tracked = fence.requestFence(pollBody, {epoch: 4, scene: "scene-b", unacked: 0});
+assert.equal(fence.pollPayloadIsForeign(tracked, foreign, {scene: "scene-b"}), true);
+assert.equal(fence.pollPayloadIsForeign(tracked, current, {scene: "scene-b"}), false);
+assert.equal(fence.responseIsStale(tracked, {epoch: 4, scene: "scene-b", unacked: 0}), false);
+sandbox.fetch("/_dash-update-component", {body: pollBody}).then(function (response) {
+  const dropped = JSON.parse(response.body);
+  assert.equal(JSON.stringify(dropped.response), "{}");
+  answer = current;
+  return sandbox.fetch("/_dash-update-component", {body: pollBody});
+}).then(function (response) {
+  return response.json();
+}).then(function (kept) {
+  assert.equal(kept.response["agent-state-store"].data.scene_id, "scene-b");
+  process.exit(0);
+}).catch(function (error) {
+  console.error(error);
+  process.exit(1);
+});
+setTimeout(function () {
+  console.error("poll fence did not classify the foreign snapshot");
   process.exit(1);
 }, 1000);
 """
@@ -599,6 +744,165 @@ setTimeout(function () {
   console.error("scene sync fence did not settle");
   process.exit(1);
 }, 1000);
+"""
+    completed = subprocess.run(
+        ["node", "-e", program, str(script)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0, completed.stderr + completed.stdout
+
+
+def test_poll_fence_drops_controls_from_a_response_that_predates_the_click():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is needed to execute the frontend regression")
+    script = Path(__file__).resolve().parents[2] / "frontend" / "assets" / "poll_fence.js"
+    program = r"""
+const fs = require("node:fs");
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+const payload = {
+  response: {
+    "view-projection": {value: "perspective"},
+    "display-options": {value: ["hydrogens"]},
+    "agent-state-store": {data: {scene_id: "scene-a"}},
+  },
+  sideUpdate: {"view-projection": {value: "perspective"}},
+};
+const sandbox = {
+  console, JSON, Math, Number, Object, String, Boolean, Array, Promise,
+  document: {addEventListener() {}, readyState: "complete"},
+  setTimeout() {},
+  setInterval() { return 0; },
+  clearInterval() {},
+  Headers: function () { this.delete = function () {}; },
+  Response: function (body) { this.body = body; },
+  __mvProjectionTickets: 0,
+  __mvChecklistTickets: 0,
+};
+sandbox.window = sandbox;
+sandbox.fetch = function () {
+  return Promise.resolve({
+    status: 200,
+    statusText: "OK",
+    headers: {},
+    clone() { return this; },
+    json() { return Promise.resolve(JSON.parse(JSON.stringify(payload))); },
+  });
+};
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), sandbox);
+const fence = sandbox.MatterVisPollFence;
+const started = fence.requestControlFence(JSON.stringify({
+  changedPropIds: ["agent-state-store.data"],
+}));
+assert.equal(fence.staleControlOutputs(started).projection, false);
+assert.equal(fence.staleControlOutputs(started).checklist, false);
+const lateBody = JSON.stringify({changedPropIds: ["material-selector.value"]});
+const late = sandbox.fetch("/_dash-update-component", {body: lateBody});
+sandbox.__mvProjectionTickets = 1;
+sandbox.__mvChecklistTickets = 1;
+const omit = fence.staleControlOutputs(started);
+assert.equal(omit.projection, true);
+assert.equal(omit.checklist, true);
+const stripped = fence.omitStaleControls(payload, omit);
+assert.equal(stripped.response["view-projection"], undefined);
+assert.equal(stripped.response["display-options"], undefined);
+assert.equal(stripped.sideUpdate["view-projection"], undefined);
+assert.equal(stripped.response["agent-state-store"].data.scene_id, "scene-a");
+assert.equal(payload.response["view-projection"].value, "perspective");
+const ticket = fence.requestControlFence(JSON.stringify({
+  changedPropIds: ["view-projection-ticket.data"],
+}));
+assert.equal(fence.staleControlOutputs(ticket).projection, false);
+const checklist = fence.requestControlFence(JSON.stringify({
+  changedPropIds: ["display-options.value"],
+}));
+assert.equal(fence.staleControlOutputs(checklist).checklist, false);
+sandbox.__mvProjectionHold = {value: "orthographic", ticket: 1};
+const hydration = fence.requestControlFence(JSON.stringify({
+  changedPropIds: ["agent-state-store.data"],
+}));
+assert.equal(fence.staleControlOutputs(hydration).projection, true);
+assert.equal(fence.staleControlOutputs(hydration).checklist, false);
+late.then(function (response) {
+  const dropped = JSON.parse(response.body);
+  assert.equal(dropped.response["view-projection"], undefined);
+  assert.equal(dropped.response["display-options"], undefined);
+  assert.equal(dropped.response["agent-state-store"].data.scene_id, "scene-a");
+  process.exit(0);
+}).catch(function (error) {
+  console.error(error);
+  process.exit(1);
+});
+setTimeout(function () {
+  console.error("stale control outputs were not removed");
+  process.exit(1);
+}, 1000);
+"""
+    completed = subprocess.run(
+        ["node", "-e", program, str(script)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0, completed.stderr + completed.stdout
+
+
+def test_projection_click_carries_scene_generation_and_client():
+    """The radio click uses the same ticket fields the server orders."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is needed to execute the frontend regression")
+    script = Path(__file__).resolve().parents[2] / "frontend" / "assets" / "poll_fence.js"
+    program = r"""
+const fs = require("node:fs");
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+const listeners = {};
+const group = {
+  querySelector(sel) {
+    return sel === "input:checked" ? {value: "perspective"} : null;
+  },
+};
+const input = {
+  tagName: "INPUT",
+  value: "orthographic",
+  closest(sel) {
+    if (sel === "#view-projection") return group;
+    return null;
+  },
+};
+const sandbox = {
+  console, JSON, Math, Number, Object, String, Boolean, Array, Promise,
+  document: {
+    addEventListener(type, fn) { listeners[type] = fn; },
+    querySelector(sel) {
+      if (sel === "#crystal-graph .js-plotly-plot") {
+        return {layout: {meta: {mattervis_render: {scene_generation: 7}}}};
+      }
+      return null;
+    },
+    readyState: "complete",
+  },
+  setTimeout() {},
+  setInterval() { return 0; },
+  clearInterval() {},
+  __mvClientId: "browser-a",
+  __mvProjectionTickets: 0,
+};
+sandbox.window = sandbox;
+sandbox.fetch = function () { return Promise.resolve({}); };
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), sandbox);
+listeners.pointerdown({isTrusted: true, target: input});
+const click = sandbox.__mvProjectionClick;
+assert.equal(click.value, "orthographic");
+assert.equal(click.ticket, 1);
+assert.equal(click.scene_generation, 7);
+assert.equal(click.client_id, "browser-a");
 """
     completed = subprocess.run(
         ["node", "-e", program, str(script)],

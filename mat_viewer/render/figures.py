@@ -635,6 +635,12 @@ def build_figure(
         "target_revision": style.get("_target_revision", 0),
         "selection_gesture_ts": style.get("_selection_gesture_ts", 0),
     } if include_interaction_traces else {}
+    if style.get("style") == "ortep" or any(
+        group.get("style") == "ortep" for group in (style.get("atom_groups") or ())
+    ):
+        from .ortep_policy import OrtepPolicy
+
+        layout_meta["ortep_adp"] = OrtepPolicy.from_style(style).metadata()
     if compass_ctx:
         if compass_ctx.get("enabled"):
             layout_meta["compass"] = compass_ctx

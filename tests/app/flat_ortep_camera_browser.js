@@ -365,6 +365,12 @@ async function main() {
       return radio && radio.value === "orthographic";
     }, null, { timeout: 20000 });
     assertHealthy(await readCamera(page), "orthographic mesh");
+    // A sidebar callback still in flight marks the controls loading and a
+    // state refresh puts the radio back. Click once that refresh has landed.
+    await page.waitForFunction(() => {
+      const node = document.getElementById("material-selector");
+      return !!node && node.getAttribute("data-dash-is-loading") !== "true";
+    }, null, { timeout: 90000 });
     await page.locator("#view-projection input[value='perspective']").click();
     await page.waitForFunction(() => {
       const radio = document.querySelector("#view-projection input:checked");

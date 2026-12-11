@@ -97,7 +97,7 @@ LEGACY_STYLE_FIELDS = frozenset(
         "isosurface_mode", "isosurface_wireframe_width", "isosurface_wireframe_opacity",
         "isosurface_color_cube", "isosurface_color_range", "isosurface_color_center",
         "isosurface_colormap",
-        "monochrome", "ortep_probability", "ortep_mode", "ortep_mode_minor",
+        "monochrome", "ortep_probability", "ortep_adp_mode", "ortep_mode", "ortep_mode_minor",
         "ortep_octant_shading", "ortep_octant_shadow_color", "ortep_octant_shadow_alpha",
         "ortep_octant_hatching", "ortep_octant_hatch_color", "ortep_octant_hatch_linewidth",
         "ortep_octant_hatch_lines", "ortep_octant_hatch_arc_pts", "ortep_octant_edge_color",
@@ -105,6 +105,7 @@ LEGACY_STYLE_FIELDS = frozenset(
         "ortep_silhouette_linewidth", "ortep_atom_fill", "ortep_atom_fill_color",
         "ortep_z_lift_fill", "ortep_z_lift_hatch", "ortep_z_lift_outline",
         "ortep_lat_steps", "ortep_lon_steps", "mesh_lighting", "ortep_hydrogen_radius",
+        "ortep_outline_contour",
         "force_bond_color", "element_colors", "element_colors_light",
         # Older scripts used these short names for global atom/isosurface
         # overrides. They remain opaque to the reducer but must survive the

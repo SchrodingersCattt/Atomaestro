@@ -429,6 +429,10 @@ def render(
             f"Check `mat-vis capabilities --require {requirement} --json`. "
             f"Original error: {type(exc).__name__}: {exc}"
         ) from exc
+    if output_format == "png":
+        from .export import tag_plotly_png
+
+        data = tag_plotly_png(data, plan.metadata.get("ortep_adp"))
     if path is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)

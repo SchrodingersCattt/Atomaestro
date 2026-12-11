@@ -590,6 +590,10 @@
     sceneTabIntentId = String(sceneId);
     sceneTabIntentAt = Date.now();
     sceneTabIntentSource = "programmatic";
+    // Record the selected scene for the poll fence without opening a new
+    // epoch. An in-flight poll for the previous tab is then stale, while
+    // the scene-tab sync that follows this call still applies.
+    window.__mvSelectedSceneId = String(sceneId);
     resyncScene(sceneTabIntentId);
   };
   function fastViewMetadata() {
@@ -637,6 +641,29 @@
     if (!previous||revision>previous.revision||(revision===previous.revision&&cameraRevision>previous.cameraRevision)) {
       expectedRenderRevisionByScene[key]={revision:revision,cameraRevision:cameraRevision};
     }
+    // A frame may already be parked because this revision had not arrived.
+    // Wake its handoff immediately instead of waiting out the backoff.
+    // isCurrent reads this same metadata, and a flush already on the stack
+    // is the apply for that frame. Doing either again from here recurses
+    // or drops the settle guard the stale-repaint replay depends on.
+    if (rememberExpectedRender._flushing || flushQueuedSceneFigure._active) return;
+    const parked = pendingFigureByScene[key];
+    if (!parked || parked._delivering || typeof parked.isCurrent !== "function") return;
+    if (typeof flushQueuedSceneFigure !== "function") return;
+    rememberExpectedRender._flushing = true;
+    let ready = false;
+    try { ready = !!parked.isCurrent(); }
+    finally { rememberExpectedRender._flushing = false; }
+    if (!ready) return;
+    const attempt = Number(parked.handoffAttempts || 0);
+    if (pendingFigureRetryTimers[key]) {
+      clearTimeout(pendingFigureRetryTimers[key]);
+      delete pendingFigureRetryTimers[key];
+    }
+    pendingFigureRetryTimers[key] = setTimeout(function () {
+      delete pendingFigureRetryTimers[key];
+      flushQueuedSceneFigure(key, attempt);
+    }, 0);
   }
   function currentSceneId() {
     const tabScene = selectedSceneId();
@@ -1287,10 +1314,36 @@
         server_started_at: ack ? ack.server_started_at : null,
       };
     }
-    function applyServerCamera(sceneId) {
+    /* A camera this figure can take: the same scene, generation and
+     * server session, a revision not behind the one on screen, and a
+     * full eye, center and up. */
+    function acceptedCameraFitsMount(entry, mounted, sceneId) {
+      if (!entry || !entry.camera || !cameraOnlyPatch(entry.camera)) return false;
+      if (!mounted || String(mounted.scene_id || "") !== String(sceneId || "")) return false;
+      if (entry.scene_id !== undefined && entry.scene_id !== null &&
+          String(entry.scene_id) !== String(sceneId || "")) return false;
+      if (entry.scene_generation !== undefined && entry.scene_generation !== null &&
+          mounted.scene_generation !== undefined && mounted.scene_generation !== null &&
+          String(entry.scene_generation) !== String(mounted.scene_generation)) return false;
+      const revision = Number(entry.camera_revision);
+      if (Number.isFinite(revision) && revision < Number(mounted.camera_revision || 0)) return false;
+      if (mounted.server_started_at && entry.server_started_at &&
+          String(mounted.server_started_at) !== String(entry.server_started_at)) return false;
+      return true;
+    }
+    function applyServerCamera(sceneId, fallback) {
       const book = window.__mvServerCameraByScene;
       let ack = wheelPoseOverBook(sceneId, book && book[String(sceneId || "")]);
       const graph = graphDiv();
+      /* The book only holds cameras written through camera-state-store.
+       * The canvas Fit and Reset buttons and other journal commands paint
+       * without writing it, and a scene that was never dragged has no
+       * entry. An uncommitted release passes the pose from its own
+       * pointer-down for that case. */
+      const fallbackMount = fallback && graph ? renderMetadataFromLayout(graph.layout) : null;
+      const usedFallback = !!(fallbackMount && !acceptedCameraFitsMount(ack, fallbackMount, sceneId) &&
+        acceptedCameraFitsMount(fallback, fallbackMount, sceneId));
+      if (usedFallback) ack = fallback;
       if (!ack || !ack.camera || !graph || !window.Plotly || graph.__mvApplyingServerCamera) return Promise.resolve();
       const mounted = renderMetadataFromLayout(graph.layout);
       if (!mounted || String(mounted.scene_id || "") !== String(sceneId)) return Promise.resolve();
@@ -1353,7 +1406,11 @@
            * relayout started. A wheel that landed while it was in
            * flight is the pose to leave on the controller. */
           const latest = wheelPoseOverBook(sceneId, (window.__mvServerCameraByScene || {})[String(sceneId || "")]);
-          const pose = latest && latest.camera ? latest.camera : ack.camera;
+          /* After a fallback paint the book is behind this figure. Only a
+           * wheel that landed for this figure replaces the painted pose. */
+          const latestFits = !usedFallback ||
+            acceptedCameraFitsMount(latest, renderMetadataFromLayout(graph.layout), sceneId);
+          const pose = latest && latest.camera && latestFits ? latest.camera : ack.camera;
           cameraApi.commitControllerPose(controller, pose);
         }
         return value;
@@ -2151,6 +2208,11 @@
   function replayQueuedSceneFigure(sceneId, queued, nextSettleAttempt) {
     const key = String(sceneId || "");
     nextSettleAttempt = Number(nextSettleAttempt || 0);
+    // Metadata reads during Plotly.react must not start another flush.
+    // That second flush sees the canvas already matching and drops the
+    // parked frame before the settle observer can catch a stale repaint.
+    queued._delivering = true;
+    const finishedDelivery = function () { queued._delivering = false; };
     const submitter = window.MatterVisViewUpdates &&
       typeof window.MatterVisViewUpdates.submit === "function"
       ? window.MatterVisViewUpdates.submit
@@ -2168,25 +2230,30 @@
         // delivered-key checks.
         submitted = submitter(queued);
       } catch (_) {
+        finishedDelivery();
         scheduleQueuedSceneFigureRetry(key, Number(queued.handoffAttempts || 0));
         return;
       }
       if (submitted === "stale") {
+        finishedDelivery();
         scheduleQueuedSceneFigureRetry(key, Number(queued.handoffAttempts || 0));
         return;
       }
       if (submitted && typeof submitted.then === "function") {
         submitted.then(function (result) {
+          finishedDelivery();
           if (result === "stale") {
             scheduleQueuedSceneFigureRetry(key, Number(queued.handoffAttempts || 0));
             return;
           }
           scheduleQueuedSceneFigureSettle(key, queued, nextSettleAttempt);
         }, function () {
+          finishedDelivery();
           scheduleQueuedSceneFigureRetry(key, Number(queued.handoffAttempts || 0));
         });
         return;
       }
+      finishedDelivery();
       scheduleQueuedSceneFigureSettle(key, queued, nextSettleAttempt);
       return;
     }
@@ -2194,8 +2261,14 @@
      * fallback while the separate asset is still loading. */
     const applied = applyFigurePush(queued.figure.data || [], queued.figure.layout || {});
     if (applied && typeof applied.then === "function") {
-      applied.then(function () { scheduleQueuedSceneFigureSettle(key, queued, nextSettleAttempt); });
+      applied.then(function () {
+        finishedDelivery();
+        scheduleQueuedSceneFigureSettle(key, queued, nextSettleAttempt);
+      }, function () {
+        finishedDelivery();
+      });
     } else {
+      finishedDelivery();
       scheduleQueuedSceneFigureSettle(key, queued, nextSettleAttempt);
     }
   }
@@ -2218,6 +2291,12 @@
     }
   }
   function flushQueuedSceneFigure(targetSceneId, attempt) {
+    // Plotly.react reads the fast-view metadata, and that read flushes a
+    // parked frame whose revision just became current. The flush already on
+    // the stack is that apply; starting another one here never returns.
+    if (flushQueuedSceneFigure._active) return;
+    flushQueuedSceneFigure._active = true;
+    try {
     const sceneId = targetSceneId ? String(targetSceneId) : currentSceneId();
     if (!sceneId) return;
     const queued = pendingFigureByScene[String(sceneId)];
@@ -2284,6 +2363,9 @@
       return;
     }
     replayQueuedSceneFigure(sceneId, queued);
+    } finally {
+      flushQueuedSceneFigure._active = false;
+    }
   }
   // Dash applies ``scene-tabs.value`` and paints the selected tab in
   // separate turns.  A completed upload can therefore be queued by the
@@ -3406,17 +3488,20 @@
       }
       function poll() {
         if (!window.__mattervisFigureFallbackActive) return;
-        // The journal sequence is global, but a global cursor can strand a
-        // scene whose newest frame has a lower sequence than another scene's
-        // frame already observed by this browser. Read the current journal
-        // head on every fallback poll and let the per-scene cursors in
-        // ``parkFallbackFigure``/``handleFigurePayload`` suppress duplicates.
-        var since = 0;
+        // This cursor belongs to the HTTP fallback only. It starts at zero
+        // and then follows the snapshot head from the response. It does not
+        // jump to the WebSocket high-water, which can belong to another scene.
+        var since = Number(window.__mattervisFigureFallbackCursor || 0);
+        if (!Number.isFinite(since) || since < 0) since = 0;
         window.fetch("/api/v2/view-updates?since=" + encodeURIComponent(since), {credentials:"same-origin"})
           .then(function(response){ return response.ok ? response.json() : null; })
           .then(function(body){
             if (body && body.scene_catalog) reconcileSceneCatalog(body.scene_catalog);
             (body && body.updates || []).forEach(deliverFallbackPayload);
+            var cursor = Number(body && body.cursor);
+            if (Number.isFinite(cursor) && cursor > since) {
+              window.__mattervisFigureFallbackCursor = cursor;
+            }
           })
           .catch(function(){})
           .then(function(){
@@ -3468,7 +3553,12 @@
         return;
       }
       if (!p.figure||isPendingFigure(p.figure)||!has3DScene(p.figure)) return;
-      if (!isCurrentFigurePush(p)) {
+      // Optimistic tab intent can name the new scene before its sidebar
+      // stamp arrives. Painting then lets a click commit the previous
+      // scene's widgets. Park the frame until the stamp agrees; a missing
+      // stamp is still the first paint.
+      var stampAgrees = !p.scene_id || sidebarHasScene(p.scene_id);
+      if (!isCurrentFigurePush(p) || !stampAgrees) {
         // A frame can fail the fence even when its scene already matches the
         // optimistic tab intent (for example, the expected revision arrives
         // one turn before the figure). Keep the newest frame by scene for
@@ -3567,7 +3657,11 @@
         ws.__mvCensusCountedOpen = true;
         census.socketsOpen += 1;
       }
-      try { ws.send(JSON.stringify({type:"subscribe_figure",enabled:true})); }
+      // Name this page's scene and client so the snapshot is that scene's.
+      var watched = window.__mvSelectedSceneId || null;
+      try { if (typeof currentSceneId === "function") watched = currentSceneId() || watched; } catch (_) {}
+      try { ws.send(JSON.stringify({type:"subscribe_figure",enabled:true,
+        scene_id:watched||undefined,client_id:window.__mvClientId||undefined})); }
       catch (_) { window.__mattervisFigureWsDisabled = true; startHttpFallback(); }
     });
     ws.addEventListener("message",function(e){
@@ -3919,12 +4013,15 @@
       window.__mvGestureUserRelayoutAt = Date.now();
     });
   }
-  function paintUncommittedCamera(generation, stamped) {
+  function paintUncommittedCamera(generation, stamped, startPose) {
     /* Plotly commits a drag on mouseup, after pointerup. A pan that ends
      * outside the plot never emits that relayout. A refit that arrived
      * while the button was down was put back to the sampled eye. Once
      * this event turn finishes, paint the camera the server already
-     * accepted. A relayout Plotly did emit stays with the server. */
+     * accepted. A relayout Plotly did emit stays with the server. When
+     * camera-state-store holds no camera for the figure on screen, the
+     * pose from this gesture's pointer-down is that camera: the drag
+     * never reached the server. */
     setTimeout(function () {
       if (generation !== gestureGeneration) return;
       watchGestureCameraCommit();
@@ -3942,8 +4039,33 @@
        * the overlapping frame must not put the sampled eye back. */
       gd.__mvExternalRelayouts = Number(gd.__mvExternalRelayouts || 0) + 1;
       window.__mvUncommittedPaintCount = Number(window.__mvUncommittedPaintCount || 0) + 1;
-      window.__mvApplyServerCamera(mounted);
+      window.__mvApplyServerCamera(mounted, startPose || null);
     }, 0);
+  }
+  /* The pose the canvas showed when a press on the plot started, with
+   * the clocks of the figure it was shown on. */
+  function noteGestureStartPose() {
+    window.__mvGestureStartPose = null;
+    const gd = graphDiv();
+    const render = renderMetadataFromLayout(gd && gd.layout);
+    if (!render || !render.scene_id || typeof window.mattervisCurrentCamera !== "function") return;
+    let camera = null;
+    try { camera = JSON.parse(JSON.stringify(window.mattervisCurrentCamera(gd))); } catch (_) { camera = null; }
+    if (!camera || !camera.eye || !camera.center || !camera.up) return;
+    window.__mvGestureStartPose = {
+      scene_id: String(render.scene_id),
+      camera: camera,
+      camera_revision: Number(render.camera_revision || 0),
+      scene_generation: render.scene_generation,
+      server_started_at: render.server_started_at,
+    };
+  }
+  /* A release uses the pose once. A later press or click elsewhere has
+   * no pose from this gesture. */
+  function takeGestureStartPose() {
+    const pose = window.__mvGestureStartPose || null;
+    window.__mvGestureStartPose = null;
+    return pose;
   }
   window.__mvPaintUncommittedCamera = paintUncommittedCamera;
   window.__mvGestureGeneration = function () { return gestureGeneration; };
@@ -4074,7 +4196,25 @@
       }, 500);
     }
   }
-  function sampleDragFromPointer() {
+  let gesturePointer = null;
+  /* A press on the plot whose release never reached this document (the
+   * button went up over a frame or outside the window and the browser
+   * did not send pointerup) leaves the gesture open: no paint runs and
+   * the drag sample keeps the offscreen eye. The next move of that
+   * pointer with no button held is the release. */
+  function pointerReleaseWasMissed(event) {
+    if (!event || event.buttons !== 0 || !gesturePointer) return false;
+    if (window.__mvGestureEndedAt || window.__mvGestureKind !== "pointer" || !window.__mvGestureSceneId) return false;
+    if (event.pointerId !== undefined && gesturePointer.id !== undefined && event.pointerId !== gesturePointer.id) return false;
+    if (event.pointerId === undefined && gesturePointer.type && gesturePointer.type !== "mouse") return false;
+    return true;
+  }
+  function sampleDragFromPointer(event) {
+    if (pointerReleaseWasMissed(event)) {
+      window.__mvGesturePointerRelayoutSeen = false;
+      finishPointerGesture();
+      return;
+    }
     const gd = graphDiv();
     if (gd && window.__mvNoteInProgressDrag) window.__mvNoteInProgressDrag(gd);
   }
@@ -4096,6 +4236,8 @@
     window.__mvProgrammaticCameraStamp = null;
     const sceneId = canvasSceneId() || window.__mvGestureSceneId || "";
     stampGestureScene(sceneId, "pointer");
+    gesturePointer = {id: e.pointerId, type: e.pointerType ? String(e.pointerType) : ""};
+    noteGestureStartPose();
     markActive();
   }, true);
   document.addEventListener("pointerup", function() {
@@ -4107,8 +4249,9 @@
     window.__mvGestureEndedAt = Date.now();
     window.__mvGesturePointerRelayoutSeen = false;
   }, true);
-  document.addEventListener("pointerup", function() {
+  function finishPointerGesture() {
     window.__mvGestureEndedAt = Date.now();
+    gesturePointer = null;
     const gd = graphDiv();
     if (gd) gd.__mvGestureExternalRelayouts = Number(gd.__mvExternalRelayouts || 0);
     if (interactionActive) markInactiveSoon();
@@ -4116,20 +4259,22 @@
     const stamped = window.__mvGestureSceneId || "";
     armForeignCameraGuard(generation, stamped);
     scheduleOwnedCameraRestore(generation, stamped);
-    paintUncommittedCamera(generation, stamped);
+    paintUncommittedCamera(generation, stamped, takeGestureStartPose());
     setTimeout(function() {
       // A later pointerdown on the same scene reuses this id. Clearing by
       // id alone drops that newer drag, and its relayout then lands on
       // whichever scene is mounted when it commits.
       releaseGestureScene(generation, stamped);
     }, 1000);
-  });
+  }
+  document.addEventListener("pointerup", finishPointerGesture);
   document.addEventListener("pointercancel", function() {
     window.__mvGestureEndedAt = Date.now();
+    gesturePointer = null;
     if (interactionActive) markInactiveSoon();
     const generation = gestureGeneration;
     const stamped = window.__mvGestureSceneId || "";
-    paintUncommittedCamera(generation, stamped);
+    paintUncommittedCamera(generation, stamped, takeGestureStartPose());
     setTimeout(function() {
       // pointerup releases the name after 1000ms. Cancel has to do the
       // same, or the name stays and a later projection relayout is stored

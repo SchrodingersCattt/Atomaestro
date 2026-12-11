@@ -305,10 +305,12 @@ the same value to source loading/molecule analysis and scene construction so
 PBC unwrapping and visible bonds cannot disagree. `bond_radius` and
 `scatter_bond_scale` affect appearance only, not connectivity.
 
-Backend-neutral ORTEP render specifications accept
-`ortep_hydrogen_radius=<angstrom>`. When set, hydrogen atoms use that fixed
-isotropic display radius instead of their constrained crystallographic Uiso;
-all non-hydrogen atoms retain their requested probability ellipsoids.
+For ORTEP figures, `ortep_adp_mode="crystallographic"` draws the measured ADP
+at the requested probability. The default `visual_clamped` policy limits
+display dimensions with visual caps, not by changing the stored ADP. An
+explicit `ortep_hydrogen_radius` selects fixed-size H/D spheres. A flat
+publication figure that sets neither field keeps the historical 0.15 Å H/D
+display radius. See the [ORTEP rendering contract](ortep_api.md).
 
 For uniformly compressed or expanded structures, try and validate one global
 `bond_scale` first. Use `bond_thresholds=` only when no global coefficient can

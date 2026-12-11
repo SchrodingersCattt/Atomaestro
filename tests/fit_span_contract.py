@@ -107,10 +107,15 @@ def reference_fit_problem(record: dict) -> str | None:
     slack = span_slack(anchor, *REFERENCE_PLOT)
     delta = abs(span - anchor)
     if delta > slack:
+        diagnostics = {
+            key: record.get(key)
+            for key in ("show_unit_cell", "default_eye", "spans", "aspect_scale")
+            if key in record
+        }
         return (
             f"reference Fit span {span:.6g} Å is {delta:.6g} Å from the boxed Fit span "
             f"{anchor:g} Å, past the {slack:.6g} frame tolerance; about 32.2 Å is the "
-            "Fit without the cell box"
+            f"Fit without the cell box; Fit inputs {diagnostics}"
         )
     return None
 
@@ -179,6 +184,13 @@ def measure_elongated_fit() -> dict:
                 "display_mode": before_fit.get("display_mode"),
                 "projection": before_fit.get("projection"),
             }
+            # Diagnostics only: which Fit branch ran and from which pose.
+            # The no-box branch rebuilds all three ranges from the atoms;
+            # the boxed branch widens all three by one factor when the
+            # projected box leaves the 0.92 window for the default eye.
+            fit_style = backend.style_for_state(before_fit)
+            at_fit["show_unit_cell"] = bool(fit_style.get("show_unit_cell"))
+            at_fit["default_eye"] = backend.default_camera(before_fit).get("eye")
             width, height = REFERENCE_PLOT
             backend.camera_action(
                 "fit",
@@ -187,8 +199,15 @@ def measure_elongated_fit() -> dict:
                 width=width,
                 height=height,
             )
-            ranges = backend.get_state(elongated)["fit_axis_ranges"]["x"]
+            after_fit = backend.get_state(elongated)
+            fitted = after_fit["fit_axis_ranges"]
+            ranges = fitted["x"]
             span = float(ranges[1]) - float(ranges[0])
+            at_fit["spans"] = {
+                axis: round(float(fitted[axis][1]) - float(fitted[axis][0]), 4)
+                for axis in ("x", "y", "z")
+            }
+            at_fit["aspect_scale"] = after_fit.get("camera_aspect_scale")
         finally:
             backend.close(wait=False)
     return {"span": span, **at_fit}

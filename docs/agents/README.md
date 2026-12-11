@@ -84,7 +84,7 @@ The same routing as a quick table:
 | Write one offscreen PyVista PNG of a cube isosurface | [`cube_api.md`](cube_api.md#vtk-offscreen-figures) |
 | Clip displayed cube geometry to the primitive cell (experimental PyVista entry today) | [`cube_api.md`](cube_api.md#cell-boundary-policy) |
 | Hide high-density regions of an interaction isosurface with an opt-in density ceiling | [`cube_api.md`](cube_api.md#density-mask) |
-| Export transparent geometry without baked annotations and receive an exact world-to-pixel sidecar; lock orthographic scale, style atom/molecule groups, or draw generic contacts | [`publication_assets.md`](publication_assets.md) |
+| Export transparent orthographic geometry without baked annotations and receive an exact world-to-pixel sidecar; frame it to the drawn primitives or lock orthographic scale, style atom/molecule groups, or draw generic contacts | [`publication_assets.md`](publication_assets.md) |
 | Render ORTEP / thermal ellipsoid figures | [`ortep_api.md`](ortep_api.md) |
 | Color atoms by charge, velocity, stress, or another per-atom field | [`atom_property_coloring.md`](atom_property_coloring.md) |
 | Add a/b/c (or x/y/z, k-path, dipole) direction indicators to any 3D plot | [`compass_api.md`](compass_api.md) |

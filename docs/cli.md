@@ -403,8 +403,19 @@ accepts geometry/style/clip arguments as JSON; see
 
 `--hkl H K L` points the camera along the indexed plane normal using the
 un-normalised reciprocal matrix of the source cell. It is different from a
-real-space `[uvw]` direction. `--px-per-angstrom PX` fixes the final orthographic
-physical scale from the actual viewport height and rejects perspective output.
+real-space `[uvw]` direction. With `--hkl` the asset camera is framed
+automatically to the drawn primitives of the final image (sphere radii,
+per-atom radius overrides, ORTEP ellipsoids, cylinder radii, polyhedra, lines
+and any drawn cell box); without it the general renderer's camera flags
+(`--camera-axis`, `--zoom`, `--framing-margin`, ...) are used unchanged.
+`--px-per-angstrom PX` fixes the final orthographic physical scale from the
+actual viewport height; content outside that window is clipped. It overrides
+a `px_per_angstrom` key in `--asset-config`.
+
+Asset output is orthographic only. `--perspective` together with any asset
+flag (`--bare-asset`, `--projection-json`, `--px-per-angstrom`, `--hkl`,
+`--asset-config`) exits with status 2 and the error "perspective publication
+output is not supported yet"; it is never silently rendered orthographic.
 Asset output is CPU-only and bypasses automatic batch selection. Example:
 
 ```bash

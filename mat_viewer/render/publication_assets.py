@@ -17,12 +17,23 @@ import numpy as np
 from .camera import CameraTransform
 from .contracts import CameraSpec, ViewSpec
 from .geometry import bond_primitives
+from .isosurface_framing import DEFAULT_FRAMING_MARGIN
 from .planning import _coerce_dataclass, _normalise_source, prepare_render
 
 
 _PROJECTION_SCHEMA = "atomaestro.projection/v1"
 _DEFAULT_DASH = (3.0, 2.0)
 _COMPLETE_FRAGMENT_MAX_HOPS = 64
+# Smallest automatic half-extent (Å) on any camera axis, so a point-like or
+# flat visible set still yields a non-degenerate window and clip range.
+_MIN_FRAME_HALF_EXTENT = 0.5
+# Orthographic eye distance and near/far half-range, in units of the radius
+# of the fitted support box. 3 and 2 put the near plane one radius in front
+# of the box and the far plane one radius behind it.
+_EYE_DISTANCE_IN_RADII = 3.0
+_CLIP_HALF_RANGE_IN_RADII = 2.0
+# Above this |cos| between the hkl normal and +x, +y seeds the screen-up vector.
+_HKL_UP_HINT_PARALLEL_COSINE = 0.98
 
 
 def semantic_style_groups(groups: Any) -> list[dict[str, Any]]:
@@ -220,112 +231,137 @@ def hkl_direction(matrix: Any, hkl: Iterable[float]) -> np.ndarray:
     return result / np.linalg.norm(result)
 
 
-def publication_camera(
+def require_orthographic_projection(projection: Any) -> None:
+    """Reject perspective publication output instead of silently replacing it.
+
+    The publication path frames, scales and documents orthographic images
+    only; a perspective request is an explicit error until it gets its own
+    distance/field-of-view fit.
+    """
+    if projection != "orthographic":
+        raise ValueError(
+            f"perspective publication output is not supported yet (got projection="
+            f"{projection!r}); use projection='orthographic'"
+        )
+
+
+def _ortho_scale_for_px(height: int, px_per_angstrom: float) -> float:
+    if not np.isfinite(px_per_angstrom) or float(px_per_angstrom) <= 0:
+        raise ValueError("px_per_angstrom must be finite and greater than zero")
+    return float(height) / (2.0 * float(px_per_angstrom))
+
+
+def publication_orientation(
     scene: Mapping[str, Any],
     *,
-    camera: CameraSpec | Mapping[str, Any] | None = None,
-    projection: str = "orthographic",
     view_axis: str | None = None,
     hkl: Iterable[float] | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return ``(toward_camera, up)`` for a lattice axis or an hkl plane normal."""
+    matrix = _lattice_matrix(scene)
+    from ..math.rotation import axis_camera_basis, normalize_vector
+
+    if hkl is None:
+        _right, up, direction = axis_camera_basis(matrix, view_axis or "c")
+        return np.asarray(direction, dtype=float), np.asarray(up, dtype=float)
+    direction = hkl_direction(matrix, hkl)
+    hint = np.asarray([1.0, 0.0, 0.0])
+    if abs(float(np.dot(hint, direction))) > _HKL_UP_HINT_PARALLEL_COSINE:
+        hint = np.asarray([0.0, 1.0, 0.0])
+    right = normalize_vector(np.cross(hint, direction), name="camera right")
+    up = normalize_vector(np.cross(direction, right), name="camera up")
+    return direction, up
+
+
+def fit_camera_to_primitives(
+    camera: CameraSpec | Mapping[str, Any],
+    primitives: Iterable[Any],
+    *,
+    width: int,
+    height: int,
+    px_per_angstrom: float | None = None,
+    framing_margin: float = DEFAULT_FRAMING_MARGIN,
+) -> CameraSpec:
+    """Frame drawn primitives in an orthographic camera, keeping its orientation.
+
+    The camera's view direction and up vector are kept. Its target is moved
+    to the centre of the primitives' support box in the camera basis (screen
+    right, screen up, view depth), measured with
+    :func:`mat_viewer.render.primitive_extent.primitives_axis_bounds`, so
+    sphere radii, per-atom radius overrides, ORTEP ellipsoids, cylinder
+    radii, polyhedra, lines and any drawn cell box are all inside the box.
+    ``ortho_scale`` is the larger of the half-height and the aspect-corrected
+    half-width times ``framing_margin``; a given ``px_per_angstrom`` fixes it
+    to ``height / (2 * px_per_angstrom)`` instead, and content outside that
+    fixed window is clipped. Near/far planes enclose the whole support box.
+    """
+    spec = _coerce_dataclass(CameraSpec, camera)
+    require_orthographic_projection(spec.projection)
+    if not np.isfinite(framing_margin) or float(framing_margin) <= 0.0:
+        raise ValueError("framing_margin must be finite and greater than zero")
+    from .primitive_extent import primitives_axis_bounds
+
+    transform = CameraTransform(spec, width, height)
+    axes = np.vstack((transform.right, transform.up, transform.forward))
+    bounds = primitives_axis_bounds(primitives, axes)
+    if bounds is None:
+        raise ValueError("cannot fit a camera to an empty visible geometry set")
+    lower, upper = bounds
+    centre = 0.5 * (lower + upper)
+    half = np.maximum(0.5 * (upper - lower), _MIN_FRAME_HALF_EXTENT)
+    if px_per_angstrom is None:
+        ortho_scale = max(half[1], half[0] * height / width) * float(framing_margin)
+    else:
+        ortho_scale = _ortho_scale_for_px(height, px_per_angstrom)
+    radius = float(np.linalg.norm(half))
+    distance = radius * _EYE_DISTANCE_IN_RADII
+    fitted = spec.with_fit(
+        target=centre @ axes, distance=distance, ortho_scale=ortho_scale,
+    )
+    return replace(
+        fitted,
+        near=distance - radius * _CLIP_HALF_RANGE_IN_RADII,
+        far=distance + radius * _CLIP_HALF_RANGE_IN_RADII,
+    )
+
+
+def fit_plan_camera(
+    plan: Any,
+    *,
+    px_per_angstrom: float | None = None,
+    framing_margin: float = DEFAULT_FRAMING_MARGIN,
+) -> Any:
+    """Refit every viewport camera of a plan to that viewport's drawn primitives."""
+    from .cpu.raster import _viewport_bounds
+
+    viewports = []
+    for vp in plan.viewports:
+        left, top, right, bottom = _viewport_bounds(vp, plan.width, plan.height)
+        camera = fit_camera_to_primitives(
+            vp.camera, vp.primitives,
+            width=max(1, right - left), height=max(1, bottom - top),
+            px_per_angstrom=px_per_angstrom, framing_margin=framing_margin,
+        )
+        viewports.append(replace(vp, camera=camera))
+    return replace(plan, viewports=tuple(viewports))
+
+
+def publication_camera(
+    camera: CameraSpec | Mapping[str, Any],
+    *,
     px_per_angstrom: float | None = None,
     height: int = 720,
-    width: int = 900,
-    frame_points: Any = None,
 ) -> CameraSpec:
-    """Resolve a final camera, optionally locking its physical pixel scale."""
-    if projection != "orthographic" and px_per_angstrom is not None:
-        raise ValueError("px_per_angstrom requires an orthographic projection")
-    if camera is not None:
-        result = _coerce_dataclass(CameraSpec, camera)
-    else:
-        raw_points = (
-            [a["cart"] for a in scene.get("atoms") or scene.get("draw_atoms") or []]
-            if frame_points is None else frame_points
-        )
-        positions = np.asarray(raw_points, dtype=float)
-        if not len(positions):
-            raise ValueError("cannot fit a camera to an empty visible geometry set")
-        matrix = _lattice_matrix(scene)
-        from ..math.rotation import axis_camera_basis
+    """Validate a caller-fixed camera and optionally lock its physical scale.
 
-        direction = hkl_direction(matrix, hkl) if hkl is not None else None
-        if direction is None:
-            basis = axis_camera_basis(np.asarray(matrix, dtype=float), view_axis or "c")
-            right, up, direction = basis
-        else:
-            from ..math.rotation import normalize_vector
-
-            hint = np.asarray([1.0, 0.0, 0.0])
-            if abs(float(np.dot(hint, direction))) > 0.98:
-                hint = np.asarray([0.0, 1.0, 0.0])
-            right = normalize_vector(np.cross(hint, direction), name="camera right")
-            up = normalize_vector(np.cross(direction, right), name="camera up")
-        rel = positions - positions.mean(axis=0)
-        right_coords = rel @ right
-        up_coords = rel @ up
-        half_w = max(float(np.abs(right_coords).max()), 0.5)
-        half_h = max(float(np.abs(up_coords).max()), 0.5)
-        target = (
-            positions.mean(axis=0)
-            + right * float((right_coords.min() + right_coords.max()) / 2.0)
-            + up * float((up_coords.min() + up_coords.max()) / 2.0)
-        )
-        from .isosurface_framing import DEFAULT_FRAMING_MARGIN
-
-        half_height = max(half_h, half_w * height / width) * DEFAULT_FRAMING_MARGIN
-        result = CameraSpec.looking_along(
-            direction, target=target, up=up, distance=1000.0,
-            projection=projection, ortho_scale=half_height,
-        )
+    The camera's target and orientation are kept; only ``ortho_scale``
+    changes when ``px_per_angstrom`` is given.
+    """
+    result = _coerce_dataclass(CameraSpec, camera)
+    require_orthographic_projection(result.projection)
     if px_per_angstrom is not None:
-        if not np.isfinite(px_per_angstrom) or float(px_per_angstrom) <= 0:
-            raise ValueError("px_per_angstrom must be finite and greater than zero")
-        result = replace(
-            result,
-            projection="orthographic",
-            ortho_scale=float(height) / (2.0 * float(px_per_angstrom)),
-        )
+        result = replace(result, ortho_scale=_ortho_scale_for_px(height, px_per_angstrom))
     return result
-
-
-
-def _asset_frame_points(
-    scene: Mapping[str, Any],
-    groups: Sequence[Mapping[str, Any]],
-    render_spec: Any,
-    net_edges: Any,
-    dashed_contacts: Any,
-    topology_data: Any,
-) -> np.ndarray:
-    """Collect the visible geometry, including lines and optional shell overlays."""
-    from ..style.atom_groups import tag_atoms_with_groups
-
-    atoms = list(scene.get("atoms") or scene.get("draw_atoms") or [])
-    if groups:
-        atoms = tag_atoms_with_groups(atoms, list(groups))
-    points = [
-        np.asarray(atom["cart"], dtype=float)
-        for atom in atoms
-        if atom.get("_render_visible", True)
-        and (render_spec.show_hydrogen or str(atom.get("elem", atom.get("symbol", ""))).capitalize() not in {"H", "D"})
-    ]
-    for item in scene.get("polyhedra") or []:
-        points.extend(np.asarray(item.get("vertices", []), dtype=float))
-    for result in (topology_data or {}).get("spec_results", []):
-        for overlay in result.get("overlays", []):
-            if overlay.get("visible", True):
-                points.extend(np.asarray(overlay.get("shell_coords", []), dtype=float))
-    annotations = []
-    if net_edges is not None:
-        line_items, cylinders = _edge_layer(net_edges)
-        for item in line_items:
-            annotations.extend([item["start"], item["end"]])
-        for primitive in cylinders:
-            points.extend(primitive.vertices)
-    for item in dashed_contacts or []:
-        annotations.extend([item["start"], item["end"]])
-    points.extend(np.asarray(point, dtype=float) for point in annotations)
-    return np.asarray(points, dtype=float)
 
 
 def projection_payload(plan: Any) -> dict[str, Any]:
@@ -485,8 +521,19 @@ def build_publication_plan(
     cmap: str = "viridis",
     topology_data: Mapping[str, Any] | None = None,
     bond_groups: Any = None,
+    framing_margin: float = DEFAULT_FRAMING_MARGIN,
+    bare_asset: bool = False,
 ) -> Any:
-    """Compile geometry-only publication intent into a backend-neutral plan."""
+    """Compile geometry-only publication intent into a backend-neutral plan.
+
+    Without ``camera`` the view is oriented by ``view_axis``/``hkl`` and then
+    framed by :func:`fit_plan_camera` against the primitives of the final
+    plan (after ``bare_asset`` stripping), so everything drawn is in frame
+    unless ``px_per_angstrom`` fixes the scale. A given ``camera`` is used
+    unchanged apart from that scale lock. Only orthographic output is
+    supported; a perspective request raises ``ValueError``.
+    """
+    require_orthographic_projection(projection)
     scene = materialise_asset_scene(
         source, view=view, supercell=supercell, slab=slab,
         fractional_bounds=fractional_bounds, plane_bounds=plane_bounds,
@@ -498,14 +545,15 @@ def build_publication_plan(
     if polyhedra is not None:
         scene["polyhedra"] = list(polyhedra)
     groups = list(scene.get("atom_groups") or []) + semantic_style_groups(atom_groups)
-    camera_spec = publication_camera(
-        scene, camera=camera, projection=projection, view_axis=view_axis,
-        hkl=hkl, px_per_angstrom=px_per_angstrom,
-        height=render_spec.height, width=render_spec.width,
-        frame_points=_asset_frame_points(
-            scene, groups, render_spec, net_edges, dashed_contacts, topology_data,
-        ),
-    )
+    if camera is None:
+        # Orientation only: ORTEP hatching reads the view direction while the
+        # plan is compiled. Target and scale are fitted to the final plan below.
+        direction, up = publication_orientation(scene, view_axis=view_axis, hkl=hkl)
+        camera_spec = CameraSpec.looking_along(direction, up=up)
+    else:
+        camera_spec = publication_camera(
+            camera, px_per_angstrom=px_per_angstrom, height=render_spec.height,
+        )
     # ``bond_annotations`` is display-only geometry, never a chemical graph edit.
     edge_cylinders = ()
     if net_edges is not None:
@@ -565,6 +613,12 @@ def build_publication_plan(
             key=lambda primitive: primitive.semantic_id,
         ))
         plan = replace(plan, viewports=(replace(vp, primitives=primitives), *plan.viewports[1:]))
+    if bare_asset:
+        plan = bare_asset_plan(plan)
+    if camera is None:
+        plan = fit_plan_camera(
+            plan, px_per_angstrom=px_per_angstrom, framing_margin=framing_margin,
+        )
     return replace(plan, warnings=tuple(plan.warnings) + tuple(scene.get("asset_warnings", [])))
 
 
@@ -606,9 +660,7 @@ def render_publication_asset(
     format_name = output_format or output.suffix.lstrip(".")
     if "render_spec" in kwargs:
         kwargs["render"] = kwargs.pop("render_spec")
-    plan = build_publication_plan(source, **kwargs)
-    if bare_asset:
-        plan = bare_asset_plan(plan)
+    plan = build_publication_plan(source, bare_asset=bare_asset, **kwargs)
     fmt = str(format_name).lower()
     from .cpu.raster import render_png
     from .cpu.vector import render_vector
@@ -670,13 +722,18 @@ def render_asset_from_cli(
     if bond_groups is not None:
         config["bond_groups"] = bond_groups
     config["atom_groups"] = list(atom_groups or []) + list(config.get("atom_groups", []))
-    for source_name, destination in {
-        "camera_axis": "view_axis", "repeat": "supercell",
-        "px_per_angstrom": "px_per_angstrom",
-    }.items():
-        value = getattr(args, source_name, None)
-        if value is not None and tuple(value or ()) != (1, 1, 1):
-            config.setdefault(destination, value)
+    if getattr(args, "camera_axis", None) is not None:
+        config.setdefault("view_axis", args.camera_axis)
+    repeat = getattr(args, "repeat", None)
+    if repeat is not None and tuple(int(v) for v in repeat) != (1, 1, 1):
+        config.setdefault("supercell", tuple(int(v) for v in repeat))
+    # Explicit scalar/vector flags override the same key in --asset-config.
+    # ``--px-per-angstrom`` is a float; it must not pass through the
+    # three-vector repeat comparison above.
+    if getattr(args, "px_per_angstrom", None) is not None:
+        config["px_per_angstrom"] = float(args.px_per_angstrom)
+    if getattr(args, "projection", None) not in (None, "orthographic"):
+        config["projection"] = args.projection
     bare = bool(getattr(args, "bare_asset", False) or config.pop("bare_asset", False))
     if getattr(args, "hkl", None) is not None:
         config["hkl"] = args.hkl
@@ -719,8 +776,10 @@ def render_asset_from_cli(
 
 
 __all__ = [
-    "bare_asset_plan", "build_publication_plan", "hkl_direction",
-    "materialise_asset_scene", "projection_payload", "publication_camera",
-    "render_asset_from_cli", "render_publication_asset", "semantic_style_groups",
+    "bare_asset_plan", "build_publication_plan", "fit_camera_to_primitives",
+    "fit_plan_camera", "hkl_direction", "materialise_asset_scene",
+    "projection_payload", "publication_camera", "publication_orientation",
+    "render_asset_from_cli", "render_publication_asset",
+    "require_orthographic_projection", "semantic_style_groups",
     "write_projection_sidecar",
 ]

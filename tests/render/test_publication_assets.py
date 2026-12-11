@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 from PIL import Image
 
 from mat_viewer.render.camera import CameraTransform
@@ -12,9 +13,11 @@ from mat_viewer.render.contracts import (
     CameraSpec, RenderPlan, RenderSpec, TextPrimitive, ViewportPlan,
 )
 from mat_viewer.render.geometry import sphere_primitive, unit_cell_primitive
+from mat_viewer.render.isosurface_framing import DEFAULT_FRAMING_MARGIN
 from mat_viewer.render.publication_assets import (
-    bare_asset_plan, build_publication_plan, hkl_direction,
-    materialise_asset_scene, projection_payload, render_publication_asset,
+    bare_asset_plan, build_publication_plan, fit_camera_to_primitives,
+    hkl_direction, materialise_asset_scene, projection_payload,
+    render_publication_asset,
 )
 
 
@@ -321,3 +324,152 @@ def test_network_guides_do_not_reuse_contact_identifiers():
     )
     ids = [p.semantic_id for p in plan.viewports[0].primitives]
     assert len(ids) == len(set(ids))
+
+
+def _single_cell_scene(atoms):
+    return {"atoms": atoms, "bonds": [], "matrix": np.eye(3) * 10, "M": np.eye(3) * 10}
+
+
+_FIT_RENDER = {"show_cell": False, "width": 200, "height": 150}
+
+
+def _sphere_extremes_ndc(plan):
+    """Project each analytic sphere's screen/depth extremes with the final camera."""
+    viewport = plan.viewports[0]
+    transform = CameraTransform(viewport.camera, plan.width, plan.height)
+    basis = np.vstack((transform.right, transform.up, transform.forward))
+    spheres = [p for p in viewport.primitives if p.metadata.get("_raster_shape") == "sphere"]
+    assert spheres
+    points = []
+    for primitive in spheres:
+        centre = np.asarray(primitive.metadata["_raster_center"], dtype=float)
+        radius = float(primitive.metadata["_raster_radius"])
+        points.extend(centre + sign * radius * axis for axis in basis for sign in (-1.0, 1.0))
+    projected = transform.project_world(np.asarray(points))
+    # ``visible`` requires -1 <= ndc <= 1 on both screen axes and near <= depth <= far.
+    assert projected.visible.all()
+    return float(np.abs(projected.ndc[:, :2]).max()), spheres
+
+
+def test_auto_frame_contains_a_single_atom_with_a_large_radius_override():
+    # Fitting atom centres alone gave a 0.56 Å half-height window here.
+    plan = build_publication_plan(
+        _single_cell_scene([
+            {"label": "C1", "elem": "C", "cart": [1.0, 2.0, 3.0], "atom_radius": 6.0},
+        ]),
+        render=_FIT_RENDER,
+    )
+    extent, spheres = _sphere_extremes_ndc(plan)
+    assert spheres[0].metadata["_raster_radius"] > 1.0
+    assert np.allclose(plan.viewports[0].camera.target, [1.0, 2.0, 3.0], atol=1e-9)
+    assert extent == pytest.approx(1.0 / DEFAULT_FRAMING_MARGIN, rel=1e-9)
+
+
+def test_auto_frame_contains_an_edge_atom_with_a_large_radius_override():
+    # Centre-only framing centred the window at x=3 and cut the large sphere.
+    plan = build_publication_plan(
+        _single_cell_scene([
+            {"label": "C1", "elem": "C", "cart": [0.0, 0.0, 0.0]},
+            {"label": "C2", "elem": "C", "cart": [6.0, 0.0, 0.0], "atom_radius": 6.0},
+        ]),
+        render=_FIT_RENDER,
+    )
+    extent, spheres = _sphere_extremes_ndc(plan)
+    radii = sorted(float(p.metadata["_raster_radius"]) for p in spheres)
+    assert radii[-1] > 2.0 * radii[0]
+    assert extent == pytest.approx(1.0 / DEFAULT_FRAMING_MARGIN, rel=1e-9)
+
+
+def _unit_sphere_samples(count: int) -> np.ndarray:
+    index = np.arange(count) + 0.5
+    polar = np.arccos(1.0 - 2.0 * index / count)
+    azimuth = np.pi * (1.0 + 5.0 ** 0.5) * index
+    return np.column_stack((
+        np.cos(azimuth) * np.sin(polar), np.sin(azimuth) * np.sin(polar), np.cos(polar),
+    ))
+
+
+def test_fit_camera_to_primitives_contains_ellipsoid_and_cylinder_surfaces():
+    from mat_viewer.render.geometry import (
+        cylinder_primitive, ellipsoid_primitive, ellipsoid_principal_axes,
+    )
+
+    displacement = np.array([[0.6, 0.1, 0.0], [0.1, 0.05, 0.0], [0.0, 0.0, 0.02]])
+    centre = np.array([0.5, -0.25, 0.0])
+    start, end, radius = np.array([3.0, 0.0, 0.0]), np.array([3.0, 0.0, 2.0]), 0.4
+    primitives = [
+        ellipsoid_primitive("ellipsoid", centre, displacement, "#335577"),
+        cylinder_primitive("cylinder", start, end, radius, "#777777"),
+    ]
+    base = CameraSpec.looking_along([0.3, -0.2, 1.0], up=[0.0, 1.0, 0.0])
+    camera = fit_camera_to_primitives(base, primitives, width=240, height=180)
+
+    def direction(spec):
+        vector = np.asarray(spec.position) - np.asarray(spec.target)
+        return vector / np.linalg.norm(vector)
+
+    assert np.allclose(direction(camera), direction(base))
+    assert camera.up == base.up
+    # Independent dense samples of the true surfaces, not of the tessellation.
+    lengths, axes = ellipsoid_principal_axes(displacement, probability=0.5)
+    ellipsoid_points = centre + (_unit_sphere_samples(4000) * lengths) @ axes.T
+    angles = np.linspace(0.0, 2.0 * np.pi, 361)
+    rim = np.column_stack((np.cos(angles), np.sin(angles), np.zeros_like(angles))) * radius
+    cylinder_points = np.vstack([
+        start + t * (end - start) + rim for t in np.linspace(0.0, 1.0, 21)
+    ])
+    projected = CameraTransform(camera, 240, 180).project_world(
+        np.vstack((ellipsoid_points, cylinder_points))
+    )
+    assert projected.visible.all()
+    extent = float(np.abs(projected.ndc[:, :2]).max())
+    assert 1.0 / DEFAULT_FRAMING_MARGIN - 1e-2 < extent <= 1.0 / DEFAULT_FRAMING_MARGIN + 1e-9
+
+
+@pytest.mark.parametrize("request_kwargs", [
+    {"projection": "perspective"},
+    {"camera": CameraSpec(projection="perspective")},
+    {"camera": CameraSpec(projection="perspective"), "px_per_angstrom": 10.0},
+])
+def test_perspective_publication_request_is_rejected(request_kwargs):
+    scene = _single_cell_scene([{"label": "C1", "elem": "C", "cart": [0.0, 0.0, 0.0]}])
+    with pytest.raises(ValueError, match="perspective publication output is not supported yet"):
+        build_publication_plan(scene, render=_FIT_RENDER, **request_kwargs)
+
+
+def _cli_render(tmp_path, monkeypatch, *extra):
+    monkeypatch.chdir(Path(__file__).parents[2])
+    from mat_viewer.cli import main
+
+    output = tmp_path / "scaled.png"
+    sidecar = tmp_path / "scaled.projection.json"
+    result = main([
+        "render", str(FIXTURE), "-o", str(output), "--backend", "cpu",
+        "--frame", "0", "--width", "160", "--height", "120",
+        "--projection-json", str(sidecar), "--json", *extra,
+    ])
+    return result, output, sidecar
+
+
+@pytest.mark.parametrize("extra", [(), ("--hkl", "1", "0", "0")])
+def test_real_cli_px_per_angstrom_reaches_the_asset_camera(tmp_path, monkeypatch, extra):
+    # ``--px-per-angstrom`` used to crash in the CLI adapter (``tuple(float)``).
+    result, output, sidecar = _cli_render(
+        tmp_path, monkeypatch, "--px-per-angstrom", "20", *extra,
+    )
+    assert result is None
+    with Image.open(output) as image:
+        assert image.size == (160, 120)
+    payload = json.loads(sidecar.read_text(encoding="utf-8"))
+    assert payload["px_per_angstrom"] == pytest.approx(20.0, rel=1e-12)
+    assert payload["projection"] == "orthographic"
+
+
+@pytest.mark.parametrize("extra", [(), ("--hkl", "1", "0", "0")])
+def test_real_cli_rejects_perspective_publication_asset(tmp_path, monkeypatch, capsys, extra):
+    with pytest.raises(SystemExit) as excinfo:
+        _cli_render(
+            tmp_path, monkeypatch, "--perspective", "--px-per-angstrom", "20", *extra,
+        )
+    assert excinfo.value.code == 2
+    assert "perspective publication output is not supported yet" in capsys.readouterr().err

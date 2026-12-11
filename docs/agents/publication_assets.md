@@ -37,8 +37,46 @@ no later text/compass raster pass is possible.
 
 The pixel maps describe the final PNG/SVG/PDF canvas, not its temporary scale
 buffer. Pixel centres use integer coordinates and y increases downwards.
-Perspective output requires division by homogeneous `w`; a universal physical
-pixel scale is not claimed for perspective projection.
+`projection_payload(plan)` itself is projection-agnostic: for a perspective
+plan built elsewhere, the matrices need division by homogeneous `w` and
+`px_per_angstrom` is `null`.
+
+## Orthographic only
+
+`build_publication_plan` and `render_publication_asset` produce orthographic
+images only. `projection="perspective"`, or a `camera` whose `projection` is
+`"perspective"`, raises `ValueError("perspective publication output is not
+supported yet ...")`. The request is never silently rendered orthographic.
+`require_orthographic_projection(projection)` is the shared check.
+
+## Automatic framing
+
+Without a `camera`, the view is oriented by `view_axis` or `hkl`
+(`publication_orientation(scene, view_axis=..., hkl=...)` returns the
+toward-camera and up vectors) and then framed against the primitives of the
+**final** plan, after `bare_asset` stripping:
+
+```python
+from mat_viewer.render.publication_assets import (
+    fit_camera_to_primitives, fit_plan_camera,
+)
+
+plan = fit_plan_camera(plan, framing_margin=1.12)         # every viewport
+camera = fit_camera_to_primitives(camera, primitives, width=900, height=720)
+```
+
+The fit keeps the camera's view direction and up vector. It measures each
+drawn primitive along screen right, screen up and view depth with
+`mat_viewer.render.primitive_extent.primitives_axis_bounds`: analytic spheres
+use centre ± radius (so per-atom radius overrides count), capped cylinders
+their end discs, ORTEP ellipsoids their exact support
+`|diag(L) Aᵀ e|`, and other meshes, lines and text anchors their points.
+Primitives with zero base alpha are skipped. The target moves to the centre of
+that box; `ortho_scale` is `max(half_height, half_width * height / width) *
+framing_margin` (default `DEFAULT_FRAMING_MARGIN`, which also covers pixel
+line widths), with a 0.5 Å minimum half-extent per axis. Near and far planes
+enclose the whole box. `build_publication_plan(..., framing_margin=...)`
+passes the margin through.
 
 ## Orthographic indexed views and physical scale
 
@@ -61,7 +99,11 @@ lattices.
 An explicit `px_per_angstrom` sets `ortho_scale = viewport_height_px /
 (2 * px_per_angstrom)`. It therefore locks one strict physical scale across
 several renders without pixel stretching or automatic camera zoom changes.
-An existing `CameraSpec` may instead be provided unchanged.
+The automatic fit still centres the target on the drawn primitives, but the
+scale is not enlarged to fit them: content outside the fixed window is
+clipped. An existing orthographic `CameraSpec` may instead be provided; it is
+used unchanged (`publication_camera(camera, px_per_angstrom=..., height=...)`
+only replaces its `ortho_scale` when a scale lock is given).
 
 ## Atom and molecule style groups
 
@@ -171,6 +213,10 @@ mat-vis render structure.cif -o styled.png --asset-config asset-options.json
 ```
 
 The asset config is a JSON object using the keyword arguments above. `--hkl`
-and `--px-per-angstrom` are also convenient aliases for those options. Asset
+and `--px-per-angstrom` are also convenient aliases for those options and
+override the same keys in the config. Without `--hkl` the CLI passes the
+general renderer's camera, so the CLI camera flags apply instead of automatic
+framing. `--perspective` with any asset flag exits with the perspective error
+above. Asset
 rendering bypasses automatic batch selection: per-image cameras, physical
 scale and projection sidecars cannot be substituted after the fact.

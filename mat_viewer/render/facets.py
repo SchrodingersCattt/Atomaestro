@@ -2,11 +2,109 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
+
+# A face whose area is below this fraction of the squared shell size has no
+# reliable normal.
+_DEGENERATE_AREA = 1e-12
+# Below this threshold (degrees) a split pass keeps every face on its own.
+_SMALLEST_SPLIT_ANGLE = 1e-6
+
+
+def _face_rings(faces: Sequence[Sequence[Any]], vertex_count: int) -> list[list[int]]:
+    rings: list[list[int]] = []
+    for face in faces:
+        ring: list[int] = []
+        for value in face:
+            if isinstance(value, (bool, np.bool_)):
+                raise ValueError("polyhedron face indices must be integers")
+            try:
+                index = int(value)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("polyhedron face indices must be integers") from exc
+            if index != value:
+                raise ValueError("polyhedron face indices must be integers")
+            ring.append(index)
+        if len(ring) < 3:
+            raise ValueError("every polyhedron face needs at least three vertices")
+        if min(ring) < 0 or max(ring) >= vertex_count:
+            raise ValueError("polyhedron face contains an out-of-range vertex")
+        rings.append(ring)
+    if not rings:
+        raise ValueError("a polyhedron needs at least one face")
+    return rings
+
+
+def _angles_deg(first: np.ndarray, second: np.ndarray) -> np.ndarray:
+    """Angle between unit vectors, exact zero for identical directions."""
+    return np.degrees(np.arccos(np.clip(first @ second.T, -1.0, 1.0)))
+
+
+def _components(
+    members: list[int],
+    links: list[tuple[int, int]],
+    normals: np.ndarray,
+    angle: float,
+) -> list[list[int]]:
+    """Connected components of ``members`` over links bent less than ``angle``."""
+    parent = {item: item for item in members}
+
+    def root(item: int) -> int:
+        while parent[item] != item:
+            parent[item] = parent[parent[item]]
+            item = parent[item]
+        return item
+
+    for first, second in links:
+        if first in parent and second in parent:
+            bend = float(_angles_deg(normals[first], normals[second]))
+            if bend < angle:
+                parent[root(second)] = root(first)
+    grouped: dict[int, list[int]] = {}
+    for item in members:
+        grouped.setdefault(root(item), []).append(item)
+    return list(grouped.values())
+
+
+def _is_flat(group: list[int], area_vectors: np.ndarray, normals: np.ndarray, angle: float) -> bool:
+    """Every face lies within ``angle`` of the group's area-weighted normal."""
+    if len(group) == 1:
+        return True
+    total = area_vectors[group].sum(axis=0)
+    span = float(np.linalg.norm(area_vectors[group], axis=1).sum())
+    length = float(np.linalg.norm(total))
+    if length <= 1e-9 * span:
+        return False
+    deviation = _angles_deg(normals[group], total / length)
+    return bool(np.all(deviation < angle))
+
+
+def _flat_groups(
+    members: list[int],
+    links: list[tuple[int, int]],
+    area_vectors: np.ndarray,
+    normals: np.ndarray,
+    angle: float,
+) -> list[list[int]]:
+    """Split ``members`` into flat facets.
+
+    Bending below ``angle`` between neighbours is not transitive: a ring of
+    faces that each bend by a little closes into a curved band. A component
+    that is not flat as a whole is split again at half the threshold, down to
+    single faces, so the result depends on the geometry and not on face order.
+    """
+    if angle < _SMALLEST_SPLIT_ANGLE:
+        return [[item] for item in members]
+    result: list[list[int]] = []
+    for group in _components(members, links, normals, angle):
+        if _is_flat(group, area_vectors, normals, angle):
+            result.append(group)
+        else:
+            result.extend(_flat_groups(group, links, area_vectors, normals, angle / 2.0))
+    return result
 
 
 def polyhedron_facets(
@@ -19,13 +117,16 @@ def polyhedron_facets(
 
     Hull triangulations split every non-triangular facet along a diagonal, and
     a distorted shell leaves the two halves slightly out of plane. Faces that
-    share an edge and whose outward normals differ by less than
-    ``feature_angle`` degrees are treated as one facet.
+    share an edge are merged into one facet only when every face of the facet
+    lies within ``feature_angle`` degrees of the facet's area-weighted outward
+    normal. ``feature_angle=0`` merges nothing.
 
-    Returns ``(groups, normals, edges)``: the face indices of each facet, one
-    unit outward normal per facet, and the sorted vertex index pairs that bound
-    a facet. Outward is measured from the vertex centroid, so the shell is
-    assumed to be convex.
+    Returns ``(groups, normals, edges)``: the face indices of each facet in
+    ascending order, sorted by first face; one unit outward normal per facet;
+    and the sorted vertex index pairs that bound a facet. Outward is measured
+    from the vertex centroid, so the shell is assumed to be convex. Raises
+    ``ValueError`` for non-finite vertices, an empty face list, non-integer or
+    out-of-range indices, and faces with zero area.
     """
     points = np.asarray(vertices, dtype=float)
     if points.ndim != 2 or points.shape[1:] != (3,) or not np.all(np.isfinite(points)):
@@ -33,11 +134,7 @@ def polyhedron_facets(
     angle = float(feature_angle)
     if not np.isfinite(angle) or not 0.0 <= angle < 180.0:
         raise ValueError("feature_angle must lie in [0, 180)")
-    rings = [[int(value) for value in face] for face in faces]
-    if any(len(ring) < 3 for ring in rings):
-        raise ValueError("every polyhedron face needs at least three vertices")
-    if any(min(ring) < 0 or max(ring) >= len(points) for ring in rings):
-        raise ValueError("polyhedron face contains an out-of-range vertex")
+    rings = _face_rings(faces, len(points))
 
     centre = points.mean(axis=0)
     # Newell's method: twice the face area times its normal, for any polygon.
@@ -49,7 +146,10 @@ def polyhedron_facets(
             vector = -vector
         area_vectors[index] = vector
     lengths = np.linalg.norm(area_vectors, axis=1)
-    normals = area_vectors / np.maximum(lengths[:, None], 1e-14)
+    size = float(np.ptp(points, axis=0).max())
+    if np.any(lengths <= _DEGENERATE_AREA * max(size, 1e-300) ** 2):
+        raise ValueError("polyhedron face has zero area")
+    normals = area_vectors / lengths[:, None]
 
     adjacency: dict[tuple[int, int], list[int]] = {}
     for index, ring in enumerate(rings):
@@ -57,29 +157,20 @@ def polyhedron_facets(
             second = ring[(position + 1) % len(ring)]
             adjacency.setdefault(tuple(sorted((first, second))), []).append(index)
 
-    parent = list(range(len(rings)))
-
-    def root(item: int) -> int:
-        while parent[item] != item:
-            parent[item] = parent[parent[item]]
-            item = parent[item]
-        return item
-
-    threshold = math.cos(math.radians(angle))
-    for shared in adjacency.values():
-        for other in shared[1:]:
-            if float(normals[shared[0]] @ normals[other]) > threshold:
-                parent[root(other)] = root(shared[0])
-
-    members: dict[int, list[int]] = {}
-    for index in range(len(rings)):
-        members.setdefault(root(index), []).append(index)
-    groups = list(members.values())
+    members = list(range(len(rings)))
+    if angle == 0.0:
+        groups = [[item] for item in members]
+    else:
+        links = [
+            (shared[0], other)
+            for shared in adjacency.values()
+            for other in shared[1:]
+        ]
+        groups = _flat_groups(members, links, area_vectors, normals, angle)
+    groups = sorted((sorted(group) for group in groups), key=lambda group: group[0])
     group_of = {face: number for number, group in enumerate(groups) for face in group}
     group_normals = np.asarray([area_vectors[group].sum(axis=0) for group in groups])
-    group_normals /= np.maximum(
-        np.linalg.norm(group_normals, axis=1, keepdims=True), 1e-14
-    )
+    group_normals /= np.linalg.norm(group_normals, axis=1, keepdims=True)
     edges = sorted(
         edge
         for edge, shared in adjacency.items()

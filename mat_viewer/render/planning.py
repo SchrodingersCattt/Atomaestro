@@ -567,7 +567,7 @@ def prepare_render(
         )
     primitives.extend(cell_overlay_primitives(scene.get("cell_overlays")))
     primitives.extend(bond_annotation_primitives(scene.get("bond_annotations")))
-    primitives.extend(_polyhedron_primitives(scene, topology_data))
+    primitives.extend(_polyhedron_primitives(scene, topology_data, backend=render_spec.backend))
     isosurface_primitives, isosurface_warnings = _isosurface_primitives(scene, render_spec=render_spec)
     primitives.extend(isosurface_primitives)
     warnings.extend(isosurface_warnings)

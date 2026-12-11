@@ -7,6 +7,7 @@ import json
 import threading
 
 import pytest
+from flask import Flask
 
 from mat_viewer.api import ws
 from mat_viewer.app.backend_journal import _JournalBackendMixin
@@ -233,10 +234,15 @@ def test_stale_snapshot_advances_without_dropping_a_later_frame(monkeypatch):
             return None
 
     backend = Backend()
+    # The token-less loopback path applies only when no token is configured.
+    monkeypatch.delenv("ATOMAESTRO_API_TOKEN", raising=False)
     monkeypatch.setattr(ws, "Sock", Sock)
     ws.register_ws_routes(object(), backend)
     socket = Socket()
-    with pytest.raises(Disconnected):
-        routes["/api/v2/ws"](socket)
+    with Flask("ws-review").test_request_context(
+        "/api/v2/ws", environ_base={"REMOTE_ADDR": "127.0.0.1"}
+    ):
+        with pytest.raises(Disconnected):
+            routes["/api/v2/ws"](socket)
     assert backend.ensured == 1
     assert [payload["figure_seq"] for payload in socket.sent if payload.get("type") == "figure"] == [5]

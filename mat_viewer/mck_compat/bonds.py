@@ -7,7 +7,7 @@ from molcrys_kit.constants.config import KEY_IMAGE_SHIFT
 
 from ..effects.errors import ValidationError
 from ..structure.connectivity import BOND_IMAGE_RESIDUAL
-from .registry import PIN
+from .registry import PIN, require_supported_molcryskit
 
 
 def rewrite_reoriented_bond_records(inputs, crystal, rotation):
@@ -18,6 +18,7 @@ def rewrite_reoriented_bond_records(inputs, crystal, rotation):
     rotate with the sites. The original directed vector and identities are
     kept. A non-integer image residual is rejected.
     """.format(pin=PIN)
+    require_supported_molcryskit()
     by_id = {site.site_id: site for site in crystal.get_site_records()}
     inverse = np.linalg.inv(crystal.lattice)
     for molecule in crystal.molecules:

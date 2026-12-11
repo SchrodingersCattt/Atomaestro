@@ -55,7 +55,7 @@ def format_atom_inspector(crystal, index: int, *, view: str = "full") -> str:
         f"ATOM [{terminal_text(atom.display_label)}]",
         f"id: {terminal_text(atom.atom_id) or 'unavailable'}",
         _atom_chemistry_line(atom_record),
-        f"occupancy: {atom.occupancy:g}  disorder: {atom.disorder_group or 'ordered'}",
+        f"occupancy: {atom.occupancy:g}  disorder: {_disorder_text(crystal, atom)}",
         (
             f"site: source={atom.source_index} symop={atom.symmetry_operation_index} "
             f"image={_shift_text(atom.image_shift)}"
@@ -72,6 +72,32 @@ def format_atom_inspector(crystal, index: int, *, view: str = "full") -> str:
     if warnings:
         lines.extend(["", "WARNINGS", *(f"! {warning}" for warning in warnings)])
     return "\n".join(lines)
+
+
+def _disorder_text(crystal, atom) -> str:
+    """Report the CIF group, the loader flag, and a failed resolution.
+
+    An atom is called ordered only when the loader did not flag it and the
+    load-time resolution did not fail. Occupancy is not read here.
+    """
+    flag = getattr(atom, "loader_disorder", "")
+    if atom.disorder_group:
+        return f"{atom.disorder_group} ({flag})" if flag else str(atom.disorder_group)
+    if flag:
+        return f"occupancy-only ({flag})"
+    resolution = (getattr(crystal, "metadata", None) or {}).get("disorder_resolution") or {}
+    if resolution.get("status") == "failure":
+        return "not resolved (disorder resolution failed)"
+    return "ordered"
+
+
+def _resolution_line(crystal) -> str | None:
+    resolution = (getattr(crystal, "metadata", None) or {}).get("disorder_resolution") or {}
+    status = resolution.get("status")
+    if not status:
+        return None
+    detail = terminal_text(str(resolution.get("detail") or ""))
+    return f"disorder resolution: {status}" + (f" ({detail})" if detail else "")
 
 
 def _atom_chemistry_line(record) -> str:
@@ -270,6 +296,9 @@ def _crystal_lines(crystal, chemistry) -> list[str]:
         f"formula: {terminal_text(crystal.canonical_formula or crystal.formula)}",
         f"space group: {terminal_text(crystal.spacegroup) or 'unavailable'}",
     ]
+    resolution = _resolution_line(crystal)
+    if resolution:
+        lines.append(resolution)
     if chemistry is None:
         lines.append("enantiomer composition: unavailable")
         lines.append("absolute structure evidence: unavailable")

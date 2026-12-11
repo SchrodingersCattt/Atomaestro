@@ -139,8 +139,10 @@ def generate_disorder_candidates(
         generate_ordered_replicas_from_disordered_sites,
     )
 
+    from mat_viewer.mck_compat.registry import require_supported_molcryskit
     from mat_viewer.phone.snapshot import _read
 
+    require_supported_molcryskit()
     with capture_scientific_warnings() as captured:
         source = _read(source_path)
         replicas = generate_ordered_replicas_from_disordered_sites(

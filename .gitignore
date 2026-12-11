@@ -17,6 +17,7 @@ uploads/
 exports/
 scripts/_outputs/
 browser-artifacts/
+ci-diagnostics/
 node_modules/
 scripts/data/HPEP.cif
 scripts/data/MPEP.cif

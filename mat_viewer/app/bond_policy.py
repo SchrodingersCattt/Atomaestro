@@ -14,6 +14,7 @@ def reload_bond_policy(backend: Any, config: Any) -> None:
     """
     from ..loader.bundle_builder import build_loaded_crystal_from_atoms
     from ..structure.bonds import normalize_bond_thresholds, validate_bond_scale
+    from ..structure.disorder_status import RESOLUTION_KEYS
 
     configured = config.mck_overrides
     bond_scale = configured.get("bond_scale")
@@ -79,6 +80,14 @@ def reload_bond_policy(backend: Any, config: Any) -> None:
             for key, value in old_values.items():
                 if key.startswith("_") and key not in bundle.__dict__:
                     bundle.__dict__[key] = value
+            # The rebuild reuses the tagged atoms and does not re-run the
+            # solver. Keep the load-time and Resolve records it would reset.
+            for key in RESOLUTION_KEYS:
+                payload = old_values.get(key)
+                if payload:
+                    bundle.__dict__[key] = payload
+                    if isinstance(bundle.scene, dict):
+                        bundle.scene[key] = dict(payload)
     backend._invalidate_figure_cache()
     scene_ids = []
     with backend._lock:

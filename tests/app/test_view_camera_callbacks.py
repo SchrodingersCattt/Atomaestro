@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-import pytest
 from dash import no_update
 
 from mat_viewer.app import callbacks_view, create_app
@@ -12,7 +11,7 @@ from mat_viewer.loader import build_loaded_crystal
 from mat_viewer.presets import DEFAULT_STYLE
 
 
-SY_CIF = Path("scripts/data/SY.cif")
+CELL_CIF = Path("tests/fixtures/structures/synthetic_triclinic.cif")
 
 
 from _layout_helpers import (  # noqa: E402  shared helpers
@@ -238,9 +237,7 @@ def test_camera_capture_also_notifies_flat_ortep_render_path(tmp_path: Path):
 
 
 def test_camera_patch_carries_viewport_aspect_contract():
-    if not SY_CIF.exists():
-        pytest.skip("local SY CIF fixture is not present")
-    bundle = build_loaded_crystal(name="SY", cif_path="scripts/data/SY.cif", title="SY")
+    bundle = build_loaded_crystal(name="triclinic", cif_path=str(CELL_CIF), title="triclinic")
     style = {
         **DEFAULT_STYLE,
         **bundle.scene.get("style", {}),

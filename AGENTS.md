@@ -17,24 +17,38 @@ mat_viewer/
   api/                 REST + WebSocket blueprints
   render/              Plotly viewport / traces / cache internals
   structure/           CIF parsing, bonds, formula units, MolCrysKit bridge
+  math/                domain-neutral math primitives
+  mck_compat/          viewer-side compensations for MolCrysKit 0.9.0
+  operations/          disorder resolution and scientific warning capture
   effects/             scientific snapshots and Display/Analysis/Operate
+  workbench/           scientific workflows on immutable effect-session revisions
+  phone/               phone-facing Analysis, Display, and Operate snapshots
   loader/              CIF/fragment bundle loading facade + upload helpers
   scene/               cell/cluster scene builder facade
   transforms/          repeat/grow/slab transform primitives and pipeline
   topology/            coordination-shell extraction & shape analysis
   style/               atom/bond rules, palette, disorder render helpers
+  atom_groups/         compatibility re-export of the style atom-group helpers
+  bond_groups/         compatibility re-export of the style bond-group helpers
+  bonds/               compatibility re-export of the structure bond helpers
+  properties/          per-atom property discovery, reduction, and colour mapping
   cube/                cube/orbital I/O, meshes, traces, export facade
   ortep/               thermal ellipsoid math, billboards, traces
   compass/             camera-projected lattice direction annotations
   renderer/            public Plotly facade for atoms, bonds, hulls, axes
   presets/             preset / style / catalog IO
   scenes/              tab/session scene state
+  config/              user-config schema, loading, and thread-safe facade
+  extensions/          startup-only in-process frontend extensions
+  perf/                developer-only performance helpers
   perf_log/            lightweight server event log facade
+  utils/               shared color, JSON, and logging helpers
+  viewpoint/           automatic viewpoint selection
   depth_sort/          matplotlib depth-order helpers
-  viewer_backend/      public ViewerBackend compatibility facade
-  assets/              Dash CSS + JS for the panel layout
-  static_publication/  matplotlib publication exporter
+  legacy/              matplotlib helpers relocated from static_publication/
+  _bundled_skills/     build-time package for canonical Agent Skills
   tui/                 terminal viewer (Textual-based)
+frontend/              Dash CSS and JS loaded by mat_viewer/app/factory.py
 scripts/               runnable demo scripts
 docs/                  human docs, caller API contracts, showcase images
 tests/                 pytest regression suite

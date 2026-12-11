@@ -41,7 +41,10 @@ def test_unordered_resolve_reports_no_disorder_for_ordered_cif():
     cif_path = Path(__file__).resolve().parents[2] / "benchmarks" / "structures" / "molecular_water.cif"
     bundle = SimpleNamespace(cif_path=str(cif_path), raw_atoms=[])
 
-    assert resolve_disorder(bundle, method="enumerate", count=5) == []
+    replicas = resolve_disorder(bundle, method="enumerate", count=5)
+    assert replicas == []
+    # A failed solve is also an empty list; only the status tells them apart.
+    assert replicas.status == "no_disorder"
 
 
 def test_unseeded_random_resolve_is_not_cached(monkeypatch):

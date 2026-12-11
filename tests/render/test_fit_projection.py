@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 import numpy as np
 
 from mat_viewer.app import ViewerBackend
@@ -177,53 +178,67 @@ def test_fit_target_includes_the_clipped_end_of_a_boundary_stick():
     assert np.all(bare[:, 0] < 1.5)
 
 
-def test_fit_frames_cubic_elongated_triclinic_and_molecule(tmp_path: Path):
-    triclinic = tmp_path / "triclinic.cif"
-    triclinic.write_text(TRICLINIC, encoding="utf-8")
-    cases = {
-        "nacl": NACL,
-        "water": WATER,
-        "triclinic": triclinic,
-    }
-    for name, cif in cases.items():
-        backend = _backend(tmp_path / name, name, cif)
-        try:
-            scene_id = backend.active_scene_id()
-            if name == "nacl":
-                grown = backend.operate(
-                    "build_supercell",
-                    {"a": 4, "b": 1, "c": 1},
-                    scene_id=scene_id,
-                    expected_revision=1,
+def _fit_case(tmp_path: Path, name: str) -> Path:
+    if name == "triclinic":
+        cif = tmp_path / "triclinic.cif"
+        cif.write_text(TRICLINIC, encoding="utf-8")
+        return cif
+    if name == "nacl":
+        return NACL
+    if name == "water":
+        return WATER
+    raise AssertionError(name)
+
+
+@pytest.mark.parametrize("projection", ["perspective", "orthographic"])
+@pytest.mark.parametrize("name", ["nacl", "water", "triclinic"])
+def test_fit_frames_one_structure(tmp_path: Path, name: str, projection: str):
+    """Frame one structure in one projection per test.
+
+    The previous combined case ran the cubic supercell, the triclinic
+    cell, and the molecule in one 60s timeout. Under a four-worker full
+    run it took 25-55 s, and on a slow runner pytest-timeout ended the
+    worker, which xdist reported as ``node down``. Split by structure the
+    NaCl case, which also frames the 4x1x1 supercell, still took 17-18 s;
+    splitting by projection halves that again. The guard writes a timed-out
+    worker's stack, elapsed time, and resource counters; this test does not
+    raise its own timeout.
+    """
+    cif = _fit_case(tmp_path, name)
+    backend = _backend(tmp_path / name, name, cif)
+    try:
+        scene_id = backend.active_scene_id()
+        if name == "nacl":
+            grown = backend.operate(
+                "build_supercell",
+                {"a": 4, "b": 1, "c": 1},
+                scene_id=scene_id,
+                expected_revision=1,
+            )
+            elongated = grown["scene_id"]
+        else:
+            elongated = None
+        for width, height in VIEWPORTS:
+            for boundary in (True, False):
+                _assert_framed(
+                    backend,
+                    scene_id,
+                    projection,
+                    width,
+                    height,
+                    boundary=boundary,
                 )
-                elongated = grown["scene_id"]
-            else:
-                elongated = None
-            for projection in ("perspective", "orthographic"):
-                for width, height in VIEWPORTS:
-                    for boundary in (True, False):
-                        _assert_framed(
-                            backend,
-                            scene_id,
-                            projection,
-                            width,
-                            height,
-                            boundary=boundary,
-                        )
-                        if elongated is not None and boundary:
-                            _assert_framed(
-                                backend,
-                                elongated,
-                                projection,
-                                width,
-                                height,
-                                boundary=True,
-                            )
-        finally:
-            # Join the pools on the way out. The 3.12 worker death on this
-            # test had no traceback, so this join is cleanup, not a
-            # demonstrated fix for that death.
-            backend.close(wait=True)
+                if elongated is not None and boundary:
+                    _assert_framed(
+                        backend,
+                        elongated,
+                        projection,
+                        width,
+                        height,
+                        boundary=True,
+                    )
+    finally:
+        backend.close(wait=True)
 
 
 def _extreme_cif(path: Path, length: float) -> None:

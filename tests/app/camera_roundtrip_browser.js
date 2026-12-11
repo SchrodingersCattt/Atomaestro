@@ -54,6 +54,20 @@ module.exports = async function runCameraRoundtrip(page, clickTab, waitForServer
     }
     fail(`${label} painted ${JSON.stringify(last)} wanted ${JSON.stringify(wanted)}`);
   }
+  // The canvas can show the new tab before Dash has finished the switch: the
+  // status bar still names the old structure and shows "Working…". A gesture
+  // in that window is repainted away by the frame that completes the switch
+  // and never reaches the server, so gestures wait for the switch to finish.
+  async function settled(page, name) {
+    await page.waitForFunction((wanted) => {
+      const busy = document.getElementById("mv-status-busy");
+      const render = document.getElementById("mv-render-status");
+      const footer = (document.getElementById("mv-status-structure") || {}).textContent || "";
+      const working = busy && !busy.classList.contains("is-hidden");
+      const rendering = render && !render.hidden;
+      return footer.indexOf(wanted) >= 0 && !working && !rendering;
+    }, name, {timeout: 60000});
+  }
   async function roundTrip(page) {
     await clickTab(page, "molecular_water");
     await clickTab(page, "ionic_nacl");
@@ -64,6 +78,12 @@ module.exports = async function runCameraRoundtrip(page, clickTab, waitForServer
       const text = String((title && (title.text || title)) || "");
       return /ionic_nacl/i.test(text) || /ionic_nacl/i.test(String(meta && meta.scene_id || ""));
     }, null, {timeout: 60000});
+    await settled(page, "ionic_nacl");
+  }
+  async function canvasBox(page) {
+    const found = await page.locator("#crystal-graph canvas").first().boundingBox();
+    if (!found) fail("plot canvas has no box");
+    return found;
   }
 
   await clickTab(page, "ionic_nacl");
@@ -126,9 +146,11 @@ module.exports = async function runCameraRoundtrip(page, clickTab, waitForServer
     fail(`stale frame left the reset eye painted ${JSON.stringify(afterStale.eye)}`);
   }
 
-  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await settled(page, "ionic_nacl");
+  const panBox = await canvasBox(page);
+  await page.mouse.move(panBox.x + panBox.width * 0.5, panBox.y + panBox.height * 0.5);
   await page.mouse.down({button: "right"});
-  await page.mouse.move(box.x + box.width * 0.5 + 70, box.y + box.height * 0.5 - 30, {steps: 8});
+  await page.mouse.move(panBox.x + panBox.width * 0.5 + 70, panBox.y + panBox.height * 0.5 - 30, {steps: 8});
   await page.mouse.up({button: "right"});
   await waitForServerState(page, async (payload) => {
     const data = await (await fetch("/api/v2/state?scene_id=" + encodeURIComponent(payload.id), {cache: "no-store"})).json();
@@ -144,7 +166,7 @@ module.exports = async function runCameraRoundtrip(page, clickTab, waitForServer
   }
   await waitPaintedMatches(page, afterPan, "pan return");
 
-  const zoomBox = await canvas.boundingBox();
+  const zoomBox = await canvasBox(page);
   await page.mouse.move(zoomBox.x + zoomBox.width * 0.5, zoomBox.y + zoomBox.height * 0.5);
   await page.mouse.wheel(0, -240);
   await waitForServerState(page, async (payload) => {

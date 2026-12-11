@@ -599,14 +599,24 @@ def test_concurrent_uploads_keep_distinct_scene_labels(backend, monkeypatch):
         assert backend.upload_status(bundle._upload_job_id)["status"] == "ready"
 
 
-def test_async_upload_parser_error_is_observable(backend, monkeypatch):
-    """A parser failure must clear the placeholder and expose its error."""
+def test_async_upload_parser_error_is_observable(backend, monkeypatch, caplog, tmp_path):
+    """A parser failure must clear the placeholder and expose its error.
+
+    The client sees one sanitized line of the parser message. The exception
+    class, directories, and traceback stay in the server log.
+    """
+    import logging
+
+    caplog.set_level(logging.ERROR)
     import mat_viewer.app.backend_io as backend_io
 
     backend._upload_sync_mode = False
+    private = tmp_path / "private-parser-dir" / "valence.cif"
 
     def fail_build(**_kwargs):
-        raise ValueError("invalid type symbol Fe3+")
+        raise ValueError(
+            f"invalid type symbol Fe3+ in '{private}'\nTraceback (most recent call last):"
+        )
 
     monkeypatch.setattr(backend_io, "build_loaded_crystal", fail_build)
     pending = backend.add_uploaded_file_bytes(_VALID_CIF, "valence.cif")
@@ -617,7 +627,11 @@ def test_async_upload_parser_error_is_observable(backend, monkeypatch):
         time.sleep(0.01)
 
     assert status["status"] == "error"
-    assert "Fe3+" in status["error"]
+    assert status["error"] == "upload failed: invalid type symbol Fe3+ in 'valence.cif'"
+    assert "ValueError" not in status["error"]
+    assert "private-parser-dir" not in status["error"]
+    assert "Traceback" not in status["error"]
+    assert "private-parser-dir" in caplog.text
     assert pending.name not in backend.structure_names
     assert backend.get_state()["structure"] == "__upload__"
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path as FilePath
 
 from ..effects.errors import OperationRejected
+from ..structure.disorder_status import candidate_resolution
 from ..workbench.service import ScientificWorkbench
 
 
@@ -55,7 +56,7 @@ def project_disorder_artifact(board, manifest, *, property_policy=None, cancelle
     except Exception:
         board.session.release_previews(retained)
         raise
-    return {
+    projected = {
         "schema": "atomaestro.disorder-set/v1",
         "ensemble_artifact_id": manifest["artifact_id"],
         "input": parent.get("ref"),
@@ -70,3 +71,5 @@ def project_disorder_artifact(board, manifest, *, property_policy=None, cancelle
         "candidates": rows,
         "warnings": list(manifest.get("warnings") or []),
     }
+    projected["resolution"] = candidate_resolution(projected)
+    return projected

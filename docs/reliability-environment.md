@@ -21,9 +21,16 @@ without becoming a required check.
 manylinux and re-resolved to the same versions for 3.11 and 3.12.
 A local 3.10 environment installed that file with
 `pip install -c requirements/ci-constraints.txt -e ".[all,test]"`.
-`pyproject.toml` still declares ranges for library users. The merge
+`pyproject.toml` declares ranges with upper bounds for library users.
+Exact versions live only in `requirements/ci-constraints.txt`. The merge
 gate and the tag release tests pass `-c requirements/ci-constraints.txt`,
 so those ranges do not float in either workflow.
+
+`tests/distribution/test_dependency_matrix.py` checks the declared
+ranges and the lock offline. Its `pip install --dry-run` resolutions
+query the package index, so they carry the `network` marker and run only
+when `ATOMAESTRO_NETWORK_TESTS=1` is set. The default suite does not
+contact PyPI.
 
 `pytest` is locked at 9.2.0. The historical Dash plugin warning is
 already ignored in `pytest.ini`. The lock stops a later pytest from
@@ -58,18 +65,23 @@ version, and coordinate digest beside the trace. `ci-diagnostics-browser`
 is the environment JSON, the freeze, the JUnit file, and the failure
 signatures.
 
-## Web extra Dash range
+## Web extra
 
-`pyproject.toml` requires `dash>=2.18.2` for the `web` and `all` extras.
-The merge gate still installs `dash==4.5.0` from
-`requirements/ci-constraints.txt`. That pin is inside the declared range.
-It is not the minimum. Dash 4.0 is the first release that accepts a
-component as `dcc.Tab.label`. Older releases in the range use a string
-label and keep the per-tab close control in `scene-tab-close-row`.
+`pyproject.toml` requires `plotly>=5,<8` and `dash>=2.18.2,<4.6` for the
+`web` and `all` extras. The merge gate still installs `plotly==7.1.0`
+and `dash==4.5.0` from `requirements/ci-constraints.txt`. Those pins are
+inside the declared ranges. They are not the minimum. Dash 4.0 is the
+first release that accepts a component as `dcc.Tab.label`. Older
+releases in the range use a string label and keep the per-tab close
+control in `scene-tab-close-row`. Plotly.js 4.1.1 is the private gl3d
+field gate in the viewer assets. A different published `Plotly.version`
+skips those fields.
 
 ## MolCrysKit
 
 The distribution requires `molcrys-kit[desktop]>=0.9.0,<0.10.0`.
+The runtime gate accepts that range, including verified 0.9.0 and 0.9.1.
+Do not narrow the install requirement to `==0.9.0`.
 CI pins `molcrys-kit==0.9.0` without extras in its constraint file:
 the install requirement supplies the `desktop` extra and pip constraints
 cannot request extras. The fast job checks the declared version window

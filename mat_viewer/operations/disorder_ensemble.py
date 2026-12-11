@@ -15,6 +15,7 @@ from typing import NamedTuple
 from molcrys_kit.analysis.disorder import generate_ordered_replicas_from_disordered_sites
 
 from ..effects.errors import OperationRejected, ValidationError
+from ..mck_compat.registry import require_supported_molcryskit
 from .budgets import MAX_DISORDER_SITES
 from .disorder import MAX_CANDIDATES_PER_SET, MAX_DISORDER_SEED, confirmed_disorder_sites
 from .scientific_warnings import capture_scientific_warnings
@@ -51,7 +52,14 @@ class Realization(NamedTuple):
 
 
 def generate_realizations(source, snapshot, request, *, check_current=lambda: None):
-    """Generate one bounded set for inspection or explicit per-cell assembly."""
+    """Generate one bounded set for inspection or explicit per-cell assembly.
+
+    The Dash Operate panel, REST, the CLI, and replica assembly all reach
+    MolCrysKit here, so the version gate runs first. A missing, unparseable,
+    or out-of-range release raises ``MolCrysKitCompatibilityError`` before
+    any MolCrysKit call.
+    """
+    require_supported_molcryskit()
     if snapshot.n_sites > MAX_DISORDER_SITES:
         raise ValidationError(f"disorder generation supports up to {MAX_DISORDER_SITES} expanded sites")
     check_current()

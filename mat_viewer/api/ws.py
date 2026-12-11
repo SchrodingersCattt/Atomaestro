@@ -12,6 +12,37 @@ def register_ws_routes(server, backend) -> None:
 
     @sock.route("/api/v2/ws")
     def ws_state(socket):
+        from ..app.web_boundary import (
+            SESSION_COOKIE,
+            TOKEN_HEADER,
+            configured_api_token,
+            decide_request,
+            has_proxy_headers,
+        )
+
+        # install_web_boundary answers a rejected handshake with HTTP 401/403
+        # before the upgrade. This repeat check covers a server without it.
+        decision = decide_request(
+            method=request.method,
+            path=request.path,
+            remote_addr=request.remote_addr,
+            host=request.host,
+            origin=request.headers.get("Origin"),
+            referer=request.headers.get("Referer"),
+            content_type=request.content_type,
+            authorization=request.headers.get("Authorization"),
+            token_header=request.headers.get(TOKEN_HEADER),
+            session_cookie=request.cookies.get(SESSION_COOKIE),
+            api_token=configured_api_token(),
+            upgrade=request.headers.get("Upgrade"),
+            proxied=has_proxy_headers(request.headers),
+        )
+        if not decision.allowed:
+            try:
+                socket.send(json.dumps({"error": decision.error}))
+            except Exception:
+                return None
+            return None
         last_version = -1
         last_figure_seq = 0
         include_figure = False

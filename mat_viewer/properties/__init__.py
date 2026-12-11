@@ -14,6 +14,8 @@ import warnings
 
 import numpy as np
 
+from .color_spec import require_color_spec
+
 PropertyReduction = Literal[
     "auto",
     "scalar",
@@ -296,8 +298,7 @@ def resolve_source_property_context(
 ) -> SourcePropertyContext:
     """Resolve fields and one exact scale over a StructureInput-like source."""
 
-    resolved_spec = coerce_atom_property_color_spec(spec)
-    assert resolved_spec is not None
+    resolved_spec = require_color_spec(coerce_atom_property_color_spec(spec))
     frames = tuple(getattr(source, "frames", ()) or ())
     if not frames:
         frames = (source,)
@@ -406,8 +407,7 @@ def resolve_frame_batch_property_context(
 ) -> SourcePropertyContext:
     """Resolve selected fields from contiguous FrameBatch objects."""
 
-    resolved_spec = coerce_atom_property_color_spec(spec)
-    assert resolved_spec is not None
+    resolved_spec = require_color_spec(coerce_atom_property_color_spec(spec))
     catalogs = [
         catalog_from_arrays(frame.atom_arrays, source="array")
         if embedded_source == "array"
@@ -500,8 +500,7 @@ def reduce_frame_batch_property(
 ) -> ReducedProperty:
     """Reduce one batch frame without resolving a per-frame colour range."""
 
-    resolved_spec = coerce_atom_property_color_spec(spec)
-    assert resolved_spec is not None
+    resolved_spec = require_color_spec(coerce_atom_property_color_spec(spec))
     embedded = (
         catalog_from_arrays(frame.atom_arrays)
         if embedded_source == "array"

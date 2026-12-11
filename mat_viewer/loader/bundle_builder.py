@@ -268,7 +268,7 @@ def loaded_crystal_from_crystal(
 ):
     """Build a render bundle from an existing crystal without a CIF round-trip."""
 
-    from .disorder import crystal_disorder_atoms
+    from .disorder import load_crystal_disorder, publish_disorder_resolution
     from ..structure.cif_parse import _raw_atoms_from_crystal, cell_from_matrix
     from ..structure.molcrys_bridge import analyze_crystal
 
@@ -287,7 +287,7 @@ def loaded_crystal_from_crystal(
             for key in ("frac_x", "frac_y", "frac_z"):
                 molecule.set_array(key, None)
         embedding = {"has_lattice": False, "synthetic_cell": True, "origin_shift": origin.tolist()}
-    raw_atoms = crystal_disorder_atoms(
+    raw_atoms, resolution = load_crystal_disorder(
         [dict(atom) for atom in _raw_atoms_from_crystal(crystal)], crystal
     )
     analysis = analyze_crystal(crystal, source_atoms=raw_atoms)
@@ -307,6 +307,7 @@ def loaded_crystal_from_crystal(
     bundle.crystal = scientific_source
     bundle.scene["pbc"] = list(pbc)
     bundle.scene["scientific_source"] = "molecular-crystal"
+    publish_disorder_resolution(bundle, resolution)
     return bundle
 
 

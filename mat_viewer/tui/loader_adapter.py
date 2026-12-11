@@ -368,6 +368,7 @@ def _crystal_ir_from_scene(
                 disorder=str(atom.get("_disorder_token", ".") or "."),
                 is_minor=bool(atom.get("is_minor", False)),
                 is_boundary_replica=bool(atom.get("_is_boundary_replica", False)),
+                loader_disorder=_loader_disorder(atom),
             )
         )
 
@@ -429,8 +430,22 @@ def _crystal_ir_from_scene(
             "expanded_atom_count": expanded_atom_count,
             "display_atom_count": len(atoms),
             "rings": tuple(scene.get("rings", ())),
+            "disorder_resolution": dict(scene.get("disorder_resolution") or {}),
         },
     )
+
+
+def _loader_disorder(atom: dict) -> str:
+    """Copy the loader's disorder flags; occupancy alone is not read here."""
+    if "_is_minor" in atom:
+        minor = bool(atom.get("_is_minor"))
+    elif atom.get("is_minor"):
+        minor = True
+    elif atom.get("is_disordered"):
+        return "major" if atom.get("disorder_resolved") else "unresolved"
+    else:
+        return ""
+    return "minor" if minor else "major"
 
 
 def _display_copy_id(

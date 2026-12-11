@@ -9,6 +9,38 @@ preset save/load.
 
 `/api/v1` is a deprecated active-scene shim for one transition release.
 
+The development server binds loopback unless the operator sets
+`ATOMAESTRO_API_TOKEN` and chooses another host. A token shorter than
+32 characters is refused at startup. REST and WebSocket use the same
+rule.
+
+- No token configured: only a loopback TCP peer whose `Host` is
+  `localhost` or a loopback address, and whose request carries no
+  `Forwarded`, `X-Forwarded-*`, or `Via` header, is accepted. Any other
+  `Host` (for example a DNS-rebound name) and any request that passed
+  through a proxy is rejected with `401`.
+- Token configured: every client presents it, loopback clients and the
+  local browser included. A same-host reverse proxy that rewrites `Host`
+  therefore cannot make outside callers look local.
+
+A client sends `Authorization: Bearer <token>`, HTTP Basic with the
+token as the password (any user name; this is what a browser prompts
+for), or `X-Atomaestro-Token`. Query-string tokens are ignored.
+A presented secret receives an HttpOnly `SameSite=Strict` session cookie
+that is not the token itself. A browser `Origin` or `Referer` must match
+this host. `POST` under `/api/` accepts `application/json`,
+`multipart/form-data`, and a request with no content type and no body.
+That check reads `Content-Length` and `Transfer-Encoding` only; it never
+consumes the body. `text/plain` and form-urlencoded bodies are rejected
+because an HTML form can send them without a preflight. `PUT`, `PATCH`,
+and `DELETE` are rejected when the browser source does not match this
+host, and a body-less `DELETE` stays valid. Every request body is
+capped: uploads at 32 MiB plus multipart framing, any other request
+(JSON API calls, other multipart posts, Dash callbacks) at 128 MiB. A
+declared length over the cap is rejected before the body is read, and a
+chunked body stops one byte past it. Rejected calls return `401`, `403`,
+`413`, or `415` with a fixed `error` string and no credential.
+
 The `web` extra serves the frontend from the installed wheel. Dash uses
 the same versioned asset URLs and build fingerprint in a source checkout.
 The browser application reads its JavaScript and CSS from the package
@@ -20,6 +52,9 @@ Upload a CIF, open **Operations → Resolve disorder**, select a method and
 count, and click **Resolve**. Random sampling accepts a seed. Each row
 names one retained MolCrysKit candidate and gives the number of scientific
 sites. Hover a row to outline its visible alternate sites on the main canvas.
+A recorded status of `candidates` with an empty row list stays
+`candidates`. The panel says candidates were recorded and no rows were
+returned. It does not describe that result as no disorder.
 
 Select a row to see the source revision and the candidate side by side.
 The reference selector also accepts a second candidate from the same set.
@@ -534,7 +569,14 @@ Notes for callers:
   Reads or changes the active scene. `POST` also focuses that scene in
   an already-open page.
 - `POST /upload`
-  Multipart form upload with field `file`. Uploaded CIFs are recorded
+  Multipart form upload with field `file`. The server reads at most
+  32 MiB and returns `413` with `{"error": "upload exceeds the size limit"}`
+  when the body is larger, whether the length is declared or the body is
+  chunked. If background parsing fails, `GET /upload/{job_id}` reports
+  `status: "error"` and `error: "upload failed: <message>"`: the first
+  line of the parser message with directories removed. The exception
+  class and traceback stay in the server log. The original filename is still sanitized by
+  the upload store before it is written. Uploaded CIFs are recorded
   in `.local/crystal_view_uploads.json` by SHA-256 and restored on
   service restart when the on-disk file still exists. Re-uploading the
   same bytes is idempotent: the existing structure is returned with
@@ -577,6 +619,16 @@ Notes for callers:
   counts read `instance_kind`. The line reads
   loader disorder flags (`is_disordered`, `_is_minor`,
   `disorder_resolved`). It does not infer disorder from occupancy.
+  When the scene carries `disorder_resolution.status=failure`, the line
+  says disorder resolution failed and does not say the loaded structure
+  is ordered. `degraded` keeps the disorder counts and appends the
+  resolver detail. Bundle metadata repeats that object. The load-time
+  record stays on every scene of the bundle: another display mode,
+  hidden hydrogens, a bond-policy reload, transforms, and native or
+  operation bundles keep it. A Resolve run is reported separately from
+  `analysis_disorder_resolution` with a `Resolve:` prefix and does not
+  replace the load-time record. The decision table is in
+  [effects_api.md](effects_api.md#disorder-resolution-decision-table).
 - `POST /topology`
   JSON body: `{"structure": "SY", "center_index": 0, "cutoff": 10.0}`.
   `center_index` is the fragment-table `index` returned by
@@ -664,14 +716,21 @@ Notes for callers:
   `order` / `active_id`, so scene tabs, cameras, atom groups, bond
   groups, polyhedron specs, and transforms round-trip together. The
   legacy `structures` block is still written for v1-style callers.
-  Paths are jailed under `.local/` by default; pass
-  `allow_external=true` in the body or query string to explicitly write
-  outside that directory.
+  Paths are jailed under `.local/` by default. A body or query field
+  named `allow_external` is ignored. The only way to write outside that
+  directory is to start the process with `mat-vis serve
+  --allow-external-presets` or `ATOMAESTRO_ALLOW_EXTERNAL_PRESETS=1`.
+  The preset path given at startup stays writable, and a later save uses
+  the same check as the load that selected it. A relative startup path
+  such as `--preset my.json` is resolved against the directory the server
+  was started from, so saving writes that same file. A relative `path`
+  in a request body still lands under `.local/`.
 - `POST /preset/load`
   JSON body: `{"path": "custom_preset.json"}`. `version: 2` presets
   rebuild scene tabs; older presets continue to load via the legacy
-  per-structure style path. The same `.local/` jail and
-  `allow_external=true` escape hatch apply.
+  per-structure style path. The same server-owned `.local/` boundary
+  applies. A rejected path does not replace the preset used by a later
+  save.
 - `POST /export`
   Triggers the vendored `mat_viewer.static_publication.plot_crystal` exporter
   with the current preset.
@@ -707,9 +766,18 @@ REST endpoints return JSON error bodies whenever possible:
 ```
 
 Use status codes to distinguish caller mistakes from service state:
-`400` for malformed payloads, `404` for unknown ids, `409` for missing
-scene preconditions, `503` for temporary renderer/export failures, and
-`500` for unexpected server errors.
+`400` for malformed payloads, `401` when a client has not authenticated
+(any client once a token is configured; otherwise a non-loopback peer, a
+non-loopback `Host`, or a proxied request), `403` for a cross-origin
+browser request, `404` for unknown ids, `409` for missing scene
+preconditions, `413` for an upload over 32 MiB or any other body over
+128 MiB, `415` for a `POST /api/` body that is `text/plain`,
+form-urlencoded, or untyped and non-empty, `503` for temporary
+renderer/export failures, and `500` for
+unexpected server errors. Layout generation failures return a fixed
+summary. A background upload failure returns `upload failed: <message>`
+with directories removed. The traceback and exception class stay in the
+server log and are not written into the page or the perf event.
 
 ## Local Proxy Note
 
@@ -719,20 +787,26 @@ configure Python `requests` with `session.trust_env = False` (or
 `proxies={"http": None, "https": None}`) when calling
 `http://127.0.0.1:<port>/api/v2`.
 
+A request that reaches the server through a proxy carries `Forwarded`,
+`X-Forwarded-*`, or `Via` and never gets the token-less loopback path.
+Put a reverse proxy in front of the viewer only with
+`ATOMAESTRO_API_TOKEN` set, and have clients present the token.
+
 ## Dash version
 
-The web extra requires Dash 2.18.2 or newer. Scene selection is always
-`scene-tabs`. Dash 4.0.0 is the first stable release that accepts a
-component as `dcc.Tab.label`. On that release and later, the per-tab
-close control is inside that label (`scene-tab-label-{id}` and
-`scene-tab-close-{id}`). On Dash 2.18.2 through 3.x the label is the
-scene name string, and the same close control is a child of
-`scene-tab-close-row`. The scene catalog message is the only label
-source (`MatterVisSceneLabels`). HTML projections carry
-`data-scene-id` and `data-display-name` on the component label or the
-close-row span. `dcc.Tab` is not given those attributes, and the
-adapter does not extend its private wildcard list. Tab text is not
-read back as the scene name. Passing a component label to Dash 2.18.2
+The web extra requires `plotly>=5,<8` and Dash `>=2.18.2,<4.6`. Exact
+versions live only in `requirements/ci-constraints.txt`. Scene selection
+is always `scene-tabs`. Dash 4.0.0 is the first stable release that
+accepts a component as `dcc.Tab.label`. On that release and later, inside
+the declared range, the per-tab close control is inside that label
+(`scene-tab-label-{id}` and `scene-tab-close-{id}`). On Dash 2.18.2
+through 3.x the label is the scene name string, and the same close
+control is a child of `scene-tab-close-row`. The scene catalog message
+is the only label source (`MatterVisSceneLabels`). HTML projections
+carry `data-scene-id` and `data-display-name` on the component label or
+the close-row span. `dcc.Tab` is not given those attributes, and the
+adapter does not extend its private wildcard list. Tab text is not read
+back as the scene name. Passing a component label to Dash 2.18.2
 through 3.x raises `TypeError` while the layout is built and the page
 falls back to the error screen.
 
@@ -913,6 +987,13 @@ call:
 
 ## WebSocket messages
 
+`/api/v1/ws` and `/api/v2/ws` use the same authentication and origin
+decision as REST. A rejected handshake receives an HTTP `401` or `403`
+response with the fixed `error` summary before the upgrade, so no socket
+opens and no state snapshot is sent. The socket handler repeats the
+decision; it sends `{"error": "<fixed summary>"}` and closes only when it
+runs on a server where that request boundary was not installed.
+
 - Server → client:
   `{"version": <int>, "state": {...}, "structures": [...]}`
   whenever state or structure inventory changes.
@@ -928,9 +1009,14 @@ call:
   {"type": "set_state", "scene_id": "scene-2", "payload": {"atom_scale": 1.2}}
   ```
 
-## Local-only data
+## Local data
 
-- No CIF files are bundled in the repository.
-- Default presets are written under `.local/`.
+- The wheel includes `mat_viewer/distribution/data/synthetic_nacl.cif`
+  (catalog key `synthetic-nacl`). `scripts/data/DAP-4.cif` is a checkout
+  catalog entry and is not in the wheel.
+- A checkout keeps presets and scene files under the repository
+  `.local/`. An installed wheel writes that same `.local/` directory
+  under the platform user data directory. See
+  [user state](../architecture/user-state.md).
 - Optional local catalog files can be provided via
   `catalog.local.json` or `.local/catalog.local.json`.

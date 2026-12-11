@@ -80,6 +80,11 @@
     "reason": "Node.js is needed to execute the picture watcher"
   },
   {
+    "file": "tests/app/test_frame_controls_js.py",
+    "kind": "skip",
+    "reason": "node required for browser controller contracts"
+  },
+  {
     "file": "tests/app/test_frame_witness_js.py",
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
@@ -191,6 +196,31 @@
   },
   {
     "file": "tests/app/test_plotly_relayout_fence_js.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
+    "file": "tests/app/test_poll_fence_selection_js.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
+    "file": "tests/app/test_poll_interaction_fence.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
+    "file": "tests/app/test_poll_interaction_fence.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
+    "file": "tests/app/test_poll_interaction_fence.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
+    "file": "tests/app/test_poll_interaction_fence.py",
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
@@ -316,6 +346,11 @@
   },
   {
     "file": "tests/app/test_status_bar_js.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
+    "file": "tests/app/test_uncommitted_camera_paint_js.py",
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
@@ -816,6 +851,11 @@
   },
   {
     "file": "tests/render/test_isosurface_vertex_colors.py",
+    "kind": "importorskip",
+    "reason": "plotly"
+  },
+  {
+    "file": "tests/render/test_ortep_hatch_sections.py",
     "kind": "importorskip",
     "reason": "plotly"
   },

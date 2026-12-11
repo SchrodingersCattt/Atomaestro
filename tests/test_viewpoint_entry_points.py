@@ -233,6 +233,70 @@ def test_recommend_action_agrees_and_reset_stays_distinct(tmp_path, spread_cif, 
         backend.close()
 
 
+@pytest.mark.parametrize(
+    "change", ["bundle_replaced", "structure_switched", "active_scene_switched"]
+)
+def test_recommend_drops_a_result_when_the_scene_changes_during_the_search(
+    tmp_path, spread_cif, monkeypatch, change
+):
+    from mat_viewer.app import ViewerBackend
+    from mat_viewer.app.shared import ApiError
+    from mat_viewer.loader import build_loaded_crystal
+    from mat_viewer.presets import default_preset_path
+
+    backend = ViewerBackend(
+        preset_path=default_preset_path(), names=[], root_dir=str(tmp_path)
+    )
+    try:
+        def load(name):
+            return build_loaded_crystal(
+                name=name, cif_path=str(spread_cif), title=name, source="catalog"
+            )
+
+        bundle = load("spread")
+        other = load("spread_b")
+        # Built before the spy is installed: loading calls recommend_view too.
+        replacement = load("spread")
+        for item in (bundle, other):
+            backend.bundles[item.name] = item
+            backend.structure_names.append(item.name)
+        scene_id = str(backend.create_scene(structure=bundle.name, label=bundle.name)["id"])
+        backend.camera_action("reset", scene_id=scene_id, broadcast=False)
+        # ``None`` targets the active scene, which the last case replaces.
+        target = None if change == "active_scene_switched" else scene_id
+        seen = {}
+        real = viewpoint_recommend.recommend_view
+
+        def change_scene_during_search(*args, **kwargs):
+            result = real(*args, **kwargs)
+            if change == "bundle_replaced":
+                backend.bundles[bundle.name] = replacement
+            elif change == "structure_switched":
+                backend.patch_state(
+                    {"structure": other.name}, scene_id=scene_id, broadcast=False
+                )
+            else:
+                backend.create_scene(structure=bundle.name, label="newer")
+            seen["state"] = backend.get_state(scene_id)
+            return result
+
+        monkeypatch.setattr(viewpoint_recommend, "recommend_view", change_scene_during_search)
+
+        with pytest.raises(ApiError) as caught:
+            backend.camera_action(
+                "recommend", scene_id=target, broadcast=False, strategy="occlusion"
+            )
+
+        assert caught.value.status_code == 409
+        assert "stale recommendation" in str(caught.value)
+        after = backend.get_state(scene_id)
+        assert after["camera"] == seen["state"]["camera"]
+        assert after["camera_revision"] == seen["state"]["camera_revision"]
+        assert backend.view_recommendation(scene_id) is None
+    finally:
+        backend.close()
+
+
 def test_canvas_toolbar_has_a_distinct_recommend_control():
     from mat_viewer.app.camera_helpers import recommend_tool_button
 

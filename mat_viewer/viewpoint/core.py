@@ -3,17 +3,18 @@
 Relocated from ``mat_viewer.legacy.publication_view`` to provide a
 clean, non-legacy import path and configurable weight system.
 
-The search result is cached by content: atom positions, labels, lattice,
-cell, the *resolved* weights (so a later ``register_view_score_weights``
-call changes the key), the group selector, and the size policy. The cache
-is consulted before MolCrysKit analysis runs, so a hit costs no analysis.
-Formula units above ``scale.DENSE_ATOM_LIMIT`` scored atoms take the
-bounded pair-sparse path in :mod:`mat_viewer.viewpoint.scale`.
+The search result is cached by content (:mod:`mat_viewer.viewpoint.search_cache`):
+every atom field (positions, labels, occupancy, disorder and the other
+fields MolCrysKit reads), lattice, cell, the *resolved* weights (so a later
+``register_view_score_weights`` call changes the key), the group selector,
+the size policy, and a fingerprint of a supplied MolCrysKit analysis (bonds,
+molecule assignment and formula-unit tables). The cache is consulted before
+MolCrysKit analysis runs, so a hit costs no analysis. Formula units above
+``scale.DENSE_ATOM_LIMIT`` scored atoms take the bounded pair-sparse path in
+:mod:`mat_viewer.viewpoint.scale`.
 """
 from __future__ import annotations
 
-import threading
-from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Dict, List, Mapping, Optional
@@ -26,6 +27,8 @@ from ..structure.geometry import view_rotation
 from ..style.disorder import is_major
 from ..style.palette import cov_r
 from . import scale as _scale
+from . import search_cache as _search_cache
+from .search_cache import clear_view_cache as clear_view_cache  # public re-export
 from .scale import (
     OCCLUSION_DEPTH_GAIN,
     OCCLUSION_OVERLAP_FACTOR,
@@ -480,73 +483,6 @@ class ViewSearch:
     cached: bool = False
 
 
-_AUTO_VIEW_CACHE: "OrderedDict[tuple, ViewSearch]" = OrderedDict()
-_AUTO_VIEW_CACHE_MAX = 64
-_AUTO_VIEW_CACHE_LOCK = threading.Lock()
-
-
-def _cache_get(key) -> ViewSearch | None:
-    with _AUTO_VIEW_CACHE_LOCK:
-        hit = _AUTO_VIEW_CACHE.get(key)
-        if hit is not None:
-            _AUTO_VIEW_CACHE.move_to_end(key)
-        return hit
-
-
-def _cache_put(key, value: ViewSearch) -> None:
-    with _AUTO_VIEW_CACHE_LOCK:
-        _AUTO_VIEW_CACHE[key] = value
-        _AUTO_VIEW_CACHE.move_to_end(key)
-        while len(_AUTO_VIEW_CACHE) > _AUTO_VIEW_CACHE_MAX:
-            _AUTO_VIEW_CACHE.popitem(last=False)
-
-
-def clear_view_cache() -> None:
-    """Drop every cached search result."""
-    with _AUTO_VIEW_CACHE_LOCK:
-        _AUTO_VIEW_CACHE.clear()
-
-
-def _auto_view_cache_key(atoms, M, cell, weights, selector_name) -> tuple:
-    """Content key. ``weights`` are the resolved weights, not the overrides,
-    so updating a registered profile changes the key."""
-    M_arr = np.asarray(M, dtype=float)
-    pos_bytes = np.round(
-        np.array([atom["cart"] for atom in atoms], dtype=float), 4
-    ).tobytes()
-    labels = tuple(str(atom.get("label") or atom.get("elem")) for atom in atoms)
-    elems = tuple(str(atom.get("elem")) for atom in atoms)
-    cell_key = None
-    if cell is not None:
-        try:
-            cell_key = (
-                round(float(cell.a), 5),
-                round(float(cell.b), 5),
-                round(float(cell.c), 5),
-                round(float(cell.alpha), 4),
-                round(float(cell.beta), 4),
-                round(float(cell.gamma), 4),
-            )
-        except AttributeError:
-            cell_key = tuple(
-                np.round(np.asarray(cell, dtype=float), 5).flatten().tolist()
-            )
-    weights_key = tuple(
-        sorted((str(key), float(value)) for key, value in (weights or {}).items())
-    )
-    return (
-        _scale.policy_key(),
-        len(atoms),
-        pos_bytes,
-        labels,
-        elems,
-        np.round(M_arr, 5).tobytes(),
-        cell_key,
-        weights_key,
-        str(selector_name),
-    )
-
-
 def _pca_axes(centered: np.ndarray) -> list[np.ndarray]:
     """Three axes from a centered coordinate matrix.
 
@@ -677,7 +613,13 @@ def search_view_direction(
 
     The cache is checked before MolCrysKit analysis. A supplied analysis is
     still validated first, because that check is cheap and a broken
-    analysis must not be masked by an earlier hit.
+    analysis must not be masked by an earlier hit. The key covers every
+    atom field and, for a supplied analysis, the bonds, molecule assignment
+    and formula-unit tables the search reads from it
+    (:mod:`mat_viewer.viewpoint.search_cache`).
+
+    The search scores the source structure's MolCrysKit formula unit, not a
+    displayed supercell, slab, crop or fragment selection.
     """
     selector_name, group_fn, cacheable = _resolve_group_selector(selector)
     resolved_weights = _resolve_view_score_weights(compound_name, overrides=weights)
@@ -688,12 +630,19 @@ def search_view_direction(
             require_formula_unit=True,
         )
     cache_key = (
-        _auto_view_cache_key(atoms, M, cell, resolved_weights, selector_name)
+        _search_cache.search_key(
+            atoms,
+            M,
+            cell,
+            resolved_weights,
+            selector_name,
+            analysis=molcrys_analysis,
+        )
         if cacheable
         else None
     )
     if cache_key is not None:
-        cached = _cache_get(cache_key)
+        cached = _search_cache.cache_get(cache_key)
         if cached is not None:
             return replace(cached, cached=True)
 
@@ -724,7 +673,7 @@ def search_view_direction(
         source_count=len(source_atoms),
     )
     if cache_key is not None:
-        _cache_put(cache_key, result)
+        _search_cache.cache_put(cache_key, result)
     return result
 
 

@@ -5,7 +5,9 @@ Fixtures are small synthetic P1 cells written to ``tmp_path``.
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -22,6 +24,7 @@ from mat_viewer.viewpoint import (
     register_view_score_weights,
 )
 from mat_viewer.viewpoint import core as viewpoint_core
+from mat_viewer.viewpoint import search_cache
 
 ROOT = Path(__file__).resolve().parents[2]
 OCTAHEDRON = ROOT / "tests" / "fixtures" / "synthetic_ordered_octahedron.cif"
@@ -77,6 +80,50 @@ def _load(tmp_path: Path, name: str, rows: str, cell=(12.0, 12.0, 12.0)):
 def _unit(vector) -> np.ndarray:
     array = np.asarray(vector, dtype=float)
     return array / np.linalg.norm(array)
+
+
+def _analysis(atoms, *, bonds=(), molecule_of=None):
+    """A contract-complete MolCrysKit analysis double for ``atoms``.
+
+    ``molecule_of[i]`` is atom ``i``'s molecule (contiguous from 0); every
+    molecule is one formula-unit member at the home image.
+    """
+    molecule_of = list(molecule_of or [0] * len(atoms))
+    mol_indices = [
+        [index for index, mol in enumerate(molecule_of) if mol == molecule]
+        for molecule in range(max(molecule_of) + 1)
+    ]
+    sites = tuple(
+        SimpleNamespace(
+            global_index=index,
+            molecule_index=molecule_of[index],
+            local_index=mol_indices[molecule_of[index]].index(index),
+            fractional_position=np.asarray(atom["frac"], dtype=float),
+            image_shift=(0, 0, 0),
+            site_id=None,
+        )
+        for index, atom in enumerate(atoms)
+    )
+    return SimpleNamespace(
+        site_records=sites,
+        bond_records=[
+            {"left": left, "right": right, "right_image_shift": (0, 0, 0)}
+            for left, right in bonds
+        ],
+        formula_unit_selection=SimpleNamespace(
+            members=tuple(
+                SimpleNamespace(
+                    molecule_index=molecule, image_shift=(0, 0, 0), species_id=f"m{molecule}"
+                )
+                for molecule in range(len(mol_indices))
+            )
+        ),
+        mol_indices=mol_indices,
+        mol_cart_positions=[
+            np.asarray([atoms[index]["cart"] for index in indices], dtype=float)
+            for indices in mol_indices
+        ],
+    )
 
 
 def test_entry_defaults_are_versioned_and_keep_catalog_and_render() -> None:
@@ -172,6 +219,95 @@ def test_updating_a_registered_profile_invalidates_the_cache(
     assert not second.cached
     assert calls["analyze"] > analyzed
     assert second.score != pytest.approx(first.score)
+
+
+def _occlusion(atoms, M, cell, analysis, **kwargs):
+    return recommend_view(
+        atoms,
+        M,
+        cell,
+        strategy="occlusion",
+        compound_name="spread",
+        molcrys_analysis=analysis,
+        **kwargs,
+    )
+
+
+def test_supplied_analysis_with_other_bonds_is_not_a_cache_hit(tmp_path: Path) -> None:
+    atoms, M, cell = _load(tmp_path, "spread", _SPREAD_ROWS)
+    clear_view_cache()
+
+    unbonded = _occlusion(atoms, M, cell, _analysis(atoms))
+    bonded = _occlusion(atoms, M, cell, _analysis(atoms, bonds=[(0, 1), (1, 2)]))
+
+    assert not unbonded.cached
+    assert not bonded.cached
+    assert unbonded.exclusions["bonded_pairs"] == 0
+    # Two bonds plus the 1-3 pair they span.
+    assert bonded.exclusions["bonded_pairs"] == 3
+
+    # Equal content is a hit even from a new analysis object, and the
+    # endpoint order of a bond does not matter to the exclusions.
+    again = _occlusion(atoms, M, cell, _analysis(atoms, bonds=[(1, 0), (2, 1)]))
+    assert again.cached
+    assert again.direction == bonded.direction
+    assert again.exclusions == bonded.exclusions
+
+
+def test_supplied_analysis_with_other_molecules_is_not_a_cache_hit(tmp_path: Path) -> None:
+    atoms, M, cell = _load(tmp_path, "spread", _SPREAD_ROWS)
+    clear_view_cache()
+
+    one = _occlusion(atoms, M, cell, _analysis(atoms), selector="molecules")
+    two = _occlusion(
+        atoms, M, cell, _analysis(atoms, molecule_of=[0, 0, 0, 1]), selector="molecules"
+    )
+
+    assert not one.cached
+    assert not two.cached
+
+
+def test_occupancy_and_disorder_change_is_not_a_cache_hit(tmp_path: Path) -> None:
+    atoms, M, cell = _load(tmp_path, "spread", _SPREAD_ROWS)
+    analysis = _analysis(atoms)
+    clear_view_cache()
+
+    ordered = _occlusion(atoms, M, cell, analysis)
+    disordered = copy.deepcopy(atoms)
+    disordered[3].update({"occ": 0.5, "dg": "7", "_is_minor": True})
+    minor = _occlusion(disordered, M, cell, analysis)
+
+    assert not ordered.cached
+    assert not minor.cached
+    assert ordered.exclusions["minor_disorder"] == 0
+    assert minor.exclusions["minor_disorder"] == 1
+    assert minor.scored_atom_count == ordered.scored_atom_count - 1
+
+    repeated = _occlusion(copy.deepcopy(disordered), M, cell, analysis)
+    assert repeated.cached
+    assert repeated.direction == minor.direction
+
+
+def test_search_key_tracks_atom_fields_molcryskit_reads(tmp_path: Path) -> None:
+    atoms, M, cell = _load(tmp_path, "spread", _SPREAD_ROWS)
+    weights = viewpoint_core._resolve_view_score_weights(None)
+
+    def key(source, analysis=None):
+        return search_cache.search_key(
+            source, M, cell, weights, "legacy_elements", analysis=analysis
+        )
+
+    base = key(atoms)
+    assert key(copy.deepcopy(atoms)) == base
+    for name, value in (("occ", 0.5), ("dg", "7"), ("da", "Z"), ("_is_minor", True)):
+        changed = copy.deepcopy(atoms)
+        changed[0][name] = value
+        assert key(changed) != base, name
+    # A supplied analysis is fingerprinted; the computed one is not.
+    supplied = key(atoms, _analysis(atoms))
+    assert supplied != base
+    assert key(atoms, _analysis(atoms)) == supplied
+    assert key(atoms, _analysis(atoms, bonds=[(0, 1)])) != supplied
 
 
 def test_occlusion_prefers_a_less_occluded_view_than_the_end_on_face(

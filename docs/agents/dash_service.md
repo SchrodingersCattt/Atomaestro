@@ -406,9 +406,16 @@ Notes for callers:
   `selector`, and points the eye along that direction with the current
   look-at point, eye distance and projection. The scorer runs in the
   request; its result is cached by content and the search is bounded by
-  the size policy in [`viewpoint_api.md`](viewpoint_api.md). The response
+  the size policy in [`viewpoint_api.md`](viewpoint_api.md). The direction
+  is computed for the source structure's formula unit, not for the
+  displayed supercell, slab, crop or fragment selection. The response
   is the camera; `ViewerBackend.view_recommendation(scene_id)` returns the
-  diagnostics.
+  diagnostics. The search runs outside the backend lock. The camera is
+  written only if the target scene, its `scene_generation`, the structure,
+  `geometry_version`, the loaded bundle and `camera_revision` are unchanged
+  since the search read them; otherwise the camera is left as it is and
+  the request returns 409 with an `error` and a `hint` (in process,
+  `ApiError` with `status_code == 409`).
   Fit frames the displayed target inside an 8% margin of the shorter
   side of the clear WebGL viewport. `width` and `height` are the
   canvas CSS box in pixels. `visible_height` is that box cut off where

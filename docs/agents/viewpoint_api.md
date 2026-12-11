@@ -17,6 +17,14 @@ rec.to_dict()                    # JSON-safe diagnostics
 rec.camera_spec(target=(0, 0, 0), distance=20.0)  # backend-neutral CameraSpec
 ```
 
+### Scope: the source formula unit
+
+The `occlusion` strategy scores the source structure's MolCrysKit formula
+unit (selected from `atoms` and `molcrys_analysis`), never the displayed
+scene. A supercell, slab, crop or fragment selection on screen does not
+change the input, so `recommend` returns the same direction for every
+display mode of one structure.
+
 ## Strategies
 
 | Strategy | Direction |
@@ -80,12 +88,28 @@ primary group, every scored atom forms one group and a warning says so.
 
 ## Cache and weights
 
-Search results are cached by content: atom positions, labels and elements,
-lattice, cell, the resolved weights, the selector and the size policy. The
-cache is checked before MolCrysKit analysis, so a hit costs no analysis.
-Because the key holds the resolved weights, updating a profile with
-`register_view_score_weights` changes the next recommendation. Equal
-inputs return equal directions; `clear_view_cache()` empties the cache.
+Search results are cached by content (`mat_viewer.viewpoint.search_cache`).
+The key holds:
+
+- every field of every source atom dict, in atom order: positions, labels,
+  elements, occupancy, disorder group and assembly, the loader's
+  minor/major flags and every other field the MolCrysKit adapter reads;
+- the lattice, the cell, the resolved weights, the selector and the size
+  policy;
+- for a supplied `molcrys_analysis`, a fingerprint of what the scorer reads
+  from it: SiteRecord global and molecule indices, the bonded endpoint
+  pairs, the formula-unit members and the molecule index and position
+  tables. Two valid analyses of the same coordinates with different bonds
+  or molecule assignment do not share an entry. Without a supplied
+  analysis, the search computes one from the atoms and lattice already in
+  the key.
+
+The cache is checked before MolCrysKit analysis, so a hit costs no
+analysis. Because the key holds the resolved weights, updating a profile
+with `register_view_score_weights` changes the next recommendation. A
+field that does not change the search can only cause a miss, never a wrong
+hit. Equal inputs return equal directions; `clear_view_cache()` empties the
+cache.
 
 ## Size policy
 
@@ -125,5 +149,8 @@ target and distance.
   [`../cli.md`](../cli.md). The `--json` receipt reports the choice under
   `camera_fit.viewpoint`; `--check --json` reports `view_strategy`.
 - HTTP and Dash: `POST /api/v2/camera/action` with
-  `{"action": "recommend"}` and the canvas **Recommend** button. See
+  `{"action": "recommend"}` and the canvas **Recommend** button. The
+  search runs for the scene's source structure; if the scene, structure,
+  geometry or camera changes before the camera is written, the write is
+  dropped and the request returns 409. See
   [`dash_service.md`](dash_service.md).

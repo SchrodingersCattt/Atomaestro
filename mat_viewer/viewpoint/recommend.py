@@ -200,7 +200,13 @@ def recommend_view(
     ``molcrys_analysis`` and ``selector`` feed the ``occlusion`` scorer.
     ``content_points`` feeds ``content_pca``. Equal inputs give equal
     directions: the scorer is deterministic and its cache is keyed by
-    content.
+    content, including every atom field and the parts of a supplied
+    ``molcrys_analysis`` the scorer reads.
+
+    ``occlusion`` scores the source structure's MolCrysKit formula unit,
+    selected from ``atoms`` and ``molcrys_analysis``. It does not see a
+    displayed supercell, slab, crop or fragment selection, so the direction
+    is the same whatever the scene currently displays.
     """
     requested = str(
         strategy

@@ -17,6 +17,15 @@ The same rule is used in every periodic dimension:
 No existing bond is dimmed. MolCrysKit chemistry, connectivity, BondRecord
 semantics, and scene site selection are unchanged.
 
+Only bonds of a periodic component extend (per-site
+`_periodic_component_rank >= 1`); a discrete molecule or ion beside a chain or
+framework does not, even when its bond crosses a cell face. Each extension
+follows the ordinary two-endpoint bond rules: no extension toward a hidden
+atom (hidden hydrogens, `visible: false` atom groups), and its core-side
+opacity is the ordinary bond opacity of the two endpoints (lower occupancy of
+confirmed disorder, minor fade when either end is minor). The fade multiplies
+that opacity.
+
 ## Toggle
 
 Style / API keys (defaults keep today's look):
@@ -40,8 +49,10 @@ mat-vis render structure.cif -o out.html --view unit_cell --fade-periodic-bonds 
 - Plotly (HTML): stepped approximation (short pieces grouped by opacity),
   because Plotly traces carry one opacity each.
 - Wireframe / line strokes on the CPU: stepped approximation.
-- GPU and Matplotlib backends do not apply the alpha ramp; they would draw the
-  added stubs opaque.
+- GPU and Matplotlib backends cannot apply the alpha ramp; they omit the
+  added stubs and record a plan warning instead of drawing them opaque.
+- The array batch renderer has no bond records; `--fade-periodic-bonds`
+  keeps the general renderer, and `--renderer batch` with it is rejected.
 
 ## Demo structures
 

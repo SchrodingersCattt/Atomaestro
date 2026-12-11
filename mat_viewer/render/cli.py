@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Dict
 
 from .cli_controls import add_disorder_arguments, add_isosurface_arguments, bond_thresholds_from_args
-from .periodic_fade import add_periodic_fade_arguments, apply_periodic_fade_overrides
+from .cli_controls import add_periodic_fade_arguments, apply_periodic_fade_overrides
 from .frame_selection import parse_frame_indices as _parse_frame_indices
 
 _DISPLAY_MODES = ("auto", "formula_unit", "unit_cell", "asymmetric_unit", "cluster")

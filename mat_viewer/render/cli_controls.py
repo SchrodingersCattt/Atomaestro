@@ -732,3 +732,58 @@ def isosurface_render_fields(args: argparse.Namespace) -> dict[str, object]:
         "isosurface_density_cube": args.isosurface_density_cube,
         "isosurface_density_cutoff": args.isosurface_density_cutoff,
     }
+
+
+def add_periodic_fade_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the display-only outward periodic fade flags to ``mat-vis render``."""
+    parser.add_argument(
+        "--fade-periodic-bonds",
+        dest="fade_periodic_bonds",
+        action="store_true",
+        default=False,
+        help=(
+            "Display-only: keep the drawn in-cell core unchanged and add the "
+            "outward periodic bond continuations that leave each cell face, "
+            "fading along the bond toward the outside. Only bonds of periodic "
+            "components (chains, layers, frameworks) extend; discrete "
+            "molecules do not. Uses the general renderer."
+        ),
+    )
+    parser.add_argument(
+        "--periodic-bond-opacity",
+        type=float,
+        default=0.0,
+        metavar="ALPHA",
+        help=(
+            "Opacity in [0, 1] at the outer tip of each outward periodic "
+            "extension when --fade-periodic-bonds is set (default: 0.0, fully "
+            "transparent). The core-side end takes the ordinary bond opacity."
+        ),
+    )
+
+
+def periodic_fade_render_fields(args: argparse.Namespace) -> dict[str, object]:
+    """Return the RenderSpec / style periodic-fade fields stored on ``args``.
+
+    Shared by the ``mat-vis render`` RenderSpec path and the legacy style
+    overrides so both receive the same validated values.
+    """
+    value = float(getattr(args, "periodic_bond_opacity", 0.0))
+    if not math.isfinite(value) or not 0.0 <= value <= 1.0:
+        raise ValueError("--periodic-bond-opacity must be finite and in [0, 1]")
+    return {
+        "fade_periodic_bonds": bool(getattr(args, "fade_periodic_bonds", False)),
+        "periodic_bond_opacity": value,
+    }
+
+
+def apply_periodic_fade_overrides(
+    args: argparse.Namespace, overrides: dict[str, object]
+) -> None:
+    """Copy the periodic fade CLI flags into the legacy style overrides."""
+    import sys
+
+    try:
+        overrides.update(periodic_fade_render_fields(args))
+    except ValueError as exc:
+        sys.exit(f"Error: {exc}.")

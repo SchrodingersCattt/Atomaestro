@@ -451,13 +451,17 @@ def _stub_trace_visible(traces):
 
 
 @pytest.mark.parametrize("lines", [False, True])
-def test_plotly_show_minor_only_hides_major_origin_stubs(lines):
-    """Interactive Plotly: major hidden + minor visible → no major-start stubs."""
+def test_plotly_show_minor_only_hides_major_stubs(lines):
+    """Interactive Plotly: major hidden + minor visible → no major stubs.
+
+    Every MOF stub is Zn→O; C is on neither endpoint, so with C minor the
+    stubs are major (a stub is minor when either endpoint is minor).
+    """
     from mat_viewer.render.style.core import _style_trace_dicts
 
     scene = _scene(MOF)
     for atom in scene["draw_atoms"]:
-        atom["is_minor"] = atom.get("elem") == "O"
+        atom["is_minor"] = atom.get("elem") == "C"
     stubs = outward_periodic_stubs(scene)
     assert stubs
     assert all(not scene["draw_atoms"][s.start_atom_index]["is_minor"] for s in stubs)
@@ -477,12 +481,14 @@ def test_plotly_show_minor_only_hides_major_origin_stubs(lines):
     assert _stub_trace_visible(styled) == [True] * len(traces)
 
 
-def test_plotly_show_minor_only_keeps_minor_origin_stubs():
+@pytest.mark.parametrize("minor_elem", ["Zn", "O"])
+def test_plotly_show_minor_only_keeps_minor_stubs(minor_elem):
+    """A minor start (Zn) or a minor partner (O) makes the stub minor."""
     from mat_viewer.render.style.core import _style_trace_dicts
 
     scene = _scene(MOF)
     for atom in scene["draw_atoms"]:
-        atom["is_minor"] = atom.get("elem") == "Zn"
+        atom["is_minor"] = atom.get("elem") == minor_elem
     traces = plotly_periodic_fade_traces(scene, {"fade_periodic_bonds": True})
     assert traces
     assert all(trace["meta"]["mv_minor"] is True for trace in traces)
@@ -705,7 +711,9 @@ def _is_stub_trace(trace):
     return "periodic_fade" in str(trace.get("name", ""))
 
 
-@pytest.mark.parametrize("minor_elem,expect_stub_visible", [("O", False), ("Zn", True)])
+@pytest.mark.parametrize(
+    "minor_elem,expect_stub_visible", [("C", False), ("O", True), ("Zn", True)]
+)
 def test_renderplan_plotly_show_minor_only_stub_visibility(minor_elem, expect_stub_visible):
     from mat_viewer.render.style.core import _style_trace_dicts
 
@@ -722,7 +730,7 @@ def test_renderplan_plotly_show_minor_only_stub_visibility(minor_elem, expect_st
     assert stubs
     for trace in stubs:
         assert trace["meta"]["mv_role"] == "bond"
-        assert trace["meta"]["mv_minor"] is (minor_elem == "Zn")
+        assert trace["meta"]["mv_minor"] is expect_stub_visible
         assert str(trace["meta"]["mv_id"]).startswith("mv:periodic_fade:")
     minor_marker = {"type": "mesh3d", "meta": {"mv_role": "atom", "mv_minor": True}}
     styled = _style_trace_dicts(traces + [minor_marker], {"show_minor_only": True})
@@ -788,7 +796,7 @@ def _trace_group(trace):
     return name.split(":")[0]
 
 
-@pytest.mark.parametrize("minor_elem", ["Zn", "O"])
+@pytest.mark.parametrize("minor_elem", ["Zn", "O", "C"])
 @pytest.mark.parametrize("fade", [True, False])
 def test_renderplan_plotly_minor_only_without_injected_marker(minor_elem, fade):
     """End-to-end: real is_minor flags drive atom/bond/stub visibility."""
@@ -816,8 +824,10 @@ def test_renderplan_plotly_minor_only_without_injected_marker(minor_elem, fade):
     for group in ("atom", "bond"):
         assert seen[group] == {(True, True), (False, False)}, (group, seen[group])
     if fade:
-        # Every MOF outward stub starts on a Zn corner node.
-        assert seen["stub"] == ({(True, True)} if minor_elem == "Zn" else {(False, False)})
+        # Every MOF outward stub is Zn→O; it is minor when either end is.
+        assert seen["stub"] == (
+            {(True, True)} if minor_elem in {"Zn", "O"} else {(False, False)}
+        )
     else:
         assert seen["stub"] == set()
 
@@ -867,7 +877,7 @@ def _plotly_atom_visibility(plan, style):
     return seen
 
 
-@pytest.mark.parametrize("minor_elem", ["Zn", "O"])
+@pytest.mark.parametrize("minor_elem", ["Zn", "O", "C"])
 @pytest.mark.parametrize(
     "atom_groups",
     [None, [{"selector": {"elements": ["O"]}, "color": "#FF00FF"}]],
@@ -902,5 +912,5 @@ def test_plotly_property_colour_batches_keep_minor_atoms(
     assert seen["atom"] == {(True, True), (False, False)}, seen["atom"]
     assert seen["bond"] == {(True, True), (False, False)}, seen["bond"]
     assert seen["stub"] == (
-        {(True, True)} if minor_elem == "Zn" else {(False, False)}
+        {(True, True)} if minor_elem in {"Zn", "O"} else {(False, False)}
     ), seen["stub"]

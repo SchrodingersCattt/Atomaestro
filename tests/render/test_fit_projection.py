@@ -190,17 +190,19 @@ def _fit_case(tmp_path: Path, name: str) -> Path:
     raise AssertionError(name)
 
 
+@pytest.mark.parametrize("projection", ["perspective", "orthographic"])
 @pytest.mark.parametrize("name", ["nacl", "water", "triclinic"])
-def test_fit_frames_one_structure(tmp_path: Path, name: str):
-    """Frame one structure per test.
+def test_fit_frames_one_structure(tmp_path: Path, name: str, projection: str):
+    """Frame one structure in one projection per test.
 
     The previous combined case ran the cubic supercell, the triclinic
     cell, and the molecule in one 60s timeout. Under a four-worker full
-    run that single item was the one xdist reported as ``node down``.
-    Splitting by structure keeps every framing assertion and names the
-    structure if a worker still exits. The guard writes that exit's
-    stack, elapsed time, and resource counters; this test does not raise
-    its own timeout.
+    run it took 25-55 s, and on a slow runner pytest-timeout ended the
+    worker, which xdist reported as ``node down``. Split by structure the
+    NaCl case, which also frames the 4x1x1 supercell, still took 17-18 s;
+    splitting by projection halves that again. The guard writes a timed-out
+    worker's stack, elapsed time, and resource counters; this test does not
+    raise its own timeout.
     """
     cif = _fit_case(tmp_path, name)
     backend = _backend(tmp_path / name, name, cif)
@@ -216,26 +218,25 @@ def test_fit_frames_one_structure(tmp_path: Path, name: str):
             elongated = grown["scene_id"]
         else:
             elongated = None
-        for projection in ("perspective", "orthographic"):
-            for width, height in VIEWPORTS:
-                for boundary in (True, False):
+        for width, height in VIEWPORTS:
+            for boundary in (True, False):
+                _assert_framed(
+                    backend,
+                    scene_id,
+                    projection,
+                    width,
+                    height,
+                    boundary=boundary,
+                )
+                if elongated is not None and boundary:
                     _assert_framed(
                         backend,
-                        scene_id,
+                        elongated,
                         projection,
                         width,
                         height,
-                        boundary=boundary,
+                        boundary=True,
                     )
-                    if elongated is not None and boundary:
-                        _assert_framed(
-                            backend,
-                            elongated,
-                            projection,
-                            width,
-                            height,
-                            boundary=True,
-                        )
     finally:
         backend.close(wait=True)
 

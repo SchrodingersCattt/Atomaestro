@@ -69,10 +69,12 @@ POST /api/v2/intent
 
 `payload` takes exactly one of `index` (absolute; negative counts from the
 end) or `step` (relative; a step past either end is an error). `{"step": 0}`
-returns the current frame without a write. `base_version`, `client_id` and
-`client_seq` behave as for every other intent, and the write is broadcast
-to open pages through the state poll. The same envelope works as a
-WebSocket `intent` message.
+or the index already shown returns the current frame without a write.
+`base_version`, `client_id` and `client_seq` behave as for every other
+intent, the no-op included: a stale `base_version` or a replayed or older
+`client_seq` is refused, and an accepted no-op records its `client_seq`.
+The write is broadcast to open pages through the state poll. The same
+envelope works as a WebSocket `intent` message.
 
 The response is the usual intent result plus `source_frame`:
 
@@ -90,7 +92,10 @@ The response is the usual intent result plus `source_frame`:
 structure name; select frames by index. Errors: `400` for an index that is
 out of range or not an integer, both or neither of `index`/`step`, or a
 single-frame source; `404` for an unknown scene; `409` for a stale
-`base_version` or `client_seq`.
+`base_version` or `client_seq`, and `409` when the scene was switched to
+another structure (or removed and recreated) while the frame was loading.
+In that last case the loaded frame is dropped, nothing is committed and
+`client_seq` is not consumed; read `source_frame` again and resend.
 
 ## Python
 
@@ -102,7 +107,9 @@ state = backend.set_source_frame(step=-1, scene_id=scene_id)
 
 `set_source_frame(index=None, *, step=None, scene_id=None, broadcast=True)`
 returns the committed scene state; selecting the frame already shown is a
-no-op. `register_source_frames(bundle, loaded, *, type_map=None,
+no-op. It raises `mat_viewer.app.backend_frames.StaleSourceFrame` (an
+`ApiError` with status 409) when the scene changed while the frame was
+loading. `register_source_frames(bundle, loaded, *, type_map=None,
 cache_limit=4)` makes the frames of a `StructureInput` selectable in the
 scenes of the bundle it produced; `create_app(input_path=...)` calls it.
 
@@ -115,8 +122,13 @@ MolCrysKit on each load (see [`../mryx.md`](../mryx.md)). Each source keeps
 the four most recently shown frames, the frame it was opened with, and any
 frame an open scene shows; other frames are dropped with their render
 caches and are parsed again when selected. The frame is parsed on the
-request thread of the Dash callback or REST call; figure assembly stays on
-the render worker.
+request thread of the Dash callback or REST call, outside the backend lock;
+figure assembly stays on the render worker. The commit takes the backend
+lock and first checks that the scene still shows the structure, bundle and
+source it showed when the request was resolved, with the same scene
+generation. An intent that names `client_id` or `client_seq` holds that
+client's intent lock for the whole request and takes the backend lock
+second, the same order as every other intent.
 
 Frame selections are not restored after a restart: reopening the input
 starts at its `--frame`, and a persisted scene that showed another frame is

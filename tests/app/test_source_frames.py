@@ -9,6 +9,9 @@ from __future__ import annotations
 
 import gzip
 import math
+import threading
+import time
+from contextlib import contextmanager
 
 import numpy as np
 import pytest
@@ -19,15 +22,21 @@ from dash import no_update
 from _layout_helpers import find_component
 from mat_viewer.api import handle_ws_message
 from mat_viewer.app import create_app
+from mat_viewer.app.backend_frames import StaleSourceFrame
 from mat_viewer.app.callbacks_frames import (
     PANEL_OUTPUTS,
     commit_frame_request,
     refresh_frame_panel,
 )
 from mat_viewer.app.frame_controls import frame_panel_values, frame_status_text
+from mat_viewer.app.shared import ApiError
 from mat_viewer.app.source_frames import SOURCE_FRAME_CACHE_LIMIT, physical_time
 
 SEPARATIONS = (1.30, 1.40, 1.50, 1.60, 1.70, 1.80)
+# Bounded waits for the concurrency test. A wait that runs out fails the
+# test; the sum stays well under the suite's 60 s per-test timeout.
+LOCK_WAIT_S = 10.0
+JOIN_WAIT_S = 25.0
 CAMERA = {
     "eye": {"x": 1.2, "y": -1.6, "z": 0.8},
     "center": {"x": 0.0, "y": 0.0, "z": 0.0},
@@ -433,3 +442,211 @@ def test_time_labels_come_only_from_source_metadata():
     assert frame_status_text({**base, "step": None}) == (
         "Index 1 · 3 frames · no time recorded in the source"
     )
+
+
+def _frame_intent(scene_id, payload, **envelope):
+    return {"type": "set_source_frame", "scene_id": scene_id, "payload": payload, **envelope}
+
+
+def test_noop_frame_intent_obeys_the_intent_ordering_contract(trajectory_app):
+    backend = trajectory_app.crystal_backend
+    scene_id = backend.active_scene_id()
+    version = backend.version
+
+    for payload in ({"step": 0}, {"index": 0}):
+        with pytest.raises(ApiError, match="stale intent base_version") as stale:
+            backend.apply_intent(_frame_intent(scene_id, payload, base_version=version + 1))
+        assert stale.value.status_code == 409
+
+    result = backend.apply_intent(
+        _frame_intent(scene_id, {"step": 0}, base_version=version, client_id="page", client_seq=5),
+        broadcast=False,
+    )
+    assert (result["ok"], result["invalidations"], result["version"]) == (True, [], version)
+    assert result["source_frame"]["index"] == 0
+
+    # The no-op recorded sequence 5: a replay or an older sequence is
+    # refused for a frame intent and for any other intent of that client.
+    for seq in (5, 4):
+        with pytest.raises(ApiError, match="out-of-order") as replay:
+            backend.apply_intent(_frame_intent(scene_id, {"index": 0}, client_id="page", client_seq=seq))
+        assert replay.value.status_code == 409
+        with pytest.raises(ApiError, match="out-of-order"):
+            backend.apply_intent(
+                {"type": "set_style", "client_id": "page", "client_seq": seq, "payload": {"atom_scale": 0.9}}
+            )
+    # Another client's sequence is independent.
+    other = backend.apply_intent(_frame_intent(scene_id, {"step": 0}, client_id="other", client_seq=1))
+    assert other["ok"] is True
+    later = backend.apply_intent(_frame_intent(scene_id, {"step": 0}, client_id="page", client_seq=6))
+    assert later["ok"] is True
+    assert backend.version == version
+    assert backend.source_frame_info(scene_id)["index"] == 0
+
+
+def _add_second_trajectory(backend, tmp_path):
+    """Register another multi-frame input whose structure a scene can switch to."""
+    from mat_viewer.loader.structure_input import load_structure_input
+
+    path = tmp_path / "other.extxyz"
+    _write_trajectory(path, (2.0, 2.1, 2.2))
+    loaded = load_structure_input(str(path), frame_indices=[0])
+    bundle = loaded.frames[0].bundle
+    with backend._lock:
+        backend.bundles[bundle.name] = bundle
+        if bundle.name not in backend.structure_names:
+            backend.structure_names.append(bundle.name)
+    backend.register_source_frames(bundle, loaded)
+    return bundle
+
+
+@pytest.mark.parametrize("via", ["python", "intent"])
+def test_frame_loaded_for_a_replaced_source_is_dropped(trajectory_app, tmp_path, monkeypatch, via):
+    backend = trajectory_app.crystal_backend
+    scene_id = backend.active_scene_id()
+    first = backend.get_state(scene_id)["structure"]
+    source = backend.get_bundle(first)._source_frames
+    other = _add_second_trajectory(backend, tmp_path)
+    assert other.name != first
+    real_load = backend._load_source_frame
+    switched: list[dict] = []
+
+    def load_then_switch(frame_source, frame):
+        # The user picks another structure while frame 3 is being parsed.
+        loaded = real_load(frame_source, frame)
+        backend.commit_patch({"structure": other.name}, scene_id=scene_id, broadcast=False)
+        switched.append({"state": backend.get_state(scene_id), "version": backend.version})
+        return loaded
+
+    monkeypatch.setattr(backend, "_load_source_frame", load_then_switch)
+    with pytest.raises(StaleSourceFrame, match="changed while frame 3 was loading") as stale:
+        if via == "python":
+            backend.set_source_frame(3, scene_id=scene_id, broadcast=False)
+        else:
+            backend.apply_intent(
+                _frame_intent(scene_id, {"index": 3}, client_id="page", client_seq=3), broadcast=False
+            )
+    assert stale.value.status_code == 409
+    assert len(switched) == 1
+
+    # Nothing was committed after the switch, and frame 3 was not registered.
+    state = backend.get_state(scene_id)
+    assert backend.version == switched[0]["version"]
+    assert state["structure"] == other.name
+    assert state["geometry_version"] == switched[0]["state"]["geometry_version"]
+    stale_name = source.structure_name(3)
+    assert stale_name not in backend.bundles
+    assert stale_name not in backend.structure_names
+    info = backend.source_frame_info(scene_id)
+    assert (info["structure"], info["index"], info["count"]) == (other.name, 0, 3)
+
+    if via == "intent":
+        # A dropped intent does not consume its sequence; it can be resent.
+        monkeypatch.setattr(backend, "_load_source_frame", real_load)
+        retry = backend.apply_intent(
+            _frame_intent(scene_id, {"index": 1}, client_id="page", client_seq=3), broadcast=False
+        )
+        assert retry["source_frame"]["index"] == 1
+        assert backend.get_bundle(retry["state"]["structure"])._source_frames is other._source_frames
+
+
+class _ProbedClientLocks:
+    """Stand-in for the per-client intent locks that cannot wedge a test.
+
+    ``reached`` is set once the probed thread has either taken the lock or
+    found it held. A blocking acquire gives up after ``LOCK_WAIT_S`` and
+    raises, so an inverted lock order fails the test instead of hanging it.
+    """
+
+    def __init__(self, probed_thread: str):
+        self._lock = threading.Lock()
+        self._probed = probed_thread
+        self.reached = threading.Event()
+        self.timed_out: list[str] = []
+
+    @contextmanager
+    def hold(self, _key):
+        name = threading.current_thread().name
+        acquired = self._lock.acquire(blocking=False)
+        if name == self._probed:
+            self.reached.set()
+        if not acquired and not self._lock.acquire(timeout=LOCK_WAIT_S):
+            self.timed_out.append(name)
+            raise RuntimeError(f"{name} timed out waiting for the client intent lock")
+        try:
+            yield
+        finally:
+            self._lock.release()
+
+
+def test_frame_and_style_intents_of_one_client_take_locks_in_one_order(trajectory_app, monkeypatch):
+    """A frame commit holds the backend lock while a style intent arrives.
+
+    With the client lock taken after the backend lock, the style intent
+    would hold the client lock and wait for the backend lock while the
+    frame commit waits for the client lock.
+    """
+    backend = trajectory_app.crystal_backend
+    scene_id = backend.active_scene_id()
+    probe = _ProbedClientLocks("style-intent")
+    monkeypatch.setattr(backend, "_intent_client_locks", probe)
+    source = backend.get_bundle(backend.get_state(scene_id)["structure"])._source_frames
+    committing = threading.Event()
+    missed: list[str] = []
+    real_touch = source.touch
+
+    def touch_then_wait(index):
+        # Called under the backend lock just before the frame commit.
+        if threading.current_thread().name == "frame-intent":
+            committing.set()
+            if not probe.reached.wait(LOCK_WAIT_S):
+                missed.append("the style intent never reached the client lock")
+        real_touch(index)
+
+    monkeypatch.setattr(source, "touch", touch_then_wait)
+    results: dict[str, dict] = {}
+    errors: dict[str, BaseException] = {}
+
+    def run(payload):
+        name = threading.current_thread().name
+        try:
+            results[name] = backend.apply_intent(payload, broadcast=False)
+        except BaseException as exc:  # noqa: BLE001 - reported by the assertions below
+            errors[name] = exc
+
+    frame = threading.Thread(
+        target=run,
+        name="frame-intent",
+        args=(_frame_intent(scene_id, {"index": 2}, client_id="page", client_seq=1),),
+        daemon=True,
+    )
+    style = threading.Thread(
+        target=run,
+        name="style-intent",
+        args=(
+            {
+                "type": "set_style",
+                "scene_id": scene_id,
+                "client_id": "page",
+                "client_seq": 2,
+                "payload": {"atom_scale": 0.7},
+            },
+        ),
+        daemon=True,
+    )
+    frame.start()
+    assert committing.wait(LOCK_WAIT_S), "the frame intent never reached its commit"
+    style.start()
+    deadline = time.monotonic() + JOIN_WAIT_S
+    for thread in (frame, style):
+        thread.join(max(0.0, deadline - time.monotonic()))
+    assert not frame.is_alive() and not style.is_alive(), "intent threads did not finish"
+    assert probe.timed_out == [], f"lock-order inversion: {probe.timed_out} waited out the client lock"
+    assert missed == []
+    assert errors == {}
+
+    assert results["frame-intent"]["source_frame"]["index"] == 2
+    assert results["style-intent"]["state"]["atom_scale"] == pytest.approx(0.7)
+    state = backend.get_state(scene_id)
+    assert backend.get_bundle(state["structure"]).frame_info["frame_index"] == 2
+    assert state["atom_scale"] == pytest.approx(0.7)

@@ -816,6 +816,11 @@ class _CoreBackendMixin:
         The sequence is stored only after the body succeeds, so a failed
         intent can be retried. An older sequence cannot pass a newer one
         that is already inside its client's lock.
+
+        Lock order: a client's intent lock is always taken before the
+        backend lock. Code that holds the backend lock must not call
+        ``apply_intent``; it would wait for a client lock whose holder may
+        be waiting for the backend lock.
         """
         locks = getattr(self, "_intent_client_locks", None)
         if locks is None:
@@ -861,14 +866,18 @@ class _CoreBackendMixin:
                 broadcast=broadcast,
             )
 
-    def _apply_intent_body(
+    def _check_intent_order(
         self,
         payload: dict[str, Any],
         *,
         client_id: str,
         client_seq: int | None,
-        broadcast: bool | None,
-    ) -> dict[str, Any]:
+    ) -> None:
+        """Refuse a stale ``base_version`` or a ``client_seq`` that is not newer.
+
+        Every intent runs this before it acts, including one that turns out
+        to change nothing.
+        """
         base_version = payload.get("base_version")
         if base_version is not None:
             try:
@@ -888,6 +897,31 @@ class _CoreBackendMixin:
                         f"out-of-order intent for client {client_id}: {client_seq} <= {previous}",
                         status_code=409,
                     )
+
+    def _record_intent_seq(self, client_id: str, client_seq: int | None) -> None:
+        """Store ``client_seq`` once its intent has succeeded."""
+        if client_seq is None:
+            return
+        with self._intent_lock:
+            stored = self._intent_seq_by_client.get(client_id, -1)
+            if client_seq > stored:
+                self._intent_seq_by_client[client_id] = client_seq
+
+    def _apply_intent_body(
+        self,
+        payload: dict[str, Any],
+        *,
+        client_id: str,
+        client_seq: int | None,
+        broadcast: bool | None,
+    ) -> dict[str, Any]:
+        """Apply one intent inside its client's intent lock, if it names one.
+
+        Mixins that add an intent type override this method rather than
+        ``apply_intent``, so their work runs inside the client lock and takes
+        the backend lock second, like every other intent.
+        """
+        self._check_intent_order(payload, client_id=client_id, client_seq=client_seq)
         intent_type = str(payload.get("type") or "")
         data = payload.get("payload") or {}
         if not isinstance(data, dict):
@@ -986,11 +1020,7 @@ class _CoreBackendMixin:
         else:
             raise ValueError(f"unknown intent type: {intent_type}")
 
-        if client_seq is not None:
-            with self._intent_lock:
-                stored = self._intent_seq_by_client.get(client_id, -1)
-                if client_seq > stored:
-                    self._intent_seq_by_client[client_id] = client_seq
+        self._record_intent_seq(client_id, client_seq)
         return {
             "ok": True,
             "type": intent_type,

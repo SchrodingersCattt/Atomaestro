@@ -7,14 +7,26 @@ keeps the camera and the frame-invariant drawing state, schedules the
 complete frame on the existing render worker, and leaves render builds for
 the previous frame to the usual stale-identity checks. Source frames are
 not Plotly paint frames or camera frames.
+
+Locks. A ``set_source_frame`` intent runs as an ``_apply_intent_body``
+override, so ``apply_intent`` has already taken the client's intent lock;
+the commit then takes the backend lock, in the same order as every other
+intent. The no-op case is checked against ``base_version`` and
+``client_seq`` and records the sequence like any other intent.
+
+Fencing. The frame is parsed outside the backend lock. The commit re-reads
+the scene under the lock and drops the loaded frame with ``StaleSourceFrame``
+(HTTP 409) unless the scene still shows the structure, bundle and source it
+showed when the request was resolved, with the same scene generation.
 """
 
 from __future__ import annotations
 
 import copy
 import os
-from typing import Any, Callable, Optional
+from typing import Any, Callable, NamedTuple, Optional
 
+from .shared import ApiError
 from .source_frames import (
     SOURCE_FRAME_CACHE_LIMIT,
     SOURCE_FRAME_INTENT,
@@ -30,6 +42,24 @@ def _bundle_frame_index(bundle: Any) -> int:
         return int(info.get("frame_index", 0) or 0)
     except (TypeError, ValueError):
         return 0
+
+
+class StaleSourceFrame(ApiError):
+    """The scene changed while a frame was loading; the frame was not shown."""
+
+    status_code = 409
+
+
+class _FrameRequest(NamedTuple):
+    """A resolved frame request and the scene identity it was resolved against."""
+
+    scene_id: str
+    source: SourceFrames
+    current: int
+    frame: int
+    structure: str
+    bundle: Any
+    generation: int
 
 
 class _SourceFrameBackendMixin:
@@ -140,40 +170,54 @@ class _SourceFrameBackendMixin:
         """Show source frame ``index`` (or ``current + step``) in a scene.
 
         Returns the committed scene state. Selecting the frame already shown
-        is a no-op. Raises ``KeyError`` for an unknown scene and
-        ``ValueError`` for a single-frame source or an index out of range.
+        is a no-op. Raises ``KeyError`` for an unknown scene,
+        ``ValueError`` for a single-frame source or an index out of range,
+        and ``StaleSourceFrame`` when the scene changed while the frame was
+        loading (nothing is committed then).
         """
-        target, source, current, frame = self._resolve_source_frame(scene_id, index, step)
-        if frame == current:
-            return self.get_state(target)
-        name, bundle = self._load_source_frame(source, frame)
+        request = self._resolve_source_frame(scene_id, index, step)
+        if request.frame == request.current:
+            return self.get_state(request.scene_id)
+        name, bundle = self._load_source_frame(request.source, request.frame)
         return self._commit_source_frame(
-            target,
-            source,
-            frame,
+            request,
             name,
             bundle,
-            lambda patch: self.commit_patch(patch, scene_id=target, broadcast=broadcast),
+            lambda patch: self.commit_patch(
+                patch, scene_id=request.scene_id, broadcast=broadcast
+            ),
         )
 
-    def apply_intent(self, payload: dict[str, Any], *, broadcast: bool | None = None) -> dict[str, Any]:
-        """Route ``set_source_frame`` intents; every other type is unchanged.
+    def _apply_intent_body(
+        self,
+        payload: dict[str, Any],
+        *,
+        client_id: str,
+        client_seq: int | None,
+        broadcast: bool | None,
+    ) -> dict[str, Any]:
+        """Run ``set_source_frame`` intents; every other type is unchanged.
 
-        The frame change itself is committed as a ``patch_state`` intent, so
-        ``base_version``, ``client_seq`` and broadcast handling are the same
-        as for any other intent.
+        ``apply_intent`` has already taken the client's intent lock (when
+        the intent names a client), so the backend lock is taken second.
+        ``base_version`` and ``client_seq`` are checked before the frame is
+        resolved, the no-op case included. A frame change is committed as a
+        ``patch_state`` body under the backend lock, which checks them again
+        and records ``client_seq``; a no-op records it here.
         """
-        parent = super().apply_intent
+        parent = super()._apply_intent_body
         if not isinstance(payload, dict) or str(payload.get("type") or "") != SOURCE_FRAME_INTENT:
-            return parent(payload, broadcast=broadcast)
+            return parent(payload, client_id=client_id, client_seq=client_seq, broadcast=broadcast)
         data = payload.get("payload") or {}
         if not isinstance(data, dict):
             raise ValueError("intent payload.payload must be an object")
-        scene_id = payload.get("scene_id") or data.get("scene_id")
-        target, source, current, frame = self._resolve_source_frame(
-            scene_id, data.get("index"), data.get("step")
+        self._check_intent_order(payload, client_id=client_id, client_seq=client_seq)
+        request = self._resolve_source_frame(
+            payload.get("scene_id") or data.get("scene_id"), data.get("index"), data.get("step")
         )
-        if frame == current:
+        target = request.scene_id
+        if request.frame == request.current:
+            self._record_intent_seq(client_id, client_seq)
             result = {
                 "ok": True,
                 "invalidations": [],
@@ -181,7 +225,7 @@ class _SourceFrameBackendMixin:
                 "state": self.get_state(target),
             }
         else:
-            name, bundle = self._load_source_frame(source, frame)
+            name, bundle = self._load_source_frame(request.source, request.frame)
             envelope = {
                 key: value
                 for key, value in payload.items()
@@ -191,29 +235,54 @@ class _SourceFrameBackendMixin:
             def commit(patch: dict[str, Any]) -> dict[str, Any]:
                 return parent(
                     {**envelope, "type": "patch_state", "scene_id": target, "payload": patch},
+                    client_id=client_id,
+                    client_seq=client_seq,
                     broadcast=broadcast,
                 )
 
-            result = self._commit_source_frame(target, source, frame, name, bundle, commit)
+            result = self._commit_source_frame(request, name, bundle, commit)
         result["type"] = SOURCE_FRAME_INTENT
         result["operation"] = SOURCE_FRAME_INTENT
         result["source_frame"] = self.source_frame_info(target)
         return result
 
     # ---- internals -----------------------------------------------------------
-    def _resolve_source_frame(self, scene_id: Any, index: Any, step: Any):
+    def _resolve_source_frame(self, scene_id: Any, index: Any, step: Any) -> _FrameRequest:
         if (index is None) == (step is None):
             raise ValueError("pass exactly one of index or step")
         with self._lock:
-            target, _name, bundle, source = self._scene_source_frames(scene_id)
+            target, name, bundle, source = self._scene_source_frames(scene_id)
             if source is None:
                 raise ValueError(f"scene {target} does not show a multi-frame source")
             current = _bundle_frame_index(bundle)
+            generation = self.scene_generation(target)
         if step is None:
             frame = source.resolve(index)
         else:
             frame = source.resolve_step(current, step)
-        return target, source, current, frame
+        return _FrameRequest(target, source, current, frame, name, bundle, generation)
+
+    def _check_source_frame_fence(self, request: _FrameRequest) -> None:
+        """Refuse a commit for a scene that changed since ``request`` was resolved.
+
+        The caller holds the backend lock.
+        """
+        try:
+            _target, name, bundle, source = self._scene_source_frames(request.scene_id)
+        except KeyError:
+            name = bundle = source = None
+        if (
+            name == request.structure
+            and bundle is request.bundle
+            and source is request.source
+            and self.scene_generation(request.scene_id) == request.generation
+        ):
+            return
+        raise StaleSourceFrame(
+            f"scene {request.scene_id} changed while frame {request.frame} was loading; "
+            "the frame was not shown",
+            hint="read source_frame for the scene again and resend the request",
+        )
 
     def _source_frame_name(self, source: SourceFrames, frame: int) -> str:
         """Structure name for ``frame``; the caller holds the lock."""
@@ -249,32 +318,47 @@ class _SourceFrameBackendMixin:
 
     def _commit_source_frame(
         self,
-        scene_id: str,
-        source: SourceFrames,
-        frame: int,
+        request: _FrameRequest,
         name: str,
         bundle: Any,
         commit: Callable[[dict[str, Any]], dict[str, Any]],
     ) -> dict[str, Any]:
-        # Read the state and commit under one lock, so a camera captured
-        # between the read and the write is not replaced by an older pose.
+        # Check the fence, read the state and commit under one lock, so a
+        # camera captured between the read and the write is not replaced by
+        # an older pose and a frame of a source the scene no longer shows is
+        # not committed. ``commit`` must not take a client intent lock.
         # Render scheduling waits for the lock to be released.
+        scene_id, source, frame = request.scene_id, request.source, request.frame
         with self._hold_backend_lock():
-            if name not in self.bundles:
+            self._check_source_frame_fence(request)
+            added_bundle = name not in self.bundles
+            added_name = name not in self.structure_names
+            if added_bundle:
                 self.bundles[name] = bundle
-            if name not in self.structure_names:
+            if added_name:
                 self.structure_names.append(name)
             source.touch(frame)
-            state = self.get_state(scene_id)
-            patch = carried_display_state(state)
-            if not isinstance(patch.get("camera"), dict):
-                camera = self._source_frame_camera(state)
-                if camera is None:
-                    patch.pop("camera", None)
-                else:
-                    patch["camera"] = camera
-            patch["structure"] = name
-            result = commit(patch)
+            try:
+                state = self.get_state(scene_id)
+                patch = carried_display_state(state)
+                if not isinstance(patch.get("camera"), dict):
+                    camera = self._source_frame_camera(state)
+                    if camera is None:
+                        patch.pop("camera", None)
+                    else:
+                        patch["camera"] = camera
+                patch["structure"] = name
+                result = commit(patch)
+            except BaseException:
+                # A refused commit (for example a stale ``base_version``)
+                # leaves no new structure behind unless a scene shows it.
+                in_use = {str(scene.structure_name) for scene in self.scene_store.scenes.values()}
+                if name not in in_use:
+                    if added_bundle:
+                        self.bundles.pop(name, None)
+                    if added_name and name in self.structure_names:
+                        self.structure_names.remove(name)
+                raise
             self._release_source_frames(source)
         return result
 
@@ -294,4 +378,4 @@ class _SourceFrameBackendMixin:
                 clear_bundle_render_caches(bundle)
 
 
-__all__ = ["_SourceFrameBackendMixin"]
+__all__ = ["StaleSourceFrame", "_SourceFrameBackendMixin"]

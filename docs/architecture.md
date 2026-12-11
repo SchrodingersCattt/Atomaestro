@@ -161,6 +161,14 @@ command line: the journal, poll fence, and scene snapshots are not
 shared across worker processes. Per-page tables (intent locks, watched
 scenes, comparison slots, projection tickets) keep a bounded number of
 entries and drop the oldest idle ones.
+An intent that names `client_id` or `client_seq` takes that client's
+intent lock before the backend lock, and no code path takes them in the
+other order: an intent type added by a backend mixin (for example
+`set_source_frame`) overrides the intent body that runs inside the client
+lock instead of calling `apply_intent` while it holds the backend lock.
+Work done outside the backend lock, such as parsing a source frame, is
+committed only after a compare-and-set against the scene identity it was
+started for (structure, bundle, source and scene generation).
 `POST /api/v2/state`, `POST /api/v2/intent`, scene CRUD, and the figure
 WebSocket all commit through `ViewerBackend`. That commit schedules a
 complete frame on `AsyncRenderWorker` when the change needs one, and

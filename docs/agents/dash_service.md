@@ -404,7 +404,10 @@ Notes for callers:
   `set_source_frame` switches a scene to another frame of a multi-frame
   input (`{"index": N}` or `{"step": ±N}`) and adds `source_frame` to the
   response. It commits through `patch_state`, so the ordering and broadcast
-  rules above apply. See [`source_frames_api.md`](source_frames_api.md).
+  rules above apply; a no-op frame request is checked and records
+  `client_seq` too. A frame that finished loading after the scene was
+  switched to another structure is dropped with `409`. See
+  [`source_frames_api.md`](source_frames_api.md).
 
   A drag `set_camera` may also send `expected_scene_generation` and
   `expected_camera_revision`. When either key is present, the write

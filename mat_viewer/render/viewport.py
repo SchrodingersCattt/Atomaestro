@@ -500,7 +500,7 @@ def _visible_atoms(scene: dict, style: dict):
     return atoms or scene.get("draw_atoms") or []
 
 
-def _scene_ranges(scene: dict, style: dict, topology_data: dict | None = None):
+def _scene_ranges(scene: dict, style: dict, topology_data: dict | None = None, *, trace=None):
     """Compute ``[xr, yr, zr]`` axis ranges for the Plotly scene.
 
     When the unit-cell box is visible, the scene cube must include the full
@@ -514,6 +514,8 @@ def _scene_ranges(scene: dict, style: dict, topology_data: dict | None = None):
     """
     override = scene.get("viewport")
     if override:
+        if trace is not None:
+            trace["source"] = "scene_viewport"
         return [
             [float(override["x"][0]), float(override["x"][1])],
             [float(override["y"][0]), float(override["y"][1])],
@@ -723,6 +725,8 @@ def _scene_ranges(scene: dict, style: dict, topology_data: dict | None = None):
                 atom_maxs = np.maximum(atom_maxs, vector_max)
 
     if atom_mins is None:
+        if trace is not None:
+            trace["source"] = "empty_scene"
         return [[-1.0, 1.0], [-1.0, 1.0], [-1.0, 1.0]]
 
     span = np.maximum(atom_maxs - atom_mins, 0.8)
@@ -734,13 +738,17 @@ def _scene_ranges(scene: dict, style: dict, topology_data: dict | None = None):
         [float(mins[1]), float(maxs[1])],
         [float(mins[2]), float(maxs[2])],
     ]
-    return _auto_camera_fit_ranges(
-        scene,
-        style,
-        ranges,
-        extra_points=extras,
-        include_cell=not isosurface_content_fit,
+    fitted = _auto_camera_fit_ranges(
+        scene, style, ranges, extra_points=extras, include_cell=not isosurface_content_fit,
     )
+    if trace is not None:
+        trace.update(
+            source="cell_and_nearby_atoms" if cell_owns_cube and cell_corners else "visible_geometry",
+            geometry_bounds_A=[atom_mins.tolist(), atom_maxs.tolist()],
+            padding_A=pad.tolist(), padded_ranges_A=ranges,
+            orientation_expansion=(fitted[0][1] - fitted[0][0]) / (ranges[0][1] - ranges[0][0]),
+        )
+    return fitted
 
 
 def _auto_camera_fit_ranges(

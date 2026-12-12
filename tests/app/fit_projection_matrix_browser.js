@@ -393,6 +393,8 @@ async function main() {
     headless: true,
     args: ["--use-gl=angle", "--use-angle=swiftshader", "--ignore-gpu-blocklist"],
   });
+  const browserVersion = await browser.version();
+  fs.writeFileSync(path.join(outDir, "browser-version.json"), JSON.stringify({browserVersion}));
   const page = await browser.newPage({viewport: {width: 1280, height: 800}});
   await page.addInitScript({path: path.join(__dirname, "fit_shutter.js")});
   const shots = [];
@@ -474,7 +476,7 @@ async function main() {
     await page.setViewportSize({width: 1280, height: 800});
     await capture(page, shots, "water-off-1280-perspective", "perspective", false, consoleErrors);
     await capture(page, shots, "water-off-1280-orthographic", "orthographic", false, consoleErrors);
-    console.log(JSON.stringify(shots));
+    console.log(JSON.stringify(shots.map(shot => ({...shot, browserVersion}))));
   } finally {
     await browser.close();
   }

@@ -23,23 +23,8 @@ from .projection_controls import (
 )
 from .backend import ViewerBackend
 from .preset_display import preset_label
+from .status_helpers import SCHEDULE_STATUS_DISMISS
 from .http_frames import client_http_frame  # re-exported for callers and tests
-
-
-# Resetting dcc.Interval.n_intervals leaves an enabled interval on its old
-# schedule. Cancel the browser timer on each delivery, even for repeated text.
-# Clearing the banner locally also prevents late server dismissals.
-_SCHEDULE_STATUS_DISMISS = """
-function(message, previous) {
-    window.clearTimeout(previous);
-    if (!message) return null;
-    return window.setTimeout(function() {
-        window.dash_clientside.set_props("status-banner", {
-            children: "", className: "status-banner status-banner--idle"
-        });
-    }, 5000);
-}
-"""
 
 
 def register_view_callbacks(app, backend):
@@ -1001,7 +986,7 @@ def register_view_callbacks(app, backend):
 
     if hasattr(app, "clientside_callback"):
         app.clientside_callback(
-            _SCHEDULE_STATUS_DISMISS,
+            SCHEDULE_STATUS_DISMISS,
             Output("status-dismiss-timer", "data"),
             Input("status-banner", "children"),
             State("status-dismiss-timer", "data"),

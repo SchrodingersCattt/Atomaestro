@@ -224,7 +224,7 @@ assert.equal(visible(), false);
 
 
 def test_repeated_warning_gets_a_full_dismissal_period():
-    from mat_viewer.app.callbacks_view import _SCHEDULE_STATUS_DISMISS
+    from mat_viewer.app.status_helpers import SCHEDULE_STATUS_DISMISS
 
     _run_status_bar(r"""
 const pending = new Map(), writes = [];
@@ -246,7 +246,7 @@ function advance(to) {
   }
 }
 const schedule = ("""
-        + _SCHEDULE_STATUS_DISMISS
+        + SCHEDULE_STATUS_DISMISS
         + r""");
 const warning = "Warning: display_mode=formula_unit will trim transform output";
 const first = schedule(warning, null);

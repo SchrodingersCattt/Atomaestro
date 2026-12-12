@@ -740,7 +740,15 @@ def render_asset_from_cli(
         raise ValueError("--asset-config must be a JSON object")
     if view is None:
         view = ViewSpec(display="cluster" if args.view == "cluster" else "unit_cell")
-    config.setdefault("view", view)
+    # JSON can supply just one view field. Preserve the shared defaults
+    # for the other field and respect explicit CLI selections.
+    view = _coerce_dataclass(ViewSpec, view)
+    view = replace(view, **config.pop("view", {}))
+    if getattr(args, "view", "auto") != "auto":
+        view = replace(view, display=args.view)
+    if getattr(args, "include_boundary_replicas", None) is not None:
+        view = replace(view, include_boundary_replicas=args.include_boundary_replicas)
+    config["view"] = view
     if topology_data is not None:
         config["topology_data"] = topology_data
     for key, rules in (("atom_groups", atom_groups), ("bond_groups", bond_groups)):
@@ -790,6 +798,7 @@ def render_asset_from_cli(
     zoom, margin = zoom_and_margin(args)
     config.setdefault("framing_margin", margin / zoom)
     refit = False
+    viewpoint = None
     if orientations:
         for name in ("camera_axis", "camera_position", "view_direction", "camera_target",
                      "camera_up", "camera_clip", "ortho_scale", "view_strategy"):
@@ -807,11 +816,11 @@ def render_asset_from_cli(
         effective.show_unit_cell = spec.show_cell
         effective.atom_scale, effective.bond_radius = spec.atom_scale, spec.bond_radius
         effective.min_atom_radius = spec.min_atom_radius
-        effective_view = _coerce_dataclass(ViewSpec, config["view"])
-        effective.include_boundary_replicas = effective_view.include_boundary_replicas
+        effective.include_boundary_replicas = view.include_boundary_replicas
         config["camera"] = _camera_spec(
-            source, effective, display=effective_view.display, topology_data=config.get("topology_data"),
+            source, effective, display=view.display, topology_data=config.get("topology_data"),
         )
+        viewpoint = getattr(effective, "view_recommendation", None)
         # The general camera orients the structure before repeat, crop and
         # decoration. Automatic framing must measure the final primitives.
         refit = all(getattr(args, key, None) is None for key in (
@@ -833,7 +842,10 @@ def render_asset_from_cli(
         plan = fit_plan_camera(
             plan, px_per_angstrom=config.get("px_per_angstrom"), framing_margin=config["framing_margin"],
         )
-    return _write_asset(plan, output, sidecar)
+    receipt = _write_asset(plan, output, sidecar)
+    if viewpoint is not None:
+        receipt["camera_fit"] = {"viewpoint": viewpoint, "target": list(plan.viewports[0].camera.target)}
+    return receipt
 
 
 __all__ = [

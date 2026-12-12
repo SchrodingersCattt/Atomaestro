@@ -598,3 +598,16 @@ def test_asset_cli_rejects_strategy_with_indexed_view(tmp_path, monkeypatch, cap
         _cli_render(tmp_path, monkeypatch, "--view-strategy", "occlusion", "--hkl", "1", "0", "0")
     assert error.value.code == 2
     assert "--view-strategy cannot be combined with --hkl" in capsys.readouterr().err
+
+
+def test_asset_cli_merges_view_and_reports_the_recommendation(tmp_path, monkeypatch, capsys):
+    config = tmp_path / "strict.json"
+    config.write_text(json.dumps({"view": {"display": "unit_cell"}}))
+    flags = ("--no-boundary-replicas", "--view-strategy", "occlusion", "--bare-asset")
+    _cli_render(tmp_path, monkeypatch, *flags)
+    expected = json.loads(capsys.readouterr().out)
+    _, _, sidecar = _cli_render(tmp_path, monkeypatch, *flags, "--asset-config", str(config))
+    actual = json.loads(capsys.readouterr().out)
+    assert actual["plan_sha256"] == expected["plan_sha256"]
+    assert actual["camera_fit"]["viewpoint"]["requested_strategy"] == "occlusion"
+    assert actual["camera_fit"]["target"] == json.loads(sidecar.read_text())["camera"]["target"]

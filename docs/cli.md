@@ -419,7 +419,10 @@ The automatic fit includes transformed geometry and honours `--zoom` and
 keeps the general camera. Asset rendering shares the general atom, bond,
 disorder and ORTEP settings. Configured `render_spec` fields override them.
 An explicit `--projection-json` writes only to the requested sidecar path.
-Use distinct paths for inputs, image and sidecar.
+Use distinct paths for inputs, image and sidecar. The JSON `view` object can
+set individual fields. Explicit `--view` and boundary replica flags take precedence.
+The JSON receipt records the recommended direction and final target under
+`camera_fit` when the general camera selects the direction.
 `--px-per-angstrom PX` fixes the final orthographic physical scale from the
 actual viewport height; content outside that window is clipped. It overrides
 a `px_per_angstrom` key in `--asset-config`.

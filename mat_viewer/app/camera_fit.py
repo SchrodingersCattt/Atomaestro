@@ -403,12 +403,17 @@ def framed_fit_camera(backend, state: dict[str, Any], payload: dict[str, Any] | 
         "up": camera.get("up"),
         "projection": camera.get("projection"),
     }
-    viewport = resolve_viewport(scene, style)
+    from .fit_diagnostics import fit_trace, record_fit_geometry
+
+    trace = fit_trace()
+    viewport = resolve_viewport(scene, style, trace=trace)
     ranges = viewport.ranges
     aspect = viewport.aspectratio
+    branch = "viewport"
     if not style.get("show_unit_cell"):
         bare = fit_target_points(scene, style)
         if len(bare):
+            branch = "visible_cluster"
             ranges = _cluster_axis_ranges(bare)
             spans = [hi - lo for lo, hi in ranges]
             longest = max(spans)
@@ -421,16 +426,13 @@ def framed_fit_camera(backend, state: dict[str, Any], payload: dict[str, Any] | 
         used_aspect = aspect
         if aspect is not None and scale != 1.0:
             used_aspect = {axis: float(aspect[axis]) * float(scale) for axis in ("x", "y", "z")}
+        points = fit_target_points(
+            scene, style, camera=guess, ranges=ranges,
+            aspectratio=used_aspect, projection=projection,
+        )
         fitted, scale = frame_gl3d_camera(
             guess,
-            fit_target_points(
-                scene,
-                style,
-                camera=guess,
-                ranges=ranges,
-                aspectratio=used_aspect,
-                projection=projection,
-            ),
+            points,
             ranges=ranges,
             aspectratio=aspect,
             projection=projection,
@@ -444,6 +446,10 @@ def framed_fit_camera(backend, state: dict[str, Any], payload: dict[str, Any] | 
     # range again on the next figure.
     fitted.pop("position", None)
     fitted.pop("focal_point", None)
+    if trace is not None:
+        record_fit_geometry(
+            trace, state, scene, style, viewport, branch, ranges, aspect, points, fitted, scale, payload or {},
+        )
     return fitted, scale, ranges
 
 

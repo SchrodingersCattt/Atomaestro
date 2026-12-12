@@ -14,33 +14,16 @@ from ..cache_keys import topology_side_panel_cache_key
 from .view_updates import UpdateKind, classify_change, make_update, mounted_scene_id
 from .projection_controls import (
     accept_projection_ticket,
+    click_generation,
+    clear_remembered_projection,
     projection_command,
     projection_command_lock,
     selected_scene_projection,
     triggered_component_ids,
 )
 from .backend import ViewerBackend
-
-
-def client_http_frame(backend, cursor, scene_id):
-    """Return the selected scene's newest frame once for this cursor.
-
-    The cursor is browser state, keyed by scene id. One client's sequence
-    cannot hide a frame from another client, and a higher sequence on scene
-    A cannot hide an older sequence that still belongs to scene B.
-    """
-    stored = dict(cursor) if isinstance(cursor, dict) else {}
-    if not scene_id:
-        return None, stored
-    event = backend.latest_figure_broadcast(str(scene_id))
-    if not event:
-        return None, stored
-    seq = int(event.get("figure_seq") or 0)
-    key = str(scene_id)
-    if int(stored.get(key) or 0) >= seq:
-        return None, stored
-    stored[key] = seq
-    return event, stored
+from .preset_display import preset_label
+from .http_frames import client_http_frame  # re-exported for callers and tests
 
 
 def register_view_callbacks(app, backend):
@@ -570,7 +553,9 @@ def register_view_callbacks(app, backend):
             return no_update, no_update, no_update, radio
         if "view-projection-ticket" not in triggered_ids:
             return (no_update,) * 4
-        command, command_ticket = projection_command(ticket, projection)
+        command, command_ticket, command_generation, command_client = projection_command(
+            ticket, projection
+        )
         if not command or not scene_tab or scene_tab not in backend.scene_store.scenes:
             return (no_update,) * 4
         scene_id = scene_tab
@@ -578,18 +563,49 @@ def register_view_callbacks(app, backend):
         # Otherwise a newer same-as-current click can return while an older
         # differing command is still fitting and later overwrites it.
         with projection_command_lock(scene_id):
-            if not accept_projection_ticket(scene_id, command_ticket):
+            command_generation, stale = click_generation(backend, scene_id, ticket)
+            if stale:
+                return (no_update,) * 4
+            # Record the click on the shared ticket key before the fit. A
+            # hydration that reads the scene while this commit is still
+            # running must not put the previous radio back.
+            if not accept_projection_ticket(
+                scene_id,
+                command_ticket,
+                client_id=command_client,
+                generation=command_generation,
+                projection=command,
+            ):
                 return (no_update,) * 4
             # Skip the redraw if the user clicked the radio that was
             # already selected -- avoids ratcheting the figure JSON cache
-            # for a no-op.
+            # for a no-op. Still publish the command: a hydration that
+            # already wrote the previous radio is corrected by this response.
             current = backend.get_state(scene_id).get("projection", "perspective")
             if str(command) == str(current):
-                return (no_update,) * 4
+                clear_remembered_projection(
+                    scene_id,
+                    command_ticket,
+                    client_id=command_client,
+                    generation=command_generation,
+                )
+                return no_update, no_update, no_update, command
             try:
                 camera = backend.set_projection(command, scene_id=scene_id, broadcast=False)
             except Exception:  # pragma: no cover
+                clear_remembered_projection(
+                    scene_id,
+                    command_ticket,
+                    client_id=command_client,
+                    generation=command_generation,
+                )
                 return (no_update,) * 4
+            clear_remembered_projection(
+                scene_id,
+                command_ticket,
+                client_id=command_client,
+                generation=command_generation,
+            )
             state = backend.get_state(scene_id)
             camera_payload = _camera_store_for_state(state, camera)
             update = make_update(
@@ -602,7 +618,7 @@ def register_view_callbacks(app, backend):
                 camera_payload,
                 update,
                 _fast_view_metadata(backend, state, camera_payload),
-                no_update,
+                command,
             )
 
     from .camera_clientside import register_camera_clientside
@@ -925,7 +941,12 @@ def register_view_callbacks(app, backend):
                 style = backend.style_for_state(state, scene=scene)
                 result = unified_render(scene, style)
                 buf = io.BytesIO()
-                result.mpl_figure.savefig(buf, format="pdf", bbox_inches="tight")
+                from ..render.export import ortep_figure_metadata
+
+                result.mpl_figure.savefig(
+                    buf, format="pdf", bbox_inches="tight",
+                    metadata=ortep_figure_metadata(result.ortep_adp, "pdf"),
+                )
                 import matplotlib.pyplot as plt
                 plt.close(result.mpl_figure)
                 buf.seek(0)
@@ -957,7 +978,7 @@ def register_view_callbacks(app, backend):
                 f"Save preset failed: {exc}", "error"
             )
             return message, class_name, no_update, no_update, False, 0
-        message, class_name = _status_message(f"Saved preset: {result['path']}", "success")
+        message, class_name = _status_message(f"Saved preset: {preset_label(result['path'])}", "success")
         return message, class_name, no_update, no_update, False, 0
 
     @app.callback(

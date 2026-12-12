@@ -23,7 +23,13 @@ def register_camera_clientside(app) -> None:
           }
           var ticket = click.ticket;
           window.__mvProjectionClick = null;
-          return {projection: String(value), ticket: ticket};
+          return {
+            projection: String(value),
+            ticket: ticket,
+            scene_generation: click.scene_generation,
+            scene_id: click.scene_id || "",
+            client_id: click.client_id || ""
+          };
         }
         """,
         Output("view-projection-ticket", "data"),

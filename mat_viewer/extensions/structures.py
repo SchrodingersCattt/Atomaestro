@@ -227,27 +227,41 @@ class StructureWriter:
 
     select = focus
 
-    def close(self) -> None:
-        # Never join on Textual's event thread: a worker may be awaiting it.
+    def close(self, *, wait: bool = False) -> bool:
+        """Stop the write pool.
+
+        ``wait=False`` returns immediately and finishes cleanup on a daemon
+        thread, so a Textual event thread is not joined. ``wait=True`` uses
+        the same bounded executor join as the render pools, then deletes
+        retained candidate files before returning.
+        """
         with self._lock:
             if self._closed:
-                return
+                return True
             self._closed = True
+        if wait:
+            from ..app.render_worker import shutdown_executor
+
+            done = shutdown_executor(self._pool, wait=True)
+            self._cleanup_storage()
+            return bool(done)
         self._pool.shutdown(wait=False)
-
-        # Queue cleanup after in-flight work; pending commits reject _closed.
-        def cleanup():
-            self._pool.shutdown(wait=True)
-            storage = self._storage
-            if storage is None:
-                return
-            # One undeletable file must not skip the rest. TemporaryDirectory
-            # then removes whatever is still writable, including on Windows
-            # after the read-only bit has been cleared.
-            for path in Path(storage.name).glob("*.cif"):
-                self._discard_candidate(path)
-            storage.cleanup()
-
         from threading import Thread
 
-        Thread(target=cleanup, daemon=True, name="mv-source-cleanup").start()
+        Thread(target=self._finish_in_background, daemon=True, name="mv-source-cleanup").start()
+        return False
+
+    def _finish_in_background(self) -> None:
+        self._pool.shutdown(wait=True)
+        self._cleanup_storage()
+
+    def _cleanup_storage(self) -> None:
+        storage = self._storage
+        if storage is None:
+            return
+        # One undeletable file must not skip the rest. TemporaryDirectory
+        # then removes whatever is still writable, including on Windows
+        # after the read-only bit has been cleared.
+        for path in Path(storage.name).glob("*.cif"):
+            self._discard_candidate(path)
+        storage.cleanup()

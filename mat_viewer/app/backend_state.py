@@ -18,8 +18,10 @@ from .normalizers import (
 )
 from .reducer import LEGACY_STYLE_STATE_FIELDS
 from .rightclick import _normalize_polyhedron_specs
+from .pending_queue import pending_slot, queued_pending, remember_pending, set_pending_slot
 from .selectors import scene_uirevision, show_hydrogen, viewport_signature
 from .shared import build_bundle_scene, style_from_controls
+from .property_range import _PropertyRangeMixin
 from .view_updates import (
     UpdateKind,
     classify_change,
@@ -30,7 +32,16 @@ from .view_updates import (
 )
 
 
-class _StateBackendMixin:
+class _StateBackendMixin(_PropertyRangeMixin):
+    @property
+    def pending_state(self):
+        """Last armed poll snapshot. Per-scene copies live in ``_pending_by_scene``."""
+        return pending_slot(self)
+
+    @pending_state.setter
+    def pending_state(self, value):
+        set_pending_slot(self, value)
+
     def _backend_lock_local(self) -> threading.local:
         local = getattr(self, "_backend_lock_tls", None)
         if local is None:
@@ -97,7 +108,9 @@ class _StateBackendMixin:
             state = self.scene_state(scene_id)
         else:
             state = copy.deepcopy(self.current_state)
-        patch = patch or {}
+        patch = dict(patch or {})
+        acknowledged_options = patch.pop("_display_option_ack", None)
+        acknowledged_version = patch.pop("_display_option_ack_version", None)
 
         if "render_revision" in patch and patch["render_revision"] is not None:
             try:
@@ -130,12 +143,35 @@ class _StateBackendMixin:
             if key in patch and patch[key] is not None:
                 state[key] = str(patch[key])
         if "display_options" in patch and patch["display_options"] is not None:
-            state["display_options"] = list(patch["display_options"])
+            options = patch["display_options"]
+            if isinstance(acknowledged_options, list):
+                from .display_controls import retain_newer_display_options
+
+                options = retain_newer_display_options(
+                    state.get("display_options"),
+                    options,
+                    acknowledged_options,
+                    acknowledged_revision=acknowledged_version,
+                    live_revision=state.get("display_version", 0),
+                )
+            state["display_options"] = list(options)
 
         # Preserve old renderer/config fields without dedicated controls.
         for key in LEGACY_STYLE_STATE_FIELDS:
             if key in patch:
                 state[key] = copy.deepcopy(patch[key])
+        if "ortep_adp_mode" in patch or "ortep_hydrogen_radius" in patch:
+            from ..render.ortep_policy import normalize_adp_selection
+
+            mode = patch["ortep_adp_mode"] if "ortep_adp_mode" in patch else state.get("ortep_adp_mode")
+            radius = (
+                patch["ortep_hydrogen_radius"]
+                if "ortep_hydrogen_radius" in patch
+                else state.get("ortep_hydrogen_radius")
+            )
+            resolved, effective = normalize_adp_selection(mode, radius, warn=False)
+            state["ortep_adp_mode"] = resolved
+            state["ortep_hydrogen_radius"] = effective if resolved == "fixed_hydrogen_radius" else None
         if "geometry_entities" in patch:
             entities = patch["geometry_entities"]
             if entities is not None and (not isinstance(entities, list) or any(not isinstance(item, dict) for item in entities)):
@@ -352,16 +388,19 @@ class _StateBackendMixin:
 
     def get_state(self, scene_id: Optional[str] = None) -> dict[str, Any]:
         with self._lock:
+            # ``scene_state`` already returns a private dict. Copy the shared
+            # active snapshot before stamping it so ``setdefault`` cannot
+            # mutate ``current_state``. One copy is enough.
             if scene_id is not None:
                 state = self.scene_state(scene_id)
             else:
-                state = self.current_state
+                state = copy.deepcopy(self.current_state)
             versions = state_versions(state)
             state.setdefault("geometry_version", versions.geometry)
             state.setdefault("display_version", versions.display)
             state.setdefault("camera_version", versions.camera)
             state.setdefault("camera_revision", versions.camera)
-            return self._state_snapshot(state, scene_id)
+            return self._state_snapshot(state, scene_id, duplicate=False)
 
     def patch_state(
         self,
@@ -523,15 +562,28 @@ class _StateBackendMixin:
             )
             if str(target_scene_id or "") == str(active_scene_id or ""):
                 self.current_state = working_state
-            if broadcast and str(target_scene_id or "") == str(active_scene_id or ""):
-                self.pending_state = copy.deepcopy(working_state)
-            elif not broadcast and str(target_scene_id or "") == str(active_scene_id or ""):
+            if broadcast:
+                # Only the active scene arms the unscoped poll slot. Another
+                # scene keeps its snapshot in the per-scene map.
+                remember_pending(
+                    self,
+                    copy.deepcopy(working_state),
+                    replace_slot=str(target_scene_id or "") == str(active_scene_id or ""),
+                )
+            elif queued_pending(self, target_scene_id) is not None:
                 # A UI-originated write is already authoritative in the browser.
-                # If an agent/REST update is already queued, keep it queued but
-                # refresh it with the latest camera/UI fields so the poll does
-                # not lose the earlier agent value.
-                if self.pending_state is not None:
-                    self.pending_state = copy.deepcopy(working_state)
+                # If an agent/REST update is already queued for this scene, keep
+                # it queued but refresh it so the poll does not lose that edit.
+                slot = self.pending_state
+                same_slot = (
+                    isinstance(slot, dict)
+                    and str(slot.get("scene_id") or "") == str(target_scene_id or "")
+                )
+                remember_pending(
+                    self,
+                    copy.deepcopy(working_state),
+                    replace_slot=same_slot,
+                )
             self._bump_version()
             state = copy.deepcopy(working_state)
             state["version"] = self.version
@@ -631,11 +683,20 @@ class _StateBackendMixin:
             return bool(worker.request_figure_build(state, force=True))
         return bool(worker.request_figure_build(state))
 
-    def pop_pending_state(self) -> Optional[dict[str, Any]]:
+    def pop_pending_state(self, scene_id: Optional[str] = None) -> Optional[dict[str, Any]]:
         with self._lock:
-            pending = self.pending_state
+            if scene_id:
+                mapping = getattr(self, "_pending_by_scene", None) or {}
+                pending = mapping.pop(str(scene_id), None)
+                slot = getattr(self, "_pending_slot", None)
+                if pending is None and isinstance(slot, dict) and str(slot.get("scene_id") or "") == str(scene_id):
+                    pending = slot
+                if isinstance(slot, dict) and str(slot.get("scene_id") or "") == str(scene_id):
+                    self._pending_slot = None
+                return copy.deepcopy(pending) if isinstance(pending, dict) else None
+            pending = getattr(self, "_pending_slot", None)
             self.pending_state = None
-            return copy.deepcopy(pending) if pending else None
+            return copy.deepcopy(pending) if isinstance(pending, dict) else None
 
     def show_hydrogen_for_state(self, state: Optional[dict[str, Any]] = None) -> bool:
         state = self.current_state if state is None else state
@@ -771,64 +832,6 @@ class _StateBackendMixin:
             "fields": catalog.to_dict(),
             "active": copy.deepcopy(state.get("atom_property_color")),
         }
-
-    def resolved_atom_property_range(
-        self,
-        state: Optional[dict[str, Any]] = None,
-    ) -> tuple[float, float] | None:
-        """Return the visible range for the active auto-scaled field.
-
-        ``AtomPropertyColorSpec.value_range`` deliberately stays ``None`` in
-        auto mode so the persisted state continues to mean *derive this from
-        the selected source frames*.  The panel still needs to show the range
-        that was derived, though.  Resolve just the property context here
-        (without assembling geometry) so control refreshes can populate the
-        two range inputs while retaining auto mode.
-        """
-
-        state = self.get_state() if state is None else state
-        spec = state.get("atom_property_color") or {}
-        if not spec or not spec.get("fields"):
-            return None
-        if spec.get("value_range") is not None:
-            try:
-                lower, upper = spec["value_range"]
-                return float(lower), float(upper)
-            except (TypeError, ValueError):
-                return None
-
-        try:
-            bundle = self.get_bundle(state["structure"])
-            source = getattr(bundle, "_property_structure_input", None)
-            if source is None:
-                from pathlib import Path
-
-                from ..loader.structure_input import StructureFrame, StructureInput
-
-                frame_index = int(bundle.frame_info.get("frame_index", 0))
-                frame = StructureFrame(
-                    frame_index,
-                    bundle,
-                    dict(bundle.frame_info),
-                    dict(bundle.atom_arrays),
-                )
-                source = StructureInput(
-                    Path(bundle.cif_path),
-                    str(bundle.scene.get("input_format") or "cif"),
-                    (frame,),
-                    1,
-                    getattr(bundle, "_property_manifest", None),
-                )
-            from ..properties import resolve_source_property_context
-
-            context = resolve_source_property_context(source, spec)
-        except (OSError, TypeError, ValueError, KeyError, IndexError):
-            # The renderer reports malformed/missing fields through its normal
-            # state validation path. A control refresh should remain usable if
-            # an externally edited scene briefly contains such a spec.
-            return None
-        return tuple(float(value) for value in context.scale.value_range)
-
 
     def style_for_state(
         self,

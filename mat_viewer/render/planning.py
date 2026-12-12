@@ -35,14 +35,13 @@ from .geometry import (
 )
 from .overlay.cells import attach_cell_overlays, cell_overlay_primitives
 from .overlay.vectors import attach_vector_overlays, vector_primitives
-from .ortep_policy import displacement_for_atom
+from .ortep_policy import OrtepPolicy, resolve_adp_mode
 from .mesh_overlays import isosurface_primitives as _isosurface_primitives
 from .mesh_overlays import polyhedron_primitives as _polyhedron_primitives
 from .property_planning import prepare_render_property, property_color_for_atom, reserve_property_colorbar, resolve_render_property_context
 from ..style.disorder import bond_effective_opacity
 from .lighting import note_plan_lighting
 from .radius import (
-    clamp_displacement_radius,
     hydrogen_radius_floor,
     rendered_atom_radius,
 )
@@ -125,6 +124,12 @@ def prepare_render(
     default_representation = str(render_spec.representation).lower().replace("-", "_")
     supported_representations = REPRESENTATIONS
     lat_steps, lon_steps = render_spec.sphere_detail
+    ortep_policy = OrtepPolicy(
+        resolve_adp_mode(render_spec.ortep_adp_mode, render_spec.ortep_hydrogen_radius),
+        render_spec.ortep_probability,
+        render_spec.ortep_hydrogen_radius,
+        hydrogen_radius_floor(bond_radius=render_spec.bond_radius, min_atom_radius=render_spec.min_atom_radius),
+    )
     ortep_view_direction = (
         np.asarray(camera_spec.position) - np.asarray(camera_spec.target)
         if camera_spec is not None
@@ -232,20 +237,7 @@ def prepare_render(
 
         atom_primitive_start = len(primitives)
         if representation == "ortep":
-            displacement = displacement_for_atom(atom, element=element, hydrogen_radius=render_spec.ortep_hydrogen_radius, probability=render_spec.ortep_probability, crystallographic_displacement=_displacement_matrix)
-            if (
-                displacement is not None
-                and element in {"H", "D"}
-                and render_spec.ortep_hydrogen_radius is None
-            ):
-                displacement = clamp_displacement_radius(
-                    displacement,
-                    hydrogen_radius_floor(
-                        bond_radius=render_spec.bond_radius,
-                        min_atom_radius=render_spec.min_atom_radius,
-                    ),
-                    probability=render_spec.ortep_probability,
-                )
+            displacement = ortep_policy.displacement(_displacement_matrix(atom), element)
             if displacement is None:
                 if render_spec.missing_adp_policy == "error":
                     raise ValueError(
@@ -618,6 +610,8 @@ def prepare_render(
         "bond_groups": [dict(group) for group in (bond_groups or ())],
         "atom_property_color": property_metadata_payload,
     }
+    if default_representation == "ortep" or "ortep" in atom_representations.values():
+        metadata["ortep_adp"] = ortep_policy.metadata()
     note_plan_lighting(
         metadata, backend=render_spec.backend, lighting=render_spec.lighting
     )

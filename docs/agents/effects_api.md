@@ -10,7 +10,10 @@ Atomaestro separates three effects:
 
 The legacy `supercell` field and `/api/v2/transforms` `repeat` draw periodic
 copies. `build_supercell` is the structural command. Do not send
-`operate supercell`.
+`operate supercell`. The structural operation replicates each source bond,
+including its role and signed periodic image, through the supercell lattice.
+The result preserves the source edge vectors and periodic connectivity rank.
+Returned site mappings retain the source site ID and tile of every output site.
 
 ## Python
 

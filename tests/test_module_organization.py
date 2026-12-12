@@ -14,7 +14,8 @@ KNOWN_OVERSIZE_DURING_SPLIT = {
     # Display-default restoration and property-range resolution remain part
     # of the backend mixin until the ongoing app split moves them out.
     "app/backend_core.py": 1518,
-    "app/factory.py": 1116,
+    # Frame-selection and preset-display wiring added three registration lines.
+    "app/factory.py": 1120,
     "loader/core.py": 1224,
     # The operate subcommand is wired here; its parser lives in effects/cli.py.
     "cli.py": 1275,

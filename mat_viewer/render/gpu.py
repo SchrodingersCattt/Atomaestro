@@ -55,7 +55,7 @@ def _map_readback_sync(readback: Any, *, wgpu: Any, device: Any) -> bytes:
     )
 
 
-def _encode_png(rgba: bytes, width: int, height: int) -> bytes:
+def _encode_png(rgba: bytes, width: int, height: int, ortep_adp=None) -> bytes:
     try:
         from PIL import Image
     except Exception as exc:  # pragma: no cover - Pillow is a core dependency
@@ -66,8 +66,10 @@ def _encode_png(rgba: bytes, width: int, height: int) -> bytes:
         )
     import io
 
+    from .export import ortep_png_metadata
+
     stream = io.BytesIO()
-    Image.frombytes("RGBA", (width, height), rgba).save(stream, format="PNG")
+    Image.frombytes("RGBA", (width, height), rgba).save(stream, format="PNG", pnginfo=ortep_png_metadata(ortep_adp))
     return stream.getvalue()
 
 
@@ -131,7 +133,7 @@ def render(
             f"WebGPU render failed; no CPU fallback was attempted: {type(exc).__name__}: {exc}"
         ) from exc
     encode_started = time.perf_counter()
-    data = _encode_png(rgba, lowered.width, lowered.height)
+    data = _encode_png(rgba, lowered.width, lowered.height, plan.metadata.get("ortep_adp"))
     encode_elapsed = time.perf_counter() - encode_started
     if destination is not None:
         destination.parent.mkdir(parents=True, exist_ok=True)

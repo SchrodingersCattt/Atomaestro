@@ -31,7 +31,9 @@ from .scene_controls import (
     _drop_acknowledged_pending,
     _restore_pending_if_absent,
     capture_sidebar_edits,
+    acknowledged_display_options,
     checklist_after_reconcile,
+    held_checklist,
     claim_browser_scene,
     claim_poll_publish,
     filled_scene_id,
@@ -41,6 +43,11 @@ from .scene_controls import (
     poll_request_is_stale,
     split_poll_fence,
 )
+from .ortep_control_sync import (
+    ortep_only_patch,
+    ortep_size_patch,
+    register_ortep_radius_callback,
+)
 
 
 def register_state_callbacks(app, backend):
@@ -48,6 +55,7 @@ def register_state_callbacks(app, backend):
     # ``scene-tabs`` before those widgets, and a capture that runs in
     # between would write the previous scene's scope into the new one.
     filled_controls_scene = {"id": str(backend.active_scene_id() or "")}
+    register_ortep_radius_callback(app)
 
     @app.callback(
         Output("display-options", "options"),
@@ -151,18 +159,13 @@ def register_state_callbacks(app, backend):
     def refresh_fragment_options(
         scene_id, display_mode, display_options, current_value
     ):
-        # The fragment options reflect the *scene* fragments, so they
-        # change when the user switches structures, display modes
-        # (formula unit / unit cell / cluster), or toggles hydrogens.
-        # When the previously analysed fragment falls outside the new
-        # scene we clear the dropdown so the topology callback falls
-        # back to the "first match of selected species" default.
-        # Of the five Display checkboxes only Hydrogens affects which
-        # fragments exist. The other four (Labels/Axes/Minor Only/
-        # Unit Cell Box) all fire this callback too because they share
-        # the ``display-options`` Input, but recomputing the options
-        # would do nothing useful and ``backend.fragment_options`` can
-        # easily hit ~1s on dense unit cells. Short-circuit those.
+        # Fragment options follow the scene's fragments: structure, display
+        # mode, and hydrogens. A previously analysed fragment outside the new
+        # scene clears the dropdown, so topology falls back to the first match
+        # of the selected species. Only Hydrogens changes which fragments
+        # exist; the other display checkboxes share the Input, and
+        # ``backend.fragment_options`` can take ~1 s on dense cells, so those
+        # short-circuit.
         if scene_id and scene_id not in backend.scene_store.scenes:
             return no_update, no_update
         try:
@@ -437,6 +440,8 @@ def register_state_callbacks(app, backend):
         Output("property-center-input", "value"),
         Output("property-nan-color-input", "value"),
         Output("property-colorbar-toggle", "value"),
+        Output("ortep-adp-selector", "value"),
+        Output("ortep-radius-input", "value"),
         Output("scene-controls-scene", "children", allow_duplicate=True),
         Output("agent-state-store", "data"),
         # Duplicate like the other writers; a mixed primary drops Dash 2.18 events.
@@ -470,6 +475,8 @@ def register_state_callbacks(app, backend):
         State("property-center-input", "value"),
         State("property-nan-color-input", "value"),
         State("property-colorbar-toggle", "value"),
+        State("ortep-adp-selector", "value"),
+        State("ortep-radius-input", "value"),
         State("ui-interaction-epoch", "data"),
         State("ui-client-id", "data"),
         prevent_initial_call=True,
@@ -514,7 +521,7 @@ def register_state_callbacks(app, backend):
                 "[, controls_scene_id[, rename_value[, *client_controls]]])"
             )
         triggered = _preferred_sync_trigger(getattr(callback_context, "triggered", None))
-        n_outputs = 29
+        n_outputs = 31
         if triggered == "agent-state-poll" and poll_request_is_stale(
             client_id, scene_id, interaction_epoch, supplied=fence_supplied
         ):
@@ -571,14 +578,9 @@ def register_state_callbacks(app, backend):
             if isinstance(_native_upload_sync, dict):
                 uploaded_scene = str(_native_upload_sync.get("scene_id") or "")
             if uploaded_scene and uploaded_scene in backend.scene_store.scenes:
-                peeked = backend.peek_pending_state()
-                peeked_scene = (
-                    str(peeked.get("scene_id") or "") if isinstance(peeked, dict) else ""
-                )
-                # A snapshot for a different scene belongs to the other
-                # browser and must stay queued for its next poll.
-                if peeked_scene in {"", uploaded_scene}:
-                    backend.pop_pending_state()
+                # Consume only the uploaded scene. Another browser's queued
+                # snapshot stays in its own slot.
+                backend.pop_pending_state(uploaded_scene)
                 state = backend.get_state(uploaded_scene)
             else:
                 backend.pop_pending_state()
@@ -601,7 +603,11 @@ def register_state_callbacks(app, backend):
             # A server-side "filled" flag is not an acknowledgement.
             state = selected_state
         else:
-            peeked = backend.peek_pending_state()
+            peeked = (
+                backend.peek_pending_state(scene_id)
+                if scene_id
+                else backend.peek_pending_state()
+            )
             # Each page follows its own selected scene. A pending payload for
             # a different scene belongs to another client and must stay
             # queued for that client's next poll.
@@ -616,7 +622,11 @@ def register_state_callbacks(app, backend):
                 client_id, scene_id, interaction_epoch, supplied=fence_supplied
             ):
                 return (no_update,) * n_outputs
-            state = backend.pop_pending_state()
+            state = (
+                backend.pop_pending_state(scene_id)
+                if scene_id
+                else backend.pop_pending_state()
+            )
         # A poll can race a tab switch or an upload.  ``pending_state`` is
         # tagged with the scene that produced it; never apply that snapshot
         # to another selected tab, otherwise labels and display controls from
@@ -759,6 +769,8 @@ def register_state_callbacks(app, backend):
         Input("property-center-input", "value"),
         Input("property-nan-color-input", "value"),
         Input("property-colorbar-toggle", "value"),
+        Input("ortep-adp-selector", "value"),
+        Input("ortep-radius-input", "value"),
         State("scene-controls-scene", "children"),
         State("ui-interaction-epoch", "data"),
         State("ui-client-id", "data"),
@@ -789,6 +801,8 @@ def register_state_callbacks(app, backend):
         property_center,
         property_nan_color,
         property_colorbar,
+        ortep_adp_mode=None,
+        ortep_hydrogen_radius=None,
         controls_scene_id=None,
         interaction_epoch=None,
         client_id=None,
@@ -827,80 +841,90 @@ def register_state_callbacks(app, backend):
         if scene_id:
             backend.set_active_scene(scene_id, broadcast=False)
         prev = _capture_base if _capture_base is not None else backend.get_state(scene_id)
-        incoming_options = list(display_options or [])
-        display_options = reconcile_display_options(
-            display_mode,
-            display_options,
-            prev.get("display_mode"),
-            prev.get("display_options"),
+        size_only = ortep_only_patch(
+            triggered_props, prev, ortep_adp_mode, ortep_hydrogen_radius
         )
-        checklist_out = checklist_after_reconcile(
-            display_mode, display_options, incoming_options
-        )
-        display_changed = display_mode != prev.get("display_mode")
-        property_spec = None
-        if property_fields:
-            if property_range_mode == "manual":
-                if property_range_min is None or property_range_max is None:
-                    return no_update, no_update, no_update
-                try:
-                    lower = float(property_range_min)
-                    upper = float(property_range_max)
-                except (TypeError, ValueError):
-                    return no_update, no_update, no_update
-                if not np.isfinite((lower, upper)).all() or lower >= upper:
-                    return no_update, no_update, no_update
-                value_range = [lower, upper]
-            else:
-                value_range = None
-            component = property_component
-            if property_reduction != "component":
-                component = None
-            elif isinstance(component, str):
-                component = component.strip()
-                try:
-                    component = int(component)
-                except ValueError:
-                    pass
-            property_spec = {
-                "fields": list(property_fields),
-                "reduction": property_reduction or "auto",
-                "component": component,
-                "colormap": property_colormap or "viridis",
-                "value_range": value_range,
-                "center": property_center,
-                "nan_color": property_nan_color or "#BDBDBD",
-                "show_colorbar": "show" in (property_colorbar or []),
-                "label": None,
-                "unit": None,
+        if size_only is not None and not size_only:
+            return no_update, no_update, no_update
+        if size_only:
+            patch = {"scene_id": scene_id, **size_only}
+            checklist_out, display_changed = no_update, False
+        else:
+            incoming_options = list(display_options or [])
+            display_options = reconcile_display_options(
+                display_mode,
+                display_options,
+                prev.get("display_mode"),
+                prev.get("display_options"),
+            )
+            checklist_out = checklist_after_reconcile(
+                display_mode, display_options, incoming_options
+            )
+            display_changed = display_mode != prev.get("display_mode")
+            property_spec = None
+            if property_fields:
+                if property_range_mode == "manual":
+                    if property_range_min is None or property_range_max is None:
+                        return no_update, no_update, no_update
+                    try:
+                        lower = float(property_range_min)
+                        upper = float(property_range_max)
+                    except (TypeError, ValueError):
+                        return no_update, no_update, no_update
+                    if not np.isfinite((lower, upper)).all() or lower >= upper:
+                        return no_update, no_update, no_update
+                    value_range = [lower, upper]
+                else:
+                    value_range = None
+                component = property_component
+                if property_reduction != "component":
+                    component = None
+                elif isinstance(component, str):
+                    component = component.strip()
+                    try:
+                        component = int(component)
+                    except ValueError:
+                        pass
+                property_spec = {
+                    "fields": list(property_fields),
+                    "reduction": property_reduction or "auto",
+                    "component": component,
+                    "colormap": property_colormap or "viridis",
+                    "value_range": value_range,
+                    "center": property_center,
+                    "nan_color": property_nan_color or "#BDBDBD",
+                    "show_colorbar": "show" in (property_colorbar or []),
+                    "label": None,
+                    "unit": None,
+                }
+            patch = {
+                "scene_id": scene_id,
+                "display_mode": display_mode,
+                "display_options": display_options,
+                "atom_scale": atom_scale,
+                "bond_radius": bond_radius,
+                "minor_opacity": minor_opacity,
+                "material": material or "mesh",
+                "style": render_style or "ball_stick",
+                "disorder": disorder or "opacity",
+                "ortep_mode": ortep_mode or "ortep_axes",
+                "axis_scale": axis_scale,
+                "topology_site_index": None
+                if display_changed or site_index in ("", None)
+                else int(site_index),
+                "topology_enabled": "enabled" in (topology_toggle or []),
+                "atom_property_color": property_spec,
             }
-        patch: dict[str, Any] = {
-            "scene_id": scene_id,
-            "display_mode": display_mode,
-            "display_options": display_options,
-            "atom_scale": atom_scale,
-            "bond_radius": bond_radius,
-            "minor_opacity": minor_opacity,
-            "material": material or "mesh",
-            "style": render_style or "ball_stick",
-            "disorder": disorder or "opacity",
-            "ortep_mode": ortep_mode or "ortep_axes",
-            "axis_scale": axis_scale,
-            "topology_site_index": None
-            if display_changed or site_index in ("", None)
-            else int(site_index),
-            "topology_enabled": "enabled" in (topology_toggle or []),
-            "atom_property_color": property_spec,
-        }
+            patch.update(ortep_size_patch(triggered_props, prev, ortep_adp_mode, ortep_hydrogen_radius))
         # Skip the write -- and the cascade through ``update_view`` --
         # if every captured field already matches the persisted state.
         # The chain ``Labels click -> capture_state -> agent-state-store
         # -> refresh_fragment_options -> topology-site-index.value ->
-        # capture_state -> agent-state-store`` would otherwise double up
-        # every figure render, doubling the 1.4 MB-per-frame cost.
+        # capture_state -> agent-state-store`` would otherwise double the render.
         patch = {
             key: value for key, value in patch.items() if key != "scene_id" and prev.get(key) != value
         }
+        acknowledged_display_options(controls_scene_id, patch)
         if not patch:
             return no_update, checklist_out, no_update
         captured_state = backend.apply_intent(
@@ -923,6 +947,7 @@ def register_state_callbacks(app, backend):
             },
         )
         state = backend.get_state(scene_id)
+        checklist_out = held_checklist(checklist_out, controls_scene_id, state, display_options)
         # Capture publishes the authoritative state and the checklist value
         # that belongs with it. Geometry scheduling stays in the worker.
         # This response confirms the browser's captured controls too. Without

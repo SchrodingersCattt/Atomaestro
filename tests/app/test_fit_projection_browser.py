@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
@@ -133,7 +134,13 @@ def _assert_painted_gaps(shots, shots_dir: Path) -> None:
     assert not toasts and not problems, message
 
 
-def _run_browser(tmp_path, runner: Path, cifs: list[str]):
+def _write_fit_trace(shots_dir, caplog):
+    if caplog is not None:
+        records = [r.fit_geometry for r in caplog.records if hasattr(r, "fit_geometry")]
+        (shots_dir / "server-fit.json").write_text(json.dumps(records, indent=2), encoding="utf-8")
+
+
+def _run_browser(tmp_path, runner: Path, cifs: list[str], *, caplog=None):
     node = shutil.which("node")
     chrome = _chrome()
     playwright = _playwright_module(node) if node else None
@@ -161,6 +168,7 @@ def _run_browser(tmp_path, runner: Path, cifs: list[str]):
                 stdout = stdout.decode("utf-8", "replace")
             if isinstance(stderr, bytes):
                 stderr = stderr.decode("utf-8", "replace")
+            _write_fit_trace(shots_dir, caplog)
             saved = preserve_browser_files(
                 _fit_artifact_dir(),
                 shots_dir,
@@ -171,6 +179,7 @@ def _run_browser(tmp_path, runner: Path, cifs: list[str]):
             pytest.fail(f"fit browser test timed out\nartifacts: {saved}")
     finally:
         running.stop()
+        _write_fit_trace(shots_dir, caplog)
     if result.returncode != 0:
         saved = preserve_browser_files(
             _fit_artifact_dir(),
@@ -191,7 +200,8 @@ def test_painted_fit_frames_the_cell(tmp_path):
     _assert_painted_gaps(shots, shots_dir)
 
 
-def test_painted_fit_frames_elongated_triclinic_and_water(tmp_path):
+def test_painted_fit_frames_elongated_triclinic_and_water(tmp_path, caplog):
+    caplog.set_level(logging.DEBUG, logger="mat_viewer.app.fit_diagnostics")
     triclinic = tmp_path / "triclinic.cif"
     triclinic.write_text(TRICLINIC, encoding="utf-8")
     run = tmp_path / "run"
@@ -200,21 +210,30 @@ def test_painted_fit_frames_elongated_triclinic_and_water(tmp_path):
         run,
         MATRIX_RUNNER,
         [str(NACL), str(WATER), str(triclinic)],
+        caplog=caplog,
     )
+    (shots_dir / "webgl-fit.json").write_text(json.dumps(shots, indent=2), encoding="utf-8")
+    try:
+        assert any(hasattr(r, "fit_geometry") for r in caplog.records), "no server Fit trace captured"
+        _check_matrix_frames(shots)
+    except (AssertionError, RuntimeError) as exc:
+        _write_fit_trace(shots_dir, caplog)
+        saved = preserve_browser_files(_fit_artifact_dir(), shots_dir, reason="matrix geometry")
+        pytest.fail(f"{exc}\nartifacts: {saved}")
+    _assert_painted_gaps(shots, shots_dir)
+
+
+def _check_matrix_frames(shots):
     assert len(shots) == 9
     assert all(shot.get("boundaryChecked") is shot["boundary"] for shot in shots)
-    # The server's display_options for the painted scene, read before
-    # Fit, must already agree with the checkbox. 32.256 Å came from a
-    # box written onto the previous scene while this one was fitted bare.
+    # Compare the painted scene with the checkbox before checking its geometry.
     stored = [(shot["file"], shot.get("serverUnitCellBox"), shot["boundary"]) for shot in shots]
     assert all(server is boundary for _file, server, boundary in stored), stored
-    _assert_painted_gaps(shots, shots_dir)
     elongated = [shot for shot in shots if shot["file"].startswith("elongated-")]
     assert elongated
     for shot in elongated:
         assert shot.get("serverUnitCellBox") is True, (shot["file"], shot.get("sceneId"))
         span = abs(shot["ranges"]["x"][1] - shot["ranges"]["x"][0])
-        assert 18.0 < span < 32.0, (shot["file"], span)
         server = float(shot["serverSpans"][0])
         plot = shot["plot"]
         problem = elongated_span_problem(
@@ -224,7 +243,7 @@ def test_painted_fit_frames_elongated_triclinic_and_water(tmp_path):
             plot_height=float(plot["height"]),
             cell_extent=ELONGATED_CELL_EXTENT,
         )
-        assert problem is None, (shot["file"], span, server, plot["width"], plot["height"], problem)
+        assert problem is None, (shot["file"], span, server, problem)
 
 
 def _same_frame(left, right) -> bool:

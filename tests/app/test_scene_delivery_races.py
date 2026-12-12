@@ -213,6 +213,8 @@ def _capture(capture, monkeypatch, backend, scene_id, client_id, axis_scale):
         None,
         "#BDBDBD",
         ["show"],
+        "visual_clamped",
+        0.15,
         None,
         1,
         client_id,
@@ -453,3 +455,13 @@ def test_reordered_projection_store_cannot_change_the_other_scene(backend, monke
     assert late[3] is no_update
     assert backend.get_state(scene_a)["projection"] == "orthographic"
     assert backend.get_state(scene_b)["projection"] == "perspective"
+
+
+def test_ortep_policy_switch_updates_scene_and_legacy_radius(backend):
+    scene_id = backend.active_scene_id()
+    fixed = backend.patch_state({"ortep_hydrogen_radius": 0.3}, scene_id=scene_id)
+    assert fixed["ortep_adp_mode"] == "fixed_hydrogen_radius"
+    measured = backend.patch_state({"ortep_adp_mode": "crystallographic"}, scene_id=scene_id)
+    assert measured["ortep_hydrogen_radius"] is None
+    assert _scene_control_values(measured)[25] == "crystallographic"
+    assert backend.style_for_state(measured)["ortep_adp_mode"] == "crystallographic"

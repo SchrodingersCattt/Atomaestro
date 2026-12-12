@@ -145,6 +145,8 @@ BUILTIN_STYLE: dict[str, Any] = {
     "isosurface_wireframe_opacity": 1.0,
     "monochrome": False,
     "ortep_probability": 0.5,
+    "ortep_adp_mode": None,
+    "ortep_outline_contour": "marginal_2d",
     "ortep_mode": "ortep_solid",
     "ortep_mode_minor": None,
     "ortep_octant_shading": False,

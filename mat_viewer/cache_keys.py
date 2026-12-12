@@ -76,6 +76,7 @@ def scene_cache_key(
     show_hydrogen: bool,
     include_boundary_replicas: bool = True,
     include_cross_boundary_bond_endpoints: bool = True,
+    one_hop_bond_context: bool = False,
     include_minor: bool = True,
     bond_scale: float | None = None,
     bond_thresholds: Mapping[tuple[str, str], float] | None = None,
@@ -91,7 +92,7 @@ def scene_cache_key(
         display_mode,
         bool(show_hydrogen),
         bool(include_boundary_replicas),
-        bool(include_cross_boundary_bond_endpoints),
+        "one_hop" if one_hop_bond_context else bool(include_cross_boundary_bond_endpoints),
         bool(include_minor),
         bond_scale,
         _bond_threshold_key(bond_thresholds),
@@ -123,6 +124,7 @@ def fragment_table_cache_key(
     show_hydrogen: bool,
     include_boundary_replicas: bool = True,
     include_cross_boundary_bond_endpoints: bool = True,
+    one_hop_bond_context: bool = False,
     include_minor: bool = True,
 ) -> tuple[Any, ...]:
     """Key fragment labels by the manifested atom population."""
@@ -132,7 +134,7 @@ def fragment_table_cache_key(
         display_mode,
         bool(show_hydrogen),
         bool(include_boundary_replicas),
-        bool(include_cross_boundary_bond_endpoints),
+        "one_hop" if one_hop_bond_context else bool(include_cross_boundary_bond_endpoints),
         bool(include_minor),
     )
 
@@ -144,6 +146,7 @@ def transformed_scene_cache_key(
     transforms: Sequence[Mapping[str, Any]] | None,
     include_boundary_replicas: bool = True,
     include_cross_boundary_bond_endpoints: bool = True,
+    one_hop_bond_context: bool = False,
     include_minor: bool = True,
 ) -> tuple[Any, ...]:
     """Key a post-transform scene by its source scene and transform pipeline."""
@@ -152,7 +155,7 @@ def transformed_scene_cache_key(
         display_mode,
         bool(show_hydrogen),
         bool(include_boundary_replicas),
-        bool(include_cross_boundary_bond_endpoints),
+        "one_hop" if one_hop_bond_context else bool(include_cross_boundary_bond_endpoints),
         bool(include_minor),
         transforms_cache_key(transforms or []),
     )

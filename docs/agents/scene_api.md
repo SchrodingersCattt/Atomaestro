@@ -218,6 +218,13 @@ limit of the decomposition, not an element rule. Honours `display_mode`:
   is omitted rather than minimum-imaged onto an empty point. Ball and
   space-filling renders pass `include_cross_boundary_bond_endpoints=False`
   and keep only the wrapped sites.
+  For the first shell of bonded sites across the unit-cell faces, pass
+  `one_hop_bond_context=True` with `display_mode="unit_cell"` to
+  `build_bundle_scene` or `build_scene_from_atoms`. This explicit option
+  starts with each site in the half-open cell and adds the opposite endpoint
+  of each signed bond incident on a home site. Duplicate site images are
+  drawn once. Fit includes the radii of those exterior neighbours on every
+  axis. The selection takes precedence over the boundary replica switches.
   The viewer Display token `wrap_into_cell` (enabled in Unit cell scope) is
   that atoms-only strict cell: it passes `include_boundary_replicas=False`
   and `include_cross_boundary_bond_endpoints=False`. It is display-only.
@@ -276,10 +283,12 @@ the same value to source loading/molecule analysis and scene construction so
 PBC unwrapping and visible bonds cannot disagree. `bond_radius` and
 `scatter_bond_scale` affect appearance only, not connectivity.
 
-Backend-neutral ORTEP render specifications accept
-`ortep_hydrogen_radius=<angstrom>`. When set, hydrogen atoms use that fixed
-isotropic display radius instead of their constrained crystallographic Uiso;
-all non-hydrogen atoms retain their requested probability ellipsoids.
+For ORTEP figures, `ortep_adp_mode="crystallographic"` draws the measured ADP
+at the requested probability. The default `visual_clamped` policy limits
+display dimensions with visual caps, not by changing the stored ADP. An
+explicit `ortep_hydrogen_radius` selects fixed-size H/D spheres. A flat
+publication figure that sets neither field keeps the historical 0.15 Å H/D
+display radius. See the [ORTEP rendering contract](ortep_api.md).
 
 For uniformly compressed or expanded structures, try and validate one global
 `bond_scale` first. Use `bond_thresholds=` only when no global coefficient can

@@ -3,12 +3,37 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from functools import wraps
 
-from dash import dcc, html, no_update
+from dash import callback_context, dcc, html, no_update
 
 from .display_controls import visible_display_options
 from ..properties import web_colormap_options
+from ..render.ortep_policy import (
+    FLAT_DISPLAY_HYDROGEN_RADIUS_A,
+    resolve_adp_mode,
+)
+
+# Offered when a user explicitly switches to fixed-radius H/D.
+# The same historical display radius the flat figure uses. Not a measured ADP.
+DEFAULT_FIXED_HYDROGEN_RADIUS = FLAT_DISPLAY_HYDROGEN_RADIUS_A
+
+
+def displayed_hydrogen_radius(state) -> float | None:
+    """Radius shown in the fixed-H control.
+
+    Other size modes leave the field empty so a stored absence is not
+    presented as 0.15 Å. Fixed mode shows the radius that will be drawn,
+    including the 0.15 Å display default.
+    """
+    mode = resolve_adp_mode(
+        state.get("ortep_adp_mode"), state.get("ortep_hydrogen_radius")
+    )
+    if mode != "fixed_hydrogen_radius":
+        return None
+    radius = state.get("ortep_hydrogen_radius")
+    return DEFAULT_FIXED_HYDROGEN_RADIUS if not radius else float(radius)
 
 
 # Clocks that move when a server edit is committed. A poll may publish
@@ -47,7 +72,12 @@ _POLL_CLIENT_CONTROL_INDEX = (
     22,  # property-center-input
     23,  # property-nan-color-input
     24,  # property-colorbar-toggle
+    25,  # ortep-adp-selector
+    26,  # ortep-radius-input
 )
+
+# Position of the display checklist inside the poll-control tuple.
+_DISPLAY_OPTIONS_CONTROL = _POLL_CLIENT_CONTROL_INDEX.index(2)
 
 # A single Dash request can carry the poll interval and a tab click.
 # The tab is the user's scene intent; the poll must not win that batch.
@@ -92,6 +122,8 @@ def _scene_control_values(state, *, property_options=(), visible_range=None):
         property_payload.get("center"),
         str(property_payload.get("nan_color", "#BDBDBD"))[:7],
         ["show"] if property_payload.get("show_colorbar", True) else [],
+        resolve_adp_mode(state.get("ortep_adp_mode"), state.get("ortep_hydrogen_radius")),
+        displayed_hydrogen_radius(state),
     )
 
 
@@ -193,6 +225,31 @@ def _control_values_match(client, server) -> bool:
     return client == server
 
 
+def _callback_trigger_ids() -> set[str]:
+    """Component ids that fired this request.
+
+    Capture tests replace ``callbacks_state.callback_context``. The live
+    app uses Dash's context, which that module imports under the same name.
+    """
+    contexts = [callback_context]
+    try:
+        from . import callbacks_state
+
+        contexts.append(getattr(callbacks_state, "callback_context", None))
+    except Exception:
+        pass
+    ids: set[str] = set()
+    for context in contexts:
+        try:
+            triggered = getattr(context, "triggered", None) or []
+        except Exception:
+            continue
+        for item in triggered:
+            if isinstance(item, dict):
+                ids.add(str(item.get("prop_id", "")).split(".", 1)[0])
+    return ids
+
+
 def capture_sidebar_edits(backend):
     """Rebase the complete Dash input batch onto the current sidebar before capture."""
 
@@ -214,6 +271,26 @@ def capture_sidebar_edits(backend):
             edited = [
                 not _control_values_match(value, base) for value, base in zip(received, acknowledged)
             ]
+            # The stamp stores the visible checklist and can lag the server.
+            # A checklist click that returns to that stamp is still submitted
+            # when every submitted token is stored and the store has one more.
+            # The sidebar stamp's display version, not this trigger, decides
+            # whether that subset is the user's uncheck or a stale echo. An
+            # echo that still lists tokens a later edit removed is not that subset.
+            if (
+                not edited[_DISPLAY_OPTIONS_CONTROL]
+                and "display-options" in _callback_trigger_ids()
+                and scene_id in backend.scene_store.scenes
+            ):
+                state = backend.get_state(scene_id)
+                live_visible = visible_display_options(
+                    state.get("display_mode"), state.get("display_options")
+                )
+                submitted = received[_DISPLAY_OPTIONS_CONTROL]
+                submitted_tokens = {option for option in (submitted or []) if option}
+                live_tokens = {option for option in live_visible if option}
+                if submitted_tokens < live_tokens:
+                    edited[_DISPLAY_OPTIONS_CONTROL] = True
             if not any(edited):
                 # The inner callback still records the browser interaction epoch.
                 return capture(scene_id, *args, _browser_controls=(), **kwargs)
@@ -243,6 +320,26 @@ _POLL_FENCE_EXTRA = 2
 _fence_lock = threading.Lock()
 _browser_scenes: dict[str, str] = {}
 _browser_epochs: dict[str, int] = {}
+_browser_seen: dict[str, float] = {}
+# A browser that has been gone this long no longer owns its epoch. The
+# next page that reuses the id starts clean. One client's expiry does not
+# clear the others.
+_FENCE_CLIENT_TTL_SECONDS = 1800.0
+
+
+def _touch_fence_client_locked(client_id: str | None) -> None:
+    now = time.monotonic()
+    if client_id:
+        _browser_seen[str(client_id)] = now
+    expired = [
+        key
+        for key, seen in _browser_seen.items()
+        if now - seen > _FENCE_CLIENT_TTL_SECONDS
+    ]
+    for key in expired:
+        _browser_seen.pop(key, None)
+        _browser_scenes.pop(key, None)
+        _browser_epochs.pop(key, None)
 
 
 def split_poll_fence(client_controls):
@@ -267,7 +364,9 @@ def note_interaction_epoch(client_id, epoch) -> None:
     except (TypeError, ValueError):
         return
     with _fence_lock:
+        _touch_fence_client_locked(None)
         key = str(client_id)
+        _browser_seen[key] = time.monotonic()
         if observed > _browser_epochs.get(key, 0):
             _browser_epochs[key] = observed
 
@@ -280,6 +379,7 @@ def claim_browser_scene(client_id, scene_id, filled: dict, epoch=None) -> None:
     """
     delivered = str(scene_id or "")
     with _fence_lock:
+        _touch_fence_client_locked(str(client_id) if client_id else None)
         if client_id and delivered:
             _browser_scenes[str(client_id)] = delivered
         if epoch is not None and client_id:
@@ -306,15 +406,20 @@ def _remember_filled_scene_locked(filled: dict, client_id, scene_id) -> None:
         clients = {}
         filled["by_client"] = clients
     clients[str(client_id)] = delivered
+    # A browser whose fence entry expired leaves this guard too.
+    for key in [key for key in clients if key not in _browser_seen]:
+        clients.pop(key, None)
 
 
 def remember_filled_scene(filled: dict, client_id, scene_id) -> None:
     """Record the scene whose controls were just published for one browser.
 
     ``filled["id"]`` stays the last writer so an unfenced caller keeps the
-    historical guard. ``filled["by_client"]`` is the per-browser guard.
+    historical guard. ``filled["by_client"]`` is the per-browser guard and
+    expires with that browser's fence entry.
     """
     with _fence_lock:
+        _touch_fence_client_locked(str(client_id) if client_id else None)
         _remember_filled_scene_locked(filled, client_id, scene_id)
 
 
@@ -327,19 +432,30 @@ def _drop_acknowledged_pending(backend, state) -> None:
     the snapshot queued makes the next poll write the same label again and
     replace text the user has started typing. A snapshot that moved past the
     state being delivered (a rename that landed mid-switch) stays queued.
+    Only this scene's queue entry is dropped.
     """
     with backend._lock:
-        pending = backend.pending_state
+        scene_id = str(state.get("scene_id") or "")
+        mapping = getattr(backend, "_pending_by_scene", None) or {}
+        pending = mapping.get(scene_id) if isinstance(mapping, dict) else None
+        if not isinstance(pending, dict):
+            slot = backend.pending_state
+            if isinstance(slot, dict) and str(slot.get("scene_id") or "") == scene_id:
+                pending = slot
         if not isinstance(pending, dict):
             return
-        if str(pending.get("scene_id") or "") != str(state.get("scene_id") or ""):
+        if str(pending.get("scene_id") or "") != scene_id:
             return
         if any(
             int(pending.get(key, 0) or 0) > int(state.get(key, 0) or 0)
             for key in _STATE_VERSION_KEYS
         ):
             return
-        backend.pending_state = None
+        if isinstance(mapping, dict):
+            mapping.pop(scene_id, None)
+        slot = backend.pending_state
+        if isinstance(slot, dict) and str(slot.get("scene_id") or "") == scene_id:
+            backend._pending_slot = None
 
 
 def _restore_pending_if_absent(backend, state) -> None:
@@ -352,8 +468,67 @@ def _restore_pending_if_absent(backend, state) -> None:
     if not isinstance(state, dict):
         return
     with backend._lock:
-        if backend.pending_state is None:
+        scene_id = str(state.get("scene_id") or "")
+        mapping = getattr(backend, "_pending_by_scene", None) or {}
+        if scene_id and isinstance(mapping, dict) and isinstance(mapping.get(scene_id), dict):
+            return
+        slot = backend.pending_state
+        if isinstance(slot, dict) and str(slot.get("scene_id") or "") == scene_id:
+            return
+        if slot is None:
             backend.pending_state = state
+        else:
+            from .pending_queue import remember_pending
+
+            remember_pending(backend, state, replace_slot=False)
+
+
+def acknowledged_display_options(stamp, patch=None):
+    """Checklist a capture started from, or None when the stamp has none.
+
+    When ``patch`` is writing the checklist, record that stamp and the
+    sidebar ``display_version`` it was issued at. A later stored list is
+    kept only when that display version is newer than this one.
+    """
+    parsed = _parse_controls_stamp(stamp)
+    controls = parsed.get("controls") if isinstance(parsed, dict) else None
+    acknowledged = None
+    if isinstance(controls, list) and len(controls) > 1 and isinstance(controls[1], list):
+        acknowledged = list(controls[1])
+    if (
+        isinstance(patch, dict)
+        and "display_options" in patch
+        and acknowledged is not None
+    ):
+        patch["_display_option_ack"] = acknowledged
+        if isinstance(parsed, dict) and "display_version" in parsed:
+            patch["_display_option_ack_version"] = parsed.get("display_version")
+    return acknowledged
+
+
+def held_checklist(checklist_out, stamp, state, submitted):
+    """Paint the stored checklist when the sidebar stamp is older than the scene.
+
+    The capture otherwise echoes the list the browser submitted. That
+    list is the pre-edit checklist when a newer token was stored while
+    the request was in flight. Order is the stamp's ``display_version``.
+    """
+    if not isinstance(state, dict):
+        return checklist_out
+    parsed = _parse_controls_stamp(stamp) or {}
+    if "display_version" not in parsed:
+        return checklist_out
+    try:
+        started = int(parsed.get("display_version") or 0)
+        live = int(state.get("display_version", 0) or 0)
+    except (TypeError, ValueError):
+        return checklist_out
+    if live <= started:
+        return checklist_out
+    visible = visible_display_options(state.get("display_mode"), state.get("display_options"))
+    if list(visible) == list(submitted or []):
+        return checklist_out
+    return visible
 
 
 def checklist_after_reconcile(mode, reconciled, incoming):
@@ -413,6 +588,7 @@ def claim_poll_publish(
     """
     delivered = str(scene_id or "")
     with _fence_lock:
+        _touch_fence_client_locked(str(client_id) if client_id else None)
         if supplied and client_id:
             key = str(client_id)
             if _poll_is_stale_locked(key, scene_id, epoch):

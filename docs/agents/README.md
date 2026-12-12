@@ -71,6 +71,7 @@ The same routing as a quick table:
 | Render CIF, Cube, VASP, XYZ, ASE trajectory, or LAMMPS files from the CLI | [`../cli.md`](../cli.md) |
 | Choose `vdw` (MolCrysKit/Bondi radii) or `flat_illustration` without changing the default ball-and-stick look | [`../cli.md`](../cli.md) and [`scene_api.md`](scene_api.md) |
 | Label trajectory frames with physical simulation time while keeping playback FPS independent | [`../cli.md`](../cli.md#frames-and-animations) |
+| Scrub or play the source frames of a trajectory, or pick a stored structure of a Mercury document, in the running viewer or through `set_source_frame` | [`source_frames_api.md`](source_frames_api.md) |
 | Build or compose a canonical structure scene from Python | [`scene_api.md`](scene_api.md) |
 | Render project-independent 3-D mesh or implicit geometry entities with real depth | [`scene_api.md`](scene_api.md) |
 | Match a dense coordination-polyhedron publication layout | [`static_publication.md`](static_publication.md) |
@@ -83,7 +84,7 @@ The same routing as a quick table:
 | Write one offscreen PyVista PNG of a cube isosurface | [`cube_api.md`](cube_api.md#vtk-offscreen-figures) |
 | Clip displayed cube geometry to the primitive cell (experimental PyVista entry today) | [`cube_api.md`](cube_api.md#cell-boundary-policy) |
 | Hide high-density regions of an interaction isosurface with an opt-in density ceiling | [`cube_api.md`](cube_api.md#density-mask) |
-| Render ORTEP / thermal ellipsoid figures | [`ortep_api.md`](ortep_api.md) |
+| Render measured or visually clamped ORTEP ellipsoids, or fixed-radius hydrogens | [`ortep_api.md`](ortep_api.md) |
 | Color atoms by charge, velocity, stress, or another per-atom field | [`atom_property_coloring.md`](atom_property_coloring.md) |
 | Add a/b/c (or x/y/z, k-path, dipole) direction indicators to any 3D plot | [`compass_api.md`](compass_api.md) |
 | Manage and analyse named coordination polyhedra while drawing is off (per-row colour, ligand restriction, per-instance overrides, disorder component) | [`polyhedron_api.md`](polyhedron_api.md) |
@@ -102,6 +103,7 @@ The same routing as a quick table:
 | Review a set of disorder candidates, commit one realization and export its P1 CIF and provenance | [`effects_api.md#disorder-candidate-sets`](effects_api.md#disorder-candidate-sets) |
 | Wrap displayed unit-cell atoms into the home cell, including bond-context images that stay aligned across lattice translations, without changing source coordinates | [`scene_api.md`](scene_api.md) |
 | Keep each finite molecule in one piece in the default unit-cell and formula-unit packing of an extended or mixed crystal | [`scene_api.md`](scene_api.md) |
+| Draw the first shell of signed periodic bond endpoints around half-open home sites | [`scene_api.md`](scene_api.md) |
 | Draw unit-cell ball-and-stick sticks from MolCrysKit bond role and connectivity regime | [`scene_api.md`](scene_api.md) |
 | Audit which backend-neutral render controls are available from the CLI | [`cli-api-parity.md`](cli-api-parity.md) |
 | Use the optional native GPU backend for PNG, GIF, and MP4 | [`gpu_backend.md`](gpu_backend.md) |

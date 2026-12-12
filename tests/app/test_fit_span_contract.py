@@ -27,8 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 MATRIX = Path(__file__).resolve().parent / "fit_projection_matrix_browser.js"
 NACL = ROOT / "tests" / "fixtures" / "structures" / "synthetic_nacl.cif"
 
-# 32.256 Å was a race: the cell-box checkbox applied to the previous
-# scene. Matching the server Fit box does not make that painted span legal.
+# The cap is independent of the server Fit box on the same painted frame.
 PLOT_1280 = (1280.0, 800.0)
 
 
@@ -53,12 +52,11 @@ def test_cell_extent_matches_the_public_nacl_fixture_and_the_browser_repeat():
     assert ELONGATED_CELL_EXTENT == NACL_A_ANGSTROM * ELONGATED_A_REPEAT
 
 
-def test_boxed_anchor_separates_the_boxed_fit_from_the_unboxed_one():
+def test_closed_cell_anchor_is_inside_the_fixed_cap():
     anchor = ELONGATED_BOXED_FIT_SPAN_ANGSTROM
     slack = span_slack(anchor, *REFERENCE_PLOT)
     assert ELONGATED_CELL_EXTENT < anchor - slack
     assert anchor + slack < ELONGATED_SPAN_MAX_ANGSTROM
-    # About 32.2 Å is the same Fit without the cell box.
     assert 32.2 - anchor > slack
 
 
@@ -94,7 +92,7 @@ def test_a_reference_fit_without_the_stored_cell_box_is_refused():
 
 
 def test_a_reference_fit_that_lost_the_box_is_refused_by_the_anchor():
-    """The option can be stored and the Fit can still frame the bare cell."""
+    """The option can be stored while incorrect source images widen the Fit."""
 
     problem = reference_fit_problem(
         {
@@ -137,8 +135,7 @@ def test_painted_32_256_fails_the_fixed_32_angstrom_cap_even_if_the_server_match
 ):
     """32.256 Å stays illegal when the server span is the same number.
 
-    The cell-box checkbox raced onto the previous scene. The cap rejects
-    that painted span before the Fit box is computed, so the result does
+    The cap rejects that painted span before the Fit box is computed, so the result does
     not depend on what the in-process Fit action returns.
     """
 

@@ -117,6 +117,10 @@ readback loses required evidence. See the [file fidelity reference](../agents/sc
 
 ## Reference workflows
 
+The [acceptance matrix](../qa/scientific-workbench.md) maps these workflows
+to their tests and identifies which selections, outputs and client actions
+still need verification.
+
 | Workflow | Reproducible fixture and observation |
 |---|---|
 | Intermolecular interactions | `scientific_contacts.cif` gives a 1.84 Å H···O contact across the a boundary and parallel rings 3.4 Å apart. Selecting a participant returns its source ID and integer image. Hiding the bound layer keeps the same analysis artifact. |

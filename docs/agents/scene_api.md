@@ -218,6 +218,13 @@ limit of the decomposition, not an element rule. Honours `display_mode`:
   is omitted rather than minimum-imaged onto an empty point. Ball and
   space-filling renders pass `include_cross_boundary_bond_endpoints=False`
   and keep only the wrapped sites.
+  For the first shell of bonded sites across the unit-cell faces, pass
+  `one_hop_bond_context=True` with `display_mode="unit_cell"` to
+  `build_bundle_scene` or `build_scene_from_atoms`. This explicit option
+  starts with each site in the half-open cell and adds the opposite endpoint
+  of each signed bond incident on a home site. Duplicate site images are
+  drawn once. Fit includes the radii of those exterior neighbours on every
+  axis. The selection takes precedence over the boundary replica switches.
   The viewer Display token `wrap_into_cell` (enabled in Unit cell scope) is
   that atoms-only strict cell: it passes `include_boundary_replicas=False`
   and `include_cross_boundary_bond_endpoints=False`. It is display-only.

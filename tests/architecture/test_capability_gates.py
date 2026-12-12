@@ -22,6 +22,7 @@ def test_capability_names_are_unique_and_public_symbols_resolve():
 def test_mck_compat_records_the_pin_and_a_removal_condition():
     assert PIN == "0.9.0"
     assert [item.id for item in WORKAROUNDS] == [
+        "supercell-bond-records",
         "cli-periodic-chain-request",
         "reorient-bond-records",
         "graph-node-symbols",

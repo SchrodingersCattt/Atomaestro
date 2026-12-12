@@ -588,6 +588,9 @@ def _scene_ranges(scene: dict, style: dict, topology_data: dict | None = None, *
             keep = np.all(carts >= cell_min - slack, axis=1) & np.all(
                 carts <= cell_max + slack, axis=1
             )
+            if scene.get("one_hop_bond_context"):
+                # Every displayed neighbour was requested through a signed source edge.
+                keep[:] = True
             if keep.any():
                 kept = carts[keep]
                 kept_radii = radii[keep]

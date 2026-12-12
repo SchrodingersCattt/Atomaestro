@@ -116,6 +116,9 @@ def build_supercell(crystal, params: Mapping[str, Any]) -> Outcome:
     scaling = _strict_scaling(params, pbc=tuple(bool(value) for value in crystal.pbc))
     result = create_supercell(crystal.copy(), scaling)
     mappings = _supercell_mapping(crystal, result, scaling)
+    from ..mck_compat.supercell_bonds import preserve_supercell_bonds
+
+    preserve_supercell_bonds(crystal, result, scaling, mappings)
     return Outcome(
         crystal=result,
         mappings=mappings,

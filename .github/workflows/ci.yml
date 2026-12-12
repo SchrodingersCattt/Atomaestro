@@ -14,6 +14,7 @@ on:
         options:
           - fit
           - camera
+          - fit-baseline
 permissions:
   contents: read
 
@@ -38,7 +39,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        shard: ${{ fromJSON(inputs.campaign == 'fit' && '[0,1,2,3,4]' || '[0,1]') }}
+        shard: ${{ fromJSON(inputs.campaign == 'fit' && '[0,1,2,3,4]' || inputs.campaign == 'camera' && '[0,1]' || '[0]') }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -58,9 +59,21 @@ jobs:
           node-version: ${{ env.CI_NODE_VERSION }}
 
       - name: Install Chrome
+        id: pinned-chrome
         uses: browser-actions/setup-chrome@v1
         with:
           chrome-version: ${{ env.CI_CHROME_VERSION }}
+
+      - name: Select the requested Chrome build
+        env:
+          CHROME_BINARY: ${{ steps.pinned-chrome.outputs.chrome-path }}
+        run: |
+          test -x "$CHROME_BINARY"
+          mkdir -p "$RUNNER_TEMP/atomaestro-browser"
+          ln -s "$CHROME_BINARY" "$RUNNER_TEMP/atomaestro-browser/google-chrome"
+          echo "$RUNNER_TEMP/atomaestro-browser" >> "$GITHUB_PATH"
+          echo "MATTERVIS_CHROME_BIN=$CHROME_BINARY" >> "$GITHUB_ENV"
+          echo "BROWSER_PATH=$CHROME_BINARY" >> "$GITHUB_ENV"
 
       - name: Install pinned molcrys-kit and test dependencies
         run: |
@@ -94,8 +107,10 @@ jobs:
           test "$(git rev-parse HEAD)" = "$EXPECTED"
           mkdir -p repeat-results
           git rev-parse HEAD > repeat-results/commit.txt
-          if [[ "$CAMPAIGN" == "fit" ]]; then
-            rounds=4
+          node -e 'const p=require("playwright-core"); (async()=>{const b=await p.chromium.launch({executablePath:process.env.MATTERVIS_CHROME_BIN});const v=b.version();await b.close();console.log(v);if(v!==process.env.CI_CHROME_VERSION)process.exit(1)})().catch(e=>{console.error(e);process.exit(1)})' | tee repeat-results/browser.txt
+          if [[ "$CAMPAIGN" == fit* ]]; then
+            rounds=1
+            if [[ "$CAMPAIGN" == "fit" ]]; then rounds=4; fi
             args=(tests/app/test_fit_span_contract.py tests/app/test_fit_projection_browser.py)
           else
             rounds=3
@@ -113,15 +128,19 @@ jobs:
           cases = ET.parse(sys.argv[1]).findall(".//testcase")
           if not cases or any(c.find("skipped") is not None for c in cases):
               raise SystemExit("Missing or skipped targeted regressions")
-          if sys.argv[2] == "fit":
+          if sys.argv[2].startswith("fit"):
               for module in ("fit_span_contract", "fit_projection_browser"):
                   if not any(module in c.get("classname", "") for c in cases):
                       raise SystemExit(f"Missing {module}")
           PY
-            if [[ "$offset" == 1 ]]; then
-              find "$temp" -type f \( -name '*.json' -o -name '*.jsonl' -o -name '*.png' \) -path '*/shots/*' -print0 | xargs -0r -I{} cp --parents '{}' "$dir/"
-            fi
           done
+      - name: Collect painted frames and browser readback
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p repeat-results/screens
+          cd "$RUNNER_TEMP"
+          find atomaestro-repeat-* -type f \( -name '*.json' -o -name '*.jsonl' -o -name '*.png' \) -path '*/shots/*' -print0 | xargs -0r -I{} cp --parents '{}' "$GITHUB_WORKSPACE/repeat-results/screens/"
       - name: Preserve results and browser evidence
         if: always()
         uses: actions/upload-artifact@v4

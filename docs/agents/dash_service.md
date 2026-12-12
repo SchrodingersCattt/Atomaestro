@@ -836,6 +836,15 @@ back as the scene name. Passing a component label to Dash 2.18.2
 through 3.x raises `TypeError` while the layout is built and the page
 falls back to the error screen.
 
+Returning to a tab restores that scene's stored camera and its
+`camera_revision`. An orbit, pan or zoom persisted under the display scope
+the scene still shows (display mode, cell box on or off, transforms) is
+kept even when it leaves a unit-cell corner outside the frustum. The tab
+return refits only a camera that no longer shows the scene, or one written
+under another scope (for example a formula-unit camera left in front of a
+unit cell by an API scope change) whose cell box is now clipped. Reset,
+Fit and Recommend remain the explicit ways to replace a stored pose.
+
 A sidebar edit that arrives after `scene-tabs` has selected another scene,
 but before that scene's controls are recorded as filled, is not stored.
 The tab callback records the filled scene before it refits the camera, so a

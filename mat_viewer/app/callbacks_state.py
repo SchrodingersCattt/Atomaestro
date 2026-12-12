@@ -544,10 +544,10 @@ def register_state_callbacks(app, backend):
             # this response already delivers. A later poll would otherwise
             # write that same label into the rename box again.
             backend.set_active_scene(scene_id, broadcast=False)
-            # A stored formula-unit camera can still "show" a few unit-cell
-            # atoms while the cell box sits outside the frustum. Refit only
-            # when that box is actually clipped so an intentional zoom that
-            # still frames the cell is kept.
+            # Restore the stored camera. Refit one that misses the scene, or
+            # one written under another display scope whose cell box is now
+            # clipped; an orbit or zoom accepted for this scope stays as is
+            # even when it leaves a cell corner off screen (camera_scope).
             try:
                 backend.refit_scene_camera(scene_id, force=False)
             except (KeyError, ValueError, OSError, TypeError):

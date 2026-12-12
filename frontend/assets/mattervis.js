@@ -1685,9 +1685,9 @@
              * before that command can arrive afterwards with the older baked
              * camera and the unstamped token; drawing it would put the old
              * pose back under the command's revision while the fitted aspect
-             * and ranges stay. Such a frame is not newer than the applied
-             * command, so it keeps the live pose. A frame whose camera
-             * revision is newer than the applied command still owns it. */
+             * and ranges stay. Such a frame carries a camera revision older
+             * than the applied command, so it keeps the live pose. A frame
+             * at or past the applied revision still owns its camera. */
             /* The applied revision is scoped to scene:generation and the
              * server session, as view_camera.js stamps it. Read it here
              * without a helper: this wrapper is also loaded on its own. */
@@ -1698,8 +1698,11 @@
             const scopeMatches=liveScope===mountScope&&!(liveEpoch&&frameEpoch&&liveEpoch!==frameEpoch);
             const appliedRevision=sameMount&&scopeMatches?Number(gd.__mvCameraRevision):NaN;
             const frameRevision=Number(render.camera_revision||0);
-            const frameNotNewer=Number.isFinite(appliedRevision)&&Number.isFinite(frameRevision)&&frameRevision<=appliedRevision;
-            if (sameMount&&(revision(gd.layout)===revision(layout)||frameNotNewer)) {
+            /* Strictly older only: a frame (or a recovery frame) at the
+             * applied revision is that command's own delivery and paints
+             * its camera. */
+            const frameOlder=Number.isFinite(appliedRevision)&&Number.isFinite(frameRevision)&&frameRevision<appliedRevision;
+            if (sameMount&&(revision(gd.layout)===revision(layout)||frameOlder)) {
               const camera=window.mattervisCurrentCamera&&window.mattervisCurrentCamera(gd);
               if (camera && !layoutOwnsUnadoptedWheel(gd, layout.scene.camera, camera)) {
                 const liveCamera=JSON.parse(JSON.stringify(camera));

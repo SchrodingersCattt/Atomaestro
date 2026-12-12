@@ -18,7 +18,7 @@ completed directly. **DEFER** identifies a separate verification task.
 | W3 · disorder and construction (S06–S09) | DELIVERED | Replay a seeded ensemble, assign realizations by cell, carve whole molecules, compare terminations, stage one output, commit and undo. Coordinate edits and replacement carry source mappings. | [Assembly](../../mat_viewer/workbench/replica_assembly.py), [edits](../../mat_viewer/workbench/structural_edits.py), [construction](../../tests/contracts/test_scientific_construction.py), [replay](../../tests/operations/test_disorder_ensemble_replay.py), [guide](../agents/scientific_construction.md) |
 | W4 · counterfactuals and comparison (S10–S11) | PARTIAL | Mapped CF0, packing transfer, clash refusals and two-input differences are covered. CF0 describes frozen geometry. Ambiguous mappings require an explicit map. Side-by-side CPU views share a camera. Interactive wipe and displacement overlays remain unverified. | [CF0](../../mat_viewer/workbench/counterfactual.py), [comparison](../../mat_viewer/workbench/comparison.py), [tests](../../tests/contracts/test_scientific_counterfactual.py), [guide](../agents/scientific_counterfactual.md) |
 | W5 · geometric paths (S12) | DELIVERED | Fixed and variable cells, conformers, symmetry and reactive paths retain mapping, endpoint checks and frame diagnostics. Progress is λ. Generation accepts up to 256 frames and 100,000 site-images. GIF export accepts up to 128 frames. | [Paths](../../mat_viewer/workbench/paths.py), [projection](../../mat_viewer/workbench/artifact_projection.py), [tests](../../tests/contracts/test_scientific_paths.py), [guide](../agents/scientific_paths.md) |
-| W6 · advanced construction (S13–S14) | PARTIAL | Ordered and statistical outputs have distinct identities. Selecting an ordered state requires explicit alternatives. Paired files preserve signed graph edges and winding. The inline graph preview draws at most 384 atoms and 256 edges. Large streamed views remain unverified. | [Forward](../../mat_viewer/workbench/forward_crystals.py), [bundles](../../mat_viewer/workbench/periodic_bundles.py), [forward tests](../../tests/contracts/test_scientific_forward.py), [graph tests](../../tests/contracts/test_scientific_bundles.py), [guide](../agents/scientific_construction_models.md) |
+| W6 · advanced construction (S13–S14) | PARTIAL | Ordered and statistical outputs have distinct identities. Selecting an ordered state requires explicit alternatives. Paired files preserve signed graph edges and winding. The [graph preview](../../mat_viewer/workbench/construction_preview.py) accepts up to 384 source sites and considers the first 256 edges. Large streamed views remain unverified. | [Forward](../../mat_viewer/workbench/forward_crystals.py), [bundles](../../mat_viewer/workbench/periodic_bundles.py), [forward tests](../../tests/contracts/test_scientific_forward.py), [graph tests](../../tests/contracts/test_scientific_bundles.py), [guide](../agents/scientific_construction_models.md) |
 | W7 · jobs, export and QA (S16–S18) | PARTIAL | Staged cancellation, stale revisions, explicit Scene binding, native restoration and lossy projection refusals are covered. The browser checks below exercise selected exports. Cross-backend equivalence and large workloads are separate gates. | [Routes](../../mat_viewer/api/v2_science_views.py), [jobs](../../tests/contracts/test_scientific_job_routes.py), [I/O](../../tests/contracts/test_scientific_io.py), [fidelity guide](../agents/scientific_io.md) |
 
 ## Molecules and periodic images
@@ -55,11 +55,19 @@ returned identical result data, kind, status and warnings for OW1 chemistry,
 fragment validation and OW2 interactions at image `[1, 0, 0]`. Resolve the
 labels OW1 and OW2 to source site IDs in the active revision before submission.
 
-The [browser cases](../../tests/app/test_science_workbench_browser.py) cover the
-seven reference workflows in order with `contacts`, `network`, `replicas`,
+Reopening the same artifact directory in a fresh `EffectSession` reproduced
+the CPU camera, render plan digest and PNG digest for a hydrogen bond, a π
+stack and the three axial contacts in `scientific_polyhedron_network.cif`.
+The five SVG downloads retained their manifests and matched the digests in
+`view.json`. The [replay test](../../tests/contracts/test_scientific_reports.py)
+checks the hydrogen bond, including the acceptor image, within one build.
+
+The [browser cases](../../tests/app/test_science_workbench_browser.py) sample
+the seven reference workflows in order with `contacts`, `network`, `replicas`,
 `surface`, `cf0`, `path` and `core`. The last case binds a supercell result
 to a background Scene, checks the active tab and report, then explicitly
 binds it to the active Scene. The page shows both panels before commit.
+The browser filters corner contacts. Python checks edges and verified faces.
 The `bundle`, `statistical` and `io` cases exercise companion files, ordered
 state selection and native restoration. The [browser guide](../agents/scientific_workbench_gui.md)
 lists the contents of each download.

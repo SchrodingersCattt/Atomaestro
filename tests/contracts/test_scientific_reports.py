@@ -15,6 +15,7 @@ from molcrys_kit.structures.crystal import MolecularCrystal
 from mat_viewer.effects import EffectSession
 from mat_viewer.cli import main
 from mat_viewer.structure.molcrys_bridge import chemistry_records
+from mat_viewer.workbench.artifact_projection import artifact_views
 from mat_viewer.workbench.service import ScientificWorkbench, import_file
 
 
@@ -109,6 +110,26 @@ def test_periodic_hbond_and_pi_contacts_retain_mck_images_and_source_ids(
         "molcrys_kit.analysis.interactions.interaction_profile", recomputed
     )
     assert board.run("interactions", ref) == report
+
+
+def test_archived_hydrogen_bond_replays_in_an_empty_session(contacts):
+    board, ref = contacts
+    report = board.run("interactions", ref)
+    bond = next(c for c in report["data"]["contacts"] if c["kind"] == "hydrogen_bond")
+
+    def detail(client):
+        return artifact_views(
+            client, report["artifact_id"], contact_id=bond["id"], cancel=lambda: False
+        )
+
+    original = detail(board)
+    fresh = ScientificWorkbench(EffectSession(), board.artifacts.directory)
+    replay = detail(fresh)
+    assert replay["contact"] == original["contact"]
+    assert replay["contact"]["input_fingerprint"] == board.session.fingerprint(ref)
+    assert replay["contact"]["endpoints"][1]["image"] == [1, 0, 0]
+    for field in ("camera", "plan_sha256", "png_sha256"):
+        assert replay["panels"][0][field] == original["panels"][0][field]
 
 
 def test_explicit_validation_profiles_and_reference_checks(contacts):

@@ -28,6 +28,7 @@ flowchart LR
     STATIC --> CLI["../cli.md<br/>(files, frames, animation)"]
     STATIC --> SCENE["scene_api.md<br/>(canonical scene API)"]
     STATIC --> CUBE["cube_api.md<br/>(orbitals / volumetric)"]
+    STATIC --> ASSETS["publication_assets.md<br/>(bare geometry + projection)"]
     STATIC --> ORTEP["ortep_api.md<br/>(thermal ellipsoids)"]
     STATIC --> COMPASS["compass_api.md<br/>(axis triads, k-paths)"]
     STATIC --> PROPERTY["atom_property_coloring.md<br/>(charge / velocity / stress)"]
@@ -86,6 +87,7 @@ The same routing as a quick table:
 | Clip displayed cube geometry to the primitive cell (experimental PyVista entry today) | [`cube_api.md`](cube_api.md#cell-boundary-policy) |
 | Hide high-density regions of an interaction isosurface with an opt-in density ceiling | [`cube_api.md`](cube_api.md#density-mask) |
 | Render measured or visually clamped ORTEP ellipsoids, or fixed-radius hydrogens | [`ortep_api.md`](ortep_api.md) |
+| Export orthographic geometry and projection matrices with automatic framing or a fixed physical scale | [`publication_assets.md`](publication_assets.md) |
 | Color atoms by charge, velocity, stress, or another per-atom field | [`atom_property_coloring.md`](atom_property_coloring.md) |
 | Add a/b/c (or x/y/z, k-path, dipole) direction indicators to any 3D plot | [`compass_api.md`](compass_api.md) |
 | Manage and analyse named coordination polyhedra while drawing is off (per-row colour, ligand restriction, per-instance overrides, disorder component) | [`polyhedron_api.md`](polyhedron_api.md) |

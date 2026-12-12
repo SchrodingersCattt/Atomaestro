@@ -395,6 +395,59 @@ supplies the structure, style, camera, and pixel size. Opening one
 interactive viewer is a separate activation of the same render plan.
 See [agents/preview_api.md](agents/preview_api.md).
 
+### Annotation-free assets and projection sidecars
+
+`--bare-asset` writes an RGBA PNG with a transparent background and no text,
+legend, unit-cell decoration, compass or colorbar. The final image is geometry
+for an external vector compositor, not another precomposed publication figure.
+A `.projection.json` with the same basename is included. Use
+`--projection-json PATH` to place that sidecar explicitly. `--asset-config PATH`
+accepts geometry/style/clip arguments as JSON; see
+[`agents/publication_assets.md`](agents/publication_assets.md).
+
+`--hkl H K L` points the camera along the indexed plane normal using the
+un-normalised reciprocal matrix of the source cell. It is different from a
+real-space `[uvw]` direction. With `--hkl` the asset camera is framed
+automatically to the drawn primitives of the final image (sphere radii,
+per-atom radius overrides, ORTEP ellipsoids, cylinder radii, polyhedra, lines
+and any drawn cell box). An asset config can specify one of `hkl`, `view_axis`
+and `camera`. These orientations conflict with `--view-strategy`. For slabs,
+`--camera-axis` refers to the slab lattice. Otherwise the general camera controls
+supply the orientation.
+The automatic fit includes transformed geometry and honours `--zoom` and
+`--framing-margin`. Explicit camera position, target, clip or ortho scale
+keeps the general camera. Asset rendering shares the general atom, bond,
+disorder and ORTEP settings. Configured `render_spec` fields override them.
+An explicit `--projection-json` writes only to the requested sidecar path.
+Use distinct paths for inputs, image and sidecar. The JSON `view` object can
+set individual fields. Explicit `--view` and boundary replica flags take precedence.
+The JSON receipt records the recommended direction and final target under
+`camera_fit` when the general camera selects the direction.
+`--px-per-angstrom PX` fixes the final orthographic physical scale from the
+actual viewport height; content outside that window is clipped. It overrides
+a `px_per_angstrom` key in `--asset-config`.
+
+Asset output is orthographic only. `--perspective` together with any asset
+flag (`--bare-asset`, `--projection-json`, `--px-per-angstrom`, `--hkl`,
+`--asset-config`) exits with status 2 and the error "perspective publication
+output is not supported yet"; it is never silently rendered orthographic.
+Asset output is CPU-only. It rejects explicit batch selection, overlay
+files and source property colouring. For display-indexed colours, use
+`scalar_values` in the asset config.
+
+```bash
+mat-vis render structure.cif -o asset.png --backend cpu --bare-asset
+mat-vis render structure.cif -o indexed.png --hkl 1 1 0 \
+  --px-per-angstrom 24 --projection-json indexed.projection.json --json
+```
+
+The sidecar's `world_to_pixel` matrix uses homogeneous column coordinates.
+Top-level `px_per_angstrom`, final image/viewport sizes, camera basis and matrix
+apply to the final output dimensions, not to internal sampling dimensions.
+See [the projection and primitive API](agents/publication_assets.md) for exact
+conventions, `net_edges`, `dashed_contacts`, scalar properties, and complete
+molecule clipping.
+
 ### Frames and animations
 
 | Flag | Default | Description |

@@ -65,9 +65,18 @@ def property_color_for_atom(
     colors: list[str] | None,
     source_index: int,
     display_index: int,
+    *,
+    by_display_index: bool = False,
 ) -> str | None:
     if colors is None:
         return None
+    if by_display_index:
+        if not 0 <= display_index < len(colors):
+            raise ValueError(
+                f"display atom {display_index} is outside the explicit "
+                f"display-index property with {len(colors)} values"
+            )
+        return colors[display_index]
     if not 0 <= source_index < len(colors):
         raise ValueError(
             f"display atom {display_index} maps to source index {source_index}, "

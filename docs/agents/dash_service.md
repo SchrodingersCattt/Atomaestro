@@ -459,7 +459,24 @@ Notes for callers:
   `{"action": "orbit", "yaw_deg": 12, "pitch_deg": -6}`,
   `{"action": "pan", "dx": 0.05, "dy": -0.03, "dz": 0.0}`,
   `{"action": "reset"}`,
+  `{"action": "recommend", "strategy": "occlusion"}`,
   `{"action": "fit", "width": 939, "height": 750, "visible_height": 682}`,
+  Reset restores the stored scene camera. Recommend (also the canvas
+  **Recommend** button) re-runs `mat_viewer.viewpoint.recommend_view` for
+  the scene's source structure, optionally with `strategy`, `weights` and
+  `selector`, and points the eye along that direction with the current
+  look-at point, eye distance and projection. The scorer runs in the
+  request; its result is cached by content and the search is bounded by
+  the size policy in [`viewpoint_api.md`](viewpoint_api.md). The direction
+  is computed for the source structure's formula unit, not for the
+  displayed supercell, slab, crop or fragment selection. The response
+  is the camera; `ViewerBackend.view_recommendation(scene_id)` returns the
+  diagnostics. The search runs outside the backend lock. The camera is
+  written only if the target scene, its `scene_generation`, the structure,
+  `geometry_version`, the loaded bundle and `camera_revision` are unchanged
+  since the search read them; otherwise the camera is left as it is and
+  the request returns 409 with an `error` and a `hint` (in process,
+  `ApiError` with `status_code == 409`).
   Fit frames the displayed target inside an 8% margin of the shorter
   side of the clear WebGL viewport. `width` and `height` are the
   canvas CSS box in pixels. `visible_height` is that box cut off where
@@ -819,6 +836,18 @@ back as the scene name. Passing a component label to Dash 2.18.2
 through 3.x raises `TypeError` while the layout is built and the page
 falls back to the error screen.
 
+Returning to a tab restores that scene's stored camera and its
+`camera_revision`. A browser orbit, pan or zoom (a fenced `set_camera`
+commit) persisted under the display scope the scene still shows (display
+mode, cell box on or off, transforms) is kept even when it leaves a
+unit-cell corner outside the frustum; a projection switch keeps that
+status. The tab return refits a camera that no longer shows the scene, and
+refits on a clipped cell box a camera that was not accepted for this scope:
+one written under another scope (for example a formula-unit camera left in
+front of a unit cell by an API scope change), or one set through
+`POST /api/v2/camera`, a preset, Reset, Fit or a refit. Reset, Fit and
+Recommend remain the explicit ways to replace a stored pose.
+
 A sidebar edit that arrives after `scene-tabs` has selected another scene,
 but before that scene's controls are recorded as filled, is not stored.
 The tab callback records the filled scene before it refits the camera, so a
@@ -887,7 +916,10 @@ The full list (authoritative; the diagram only groups them):
 - `status-banner`: shared status line below the upload zone. At startup
   it names the preset by file name only (`Preset: preset.json`). A save
   reports `Saved preset: preset.json`. The full path is in
-  `preset-file-details`.
+  `preset-file-details`. Each new status message restarts the five-second
+  dismissal timer, including repeated warnings with identical text.
+  Flat ORTEP exports a PDF. If a site lacks the displacement data required
+  by the selected policy, the banner reports the error and no file downloads.
 - `display-options`: labels / axes / minor-only / wireframe checklist
 - `display-mode-selector`: `formula_unit`, `unit_cell`,
   `asymmetric_unit`, `cluster`
@@ -934,7 +966,10 @@ The full list (authoritative; the diagram only groups them):
 - `view-projection` (Phase 4 view tools — `dcc.RadioItems` with
   values `perspective` / `orthographic`; mirrors
   `state["projection"]` and the camera's `projection.type` in both
-  directions). A click mints `view-projection-ticket` at pointerdown.
+  directions). A primary press on a different enabled radio reserves
+  `view-projection-ticket` at pointerdown. A cancelled press or a
+  release without a change lets the next scene refresh its projection.
+  A change keeps the ticket until its request settles.
   An older ticket cannot overwrite a newer projection for that scene.
   The server orders tickets on `(client_id, scene_id, scene_generation)`,
   where `scene_id` is the selected tab. The click carries the canvas

@@ -398,16 +398,13 @@ def register_state_callbacks(app, backend):
     @app.callback(
         Output("status-banner", "children", allow_duplicate=True),
         Output("status-banner", "className", allow_duplicate=True),
-        Output("status-dismiss-timer", "disabled", allow_duplicate=True),
-        Output("status-dismiss-timer", "n_intervals", allow_duplicate=True),
         Input("status", "children"),
         prevent_initial_call=True,
     )
     def mirror_legacy_status(message):
         if not message:
-            return no_update, no_update, no_update, no_update
-        text, class_name = status_banner_payload(message)
-        return text, class_name, False, 0
+            return no_update, no_update
+        return status_banner_payload(message)
 
     # IMPORTANT: tab-switching (scene-tabs.value) and the agent-state
     # poll (agent-state-poll.n_intervals) still share this callback for
@@ -547,10 +544,10 @@ def register_state_callbacks(app, backend):
             # this response already delivers. A later poll would otherwise
             # write that same label into the rename box again.
             backend.set_active_scene(scene_id, broadcast=False)
-            # A stored formula-unit camera can still "show" a few unit-cell
-            # atoms while the cell box sits outside the frustum. Refit only
-            # when that box is actually clipped so an intentional zoom that
-            # still frames the cell is kept.
+            # Restore the stored camera. Refit one that misses the scene, or
+            # one written under another display scope whose cell box is now
+            # clipped; an orbit or zoom accepted for this scope stays as is
+            # even when it leaves a cell corner off screen (camera_scope).
             try:
                 backend.refit_scene_camera(scene_id, force=False)
             except (KeyError, ValueError, OSError, TypeError):

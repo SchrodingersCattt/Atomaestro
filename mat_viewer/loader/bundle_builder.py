@@ -8,7 +8,6 @@ from typing import Any, Dict, Optional
 import numpy as np
 
 from .. import perf_log
-from ..legacy import crystal_scene as legacy_scene
 from ..scene import build_scene_from_atoms, scene_ops
 from ..structure import molcrys_bridge
 from ..structure.bonds import normalize_bond_thresholds, validate_bond_scale
@@ -17,8 +16,8 @@ from .core import (
     LoadedCrystal,
     _fragment_table_from_atoms,
     _unwrapped_atoms_from_atoms,
-    _upload_default_view,
 )
+from .initial_view import resolve_initial_view
 
 
 def build_loaded_crystal_from_atoms(
@@ -32,6 +31,7 @@ def build_loaded_crystal_from_atoms(
     preset: Optional[Dict[str, Any]] = None,
     source: str = "upload",
     view_weights: Optional[Dict[str, float]] = None,
+    view_strategy: Optional[str] = None,
     molcrys_analysis=None,
     bond_scale: float | None = None,
     bond_thresholds: dict[tuple[str, str], float] | None = None,
@@ -120,26 +120,24 @@ def build_loaded_crystal_from_atoms(
             molcrys_analysis=molcrys_analysis,
         )
 
-    if source == "catalog":
-        with perf_log.time_block("loader:resolve_view", kind="event", structure=name):
-            view_dir, up = legacy_scene._resolve_view(
-                ops,
-                name,
-                raw_atoms,
-                M,
-                cell,
-                preset,
-                view_weights=view_weights,
-                molcrys_analysis=molcrys_analysis,
-            )
-    else:
-        with perf_log.time_block(
-            "loader:default_view",
-            kind="event",
-            structure=name,
-            reason="skip_auto_view_for_external_input",
-        ):
-            view_dir, up = _upload_default_view(name, preset)
+    # Catalog, upload and ``serve --cif`` loads share one recommendation
+    # entry point; ``view_strategy`` overrides the source's default.
+    with perf_log.time_block(
+        "loader:resolve_view", kind="event", structure=name, source=source
+    ):
+        recommendation = resolve_initial_view(
+            name=name,
+            source=source,
+            raw_atoms=raw_atoms,
+            M=M,
+            cell=cell,
+            preset=preset,
+            view_weights=view_weights,
+            view_strategy=view_strategy,
+            molcrys_analysis=molcrys_analysis,
+        )
+    view_dir = np.asarray(recommendation.direction, dtype=float)
+    up = np.asarray(recommendation.up, dtype=float)
 
     R = ops.view_rotation(view_dir, up)
     final_title = title or name
@@ -169,6 +167,8 @@ def build_loaded_crystal_from_atoms(
     initial_scene["source_path"] = source_path
     initial_scene["view_direction"] = np.asarray(view_dir, dtype=float)
     initial_scene["up"] = np.asarray(up, dtype=float)
+    # Internal (underscore) key: scene_json does not serialize it.
+    initial_scene["_view_recommendation"] = recommendation.to_dict()
     initial_scene["unwrap_overflow"] = copy.deepcopy(unwrap_overflow)
     initial_scene["rings"] = copy.deepcopy(
         getattr(molcrys_analysis, "ring_records", ())

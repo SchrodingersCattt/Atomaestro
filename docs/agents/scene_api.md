@@ -18,12 +18,15 @@ flowchart LR
     UV --> FIG["build_figure"]
     FIG --> OUT["Plotly Figure"]
 
-    BUILD -. "cluster mode skips<br/>formula-unit + PBC bond imaging" .-> SCENE
+    BUILD -. "cluster mode skips<br/>formula-unit + periodic images" .-> SCENE
 ```
 
 - `display_mode="cluster"` is the only path that bypasses formula-unit
-  trimming and periodic bond imaging — every parsed atom is drawn and
-  bonds come from stored Cartesian coordinates only.
+  trimming and periodic image generation. Every MolCrysKit site is drawn
+  once at its stored position, where MolCrysKit keeps each molecule
+  contiguous. Bonds are the MolCrysKit `BondRecord` edges whose signed
+  image shift joins two drawn sites. Atomaestro does not perceive bonds
+  itself in this or any other mode.
 - `apply_element_colors` mutates the scene it is given; pass the same
   dict to several scenes if you want them to share a palette.
 - `uniform_viewport` is only needed when you want N panels to render at
@@ -82,6 +85,13 @@ MolCrysKit `site_id` and each chemical bond carries endpoint `site_ids`,
 `source_atom_indices` and the signed `right_image_shift` from the first
 endpoint to the second. Draw-list indices identify visible copies.
 
+For CIFs with opposite, equally distant periodic contacts, the loader
+uses the original CIF image when MolCrysKit reports a home contact for
+every edge of that component and every alternative is its opposite.
+This keeps supercell placement independent of neighbour order. The source
+site identifiers and all signed contact records are retained. Finite
+molecules crossing a cell face keep their continuous image.
+
 A complete `MolecularCrystal` uses the same scene builder in formula-unit,
 asymmetric-unit and unit-cell modes. To render a cluster, pass a loaded
 bundle or a scene that includes the caller's selection. Existing scene
@@ -133,8 +143,10 @@ statistics. The caller owns any temporal continuity rule that selects entries.
 Builds a scene from the CIF loader used by Dash uploads, the catalog,
 `mat-vis render` and `agent.load_structure`. The resulting dict is consumable by
 `mat_viewer.renderer.build_figure`. When the preset does not supply a
-camera or `view_direction`, `mat_viewer.viewpoint.auto_view_dir` chooses
-the initial direction. A scored coordinate set with fewer than three
+camera or `view_direction`, `mat_viewer.viewpoint.recommend_view` chooses
+the initial direction with the source's default strategy (`occlusion`,
+that is `auto_view_dir`, for catalog, upload and `serve --cif` loads); see
+[`viewpoint_api.md`](viewpoint_api.md). A scored coordinate set with fewer than three
 singular vectors, including one point, keeps the vectors that exist and
 fills the missing axes with the coordinate axes so scoring can finish.
 A coordinate axis parallel to a vector already kept is not added again.
@@ -231,11 +243,13 @@ limit of the decomposition, not an element rule. Honours `display_mode`:
   Source fractional coordinates, bond identity, and the stored periodic
   shifts on the loaded bundle stay unchanged.
 - `asymmetric_unit` — only the asymmetric unit is drawn.
-- `cluster` — **free molecular cluster mode**. Every parsed atom is
-  drawn unchanged; no formula-unit selection or periodic image
-  reassembly is performed, and bonds are found purely from the stored
-  Cartesian coordinates. The 100 Å dummy cells that CIF exporters
-  sometimes write around clusters are ignored.
+- `cluster` — **free molecular cluster mode**. Every MolCrysKit site is
+  drawn once at its stored position, where MolCrysKit already keeps each
+  molecule contiguous. No formula-unit selection, boundary replica, or
+  periodic image is added. Bonds are the MolCrysKit `BondRecord` edges
+  whose signed `right_image_shift` joins two drawn sites, so a molecule
+  that crosses a cell face keeps its bonds. The 100 Å dummy cells that CIF
+  exporters sometimes write around clusters are ignored.
 
 Both `mat_viewer.scene.build_scene_from_atoms` and `build_scene_from_cif`
 accept `show_hydrogen: bool | None = None`. Explicit `False` hides hydrogen
@@ -263,6 +277,28 @@ alternatives and every bond incident to them. The default is `True`, preserving
 the diagnostic view of both alternatives. Use the major-only option for clean
 publication formula units after the loader has assigned disorder groups; it
 does not alter the source structure or MolCrysKit connectivity.
+
+**Entry-point parity.** `build_scene_from_cif` is a compatibility adapter. It
+calls `build_loaded_crystal` and then `build_bundle_scene`, the same path as
+`agent.load_structure` followed by `prepare_render`. It forwards
+`include_boundary_replicas`, `include_cross_boundary_bond_endpoints` and
+`include_minor` to `build_bundle_scene`, and `bond_scale` and
+`bond_thresholds` to the loader. The defaults are those of
+`build_bundle_scene`. With the same display mode, policies and `RenderSpec`,
+`prepare_render` on that scene and on `load_structure(path)` draws the same
+sites, the same MolCrysKit bonds with the same signed `right_image_shift`,
+and the same atom and bond opacity for loader-confirmed disorder.
+
+A prebuilt scene keeps the policies it was built with. `prepare_render`
+rejects a different display mode. It does not rebuild the scene for another
+`ViewSpec.include_boundary_replicas`, for a sphere-only representation (a
+bundle drops cross-boundary bond endpoint images for those), or for
+`show_hydrogen=True` after the scene hid hydrogens. Pass the `StructureInput`
+or bundle when these settings change per render, or build the scene with
+matching arguments. `build_scene_from_atoms` trusts the disorder flags on the
+atoms it receives (`_is_minor`, `is_disordered`). Pass a bundle's `raw_atoms`
+with its `molcrys_analysis` to keep the loader's disorder provenance and bond
+records.
 
 **CIF input notes.** The `_asym_index` column
 (`_atom_site.label_asym_id` mapped to a 0-based index) may be `None` in CIF
@@ -457,6 +493,28 @@ honours:
   cell geometry. A shown cube isosurface is framed on atom spheres plus
   mesh vertices regardless of this field; the grid and cell box do not
   own that viewport.
+
+### Interactive scale and repeated molecular packing
+
+`build_figure` and `build_row_figure` keep the requested mesh material by
+default, including scenes above 2,000 atoms. Sphere radii and bond cylinder
+radii are world lengths in Å and zoom with the coordinates. Passing
+`force_quality=False` opts into the atom-count fallback. Explicit flat or
+fast styles retain their screen-space markers.
+
+`atom_groups`, `style_overrides`, and `entity_defaults` use that same
+quality choice for every atom partition. A partition does not switch to
+screen-space markers from its own atom count. An explicit flat material
+or `fast_rendering` flag on a partition still selects screen-space atom
+markers. A repeated scene keeps its own mesh and label trace caches. A
+mesh above the per-scene byte budget is drawn for that request and left
+out of the cache, so the next identical request builds it again.
+
+A display repeat translates each rank-zero molecular fragment as a whole
+from its unit-cell placement, including fragments that extend more than one
+lattice period. Chains, layers, frameworks and explicitly wrapped unit cells
+remain lattice-site repeats. Display copies retain their source site and
+replica offset. The deposited structure and cell population stay unchanged.
 
 ### Interactive style overrides
 

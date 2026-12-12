@@ -35,6 +35,7 @@ def build_mryx_bundle(
     view_weights=None,
     bond_scale=None,
     bond_thresholds=None,
+    view_strategy=None,
 ):
     """Build the first stored structure for single-bundle/browser entry points."""
     from .bundle_builder import build_loaded_crystal_from_atoms
@@ -62,6 +63,7 @@ def build_mryx_bundle(
         preset=preset,
         source=source,
         view_weights=view_weights,
+        view_strategy=view_strategy,
         bond_scale=bond_scale,
         bond_thresholds=bond_thresholds,
         scene_metadata_extra=metadata,

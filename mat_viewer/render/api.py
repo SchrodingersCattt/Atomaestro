@@ -198,8 +198,11 @@ def render(
     style : dict
         Style dict. Key fields: material, style, disorder, ortep_probability, etc.
     force_quality : bool
-        When True (default for scripts/CLI), bypass atom-count fast-rendering
-        fallback. Set False for interactive web use.
+        When True (default, including interactive web use), keep the
+        requested mesh material and world-unit sphere/bond radii in Å,
+        including scenes above 2,000 atoms. Pass False to opt into the
+        atom-count screen-space fallback. Explicit flat or fast styles
+        retain their screen-space markers.
 
     Returns
     -------

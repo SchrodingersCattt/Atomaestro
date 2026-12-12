@@ -25,6 +25,7 @@ from .rightclick import _closed_rightclick_items
 from ..extensions import _ExtensionHost
 from .extension_structures import create_extension_context
 from .build_info import asset_url_token, frontend_asset_dir, install_index_identity
+from .web_boundary import DEFAULT_BIND_HOST, prepare_development_bind
 
 
 def create_app(
@@ -259,12 +260,7 @@ def _create_app(
                     dcc.Store(id="disorder-persist-sink", data=None),
                     dcc.Download(id="export-download"),
                     dcc.Download(id="cif-download"),
-                    dcc.Interval(
-                        id="status-dismiss-timer",
-                        interval=5000,
-                        n_intervals=0,
-                        disabled=True,
-                    ),
+                    dcc.Store(id="status-dismiss-timer"),
                     dcc.Interval(id="agent-state-poll", interval=500, n_intervals=0),
                     html.Div(id="state-sync-sentinel", style={"display": "none"}),
                     dcc.Store(id="rightclick-target", data=None),
@@ -352,12 +348,7 @@ def _create_app(
                 dcc.Store(id="disorder-persist-sink", data=None),
                 dcc.Download(id="export-download"),
                 dcc.Download(id="cif-download"),
-                dcc.Interval(
-                    id="status-dismiss-timer",
-                    interval=5000,
-                    n_intervals=0,
-                    disabled=True,
-                ),
+                dcc.Store(id="status-dismiss-timer"),
                 # 500 ms while the figure socket is down. mattervis.js backs
                 # this off to 30 s once /api/v2/ws is open; the socket is the
                 # steady-state path and this interval only fills gaps.
@@ -498,6 +489,7 @@ def _create_app(
                                     className="mv-canvas-tool",
                                     title="Fit the structure in the canvas",
                                 ),
+                                recommend_tool_button(),
                             ],
                             className="mv-canvas-toolbar",
                         ),
@@ -1060,7 +1052,6 @@ def _create_app(
 
 
 def _build_parser():
-    from .web_boundary import DEFAULT_BIND_HOST
     parser = argparse.ArgumentParser(
         description="Standalone material viewer with topology analysis."
     )
@@ -1096,7 +1087,6 @@ def _build_parser():
 def main(argv=None):
     parser = _build_parser()
     args = parser.parse_args(argv)
-    from .web_boundary import prepare_development_bind
     prepare_development_bind(parser, args.host)
     from ..properties.cli import atom_property_spec
 

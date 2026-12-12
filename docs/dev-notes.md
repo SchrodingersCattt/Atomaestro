@@ -410,6 +410,21 @@ that fails propagates; it is not replaced by the 12 Å guard.
   Remove it when `molecule.get_graph()` already stores `symbol`.
 - `unique-symbol-isomorphism` requires one element-labelled graph isomorphism after molecule matching.
   Remove it when the public matcher itself reports or refuses that uniqueness.
+- `cif-parallel-images` keeps the CIF home image when every simple-graph edge
+  has that recorded contact and its alternative is exactly opposite.
+  Remove it when CIF import and supercell construction preserve the same
+  contacts for any ASE neighbour order.
+
+For #406, ASE guarantees order by the first atom index only. Visiting larger
+second indices first makes MolCrysKit's simple graph choose opposite images
+for different half-cell contacts. Its supercell copies that embedding without
+the parallel contact records. In the 4×1×1 NaCl fixture this placed centres
+at both −2.82 and 25.38 Å. Both fit the 15% cell slack. Adding two 0.30 Å
+sphere radii and the 6% pad on each side gives
+`(25.38 + 2.82 + 0.60) × 1.12 = 32.256` Å, even with the cell box enabled.
+Consistent home images give `(25.38 + 0.60) × 1.12 = 29.0976` Å. Fit supplies
+an eye camera, so the legacy perspective expansion does not run. The
+regression is `test_boxed_fit_is_independent_of_parallel_contact_order`.
 
 Comparison and path generation both call `structure.correspondence.resolve_correspondence`.
 The request is `CorrespondenceRequest` (`site_map`, `match`). It does not depend on comparison options.

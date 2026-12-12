@@ -62,6 +62,15 @@ def _clipped_endpoint_rgb(
     return (1.0 - parameters)[:, None] * endpoint_colors[0] + parameters[:, None] * endpoint_colors[1]
 
 
+def world_per_pixel(transform: CameraTransform, depth: float) -> float:
+    """World length covered by one raster pixel at camera ``depth``."""
+    spec = transform.spec
+    if spec.projection == "perspective":
+        half_angle = np.radians(float(spec.fov_y_deg)) * 0.5
+        return 2.0 * depth * float(np.tan(half_angle)) / transform.height
+    return 2.0 * float(spec.ortho_scale) / transform.height
+
+
 def rasterize_lines(
     primitive: LinePrimitive,
     transform: CameraTransform,
@@ -78,6 +87,10 @@ def rasterize_lines(
 
     height, width = z_buffer.shape
     half_width = max(0.5, primitive.width_px * width_scale * 0.5)
+    # A stroke marked ``stroke_depth_offset`` is depth-tested as a tube whose
+    # radius is its own half width, so the faces meeting at a polyhedron edge
+    # do not clip the stroke while anything further in front still hides it.
+    stroke_tube = bool(primitive.metadata.get("stroke_depth_offset", False))
     for segment_index, segment in enumerate(primitive.segments):
         clipped = transform.clip_segment_world(segment[0], segment[1])
         if clipped is None:
@@ -126,6 +139,8 @@ def rasterize_lines(
                         (1.0 - parameter) * projected.depth[0]
                         + parameter * projected.depth[1]
                     )
+                if stroke_tube:
+                    depth -= half_width * world_per_pixel(transform, depth)
                 if not primitive.depth_test:
                     depth = -np.inf
                 if endpoint_rgb is None:

@@ -2,7 +2,7 @@ from __future__ import annotations
 # ruff: noqa: F401,F403,F405
 
 from .ortep_policy import effective_adp_cache_fields
-from .retention import ensure_budgeted_cache
+from .retention import attach_budgeted_cache
 from ..style.bond_groups import bond_groups_cache_key
 from .common import *
 from .style import *
@@ -72,6 +72,23 @@ def _atom_subscene(scene: dict, sub_atoms: list[dict]) -> dict:
     return sub
 
 
+def _partition_uses_fast(use_fast: bool, part_material: str, sub_style: dict) -> bool:
+    """Apply the figure's quality choice to one atom partition.
+
+    ``use_fast`` already includes ``force_quality`` and the scene-level
+    atom-count fallback. A partition does not apply that count again, so
+    recolouring a large scene keeps atoms and bonds on the same
+    representation. Flat material and ``fast_rendering`` still select
+    the screen-space atom builder for that partition.
+    """
+
+    return (
+        bool(use_fast)
+        or part_material == "flat"
+        or bool(sub_style.get("fast_rendering", False))
+    )
+
+
 def _atom_traces_for_partition(
     sub_scene: dict,
     sub_style: dict,
@@ -132,8 +149,7 @@ def _cached_atom_bond_meshes(scene: dict, style: dict, *, use_fast: bool):
     style["show_minor_only"] = False
     atom_groups = style.get("atom_groups") or []
     bond_groups = style.get("bond_groups") or []
-    cache = ensure_budgeted_cache(scene.get("_mesh_trace_cache"), "mesh")
-    scene["_mesh_trace_cache"] = cache
+    cache = attach_budgeted_cache(scene, "_mesh_trace_cache", "mesh")
     # mesh_lighting as a hashable tuple (or None) for caching.
     _ml = style.get("mesh_lighting")
     _ml_key = tuple(sorted(_ml.items())) if isinstance(_ml, dict) else None
@@ -255,18 +271,8 @@ def _cached_atom_bond_meshes(scene: dict, style: dict, *, use_fast: bool):
                 sub_style = dict(style)
                 sub_style["material"] = part_material
                 sub_style["style"] = part_style
-                # When the partition style flips to ``flat`` the
-                # parent ``use_fast`` (set by the caller for the
-                # scene-level material) may not match. Recompute it
-                # locally so the partition actually picks the scatter
-                # builder.
-                part_use_fast = (
-                    bool(sub_style.get("fast_rendering", False))
-                    or part_material == "flat"
-                    or (
-                        len(part_atoms) > 2000
-                        and not bool(scene.get("geometry_entities"))
-                    )
+                part_use_fast = _partition_uses_fast(
+                    use_fast, part_material, sub_style
                 )
                 sub_scene = _atom_subscene(scene, part_atoms)
                 atom_traces.extend(

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from types import SimpleNamespace
 from typing import Any
 
@@ -114,6 +115,29 @@ def rendered_bond_keeps_record(start, end, record_distance) -> bool:
     if record_distance is None:
         return length <= LEGACY_MAX_RENDERED_BOND_LENGTH_A
     return _length_matches_record(length, record_distance)
+
+
+class DisplayBondLengthWarning(UserWarning):
+    """A manifested display bond was omitted because it is not the source contact."""
+
+
+def note_rejected_display_bonds(count: int) -> None:
+    """Warn when manifested edges were omitted by the length check.
+
+    The rebuild still drops those segments so a wrong image cannot paint
+    a cell-long stick. Zero is silent. A positive count is the caller's
+    ``_rejected_bond_count`` and this warning.
+    """
+
+    rejected = int(count)
+    if rejected <= 0:
+        return
+    warnings.warn(
+        f"dropped {rejected} display bond(s) whose segment length "
+        "is not the source contact",
+        DisplayBondLengthWarning,
+        stacklevel=2,
+    )
 
 
 def stamp_coordination_sites(

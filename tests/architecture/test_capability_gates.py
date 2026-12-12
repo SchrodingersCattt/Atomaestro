@@ -27,6 +27,7 @@ def test_mck_compat_records_the_pin_and_a_removal_condition():
         "reorient-bond-records",
         "graph-node-symbols",
         "unique-symbol-isomorphism",
+        "cif-parallel-images",
     ]
     for item in WORKAROUNDS:
         assert item.applies_to == "molcrys-kit==0.9.0"

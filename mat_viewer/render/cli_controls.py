@@ -52,7 +52,10 @@ def bond_thresholds_from_args(args: argparse.Namespace) -> dict[tuple[str, str],
 
 
 def _add_render_control_arguments(parser: argparse.ArgumentParser) -> None:
+    from .cli_viewpoint import add_view_strategy_arguments
+
     add_bond_policy_arguments(parser)
+    add_view_strategy_arguments(parser)
     parser.add_argument(
         "--cell-overlays",
         type=Path,
@@ -197,9 +200,11 @@ def _add_render_control_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def _camera_request(args: argparse.Namespace) -> dict:
+    from .cli_viewpoint import camera_request_fields
+
     return {
         "projection": args.projection,
-        "axis": args.camera_axis or "auto_largest_face",
+        **camera_request_fields(args),
         "view_direction": args.view_direction,
         "position": args.camera_position,
         "target": args.camera_target,
@@ -312,8 +317,9 @@ def _validate_render_options(args: argparse.Namespace) -> None:
         unsupported.append("--monochrome")
     if args.config is not None:
         unsupported.append("--config")
-    if args.view_weights is not None:
-        unsupported.append("--view-weights")
+    from .cli_viewpoint import validate_view_strategy
+
+    validate_view_strategy(args)
     if args.publication_layout:
         unsupported.append("--publication-layout")
     if args.publication_preset is not None:

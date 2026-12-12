@@ -79,6 +79,27 @@ def test_expected_span_is_a_fresh_boxed_fit_not_only_the_cached_value():
     assert ELONGATED_SPAN_MIN_ANGSTROM < expected < ELONGATED_SPAN_MAX_ANGSTROM
 
 
+def test_boxed_fit_is_independent_of_parallel_contact_order(monkeypatch):
+    """ASE sorts by i only. Visiting larger j first used to yield 32.256 Å."""
+    import molcrys_kit.io.cif as cif
+    import numpy as np
+
+    original = cif.neighbor_list
+
+    def larger_neighbours_first(quantities, *args, **kwargs):
+        columns = original(quantities, *args, **kwargs)
+        if quantities != "ijdDS":
+            return columns
+        i, j, _, _, shift = columns
+        order = np.lexsort((shift[:, 2], shift[:, 1], shift[:, 0], -j, i))
+        return tuple(column[order] for column in columns)
+
+    monkeypatch.setattr(cif, "neighbor_list", larger_neighbours_first)
+    measured = measure_elongated_fit()
+    assert measured["show_unit_cell"] is True, measured
+    assert reference_fit_problem(measured) is None, measured
+
+
 def test_a_reference_fit_without_the_stored_cell_box_is_refused():
     problem = reference_fit_problem(
         {

@@ -842,6 +842,16 @@ def _upload_default_view(
     honours the ``SY`` preset), then falls back to a 3D-friendly
     diagonal so elongated cells don't render as flat 2D projections.
     """
+    found = _upload_preset_view(name, preset)
+    if found is not None:
+        return found
+    return _UPLOAD_DEFAULT_VIEW_DIR.copy(), _UPLOAD_DEFAULT_UP.copy()
+
+
+def _upload_preset_view(
+    name: str, preset: Optional[Dict[str, Any]]
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Preset ``(view_direction, up)`` for an upload name, or ``None``."""
     structures = (
         (preset or {}).get("structures", {}) if isinstance(preset, dict) else {}
     )
@@ -872,7 +882,7 @@ def _upload_default_view(
         if view_direction:
             up = entry.get("up", [0.0, 0.0, 1.0])
             return np.asarray(view_direction, dtype=float), np.asarray(up, dtype=float)
-    return _UPLOAD_DEFAULT_VIEW_DIR.copy(), _UPLOAD_DEFAULT_UP.copy()
+    return None
 
 
 def build_loaded_crystal(
@@ -886,8 +896,14 @@ def build_loaded_crystal(
     bond_scale: float | None = None,
     bond_thresholds: dict[tuple[str, str], float] | dict[str, float] | None = None,
     ops=None,
+    view_strategy: str | None = None,
 ) -> LoadedCrystal:
-    """Parse CIF (or the first stored MRYX structure) into the shared pipeline."""
+    """Parse CIF (or the first stored MRYX structure) into the shared pipeline.
+
+    ``view_strategy`` overrides the source's default initial direction
+    (``mat_viewer.viewpoint.ENTRY_DEFAULT_STRATEGIES``); a preset camera
+    still wins.
+    """
     from ..structure.cif_parse import load_cif
     if str(cif_path).lower().endswith(".native.json"):
         from .bundle_builder import native_bundle
@@ -898,7 +914,7 @@ def build_loaded_crystal(
         return build_mryx_bundle(
             path=cif_path, name=name, title=title, preset=preset, source=source,
             view_weights=view_weights, bond_scale=bond_scale,
-            bond_thresholds=bond_thresholds,
+            bond_thresholds=bond_thresholds, view_strategy=view_strategy,
         )
     with perf_log.time_block(
         "loader:parse_asu",
@@ -930,6 +946,7 @@ def build_loaded_crystal(
         preset=preset,
         source=source,
         view_weights=view_weights,
+        view_strategy=view_strategy,
         bond_scale=bond_scale,
         bond_thresholds=bond_thresholds,
     )

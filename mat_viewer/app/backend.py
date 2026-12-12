@@ -20,6 +20,7 @@ from .backend_overlays import _OverlaysBackendMixin
 from .backend_selection import _SelectionBackendMixin
 from .backend_topology import _TopologyBackendMixin
 from .backend_vectors import _VectorBackendMixin
+from .backend_viewpoint import _ViewpointBackendMixin
 from .backend_frames import _SourceFrameBackendMixin
 
 
@@ -40,6 +41,7 @@ class ViewerBackend(
     _SelectionBackendMixin,
     _AnalysisBackendMixin,
     _TopologyBackendMixin,
+    _ViewpointBackendMixin,
     _CameraBackendMixin,
     _IOBackendMixin,
 ):

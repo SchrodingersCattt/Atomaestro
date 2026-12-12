@@ -67,6 +67,10 @@ Every transform is a flat dict with these fields:
 
 #### `repeat`
 
+By default each replica of a finite molecule keeps its continuous Cartesian
+placement and internal bonds across the cell face. Extended components and
+explicitly wrapped sites repeat from their home lattice positions.
+
 ```json
 {"a": Na, "b": Nb, "c": Nc}
 ```
@@ -89,6 +93,16 @@ structure is unchanged. The unit-cell box is drawn around the supercell
 Replacing an active repeat (the 2×2×2 and 3×3×3 presets) estimates the
 atom count from the home cell left after the previous repeat is removed,
 not from the already expanded scene.
+
+A lifted edge is drawn when its Cartesian length is the source contact.
+Records carrying `distance` must match that length. A record without a
+distance still omits a segment longer than 3.5 Å. Each omitted edge
+increments `_rejected_bond_count` on the rebuilt scene and emits
+`DisplayBondLengthWarning`. Finite-molecule, rank-1 chain, formula-unit,
+and boundary repeats of a consistent structure keep every manifested
+contact and leave the count at zero. Endpoint source/image identities
+stay on that contact's image shift. The repeated scene does not share
+the primitive cell's mesh or label trace cache.
 
 #### `grow_radius`
 
@@ -125,6 +139,14 @@ boundaries. `max_hops` (default 32) is a safety net so accidentally
 seeding a covalent crystal doesn't blow the atom count.
 This is what you usually want when a CIF wraps a molecular cluster
 across the unit-cell boundary and you want the molecules whole.
+
+The lower-level `atoms_completing_fragment(..., max_hops=64,
+require_convergence=True)` opt-in additionally fails with an explicit error if
+the frontier is still nonempty at the chosen bound, rather than silently
+returning a partial fragment. The existing transform's default bounded behavior
+is unchanged. Asset-specific clipping uses the source's per-atom
+`_periodic_component_rank`: only finite rank-zero seeds are expanded; extended
+components and missing-rank inputs are reported and are not traversed blindly.
 
 #### `complete_polyhedron`
 

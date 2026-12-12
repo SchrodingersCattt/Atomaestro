@@ -1030,6 +1030,16 @@
     "reason": "shared gate: requires the MolCrysKit #143 chemistry contract"
   },
   {
+    "file": "tests/structure/test_viewpoint_scale.py",
+    "kind": "importorskip",
+    "reason": "scipy.spatial"
+  },
+  {
+    "file": "tests/structure/test_viewpoint_scale.py",
+    "kind": "importorskip",
+    "reason": "scipy.spatial"
+  },
+  {
     "file": "tests/test_bundled_skills_packaging.py",
     "kind": "skip",
     "reason": "creating symlinks requires a Windows privilege or Developer Mode"

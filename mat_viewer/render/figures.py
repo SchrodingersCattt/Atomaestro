@@ -104,7 +104,7 @@ def _publication_polyhedron_legend(spec_results: list[dict]) -> list[dict]:
     ]
 
 
-def _should_use_fast(scene: dict, style: dict) -> bool:
+def _should_use_fast(scene: dict, style: dict, *, force_quality: bool = False) -> bool:
     """Resolve the optional fast atom path without hiding geometry entities."""
     # ``flat_illustration`` is a representation. It never takes the
     # ``material="flat"`` billboard path, even if that technique flag is set.
@@ -116,7 +116,8 @@ def _should_use_fast(scene: dict, style: dict) -> bool:
     return bool(style.get("fast_rendering", False)) or (
         style.get("material") == "flat" and not is_flat_ortep
     ) or (
-        len(scene.get("draw_atoms", [])) > 2000
+        not force_quality
+        and len(scene.get("draw_atoms", [])) > 2000
         and not bool(scene.get("geometry_entities"))
     )
 
@@ -299,6 +300,7 @@ def build_row_figure(
     scene_style_pairs: list[tuple[dict, dict]],
     bgcolor: str = "#FFFFFF",
     *,
+    force_quality: bool = True,
     include_interaction_traces: bool = True,
     vector_overlays_by_scene: list[list[dict] | None] | None = None,
 ) -> "go.Figure":
@@ -355,7 +357,7 @@ def build_row_figure(
         xr, yr, zr = viewport.ranges
         if style_norm.get("material") == "flat":
             style_norm["_flat_visual_pixel_scale"] = flat_visual_pixel_scale(style_norm)
-        use_fast = _should_use_fast(scene, style_norm)
+        use_fast = _should_use_fast(scene, style_norm, force_quality=force_quality)
         mesh_payload = _cached_atom_bond_meshes(scene, style_norm, use_fast=use_fast)
 
         # Same hidden-label propagation as build_figure.
@@ -439,7 +441,7 @@ def build_figure(
     style: dict,
     topology_data: dict | None = None,
     *,
-    force_quality: bool = False,
+    force_quality: bool = True,
     include_interaction_traces: bool = True,
     vector_overlays: list[dict] | None = None,
 ) -> "go.Figure":
@@ -465,7 +467,7 @@ def build_figure(
     # Keep the scene-level decision in one place.  In particular, a large
     # atom cloud with a caller-supplied geometry entity must stay on the
     # Mesh3d path so the entity participates in the same depth buffer.
-    use_fast = _should_use_fast(scene, style)
+    use_fast = _should_use_fast(scene, style, force_quality=force_quality)
 
     mesh_payload = _cached_atom_bond_meshes(scene, style, use_fast=use_fast)
     topology_on = (

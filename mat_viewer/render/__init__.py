@@ -19,6 +19,13 @@ from .contracts import (
     ViewportPlan,
 )
 from .planning import prepare_render
+from .publication_assets import (
+    bare_asset_plan,
+    build_publication_plan,
+    projection_payload,
+    render_publication_asset,
+    write_projection_sidecar,
+)
 from ..properties import AtomPropertyColorSpec
 
 
@@ -100,6 +107,11 @@ def __getattr__(name: str):
 __all__ = [
     "AtomPropertyColorSpec",
     "BondStyle",
+    "bare_asset_plan",
+    "build_publication_plan",
+    "projection_payload",
+    "render_publication_asset",
+    "write_projection_sidecar",
     "CameraSpec",
     "DENSE_COORDINATION_PRESET",
     "LIGHTING_RIGS",

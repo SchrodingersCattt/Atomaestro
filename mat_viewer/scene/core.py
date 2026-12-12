@@ -280,6 +280,7 @@ def build_scene_from_atoms(
         unwrapped_atoms=canonical_unwrapped_atoms,
         include_boundary_replicas=include_boundary_replicas,
         lattice_site_display=lattice_site_display,
+        ranked_components=connectivity_regime in {"molecular", "extended"},
     )
     draw_atoms = [dict(atom) for atom in sel_atoms if show_h or atom["elem"] != "H"]
     if not include_minor:
@@ -512,19 +513,36 @@ def build_scene_from_cif(
     show_hydrogen: bool | None = None,
     display_mode: str = "formula_unit",
     ops=None,
+    include_boundary_replicas: bool = True,
+    include_cross_boundary_bond_endpoints: bool = True,
+    include_minor: bool = True,
+    bond_scale: float | None = None,
+    bond_thresholds: dict[tuple[str, str], float] | dict[str, float] | None = None,
 ) -> Dict[str, Any]:
-    """Build a compatibility scene from the same CIF bundle as the GUI and CLI."""
+    """Build a compatibility scene from the same CIF bundle as the GUI and CLI.
+
+    This adapter adds no chemistry. It loads with ``build_loaded_crystal``
+    and selects the display with ``build_bundle_scene``, the path that
+    ``agent.load_structure`` takes into ``prepare_render``. The bond and
+    display policies are forwarded unchanged, so equal settings draw the
+    same sites, MolCrysKit bond records with their signed image shifts,
+    and loader-confirmed disorder on both entry points.
+    """
     from ..loader import build_bundle_scene, build_loaded_crystal
 
     preset = default_preset() if preset is None else preset
     bundle = build_loaded_crystal(
         name=name, title=title, cif_path=cif_path, preset=preset, ops=ops,
+        bond_scale=bond_scale, bond_thresholds=bond_thresholds,
     )
     scene = build_bundle_scene(
         bundle,
         display_mode=display_mode,
         show_hydrogen=bundle.scene["show_hydrogen"] if show_hydrogen is None else show_hydrogen,
         preset=preset,
+        include_boundary_replicas=include_boundary_replicas,
+        include_cross_boundary_bond_endpoints=include_cross_boundary_bond_endpoints,
+        include_minor=include_minor,
         ops=ops,
     )
     return {**scene, "title": title}

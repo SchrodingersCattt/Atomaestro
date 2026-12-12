@@ -58,6 +58,12 @@ counts, which is why frame-bound selections are never carried over. Axis
 ranges are fitted to each frame unless the scene stores Fit ranges. An
 auto property-colour range is taken from the frame shown.
 
+Switching frames closes the selection inspector and removes the previous
+outline, even when the next structure reuses the atom ID. Scrubbing back
+starts with an empty selection. Other scenes keep their selections. The
+browser uses the figure's `target_revision` to scope pending picks and
+gesture timestamps to the displayed targets.
+
 ## REST and WebSocket
 
 Frame changes use the existing intent route; there is no separate endpoint.

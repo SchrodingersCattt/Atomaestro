@@ -160,6 +160,28 @@ shape measure 0, is unchanged.
 A JSON `disorder_policy` on one CLI `--polyhedron` object overrides
 `--polyhedron-disorder` for that overlay. Unknown values are rejected.
 
+Library callers can restyle one overlay on the CPU backend by setting any of
+`feature_angle`, `edge_width`, or `edge_color` on its `scene["polyhedra"]` entry.
+Hull faces that share an edge are drawn and shaded as one flat facet only when
+every face of that facet lies within `feature_angle` degrees (`[0, 180)`,
+default `0`, which merges nothing) of the facet's area-weighted outward normal.
+A ring of faces that each bend a little, such as the walls of a many-sided
+prism, is therefore not merged into one facet. `edge_width` is a finite,
+non-negative number of output pixels (default `1`; `0` hides the edges);
+`edge_color` defaults to a darker shade of the face colour. Invalid values raise
+`ValueError` when the plan is prepared; `mat_viewer.render.mesh_overlays.polyhedron_edge_style`
+applies the same checks to one record. Without these keys the drawing is
+unchanged.
+
+The CPU raster path depth-tests a restyled edge as a tube whose radius is its
+own half width, so the faces meeting at the edge do not clip a wide stroke while
+an atom or face further in front still hides it. SVG and PDF output decide
+stroke visibility from the edge centreline and need no allowance. Plans for the
+`gpu`, `plotly` and `matplotlib` backends reject the keys instead of ignoring
+them. `mat_viewer.render.facets.polyhedron_facets` returns the facet groups,
+facet normals and facet-bounding edges of a convex shell. The CLI `--polyhedron`
+object does not accept these keys.
+
 Atomaestro forwards `disorder_policy` to MolCrysKit and does not build a second
 shell from guessed coordinates. The centre moiety is taken from each
 realization of the indexed molecule. The displayed fragment formula selects

@@ -245,12 +245,21 @@ def load_cif(path: str | Path) -> ParsedCif:
     if not source.is_file():
         raise FileNotFoundError(f"CIF file not found: {source}")
     _require_contracts()
+    from molcrys_kit.chemistry import infer_chemistry
     from molcrys_kit.io.cif import read_mol_crystal
+
+    from ..mck_compat.cif_images import prefer_tied_cif_home_images
 
     # Fingerprint the same bytes supplied to the parser, before any charge
     # token normalization. A later file replacement cannot change the input.
     data = source.read_bytes()
-    crystal = read_mol_crystal(cif_text=_normalise_cif_text(data.decode("utf-8")))
+    # Let MolCrysKit attach its immutable embedding once the periodic
+    # image choice is final, so it agrees with the site records.
+    crystal = read_mol_crystal(
+        cif_text=_normalise_cif_text(data.decode("utf-8")), attach_chemistry=False
+    )
+    prefer_tied_cif_home_images(crystal)
+    infer_chemistry(crystal)
     matrix = np.asarray(crystal.lattice, dtype=float)
     return ParsedCif(
         path=source,

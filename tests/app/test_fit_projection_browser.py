@@ -136,7 +136,13 @@ def _assert_painted_gaps(shots, shots_dir: Path) -> None:
 
 def _write_fit_trace(shots_dir, caplog):
     if caplog is not None:
-        records = [r.fit_geometry for r in caplog.records if hasattr(r, "fit_geometry")]
+        # Fit records and camera writes, in commit order: a Fit pose replaced
+        # by a later write at the same revision shows up in this file.
+        records = [
+            getattr(r, "fit_geometry", None) or r.camera_write
+            for r in caplog.records
+            if hasattr(r, "fit_geometry") or hasattr(r, "camera_write")
+        ]
         (shots_dir / "server-fit.json").write_text(json.dumps(records, indent=2), encoding="utf-8")
 
 
@@ -215,12 +221,68 @@ def test_painted_fit_frames_elongated_triclinic_and_water(tmp_path, caplog):
     (shots_dir / "webgl-fit.json").write_text(json.dumps(shots, indent=2), encoding="utf-8")
     try:
         assert any(hasattr(r, "fit_geometry") for r in caplog.records), "no server Fit trace captured"
+        _check_fit_poses_survive(caplog.records)
         _check_matrix_frames(shots)
     except (AssertionError, RuntimeError) as exc:
         _write_fit_trace(shots_dir, caplog)
         saved = preserve_browser_files(_fit_artifact_dir(), shots_dir, reason="matrix geometry")
         pytest.fail(f"{exc}\nartifacts: {saved}")
     _assert_painted_gaps(shots, shots_dir)
+
+
+def _vector(camera, key):
+    value = (camera or {}).get(key) if isinstance(camera, dict) else None
+    if isinstance(value, dict):
+        return [float(value.get(axis, 0.0)) for axis in ("x", "y", "z")]
+    if isinstance(value, (list, tuple)) and len(value) == 3:
+        return [float(item) for item in value]
+    return None
+
+
+def _same_pose(left, right):
+    """Eye and centre agree within 2% of the eye distance, as the runner's match."""
+    eye_l, eye_r = _vector(left, "eye"), _vector(right, "eye")
+    centre_l, centre_r = _vector(left, "center"), _vector(right, "center")
+    if None in (eye_l, eye_r, centre_l, centre_r):
+        return False
+    scale = max(sum(item * item for item in eye_r) ** 0.5, 1e-6)
+    eye_error = sum((a - b) ** 2 for a, b in zip(eye_l, eye_r)) ** 0.5
+    centre_error = sum((a - b) ** 2 for a, b in zip(centre_l, centre_r)) ** 0.5
+    return eye_error / scale < 0.02 and centre_error / scale < 0.02
+
+
+def _check_fit_poses_survive(records):
+    """A Fit's pose must not be replaced by a browser relayout at the Fit's revision.
+
+    The matrix runner never drags. A fenced (browser) camera write that keeps
+    the revision a Fit just committed, and moves the pose away from the Fit,
+    is a relayout of the pre-Fit camera fired while the Fit update was being
+    applied; the painted frame then keeps the previous centre.
+    """
+    committed = {}
+    for record in records:
+        fit = getattr(record, "fit_geometry", None)
+        write = getattr(record, "camera_write", None)
+        if fit is not None:
+            committed[fit.get("scene_id")] = {"camera": fit.get("camera"), "revision": None}
+        elif write is not None:
+            pending = committed.get(write.get("scene_id"))
+            if pending is None:
+                continue
+            after = write.get("camera_after")
+            if pending["revision"] is None and not write.get("fenced") and _same_pose(after, pending["camera"]):
+                pending["revision"] = write.get("camera_revision_after")
+            elif (
+                pending["revision"] is not None
+                and write.get("fenced")
+                and write.get("camera_revision_after") == pending["revision"]
+                and _same_pose(write.get("camera_before"), pending["camera"])
+                and not _same_pose(after, pending["camera"])
+            ):
+                raise AssertionError(
+                    "Fit pose overwritten by a browser relayout at the same revision: "
+                    + json.dumps(write, sort_keys=True)
+                )
 
 
 def _check_matrix_frames(shots):

@@ -120,6 +120,8 @@ def render_rgba(plan: RenderPlan, *, scale: int = 1) -> np.ndarray:
         depth_buffers[viewport.semantic_id] = z_buffer
         canvas[top:bottom, left:right] = local[: bottom - top, : right - left]
     canvas = np.clip(np.rint(canvas * 255.0), 0.0, 255.0).astype(np.uint8)
+    if plan.metadata.get("bare_asset", False):
+        return canvas
     _draw_text(canvas, plan, depth_buffers, scale=scale)
     from PIL import Image
 
@@ -791,6 +793,18 @@ def _rasterize_mesh(
         elif surface is not None and surface.specular > 0.0:
             vertex_rgb_all = shade_blinn_phong(
                 shaded_base, camera_vertex_normals, surface
+            )
+        elif (
+            primitive.metadata.get("kind") == "polyhedron"
+            and primitive.vertex_colors is None
+        ):
+            # Same shading as a polyhedron without normals, so styling the
+            # edges does not change the face colours.
+            vertex_rgb_all = np.asarray(
+                [
+                    _polyhedron_face_rgb(shaded_base, abs(float(normal @ light)))
+                    for normal in camera_vertex_normals
+                ]
             )
         else:
             vertex_illumination = ambient + diffuse * np.abs(

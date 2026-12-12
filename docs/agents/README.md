@@ -28,6 +28,7 @@ flowchart LR
     STATIC --> CLI["../cli.md<br/>(files, frames, animation)"]
     STATIC --> SCENE["scene_api.md<br/>(canonical scene API)"]
     STATIC --> CUBE["cube_api.md<br/>(orbitals / volumetric)"]
+    STATIC --> ASSETS["publication_assets.md<br/>(bare geometry + projection)"]
     STATIC --> ORTEP["ortep_api.md<br/>(thermal ellipsoids)"]
     STATIC --> COMPASS["compass_api.md<br/>(axis triads, k-paths)"]
     STATIC --> PROPERTY["atom_property_coloring.md<br/>(charge / velocity / stress)"]
@@ -56,6 +57,7 @@ The same routing as a quick table:
 | Construct symmetry mates or a statistical disorder model, choose an ordered realization, or open a periodic fragment graph with its sidecar | [`scientific_construction_models.md`](scientific_construction_models.md) |
 | Preflight CIF, ExtXYZ, POSCAR or XYZ exports and recover the original native scientific operand | [`scientific_io.md`](scientific_io.md) |
 | Fit the camera to unit-cell corners or atom extents in either projection | [`dash_service.md`](dash_service.md) |
+| Recommend one less-occluded initial view, with diagnostics, the same way from catalog, upload, `serve --cif`, `render` and the Recommend button | [`viewpoint_api.md`](viewpoint_api.md) |
 | Update an already-open viewer from an external script without reloading the page | [`dash_service.md`](dash_service.md) |
 | Download the active loaded source structure as CIF | [`dash_service.md#rest-endpoints`](dash_service.md) |
 | Detect a running server whose code is older than the files on disk | [`dash_service.md`](dash_service.md) |
@@ -85,6 +87,7 @@ The same routing as a quick table:
 | Clip displayed cube geometry to the primitive cell (experimental PyVista entry today) | [`cube_api.md`](cube_api.md#cell-boundary-policy) |
 | Hide high-density regions of an interaction isosurface with an opt-in density ceiling | [`cube_api.md`](cube_api.md#density-mask) |
 | Render measured or visually clamped ORTEP ellipsoids, or fixed-radius hydrogens | [`ortep_api.md`](ortep_api.md) |
+| Export orthographic geometry and projection matrices with automatic framing or a fixed physical scale | [`publication_assets.md`](publication_assets.md) |
 | Color atoms by charge, velocity, stress, or another per-atom field | [`atom_property_coloring.md`](atom_property_coloring.md) |
 | Add a/b/c (or x/y/z, k-path, dipole) direction indicators to any 3D plot | [`compass_api.md`](compass_api.md) |
 | Manage and analyse named coordination polyhedra while drawing is off (per-row colour, ligand restriction, per-instance overrides, disorder component) | [`polyhedron_api.md`](polyhedron_api.md) |
@@ -94,6 +97,7 @@ The same routing as a quick table:
 | Recolour, hide, restyle, thin out, or fade chemical bonds by selector, including source molecule, from API or CLI | [`bond_groups_api.md`](bond_groups_api.md) |
 | Draw styled, depth-tested display-only bond hints without changing chemical connectivity | [`scene_api.md#display-only-bond-annotations`](scene_api.md#display-only-bond-annotations) |
 | Repeat a unit cell, grow by radius / bonds, complete fragments / polyhedra, or generate a slab | [`transforms_api.md`](transforms_api.md) |
+| Keep finite molecular images whole through a repeat and atom radii in Å through interactive zoom | [`scene_api.md`](scene_api.md#interactive-scale-and-repeated-molecular-packing) |
 | Commit a structural supercell, slab, insertion, deletion, substitution, hydrogen, solvent, cluster, or disorder candidate. The committing page selects the supercell result from the typed commit payload once the catalog lists it | [`effects_api.md`](effects_api.md) |
 | Feed an Android/phone client a transport snapshot (`schema` `mattervis.phone.snapshot.v1`), choose disorder with assembly-aware `disorder_selection` or the global display filter `disorder_group`, or commit the major component and get its P1 CIF | [`../architecture/display-operate-analysis.md#phone-snapshots`](../architecture/display-operate-analysis.md#phone-snapshots) |
 | Generate a bounded, ordered set of disorder candidates (enumerate or seeded random), each with a transport snapshot and P1 CIF, for Android preview/export | [`../architecture/display-operate-analysis.md#multiple-ordered-disorder-candidates`](../architecture/display-operate-analysis.md#multiple-ordered-disorder-candidates) |

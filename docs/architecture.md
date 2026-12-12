@@ -243,8 +243,12 @@ gesture back through the poll.
 Publication is scene-scoped. A figure, camera, or sidebar capture for
 scene A does not apply to scene B. `layout.scene.uirevision` includes the
 scene id, so two scenes that share a structure and viewport do not keep
-one WebGL camera. Duplicating a scene schedules a complete frame for the
-copy. A build that is already running is published only when its
+one WebGL camera. A queued camera relayout checks the scene id, generation,
+server session and camera revision when it runs. Wheel and acknowledged
+camera writes check those clocks again when Plotly resolves the relayout,
+before touching the controller that is now on the graph. Duplicating a
+scene schedules a complete frame for the copy. A build that is already
+running is published only when its
 generation, render revision, and camera revision are still current; a
 newer complete-frame identity is requeued, and an older one is dropped.
 `update_view` supplies that frame from the requesting browser's mounted

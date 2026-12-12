@@ -597,6 +597,8 @@
       sceneId: sceneId,
       camera: pose,
       camera_revision: Number.isFinite(revision) ? revision : null,
+      scene_generation: meta && meta.scene_generation,
+      server_started_at: meta && meta.server_started_at,
     };
     if (!sceneId) return;
     var book = root.__mvServerCameraByScene || (root.__mvServerCameraByScene = {});
@@ -604,12 +606,8 @@
     book[sceneId] = {
       camera: pose,
       camera_revision: Number.isFinite(revision) ? revision : previous.camera_revision,
-      scene_generation: previous.scene_generation !== undefined && previous.scene_generation !== null
-        ? previous.scene_generation
-        : (meta ? meta.scene_generation : null),
-      server_started_at: previous.server_started_at !== undefined && previous.server_started_at !== null
-        ? previous.server_started_at
-        : (meta ? meta.server_started_at : null),
+      scene_generation: meta && meta.scene_generation,
+      server_started_at: meta && meta.server_started_at,
     };
   }
   function installWheelZoom(gd) {
@@ -670,6 +668,7 @@
         up: {x: axisComponent(up, 0, "x"), y: axisComponent(up, 1, "y"), z: axisComponent(up, 2, "z")},
       };
       noteUnadoptedWheel(graph, zoomPose);
+      var wheel = root.__mvUnadoptedWheel;
       Promise.resolve(root.Plotly.relayout(graph, {
         "scene.camera.eye": zoomPose.eye,
         "scene.camera.center": zoomPose.center,
@@ -679,6 +678,13 @@
         /* Relayout can replace the controller. Commit the one that is
          * mounted now. The book already holds this pose, so a stale
          * apply that finishes later must not put the previous eye back. */
+        var mounted = graph.layout && graph.layout.meta && graph.layout.meta.mattervis_render;
+        if (wheel !== root.__mvUnadoptedWheel || graph !== root.__mvWheelGraph) return;
+        if (wheel.sceneId && (!mounted || String(mounted.scene_id) !== wheel.sceneId ||
+            !fittedIdentityMatches({generation: wheel.scene_generation, epoch: wheel.server_started_at}, mounted) ||
+            Number(mounted.camera_revision) > Number(wheel.camera_revision) ||
+            !contextCurrent(graph, {scene_id: wheel.sceneId, scene_generation: wheel.scene_generation,
+              server_started_at: wheel.server_started_at, camera_version: wheel.camera_revision}))) return;
         var sceneNow = graph._fullLayout && graph._fullLayout.scene && graph._fullLayout.scene._scene;
         var current = sceneNow && (sceneNow.camera || (sceneNow.glplot && sceneNow.glplot.camera));
         commitControllerPose(current || controller, zoomPose);

@@ -15,6 +15,11 @@ on:
           - fit
           - camera
           - fit-baseline
+          - camera-ab
+      comparison:
+        description: Second exact commit for the paired camera run
+        required: false
+        type: string
 permissions:
   contents: read
 
@@ -39,7 +44,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        shard: ${{ fromJSON(inputs.campaign == 'fit' && '[0,1,2,3,4]' || inputs.campaign == 'camera' && '[0,1]' || '[0]') }}
+        shard: ${{ fromJSON(inputs.campaign == 'fit' && '[0,1,2,3,4]' || startsWith(inputs.campaign, 'camera') && '[0,1]' || '[0]') }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -95,6 +100,7 @@ jobs:
           python .github/scripts/record_ci_environment.py --output-dir ci-diagnostics --expected-runner ubuntu-24.04
 
       - name: Verify checkout and repeat the real regressions
+        if: inputs.campaign != 'camera-ab'
         shell: bash
         env:
           EXPECTED: ${{ inputs.candidate }}
@@ -134,8 +140,54 @@ jobs:
                       raise SystemExit(f"Missing {module}")
           PY
           done
+      - name: Compare camera arms in the same installed environment
+        if: inputs.campaign == 'camera-ab'
+        shell: bash
+        env:
+          A: ${{ inputs.candidate }}
+          B: ${{ inputs.comparison }}
+          SHARD: ${{ matrix.shard }}
+          MATTERVIS_REQUIRE_BROWSER: "1"
+          MATTERVIS_REQUIRE_CAPABILITY: "1"
+        run: |
+          set -euo pipefail
+          [[ "$A" =~ ^[a-f0-9]{40}$ && "$B" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$A"
+          git cat-file -e "$B^{commit}" || git fetch --no-tags origin "$B"
+          git diff --exit-code "$A" "$B" -- requirements/ci-constraints.txt
+          mkdir -p repeat-results
+          node -e 'const p=require("playwright-core"); (async()=>{const b=await p.chromium.launch({executablePath:process.env.MATTERVIS_CHROME_BIN});const v=b.version();await b.close();console.log(v);if(v!==process.env.CI_CHROME_VERSION)process.exit(1)})().catch(e=>{console.error(e);process.exit(1)})' | tee repeat-results/browser.txt
+          failed=0
+          for offset in 1 2 3; do
+            export PYTHONHASHSEED=$((SHARD * 3 + offset))
+            order=(A B)
+            if ((PYTHONHASHSEED % 2 == 0)); then order=(B A); fi
+            for arm in "${order[@]}"; do
+              sha="${!arm}"
+              git switch --quiet --detach "$sha"
+              test "$(git rev-parse HEAD)" = "$sha"
+              dir="repeat-results/$arm-$PYTHONHASHSEED"
+              temp="$RUNNER_TEMP/paired-camera-$arm-$PYTHONHASHSEED"
+              mkdir -p "$dir"
+              echo "$sha" > "$dir/commit.txt"
+              code=0
+              python -m pytest tests/app/test_real_app_browser_regression.py -k test_acknowledged_camera_stays_painted_after_a_tab_roundtrip -q --tb=short --basetemp="$temp" --junitxml="$dir/junit.xml" > "$dir/pytest.log" 2>&1 || code=$?
+              python - "$dir/junit.xml" <<'PY' || code=1
+          import sys,xml.etree.ElementTree as ET
+          cases = ET.parse(sys.argv[1]).findall(".//testcase")
+          assert len(cases) == 1 and cases[0].find("skipped") is None
+          PY
+              echo "$code" > "$dir/status.txt"
+              tail -n 15 "$dir/pytest.log"
+              if ((code != 0)); then
+                failed=1
+                if [[ -d browser-artifacts ]]; then cp -r browser-artifacts "$dir/"; fi
+              fi
+            done
+          done
+          exit "$failed"
       - name: Collect painted frames and browser readback
-        if: always()
+        if: always() && inputs.campaign != 'camera-ab'
         shell: bash
         run: |
           mkdir -p repeat-results/screens

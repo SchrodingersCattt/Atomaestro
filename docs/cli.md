@@ -411,7 +411,9 @@ real-space `[uvw]` direction. With `--hkl` the asset camera is framed
 automatically to the drawn primitives of the final image (sphere radii,
 per-atom radius overrides, ORTEP ellipsoids, cylinder radii, polyhedra, lines
 and any drawn cell box). An asset config can specify one of `hkl`, `view_axis`
-and `camera`. Otherwise the general camera controls supply the orientation.
+and `camera`. These orientations conflict with `--view-strategy`. For slabs,
+`--camera-axis` refers to the slab lattice. Otherwise the general camera controls
+supply the orientation.
 The automatic fit includes transformed geometry and honours `--zoom` and
 `--framing-margin`. Explicit camera position, target, clip or ortho scale
 keeps the general camera. Asset rendering shares the general atom, bond,

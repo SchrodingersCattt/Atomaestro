@@ -23,6 +23,7 @@ _EXPLICIT_CAMERA_FLAGS = (
     ("camera_position", "--camera-position"),
     ("view_direction", "--view-direction"),
     ("camera_axis", "--camera-axis"),
+    ("hkl", "--hkl"),
 )
 
 

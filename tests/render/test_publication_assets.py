@@ -581,3 +581,20 @@ def test_endpoint_group_cannot_brighten_disordered_bond():
     assert bond_effective_opacity(bond, {"disorder": "none"}, atom_i=atom) == 0.6
     bond.update(_render_opacity_group_id="override", _render_opacity_scale=0.8)
     assert bond_effective_opacity(bond, {"disorder": "opacity"}, atom_i=atom) == 0.8
+
+
+def test_asset_cli_resolves_reciprocal_axis_after_slab(tmp_path, monkeypatch):
+    config = tmp_path / "slab.json"
+    slab = {"miller": [1, 1, 0], "layers": 1}
+    config.write_text(json.dumps({"slab": slab}))
+    _, _, sidecar = _cli_render(tmp_path, monkeypatch, "--asset-config", str(config), "--camera-axis", "a*")
+    scene = materialise_asset_scene(FIXTURE, slab=slab)
+    direction = json.loads(sidecar.read_text())["camera_basis"]["toward_camera"]
+    assert np.allclose(direction, hkl_direction(scene["M"], (1, 0, 0)))
+
+
+def test_asset_cli_rejects_strategy_with_indexed_view(tmp_path, monkeypatch, capsys):
+    with pytest.raises(SystemExit) as error:
+        _cli_render(tmp_path, monkeypatch, "--view-strategy", "occlusion", "--hkl", "1", "0", "0")
+    assert error.value.code == 2
+    assert "--view-strategy cannot be combined with --hkl" in capsys.readouterr().err

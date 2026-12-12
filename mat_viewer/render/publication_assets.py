@@ -778,6 +778,10 @@ def render_asset_from_cli(
         config["hkl"] = args.hkl
     if camera is not None:
         config["camera"] = camera
+    slab_axis = config.get("slab") is not None and getattr(args, "camera_axis", None) is not None
+    if slab_axis:
+        # Only the transformed scene has the slab's real and reciprocal axes.
+        config["view_axis"] = args.camera_axis
     orientations = [k for k in ("camera", "view_axis", "hkl") if config.get(k) is not None]
     if len(orientations) > 1:
         raise ValueError("choose only one of camera, view_axis and hkl")
@@ -788,7 +792,9 @@ def render_asset_from_cli(
     refit = False
     if orientations:
         for name in ("camera_axis", "camera_position", "view_direction", "camera_target",
-                     "camera_up", "camera_clip", "ortho_scale"):
+                     "camera_up", "camera_clip", "ortho_scale", "view_strategy"):
+            if name == "camera_axis" and slab_axis:
+                continue
             if getattr(args, name, None) is not None:
                 raise ValueError(f"--{name.replace('_', '-')} conflicts with {orientations[0]}")
     elif source is not None:

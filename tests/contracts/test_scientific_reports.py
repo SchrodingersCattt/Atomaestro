@@ -250,6 +250,61 @@ def test_network_keeps_mck_periodic_contacts_boundary_and_rank(tmp_path, rank, s
         )
 
 
+def test_network_centers_use_one_unwrapped_molecule_and_selected_species(tmp_path):
+    session = EffectSession()
+    ref = import_file(session, FIXTURES / "scientific_construction.cif")
+    board = ScientificWorkbench(session, tmp_path / "reports")
+    snapshot = session.snapshot(ref)
+    sites = {site.label: site for site in snapshot.sites}
+    # H11 is across the a face from O1. A site selector must pick their
+    # whole water molecule, leaving the other water out of this network.
+    center, ligand = sites["H11"], sites["N1"]
+    assert center.image_shift == (1, 0, 0)
+    crystal = session.checkout(ref)
+    water = crystal.molecules[center.molecule_index]
+    expected = {
+        "centroid": water.positions.mean(axis=0),
+        "com": water.get_center_of_mass(),
+        "heavy_centroid": sites["O1"].cartesian,
+    }
+    identities = set()
+    for kind, position in expected.items():
+        options = {
+            "central": "H2O",
+            "ligand": "N2",
+            "central_species": "H2O_1",
+            "ligand_species": "N2_1",
+            "center_kind": kind,
+            # Include enough nitrogen images to enclose all three centers.
+            "hard_cutoff": 21.0,
+        }
+        result = board.run(
+            "polyhedron_network",
+            ref,
+            {
+                **options,
+                "central_site_ids": [center.site_id],
+                "ligand_site_ids": [ligand.site_id],
+            },
+        )
+        direct = molecular_polyhedron_network(
+            crystal,
+            **options,
+            central_indices=[center.molecule_index],
+            ligand_indices=[ligand.molecule_index],
+        )
+        assert result["data"]["networks"] == direct.to_dict()["networks"]
+        (network,) = result["data"]["networks"]
+        (shell,) = network["shells"]
+        assert shell["rejection_reason"] is None
+        assert shell["center_position_A"] == pytest.approx(position)
+        assert {v["species_id"] for v in shell["vertices"]} == {"N2_1"}
+        identities.add(result["artifact_id"])
+    assert len(identities) == len(expected)
+    assert session.revisions(ref.id) == [ref]
+    assert session.fingerprint(ref) == snapshot.fingerprint
+
+
 @pytest.mark.parametrize("kind", ["edge", "face"])
 def test_network_distinguishes_an_edge_from_a_verified_face(tmp_path, kind):
     lattice = np.eye(3) * 24

@@ -43,6 +43,10 @@ the outer top-left corner. Pixel `(i, j)` has its centre at
 plan built elsewhere, the matrices need division by homogeneous `w` and
 `px_per_angstrom` is `null`.
 
+For a loaded crystal, the asset plan records MolCrysKit provenance as a
+source digest when available and site and bond counts. This keeps the plan
+hash independent of the live analysis object's memory address.
+
 ## Orthographic only
 
 `build_publication_plan` and `render_publication_asset` produce orthographic

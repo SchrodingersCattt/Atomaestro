@@ -608,6 +608,8 @@ def test_asset_cli_merges_view_and_reports_the_recommendation(tmp_path, monkeypa
     expected = json.loads(capsys.readouterr().out)
     _, _, sidecar = _cli_render(tmp_path, monkeypatch, *flags, "--asset-config", str(config))
     actual = json.loads(capsys.readouterr().out)
+    assert actual["output_sha256"] == expected["output_sha256"]
     assert actual["plan_sha256"] == expected["plan_sha256"]
+    assert np.allclose(actual["camera_fit"]["target"], [1.41] * 3)
     assert actual["camera_fit"]["viewpoint"]["requested_strategy"] == "occlusion"
     assert actual["camera_fit"]["target"] == json.loads(sidecar.read_text())["camera"]["target"]

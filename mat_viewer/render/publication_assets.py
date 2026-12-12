@@ -88,6 +88,18 @@ def _scene_for_asset(source: Any, view: ViewSpec, representation: str) -> tuple[
         include_boundary_replicas=view.include_boundary_replicas,
         include_cross_boundary_bond_endpoints=representation not in SPHERE_ONLY_REPRESENTATIONS,
     )
+    # A live analysis object's repr contains its process address. Keep
+    # asset receipts reproducible across fresh reads of the same source.
+    from ..structure.molcrys_bridge import CrystalAnalysis
+
+    analysis = scene.get("molcrys_provenance")
+    if isinstance(analysis, CrystalAnalysis):
+        scene["molcrys_provenance"] = {
+            "source": "MolCrysKit",
+            "source_sha256": getattr(bundle, "source_sha256", None),
+            "site_count": len(analysis.site_records),
+            "bond_count": len(analysis.bond_records),
+        }
     return scene, bundle
 
 

@@ -55,6 +55,9 @@ class _CameraScopeMixin:
         """Record a fenced camera commit's scope; forget it on other pose writes."""
         if not scene_id:
             return
+        from .fit_diagnostics import record_camera_write
+
+        record_camera_write(scene_id, before, after, fenced=fenced)
         scopes = self.__dict__.setdefault("_camera_scopes", {})
         if fenced:
             scopes[str(scene_id)] = display_scope(after)

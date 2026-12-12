@@ -77,3 +77,31 @@ def record_fit_geometry(trace, state, scene, style, viewport, branch, ranges, as
         "visible_height_px": min(_viewport_length(payload.get("visible_height"), height), height),
     }
     logger.debug("Fit geometry %s", record, extra={"fit_geometry": record})
+
+
+def record_camera_write(scene_id, before, after, *, fenced):
+    """Record one committed camera write next to the Fit records.
+
+    ``fenced`` is a browser orbit/pan/zoom commit (revision and generation
+    compare-and-set); other writers are commands, REST posts and refits. A Fit
+    whose pose is replaced by a later write at the same revision shows here.
+    """
+    if not logger.isEnabledFor(logging.DEBUG):
+        return
+
+    def pose(state):
+        camera = state.get("camera") if isinstance(state.get("camera"), dict) else {}
+        return {key: camera.get(key) for key in ("eye", "center", "up")}
+
+    record = {
+        "operation": "camera_write",
+        "scene_id": scene_id,
+        "fenced": bool(fenced),
+        "camera_revision_before": before.get("camera_revision"),
+        "camera_revision_after": after.get("camera_revision"),
+        "camera_before": pose(before),
+        "camera_after": pose(after),
+        "projection": after.get("projection"),
+        "aspect_scale_after": after.get("camera_aspect_scale"),
+    }
+    logger.debug("Camera write %s", record, extra={"camera_write": record})

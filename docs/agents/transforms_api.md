@@ -140,6 +140,14 @@ seeding a covalent crystal doesn't blow the atom count.
 This is what you usually want when a CIF wraps a molecular cluster
 across the unit-cell boundary and you want the molecules whole.
 
+The lower-level `atoms_completing_fragment(..., max_hops=64,
+require_convergence=True)` opt-in additionally fails with an explicit error if
+the frontier is still nonempty at the chosen bound, rather than silently
+returning a partial fragment. The existing transform's default bounded behavior
+is unchanged. Asset-specific clipping uses the source's per-atom
+`_periodic_component_rank`: only finite rank-zero seeds are expanded; extended
+components and missing-rank inputs are reported and are not traversed blindly.
+
 #### `complete_polyhedron`
 
 ```json

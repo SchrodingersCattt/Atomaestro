@@ -66,6 +66,7 @@ def prepare_render(
     atom_groups: Sequence[Mapping[str, Any]] | None = None,
     bond_groups: Sequence[Mapping[str, Any]] | None = None,
     atom_property_color: Any = None,
+    display_property_color: Any = None,
 ) -> RenderPlan:
     """Compile a scene, CrystalIR, or MolCrysKit object into a RenderPlan.
 
@@ -75,7 +76,18 @@ def prepare_render(
     """
     view_spec = _coerce_dataclass(ViewSpec, view)
     render_spec = _coerce_render_spec(render)
+    if atom_property_color is not None and display_property_color is not None:
+        raise ValueError("atom_property_color and display_property_color are mutually exclusive index domains")
     property_context = resolve_render_property_context(source, atom_property_color)
+    if display_property_color is not None:
+        from ..properties import DisplayPropertyContext
+
+        if not isinstance(display_property_color, DisplayPropertyContext):
+            raise TypeError("display_property_color must be an explicit DisplayPropertyContext")
+        property_context = display_property_color
+        color_by_display_index = True
+    else:
+        color_by_display_index = False
     camera_spec = _coerce_dataclass(CameraSpec, camera) if camera is not None else None
     scene = _normalise_source(
         source,
@@ -103,7 +115,11 @@ def prepare_render(
     if atom_groups:
         from ..style.atom_groups import tag_atoms_with_groups
 
-        atoms = tag_atoms_with_groups(atoms, list(atom_groups))
+        atoms = tag_atoms_with_groups(
+            atoms,
+            list(atom_groups),
+            fragment_labels=list(scene.get("atom_fragment_labels") or []),
+        )
     if bond_groups:
         from ..style.bond_groups import tag_bonds_with_groups
 
@@ -176,6 +192,7 @@ def prepare_render(
             property_colors,
             source_index,
             index,
+            by_display_index=color_by_display_index,
         )
         base_color = _value(
             atom,

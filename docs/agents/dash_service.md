@@ -951,7 +951,10 @@ The full list (authoritative; the diagram only groups them):
 - `view-projection` (Phase 4 view tools — `dcc.RadioItems` with
   values `perspective` / `orthographic`; mirrors
   `state["projection"]` and the camera's `projection.type` in both
-  directions). A click mints `view-projection-ticket` at pointerdown.
+  directions). A primary press on a different enabled radio reserves
+  `view-projection-ticket` at pointerdown. A cancelled press or a
+  release without a change lets the next scene refresh its projection.
+  A change keeps the ticket until its request settles.
   An older ticket cannot overwrite a newer projection for that scene.
   The server orders tickets on `(client_id, scene_id, scene_generation)`,
   where `scene_id` is the selected tab. The click carries the canvas

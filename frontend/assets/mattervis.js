@@ -2579,27 +2579,51 @@
   const pendingSelectionKeysByScene = Object.create(null);
   const selectionGestureTsByScene = Object.create(null);
   function selectionKey(targets) {return (targets||[]).map(t=>t.kind+":"+t.id).sort().join("\n");}
-  function selectionClock(meta, ts) {
-    const render = meta.mattervis_render || {};
-    return {ts, revision: meta.target_revision, generation: render.scene_generation, epoch: render.server_started_at};
-  }
-  function noteSelectionGesture(sceneId, ts) {
-    const stamp = Number(ts);
-    if (!Number.isFinite(stamp) || stamp <= 0) return;
-    const gd = graphDiv();
+  // Target IDs are local to one target revision. A trajectory can reuse
+  // atom:source:0 for a different atom in the same scene. Use the server's
+  // existing ordered clocks for both incoming plots and outgoing picks.
+  function selectionClock(sceneId, gd, fromPlot = false) {
     const meta = gd && gd.layout && gd.layout.meta || {};
-    selectionGestureTsByScene[sceneSelectionKey(sceneId)] = selectionClock(meta, stamp);
-  }
-  function synchronizeSelection(targets, persist) {
-    const sceneId=currentSceneId(),key=sceneSelectionKey(sceneId);
-    persistentTargetsByScene[key]=(targets||[]).slice();
-    window.dispatchEvent(new CustomEvent("mattervis-selection",{detail:{sceneId:sceneId,targets:(targets||[]).slice()}}));
-    if(persist) {
-      const ts = Date.now();
-      pendingSelectionKeysByScene[key]=selectionKey(targets);
-      noteSelectionGesture(sceneId, ts);
-      setDashStore("scene-selection-store",{scene_id:sceneId,targets:targets,mode:"replace",ts:ts});
+    const render = meta.mattervis_render || {};
+    if (render.scene_id && String(render.scene_id) !== String(sceneId)) return null;
+    const previous = selectionGestureTsByScene[sceneSelectionKey(sceneId)];
+    const number = value => value != null && value !== "" && Number.isSafeInteger(Number(value))
+      ? Number(value) : undefined;
+    const epoch = String(render.server_started_at || "");
+    const generation = number(render.scene_generation);
+    const revision = number(meta.target_revision);
+    // server_started_at is a fixed-width ISO timestamp. A partial plot
+    // must not discard a known gesture or revive a superseded selection.
+    if (previous) {
+      if (epoch < previous.epoch) return null;
+      if (epoch === previous.epoch) {
+        if (previous.generation != null && !(generation >= previous.generation)) return null;
+        if (generation === previous.generation) {
+          if (previous.revision != null && !(revision >= previous.revision)) return null;
+          if (revision === previous.revision) return previous;
+        }
+      }
     }
+    // Plotly can replace layout metadata before afterplot reconciles
+    // target IDs. Never send the old selection with the new revision.
+    if (previous && !fromPlot) return null;
+    return {epoch, generation, revision, ts: 0};
+  }
+  function synchronizeSelection(targets, persist, mode) {
+    const sceneId=currentSceneId(),key=sceneSelectionKey(sceneId);
+    const clock=selectionClock(sceneId, graphDiv());
+    if (!clock) return false;
+    persistentTargetsByScene[key]=(targets||[]).slice();
+    if(persist) {
+      selectionAttemptToken+=1;
+      clock.ts=Math.max(Date.now(), clock.ts+1);
+      selectionGestureTsByScene[key]=clock;
+      pendingSelectionKeysByScene[key]=selectionKey(targets);
+      setDashStore("scene-selection-store",{scene_id:sceneId,targets:targets,mode:mode||"replace",
+        target_revision:clock.revision,ts:clock.ts});
+    }
+    window.dispatchEvent(new CustomEvent("mattervis-selection",{detail:{sceneId:sceneId,targets:(targets||[]).slice()}}));
+    return true;
   }
   function invalidateSemanticHover() {
     lastHovered = null;
@@ -2712,46 +2736,32 @@
     });
   }
   function publishSemanticSelection(target, mode) {
-    if (!target && mode !== "clear") return;
+    if (!target && mode !== "clear") return false;
     const nextMode = mode || "replace";
     const sceneId = currentSceneId();
-    const persistentTargets = persistentTargetsForScene(sceneId);
+    const gd = graphDiv();
+    if (!selectionClock(sceneId, gd)) return false;
+    let targets = persistentTargetsForScene(sceneId).slice();
     if (nextMode === "clear") {
-      persistentTargetsByScene[sceneSelectionKey(sceneId)] = [];
-      // Hide the previous outline immediately. The server callback will
-      // publish the empty selection and subsequent figure refreshes remain
-      // authoritative, but a delayed frame must not leave stale ink visible.
+      targets = [];
       clearSelectionOutline();
     } else if (nextMode === "add") {
-      const exists = persistentTargets.some(function(item){return item.kind===target.kind&&item.id===target.id;});
-      if (!exists) persistentTargets.push(target);
-    }
-    else if (nextMode === "toggle") {
-      const found = persistentTargets.findIndex(function(item){return item.kind===target.kind&&item.id===target.id;});
-      if (found >= 0) persistentTargets.splice(found, 1); else persistentTargets.push(target);
-    } else persistentTargetsByScene[sceneSelectionKey(sceneId)] = [target];
-    const targets = persistentTargetsForScene(sceneId).slice();
-    const gd = graphDiv();
+      const exists = targets.some(function(item){return item.kind===target.kind&&item.id===target.id;});
+      if (!exists) targets.push(target);
+    } else if (nextMode === "toggle") {
+      const found = targets.findIndex(function(item){return item.kind===target.kind&&item.id===target.id;});
+      if (found >= 0) targets.splice(found, 1); else targets.push(target);
+    } else targets = [target];
+    if (!synchronizeSelection(targets, true, nextMode)) return false;
     if (gd && window.MatterVisScenePicking) window.MatterVisScenePicking.paint(gd, targets, lastHovered);
-    const ts = Date.now();
-    pendingSelectionKeysByScene[sceneSelectionKey(sceneId)]=selectionKey(targets);
-    noteSelectionGesture(sceneId, ts);
-    window.dispatchEvent(new CustomEvent("mattervis-selection", {detail:{sceneId:sceneId,targets:targets}}));
-    const meta=gd && gd.layout && gd.layout.meta || {};
-    setDashStore("scene-selection-store", {scene_id:sceneId, targets:targets, mode:nextMode, target_revision:meta.target_revision, ts:ts});
+    return true;
   }
   window.MatterVisSemantic = {
     targetFromPoint: targetFromPoint,
     select: publishSemanticSelection,
     selected: function () {
-      const id = currentSceneId();
-      const targets = persistentTargetsForScene(id).slice();
-      if (targets.length || sceneTabIntentSource === "programmatic") return targets;
-      const gd = graphDiv();
-      const render = gd && gd.layout && gd.layout.meta && gd.layout.meta.mattervis_render;
-      const painted = render && render.scene_id ? String(render.scene_id) : "";
-      if (painted && painted !== String(id || "")) return persistentTargetsForScene(painted).slice();
-      return targets;
+      // The graph may still paint the previous tab during a handoff.
+      return persistentTargetsForScene(currentSceneId()).slice();
     },
     sceneId: currentSceneId,
     graph: graphDiv,
@@ -2850,6 +2860,15 @@
     if(String(generation||"")!==currentSceneGeneration()) return false;
     return true;
   }
+  function selectionStillCurrent(checkAttempt = true) {
+    const token=selectionAttemptToken, scene=currentSceneId();
+    const owner=selectionClock(scene, graphDiv());
+    return function () {
+      if (!owner || scene!==currentSceneId() || (checkAttempt && token!==selectionAttemptToken)) return false;
+      const live=selectionClock(scene, graphDiv());
+      return live && owner.epoch===live.epoch && owner.generation===live.generation && owner.revision===live.revision;
+    };
+  }
   window.MatterVisSelectionFence={
     current: selectionAttemptCurrent,
     sceneGeneration: currentSceneGeneration,
@@ -2875,19 +2894,13 @@
         const authoritative=meta.mv_selection;
         const sceneId=currentSceneId();
         const key=sceneSelectionKey(sceneId);
-        const render=meta.mattervis_render;
-        if(inner!==graphDiv() || (render && render.scene_id && String(render.scene_id)!==String(sceneId))) return;
+        const clock=selectionClock(sceneId, inner, true);
+        if(inner!==graphDiv() || !clock) return;
         if(Array.isArray(authoritative)) {
-          // A source frame changes target_revision in the same scene. Its
-          // empty selection has no gesture timestamp and must retire even
-          // an unacknowledged pick from the previous set of atom IDs.
+          // A new source frame can clear the selection without a click.
           const previous=selectionGestureTsByScene[key];
-          const clock=selectionClock(meta, 0);
-          const sameMount=previous && previous.epoch===clock.epoch && previous.generation===clock.generation;
-          if(sameMount && clock.revision<previous.revision) return;
-          if(sameMount && clock.revision===previous.revision) {
-            clock.ts=previous.ts;
-          } else if(previous) {
+          const changed=previous && previous!==clock;
+          if(changed) {
             delete pendingSelectionKeysByScene[key];
             selectionAttemptToken+=1;
           }
@@ -2904,7 +2917,7 @@
           const stale=clientTs>0 && (!frameKnown || frameTs<clientTs) && authoritativeKey!==clientKey;
           if(!stale && (pending===undefined || pending===authoritativeKey)) {
             delete pendingSelectionKeysByScene[key];
-            if(authoritativeKey!==clientKey) synchronizeSelection(authoritative,false);
+            if(changed || authoritativeKey!==clientKey) synchronizeSelection(authoritative,false);
             if(frameKnown && frameTs>=clientTs) clock.ts=frameTs;
           }
         }
@@ -2994,7 +3007,8 @@
       // settled viewport. The plotly selection traces drop immediately.
       if (!target || mode === "clear") {
         clearSelectionOutline();
-        const finish = function () { publishSemanticSelection(null, "clear"); };
+        const current = selectionStillCurrent();
+        const finish = function () { if (current()) publishSemanticSelection(null, "clear"); };
         if (!moving || !dock || typeof dock.afterGutter !== "function") { finish(); return; }
         dock.afterGutter(false, finish);
         return;
@@ -3195,8 +3209,9 @@
       // Publishing the clear first lets the next pick sample a viewport
       // the close is about to move.
       clearSelectionOutline();
+      const current = selectionStillCurrent();
       const finishClear = function () {
-        publishSemanticSelection(null, "clear");
+        if (!current() || !publishSemanticSelection(null, "clear")) return;
         if (typeof window.MatterVisInvalidateSemanticHover === "function") {
           window.MatterVisInvalidateSemanticHover();
         }
@@ -3240,7 +3255,8 @@
     function begin(e) {
       if (start || !e.shiftKey || (e.button !== undefined && e.button !== 0)) return;
       if (e.target && e.target.closest && e.target.closest(".mv-canvas-toolbar, .modebar, .mv-appearance")) return;
-      start = {clientX:e.clientX, clientY:e.clientY};
+      // The capture listener starts before the pointer controller stamps its attempt.
+      start = {clientX:e.clientX, clientY:e.clientY, current:selectionStillCurrent(false)};
       start.additive = true;
       start.pointerId = e.pointerId;
       updateOverlay(e);
@@ -3258,6 +3274,7 @@
       const rect = [start.clientX-gr.left, start.clientY-gr.top, e.clientX-gr.left, e.clientY-gr.top];
       if (overlay) { overlay.remove(); overlay = null; }
       const additive = !!start.additive;
+      cancelled = cancelled || !start.current();
       start = null;
       if (!cancelled && Math.abs(rect[2]-rect[0])>=4 && Math.abs(rect[3]-rect[1])>=4) {
         const api=window.MatterVisScenePicking,gd=graphDiv(),index=api&&gd&&api.index(gd);
@@ -3270,7 +3287,7 @@
             if(p.type!=="atom" || p.p[0]<loX || p.p[0]>hiX || p.p[1]<loY || p.p[1]>hiY) return;
             const key=p.target.kind+":"+p.target.id;if(!ids.has(key)){targets.push(p.target);ids.add(key);}
           });
-          synchronizeSelection(targets,true);api.paint(gd,targets,null);
+          if(synchronizeSelection(targets,true)) api.paint(gd,targets,null);
         }
       } else if(!cancelled) {
         const gd=graphDiv(),api=window.MatterVisScenePicking;

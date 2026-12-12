@@ -67,6 +67,7 @@ class El {
     return {width: this.clientWidth || 1400, height: this.clientHeight || 800, left: 0, top: 0, right: this.clientWidth || 1400, bottom: this.clientHeight || 800};
   }
   contains(node) { return this === node || (this.children || []).some((child) => child.contains && child.contains(node)); }
+  remove() { this.parentElement.children = this.parentElement.children.filter(el => el !== this); }
   setAttribute() {}
   closest() { return null; }
   prepend(node) { this.appendChild(node); }
@@ -88,6 +89,9 @@ const viewer = new El('div');
 viewer.id = 'viewer-root';
 viewer.clientWidth = 1400;
 viewer.clientHeight = 900;
+const tabs = new El('div');
+tabs.id = 'scene-tabs';
+viewer.appendChild(tabs);
 const center = new El('div');
 center.id = 'center-panel';
 center.clientWidth = 800;
@@ -482,9 +486,9 @@ function ids() { return list(selected()).map((item) => item.id); }
   const semantic = sandbox.window.MatterVisSemantic;
   const selectTab = sandbox.window.MatterVisSelectScene;
   const target = {kind: 'atom', id: 'atom:source:0', label: 'C1'};
-  function frame(scene, revision, targets, ts) {
+  function frame(scene, revision, targets, ts, generation = 2, epoch = 'session') {
     plot.layout.meta = {
-      mattervis_render: {scene_id: scene, scene_generation: 2, server_started_at: 'session'},
+      mattervis_render: {scene_id: scene, scene_generation: generation, server_started_at: epoch},
       target_revision: revision, mv_selection: targets, selection_gesture_ts: ts,
     };
     for (const listener of plotListeners.plotly_afterplot) listener();
@@ -527,6 +531,86 @@ function ids() { return list(selected()).map((item) => item.id); }
   frame('trajectory', 4, [], clearTs);
   frame('trajectory', 4, [target], clearTs - 1);
   assert.deepEqual(ids(), [], 'an older gesture restored a cleared pick on the same frame');
+  selectTab('reset');
+  frame('reset', 8, [target], 1234, 2, '2026-12-12T03:00:00');
+  frame('reset', 0, [], 0, 3, '2026-12-12T03:00:00');
+  frame('reset', 8, [target], 1234, 2, '2026-12-12T03:00:00');
+  assert.deepEqual(ids(), [], 'an obsolete scene generation revived a pick');
+  frame('reset', 0, [], 0, 1, '2026-12-12T03:05:00');
+  frame('reset', 8, [target], 1234, 2, '2026-12-12T03:00:00');
+  assert.deepEqual(ids(), [], 'a restarted server inherited an obsolete pick');
+
+  selectTab('reused');
+  frame('reused', 1, [target], 100);
+  frame('reused', 2, [{...target, label: 'O1', element: 'O'}], 103);
+  assert.equal(selected()[0].label, 'O1', 'an identical ID reused stale atom data');
+  selectTab('types');
+  frame('types', 3, [], 0);
+  semantic.select(target, 'replace');
+  frame('types', '3', [], 0);
+  assert.deepEqual(ids(), [target.id]);
+  frame('types', undefined, [], 0);
+  assert.deepEqual(ids(), [target.id]);
+
+  selectTab('source');
+  frame('source', 2, [], 0);
+  selectTab('new');
+  const handoffWrites = selectionWrites().length;
+  hit = target;
+  press(1, 431, 277);
+  frame('new', 2, [], 0);
+  assert.deepEqual(ids(), [], 'a click on the previous canvas selected a new scene atom');
+  assert.equal(selectionWrites().length, handoffWrites);
+
+  await settle();
+  center.style.paddingRight = '290px';
+  primitives = [{}];
+  hit = null;
+  press(1, 500, 285);
+  assert.ok(releaseRelayout);
+  selectTab('another');
+  frame('another', 4, [{kind: 'atom', id: 'otherTarget'}], 333);
+  assert.deepEqual(ids(), ['otherTarget']);
+  await settle();
+  assert.deepEqual(ids(), ['otherTarget'], 'a deferred clear erased another scene');
+  tabs.dispatchEvent({type: 'pointerdown', target: {id: 'scene-tab-empty', closest() { return this; }}});
+  assert.equal(semantic.sceneId(), 'empty');
+  assert.deepEqual(ids(), [], 'pointer handoff borrowed the painted tab selection');
+  frame('empty', 1, [target], 100);
+  await settle();
+  center.style.paddingRight = '290px';
+  hit = null;
+  press(1, 650, 277);
+  semantic.select({kind: 'atom', id: 'followup'}, 'replace');
+  await settle();
+  assert.deepEqual(ids(), ['followup'], 'a delayed clear erased a later inspector pick');
+  selectTab('poll');
+  frame('poll', 3, [target], 101);
+  const partialWrites = selectionWrites().length;
+  plot.layout.meta = {...plot.layout.meta, target_revision: 4, mv_selection: [], selection_gesture_ts: 0};
+  semantic.select({kind: 'atom', id: 'fresh'}, 'add');
+  for (const listener of plotListeners.plotly_afterplot) listener();
+  assert.deepEqual(ids(), [], 'a pre-afterplot click copied old targets to the new frame');
+  assert.equal(selectionWrites().length, partialWrites);
+  // The mock does not bubble the earlier Shift release to document.
+  document.dispatchEvent({type: 'pointercancel', clientX: 0, clientY: 0, target: graph,
+    preventDefault() {}, stopPropagation() {}});
+  // A rectangle carries the same revision fence as a single atom.
+  primitives = [{type: 'atom', target, p: [85, 85]}];
+  function endBox() {
+    document.dispatchEvent({type: 'pointerup', clientX: 120, clientY: 120, target: graph,
+      preventDefault() {}, stopPropagation() {}});
+  }
+  dispatch('pointerdown', 0, 1, 50, 50, {shiftKey: true});
+  endBox();
+  assert.equal(selectionWrites().at(-1).data.target_revision, 4);
+  assert.deepEqual(ids(), [target.id]);
+  const priorBoxWrites = selectionWrites().length;
+  dispatch('pointerdown', 0, 1, 50, 50, {shiftKey: true});
+  frame('poll', 5, [], 0);
+  endBox();
+  assert.equal(selectionWrites().length, priorBoxWrites);
+  assert.deepEqual(ids(), []);
   process.exit(0);
 })().catch(function (error) {
   console.error(error && error.stack || error);

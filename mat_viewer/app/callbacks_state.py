@@ -398,16 +398,13 @@ def register_state_callbacks(app, backend):
     @app.callback(
         Output("status-banner", "children", allow_duplicate=True),
         Output("status-banner", "className", allow_duplicate=True),
-        Output("status-dismiss-timer", "disabled", allow_duplicate=True),
-        Output("status-dismiss-timer", "n_intervals", allow_duplicate=True),
         Input("status", "children"),
         prevent_initial_call=True,
     )
     def mirror_legacy_status(message):
         if not message:
-            return no_update, no_update, no_update, no_update
-        text, class_name = status_banner_payload(message)
-        return text, class_name, False, 0
+            return no_update, no_update
+        return status_banner_payload(message)
 
     # IMPORTANT: tab-switching (scene-tabs.value) and the agent-state
     # poll (agent-state-poll.n_intervals) still share this callback for

@@ -904,7 +904,8 @@ The full list (authoritative; the diagram only groups them):
 - `status-banner`: shared status line below the upload zone. At startup
   it names the preset by file name only (`Preset: preset.json`). A save
   reports `Saved preset: preset.json`. The full path is in
-  `preset-file-details`.
+  `preset-file-details`. Each new status message restarts the five-second
+  dismissal timer, including repeated warnings with identical text.
 - `display-options`: labels / axes / minor-only / wireframe checklist
 - `display-mode-selector`: `formula_unit`, `unit_cell`,
   `asymmetric_unit`, `cluster`

@@ -221,3 +221,43 @@ requests[0].resolve({ok: true});
 await pending;
 assert.equal(visible(), false);
 """)
+
+
+def test_repeated_warning_gets_a_full_dismissal_period():
+    from mat_viewer.app.callbacks_view import _SCHEDULE_STATUS_DISMISS
+
+    _run_status_bar(r"""
+const pending = new Map(), writes = [];
+let now = 0, nextId = 0;
+const window = {
+  setTimeout(callback, delay) {
+    pending.set(++nextId, {at: now + delay, callback});
+    return nextId;
+  },
+  clearTimeout(id) { pending.delete(id); },
+  dash_clientside: {set_props(id, props) { writes.push([id, props]); }},
+};
+function advance(to) {
+  now = to;
+  for (const [id, event] of pending) {
+    if (event.at > now) continue;
+    pending.delete(id);
+    event.callback();
+  }
+}
+const schedule = ("""
+        + _SCHEDULE_STATUS_DISMISS
+        + r""");
+const warning = "Warning: display_mode=formula_unit will trim transform output";
+const first = schedule(warning, null);
+advance(4200);
+const second = schedule(warning, first);
+advance(5000);
+assert.deepEqual(writes, []);
+advance(9199);
+assert.deepEqual(writes, []);
+advance(9200);
+assert.deepEqual(writes, [["status-banner", {children: "", className: "status-banner status-banner--idle"}]]);
+assert.equal(schedule("", second), null);
+assert.equal(pending.size, 0);
+""")

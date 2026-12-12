@@ -228,3 +228,70 @@ assert.equal(sent[0].scene_id, "scene-b");
 assert.equal(sent[0].client_id, "mv-page");
 """
     _run(program, VIEW_TRANSPORT)
+
+
+def test_projection_press_only_holds_hydration_for_a_real_change():
+    program = r"""
+const fs = require("node:fs");
+const vm = require("node:vm");
+const assert = require("node:assert/strict");
+const handlers = {};
+const document = {
+  addEventListener(type, fn) { handlers[type] = fn; },
+  querySelector() { return null; },
+};
+const sandbox = {
+  document,
+  setTimeout() {},
+  setInterval() {},
+  fetch() { return Promise.resolve({}); },
+};
+sandbox.window = sandbox;
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), sandbox);
+const group = {querySelector() { return {value: "perspective"}; }};
+const radio = {
+  tagName: "INPUT", value: "orthographic",
+  closest(selector) { return selector === "#view-projection" ? group : null; },
+};
+function press(props = {}) {
+  handlers.pointerdown({target: radio, button: 0, pointerId: 1, ...props});
+}
+function held() {
+  const fence = sandbox.MatterVisPollFence;
+  return fence.staleControlOutputs(fence.requestControlFence("{}")).projection;
+}
+
+press({button: 2});
+assert.ok(!sandbox.__mvProjectionClick);
+press({target: {...radio, value: "perspective"}});
+assert.ok(!sandbox.__mvProjectionClick);
+press({target: {...radio, disabled: true}});
+assert.equal(held(), false);
+assert.ok(!sandbox.__mvProjectionClick);
+press();
+assert.equal(held(), true);
+handlers.pointercancel({type: "pointercancel", pointerId: 2});
+assert.equal(held(), true);
+handlers.pointercancel({type: "pointercancel", pointerId: 1});
+assert.equal(held(), false);
+assert.ok(!sandbox.__mvProjectionClick);
+
+press();
+handlers.pointerup({type: "pointerup", pointerId: 1});
+assert.equal(held(), false, "a release outside the input has no ticket response");
+assert.ok(!sandbox.__mvProjectionClick);
+
+press();
+handlers.pointerup({type: "pointerup", pointerId: 1});
+radio.checked = true;
+handlers.click({target: radio});
+assert.equal(held(), true, "a delayed label click must still reserve the radio");
+assert.equal(sandbox.__mvProjectionClick.value, "orthographic");
+sandbox.__mvProjectionClick = null;  // Dash consumed this ticket.
+assert.equal(held(), true, "keep the hold until the ticket request settles");
+sandbox.fetch("/_dash-update-component", {
+  body: JSON.stringify({changedPropIds: ["view-projection-ticket.data"]}),
+}).then(() => assert.equal(held(), false, "ticket response must release the radio"));
+"""
+    _run(program, POLL_FENCE)

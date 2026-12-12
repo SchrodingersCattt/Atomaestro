@@ -332,7 +332,7 @@ held the same way: it computed the radio from the pre-click scene.
     if (!tracked) return none;
     var stripProjection = Number(tracked.projection || 0) < Number(root.__mvProjectionTickets || 0);
     var stripChecklist = Number(tracked.checklist || 0) < Number(root.__mvChecklistTickets || 0);
-    var hold = root.__mvProjectionHold;
+    var hold = root.__mvProjectionClick || root.__mvProjectionHold;
     if (
       hold
       && !tracked.ticketWrite
@@ -397,12 +397,37 @@ held the same way: it computed the radio from the pre-click scene.
     var documentRef = root.document;
     if (!documentRef || typeof documentRef.addEventListener !== "function") return;
 
+    // Reserve the scene and ticket at pointerdown, but only wait for a
+    // Dash response when the radio actually activates. A cancelled press
+    // has no ticket response. A label or touch can click after pointerup.
+    var projectionPress = null;
+    function releasePress(event) {
+      if (!projectionPress || (event && event.pointerId !== projectionPress.id)) return;
+      if (root.__mvProjectionClick === projectionPress.click) root.__mvProjectionClick = null;
+      if (!event || event.type === "pointercancel") projectionPress = null;
+    }
+    documentRef.addEventListener("pointercancel", releasePress, true);
+    documentRef.addEventListener("pointerup", releasePress, true);
+    if (typeof root.addEventListener === "function") {
+      root.addEventListener("blur", function () { releasePress(); });
+    }
+    documentRef.addEventListener("click", function (event) {
+      var press = projectionPress;
+      if (!press || event.isTrusted === false || event.target !== press.input || !press.input.checked) return;
+      projectionPress = null;
+      root.__mvProjectionClick = press.click;
+      root.__mvProjectionHold = {value: press.click.value, ticket: press.click.ticket};
+      root.__mvProjectionHoldOpens = 0;
+      root.__mvProjectionTicketSeen = false;
+    }, true);
+
     documentRef.addEventListener("pointerdown", function (event) {
       if (!event || event.isTrusted === false) return;
       var node = event.target;
       if (!node || !node.closest) return;
       if (node.closest("#rightclick-target-fallback")) return;
-      if (node.closest("#view-projection")) {
+      if (event.isPrimary !== false) releasePress();
+      if (event.isPrimary !== false && !event.button && node.closest("#view-projection")) {
         var label = node.closest("label");
         var input = String(node.tagName || "").toUpperCase() === "INPUT"
           ? node
@@ -411,7 +436,7 @@ held the same way: it computed the radio from the pre-click scene.
         var group = node.closest("#view-projection");
         var checked = group && group.querySelector ? group.querySelector("input:checked") : null;
         var currentValue = checked && checked.value ? String(checked.value) : "";
-        if (chosen && chosen !== currentValue) {
+        if (chosen && !input.disabled && chosen !== currentValue) {
           root.__mvProjectionTickets = Number(root.__mvProjectionTickets || 0) + 1;
           var plot = documentRef.querySelector("#crystal-graph .js-plotly-plot");
           var meta = plot && plot.layout && plot.layout.meta && plot.layout.meta.mattervis_render;
@@ -424,9 +449,7 @@ held the same way: it computed the radio from the pre-click scene.
             scene_id: meta && meta.scene_id ? String(meta.scene_id) : "",
             client_id: root.__mvClientId || ""
           };
-          root.__mvProjectionHold = {value: chosen, ticket: root.__mvProjectionTickets};
-          root.__mvProjectionHoldOpens = 0;
-          root.__mvProjectionTicketSeen = false;
+          projectionPress = {id: event.pointerId, input: input, click: root.__mvProjectionClick};
         }
       }
       if (node.closest("#display-options")) {

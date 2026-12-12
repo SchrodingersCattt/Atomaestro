@@ -92,6 +92,7 @@ def focus_plan(
             width=width,
             height=height,
             show_cell=False,
+            disorder="opacity",
             atom_scale=3.4,
             bond_radius=0.09,
         ),

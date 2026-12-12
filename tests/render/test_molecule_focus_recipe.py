@@ -57,10 +57,15 @@ def test_disorder_across_a_skewed_cell_keeps_images_bonds_and_weights():
     bundle = load_structure(FIXTURES / "synthetic_scope_disorder.cif", frame=0).frames[0].bundle
     ref = StructureRef("source", 1)
     before = snapshot_from_crystal(bundle.crystal, ref=ref)
-    scene = build_bundle_scene(bundle, display_mode="unit_cell")
+    # A previous use of the bundle may have disabled occupancy weighting.
+    scene = build_bundle_scene(
+        bundle, display_mode="unit_cell", preset={"style": {"disorder": "none"}}
+    )
+    assert scene["style"]["disorder"] == "none"
     atoms = scene["draw_atoms"]
     selected = next(a["_source_molecule_index"] for a in atoms if a["dg"] == "1")
     plan, details = focus_plan(bundle, [selected], context_opacity=0.4)
+    assert scene["style"]["disorder"] == "none"
     again, _ = focus_plan(bundle, [selected], context_opacity=0.4)
     assert again.fingerprint() == plan.fingerprint()
     assert before.fingerprint == details["structure_fingerprint"]

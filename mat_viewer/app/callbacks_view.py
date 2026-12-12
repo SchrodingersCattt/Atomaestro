@@ -26,6 +26,22 @@ from .preset_display import preset_label
 from .http_frames import client_http_frame  # re-exported for callers and tests
 
 
+# Resetting dcc.Interval.n_intervals leaves an enabled interval on its old
+# schedule. Cancel the browser timer on each delivery, even for repeated text.
+# Clearing the banner locally also prevents late server dismissals.
+_SCHEDULE_STATUS_DISMISS = """
+function(message, previous) {
+    window.clearTimeout(previous);
+    if (!message) return null;
+    return window.setTimeout(function() {
+        window.dash_clientside.set_props("status-banner", {
+            children: "", className: "status-banner status-banner--idle"
+        });
+    }, 5000);
+}
+"""
+
+
 def register_view_callbacks(app, backend):
     # Throttle high-frequency drag relayout frames so camera persistence
     # does not bump backend version on every mouse-move.
@@ -894,12 +910,10 @@ def register_view_callbacks(app, backend):
         return fig, histogram, md, summary
 
     @app.callback(
-        Output("status-banner", "children"),
-        Output("status-banner", "className"),
+        Output("status-banner", "children", allow_duplicate=True),
+        Output("status-banner", "className", allow_duplicate=True),
         Output("export-download", "data"),
         Output("cif-download", "data"),
-        Output("status-dismiss-timer", "disabled"),
-        Output("status-dismiss-timer", "n_intervals"),
         Input("save-preset-btn", "n_clicks"),
         Input("export-btn", "n_clicks"),
         Input("export-cif-btn", "n_clicks"),
@@ -914,7 +928,7 @@ def register_view_callbacks(app, backend):
                 message, class_name = _status_message(
                     f"CIF export failed: {exc}", "error"
                 )
-                return message, class_name, no_update, no_update, False, 0
+                return message, class_name, no_update, no_update
             message, class_name = _status_message(
                 f"CIF export ready: {result['filename']}", "success"
             )
@@ -923,8 +937,6 @@ def register_view_callbacks(app, backend):
                 class_name,
                 no_update,
                 dcc.send_string(result["content"], result["filename"]),
-                False,
-                0,
             )
         if triggered == "export-btn":
             state = backend.get_state()
@@ -933,26 +945,32 @@ def register_view_callbacks(app, backend):
             render_style = state.get("style", "ball_stick")
 
             if material == "flat" and render_style == "ortep":
-                # Flat + ORTEP: export as PDF via Matplotlib 2D renderer
-                import io
-                from mat_viewer.render.api import render as unified_render
-                from mat_viewer.scene import scene_style as _ss
-                scene = backend.scene_for_state(state)
-                style = backend.style_for_state(state, scene=scene)
-                result = unified_render(scene, style)
-                buf = io.BytesIO()
-                from ..render.export import ortep_figure_metadata
+                # Flat ORTEP needs measured ADPs unless the style explicitly
+                # supplies another policy. Surface a refusal in the same banner.
+                try:
+                    import io
+                    import matplotlib.pyplot as plt
+                    from ..render.api import render as unified_render
+                    from ..render.export import ortep_figure_metadata
 
-                result.mpl_figure.savefig(
-                    buf, format="pdf", bbox_inches="tight",
-                    metadata=ortep_figure_metadata(result.ortep_adp, "pdf"),
-                )
-                import matplotlib.pyplot as plt
-                plt.close(result.mpl_figure)
-                buf.seek(0)
-                filename = f"{scene_label.replace(os.sep, '_')}_ortep.pdf"
+                    scene = backend.scene_for_state(state)
+                    style = backend.style_for_state(state, scene=scene)
+                    result = unified_render(scene, style)
+                    try:
+                        buf = io.BytesIO()
+                        result.mpl_figure.savefig(
+                            buf, format="pdf", bbox_inches="tight",
+                            metadata=ortep_figure_metadata(result.ortep_adp, "pdf"),
+                        )
+                    finally:
+                        plt.close(result.mpl_figure)
+                    filename = f"{scene_label.replace(os.sep, '_')}_ortep.pdf"
+                    download = dcc.send_bytes(buf.getvalue(), filename)
+                except Exception as exc:
+                    message, class_name = _status_message(f"Export failed: {exc}", "error")
+                    return message, class_name, no_update, no_update
                 message, class_name = _status_message(f"Export ready: {filename}", "success")
-                return message, class_name, dcc.send_bytes(buf.getvalue, filename), no_update, False, 0
+                return message, class_name, download, no_update
 
             # Default: PNG export via Plotly
             from ..capabilities import resolve_requirements
@@ -967,31 +985,28 @@ def register_view_callbacks(app, backend):
                     f"{resolution.install_command}",
                     "error",
                 )
-                return message, class_name, no_update, no_update, False, 0
+                return message, class_name, no_update, no_update
             filename = f"{scene_label.replace(os.sep, '_')}.png"
             message, class_name = _status_message(f"Export ready: {filename}", "success")
-            return message, class_name, dcc.send_bytes(lambda buffer: buffer.write(png), filename), no_update, False, 0
+            return message, class_name, dcc.send_bytes(lambda buffer: buffer.write(png), filename), no_update
         try:
             result = backend.save_preset()
         except Exception as exc:
             message, class_name = _status_message(
                 f"Save preset failed: {exc}", "error"
             )
-            return message, class_name, no_update, no_update, False, 0
+            return message, class_name, no_update, no_update
         message, class_name = _status_message(f"Saved preset: {preset_label(result['path'])}", "success")
-        return message, class_name, no_update, no_update, False, 0
+        return message, class_name, no_update, no_update
 
-    @app.callback(
-        Output("status-banner", "children", allow_duplicate=True),
-        Output("status-banner", "className", allow_duplicate=True),
-        Output("status-dismiss-timer", "disabled", allow_duplicate=True),
-        Input("status-dismiss-timer", "n_intervals"),
-        prevent_initial_call=True,
-    )
-    def dismiss_status(n_intervals):
-        if not n_intervals:
-            return no_update, no_update, no_update
-        return "", _status_class("idle"), True
+    if hasattr(app, "clientside_callback"):
+        app.clientside_callback(
+            _SCHEDULE_STATUS_DISMISS,
+            Output("status-dismiss-timer", "data"),
+            Input("status-banner", "children"),
+            State("status-dismiss-timer", "data"),
+            prevent_initial_call=True,
+        )
 
     from .panel_status import register_workbench_status
 

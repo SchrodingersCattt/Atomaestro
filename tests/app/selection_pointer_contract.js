@@ -99,7 +99,8 @@ plot.className = 'js-plotly-plot';
 plot.layout = {meta: {}};
 plot.data = [];
 plot._fullLayout = {width: 0, height: 0};
-plot.on = function () {};
+const plotListeners = {};
+plot.on = function (name, listener) { (plotListeners[name] ||= []).push(listener); };
 graph.appendChild(plot);
 center.appendChild(graph);
 viewer.appendChild(center);
@@ -476,6 +477,56 @@ function ids() { return list(selected()).map((item) => item.id); }
   pressPointerOnly(401, 221);
   assert.deepEqual(ids(), ['orphan'], 'no molecule membership stays the single object');
 
+  // A trajectory reuses one tab and may reuse atom IDs for different atoms.
+  // A frame replacement is an authoritative reset even without a click clock.
+  const semantic = sandbox.window.MatterVisSemantic;
+  const selectTab = sandbox.window.MatterVisSelectScene;
+  const target = {kind: 'atom', id: 'atom:source:0', label: 'C1'};
+  function frame(scene, revision, targets, ts) {
+    plot.layout.meta = {
+      mattervis_render: {scene_id: scene, scene_generation: 2, server_started_at: 'session'},
+      target_revision: revision, mv_selection: targets, selection_gesture_ts: ts,
+    };
+    for (const listener of plotListeners.plotly_afterplot) listener();
+  }
+  selectTab('other');
+  frame('other', 0, [], 0);
+  semantic.select({kind: 'atom', id: 'sibling'}, 'replace');
+  const siblingTs = selectionWrites().at(-1).data.ts;
+  frame('other', 0, selected(), siblingTs);
+  selectTab('trajectory');
+  frame('trajectory', 0, [], 0);
+  semantic.select(target, 'replace');
+  const firstTs = selectionWrites().at(-1).data.ts;
+  frame('trajectory', 0, [], 0);
+  assert.deepEqual(ids(), [target.id], 'an early redraw lost the pending pick');
+  frame('trajectory', 0, [target], firstTs);
+  const beforeSwitch = selectionWrites().length;
+  frame('trajectory', 1, [], 0);
+  assert.deepEqual(ids(), [], 'a new source frame retained the selected atom');
+  assert.deepEqual(paints.at(-1).ids, []);
+  frame('trajectory', 0, [target], firstTs);
+  assert.deepEqual(ids(), [], 'a delayed plot restored an obsolete selection');
+  frame('trajectory', 2, [], 0);
+  assert.deepEqual(ids(), [], 'returning to the first frame resurrected its pick');
+  assert.equal(selectionWrites().length, beforeSwitch, 'adopting a frame posted a new selection');
+  semantic.select(target, 'replace');
+  frame('trajectory', 3, [], 0);
+  assert.deepEqual(ids(), [], 'an unacknowledged pick leaked onto another frame');
+  selectTab('other');
+  frame('trajectory', 4, [], siblingTs + 1);
+  assert.deepEqual(ids(), ['sibling'], 'a late trajectory plot cleared the selected tab');
+  frame('other', 0, [{kind: 'atom', id: 'sibling'}], siblingTs);
+  assert.deepEqual(ids(), ['sibling'], 'scrubbing cleared a different scene');
+  selectTab('trajectory');
+  frame('trajectory', 4, [], 0);
+  assert.deepEqual(ids(), []);
+  semantic.select(target, 'replace');
+  semantic.select(null, 'clear');
+  const clearTs = selectionWrites().at(-1).data.ts;
+  frame('trajectory', 4, [], clearTs);
+  frame('trajectory', 4, [target], clearTs - 1);
+  assert.deepEqual(ids(), [], 'an older gesture restored a cleared pick on the same frame');
   process.exit(0);
 })().catch(function (error) {
   console.error(error && error.stack || error);

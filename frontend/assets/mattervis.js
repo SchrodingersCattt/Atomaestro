@@ -2579,9 +2579,16 @@
   const pendingSelectionKeysByScene = Object.create(null);
   const selectionGestureTsByScene = Object.create(null);
   function selectionKey(targets) {return (targets||[]).map(t=>t.kind+":"+t.id).sort().join("\n");}
+  function selectionClock(meta, ts) {
+    const render = meta.mattervis_render || {};
+    return {ts, revision: meta.target_revision, generation: render.scene_generation, epoch: render.server_started_at};
+  }
   function noteSelectionGesture(sceneId, ts) {
     const stamp = Number(ts);
-    if (Number.isFinite(stamp) && stamp > 0) selectionGestureTsByScene[sceneSelectionKey(sceneId)] = stamp;
+    if (!Number.isFinite(stamp) || stamp <= 0) return;
+    const gd = graphDiv();
+    const meta = gd && gd.layout && gd.layout.meta || {};
+    selectionGestureTsByScene[sceneSelectionKey(sceneId)] = selectionClock(meta, stamp);
   }
   function synchronizeSelection(targets, persist) {
     const sceneId=currentSceneId(),key=sceneSelectionKey(sceneId);
@@ -2866,13 +2873,30 @@
         window.MatterVisScenePicking.invalidate(inner);
         const meta=(inner.layout||{}).meta||{};
         const authoritative=meta.mv_selection;
-        const key=sceneSelectionKey(currentSceneId());
+        const sceneId=currentSceneId();
+        const key=sceneSelectionKey(sceneId);
+        const render=meta.mattervis_render;
+        if(inner!==graphDiv() || (render && render.scene_id && String(render.scene_id)!==String(sceneId))) return;
         if(Array.isArray(authoritative)) {
+          // A source frame changes target_revision in the same scene. Its
+          // empty selection has no gesture timestamp and must retire even
+          // an unacknowledged pick from the previous set of atom IDs.
+          const previous=selectionGestureTsByScene[key];
+          const clock=selectionClock(meta, 0);
+          const sameMount=previous && previous.epoch===clock.epoch && previous.generation===clock.generation;
+          if(sameMount && clock.revision<previous.revision) return;
+          if(sameMount && clock.revision===previous.revision) {
+            clock.ts=previous.ts;
+          } else if(previous) {
+            delete pendingSelectionKeysByScene[key];
+            selectionAttemptToken+=1;
+          }
+          selectionGestureTsByScene[key]=clock;
           const pending=pendingSelectionKeysByScene[key];
           const authoritativeKey=selectionKey(authoritative);
-          const clientKey=selectionKey(persistentTargetsForScene(currentSceneId()));
+          const clientKey=selectionKey(persistentTargetsForScene(sceneId));
           const frameTs=Number(meta.selection_gesture_ts);
-          const clientTs=Number(selectionGestureTsByScene[key]||0);
+          const clientTs=clock.ts;
           const frameKnown=Number.isFinite(frameTs) && frameTs>0;
           // A frame built before this gesture must not replace it. Matching
           // pending keys still confirm the pick. Adopting records the frame
@@ -2881,7 +2905,7 @@
           if(!stale && (pending===undefined || pending===authoritativeKey)) {
             delete pendingSelectionKeysByScene[key];
             if(authoritativeKey!==clientKey) synchronizeSelection(authoritative,false);
-            if(frameKnown && frameTs>=clientTs) noteSelectionGesture(currentSceneId(), frameTs);
+            if(frameKnown && frameTs>=clientTs) clock.ts=frameTs;
           }
         }
         lastHovered=null;hoverInspector(null);paint();

@@ -404,7 +404,15 @@ held the same way: it computed the radio from the pre-click scene.
     function releasePress(event) {
       if (!projectionPress || (event && event.pointerId !== projectionPress.id)) return;
       if (root.__mvProjectionClick === projectionPress.click) root.__mvProjectionClick = null;
-      if (!event || event.type === "pointercancel") projectionPress = null;
+      var target = event && event.target;
+      var input = projectionPress.input;
+      var label = target && target.closest && target.closest("label");
+      // Keep only the pending activation of this input or its own label.
+      // A radio checked by hydration during the press will not change.
+      if (!event || event.type !== "pointerup" || input.checked ||
+          (target !== input && !(label && label.querySelector("input") === input))) {
+        projectionPress = null;
+      }
     }
     documentRef.addEventListener("pointercancel", releasePress, true);
     documentRef.addEventListener("pointerup", releasePress, true);
@@ -460,6 +468,7 @@ held the same way: it computed the radio from the pre-click scene.
 
     documentRef.addEventListener("keydown", function (event) {
       if (!event || event.isTrusted === false || MODIFIERS[event.key]) return;
+      releasePress();
       var node = event.target;
       if (!node || !node.closest) return;
       if (!node.closest("input, textarea, select")) return;

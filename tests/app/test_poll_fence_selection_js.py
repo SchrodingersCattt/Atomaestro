@@ -278,14 +278,33 @@ assert.equal(held(), false);
 assert.ok(!sandbox.__mvProjectionClick);
 
 press();
-handlers.pointerup({type: "pointerup", pointerId: 1});
+handlers.pointerup({type: "pointerup", pointerId: 1, target: {}});
+radio.checked = true;
+handlers.click({target: radio, detail: 0});
 assert.equal(held(), false, "a release outside the input has no ticket response");
 assert.ok(!sandbox.__mvProjectionClick);
 
+radio.checked = false;
 press();
-handlers.pointerup({type: "pointerup", pointerId: 1});
+handlers.pointerup({type: "pointerup", pointerId: 1, target: radio});
 radio.checked = true;
+handlers.keydown({target: radio, key: " "});
+handlers.click({target: radio, detail: 0});
+assert.equal(held(), false, "keyboard activation cannot revive an abandoned press");
+
+radio.checked = false;
+press();
+radio.checked = true;
+handlers.pointerup({type: "pointerup", pointerId: 1, target: radio});
 handlers.click({target: radio});
+assert.equal(held(), false, "hydration checked this radio before release");
+
+radio.checked = false;
+press();
+const label = {closest() { return this; }, querySelector() { return radio; }};
+handlers.pointerup({type: "pointerup", pointerId: 1, target: label});
+radio.checked = true;
+handlers.click({target: radio, detail: 0});
 assert.equal(held(), true, "a delayed label click must still reserve the radio");
 assert.equal(sandbox.__mvProjectionClick.value, "orthographic");
 sandbox.__mvProjectionClick = null;  // Dash consumed this ticket.

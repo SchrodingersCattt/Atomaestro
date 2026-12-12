@@ -1032,7 +1032,8 @@
       if (sameSceneDragInProgress(gd)) return false;
       const render = renderMetadataFromLayout(gd && gd.layout);
       const sceneId = render && render.scene_id ? String(render.scene_id) : "";
-      if (!sceneId || String(pending.sceneId || "") !== sceneId) return false;
+      if (!sceneId || String(pending.sceneId || "") !== sceneId ||
+          !acceptedCameraFitsMount(pending, render, sceneId)) return false;
       if (camerasClose(liveCamera, pending.camera)) {
         window.__mvUnadoptedWheel = null;
         return false;
@@ -1294,9 +1295,10 @@
     window.__mvNoteInProgressDrag = noteInProgressDrag;
     window.__mvRestoreInProgressDrag = restoreInProgressDrag;
     window.__mvRetireDragSample = retireDragSample;
-    function wheelPoseOverBook(sceneId, ack) {
+    function wheelPoseOverBook(sceneId, ack, mounted) {
       const pending = window.__mvUnadoptedWheel;
       if (!pending || !pending.camera || String(pending.sceneId || "") !== String(sceneId || "")) return ack;
+      if (!acceptedCameraFitsMount(pending, mounted, sceneId)) return ack;
       const pendingRevision = Number(pending.camera_revision);
       const ackRevision = ack ? Number(ack.camera_revision) : NaN;
       if (Number.isFinite(pendingRevision) && Number.isFinite(ackRevision) && ackRevision > pendingRevision) {
@@ -1310,8 +1312,8 @@
       return {
         camera: pending.camera,
         camera_revision: Number.isFinite(pendingRevision) ? pendingRevision : (ack ? ack.camera_revision : 0),
-        scene_generation: ack ? ack.scene_generation : null,
-        server_started_at: ack ? ack.server_started_at : null,
+        scene_generation: pending.scene_generation,
+        server_started_at: pending.server_started_at,
       };
     }
     /* A camera this figure can take: the same scene, generation and
@@ -1331,31 +1333,26 @@
           String(mounted.server_started_at) !== String(entry.server_started_at)) return false;
       return true;
     }
+    // Plotly reuses a graph div across mounts. Capture the clocks by value
+    // before enqueuing a relayout or waiting for its controller to settle.
+    function cameraOwnerCurrent(owner, gd) {
+      const current = renderMetadataFromLayout(gd.layout);
+      return !!(current && String(owner.scene_id) === String(current.scene_id) &&
+        String(owner.scene_generation) === String(current.scene_generation) &&
+        String(owner.server_started_at) === String(current.server_started_at) &&
+        Number(owner.camera_revision || 0) >= Number(current.camera_revision || 0) &&
+        !frameCameraIsStale(owner, gd));
+    }
     function applyServerCamera(sceneId, fallback) {
       const book = window.__mvServerCameraByScene;
-      let ack = wheelPoseOverBook(sceneId, book && book[String(sceneId || "")]);
       const graph = graphDiv();
-      /* The book only holds cameras written through camera-state-store.
-       * The canvas Fit and Reset buttons and other journal commands paint
-       * without writing it, and a scene that was never dragged has no
-       * entry. An uncommitted release passes the pose from its own
-       * pointer-down for that case. */
-      const fallbackMount = fallback && graph ? renderMetadataFromLayout(graph.layout) : null;
-      const usedFallback = !!(fallbackMount && !acceptedCameraFitsMount(ack, fallbackMount, sceneId) &&
-        acceptedCameraFitsMount(fallback, fallbackMount, sceneId));
-      if (usedFallback) ack = fallback;
-      if (!ack || !ack.camera || !graph || !window.Plotly || graph.__mvApplyingServerCamera) return Promise.resolve();
+      if (!graph || !window.Plotly || graph.__mvApplyingServerCamera || sameSceneDragInProgress(graph)) return Promise.resolve();
       const mounted = renderMetadataFromLayout(graph.layout);
-      if (!mounted || String(mounted.scene_id || "") !== String(sceneId)) return Promise.resolve();
-      if (sameSceneDragInProgress(graph)) return Promise.resolve();
-      if (ack.scene_generation !== undefined && ack.scene_generation !== null &&
-          mounted.scene_generation !== undefined && mounted.scene_generation !== null &&
-          String(ack.scene_generation) !== String(mounted.scene_generation)) return Promise.resolve();
-      const ackRevision = Number(ack.camera_revision);
-      const shownRevision = Number(mounted.camera_revision || 0);
-      if (Number.isFinite(ackRevision) && ackRevision < shownRevision) return Promise.resolve();
-      if (mounted.server_started_at && ack.server_started_at &&
-          String(mounted.server_started_at) !== String(ack.server_started_at)) return Promise.resolve();
+      let ack = wheelPoseOverBook(sceneId, book && book[String(sceneId || "")], mounted);
+      /* A Fit or Reset may have painted without writing the book. A
+       * release without a commit can still use its pointer-down pose. */
+      if (!acceptedCameraFitsMount(ack, mounted, sceneId)) ack = fallback;
+      if (!acceptedCameraFitsMount(ack, mounted, sceneId)) return Promise.resolve();
       const painted = window.mattervisCurrentCamera ? window.mattervisCurrentCamera(graph) : null;
       if (painted && camerasClose(painted, ack.camera)) return Promise.resolve();
       const patch = cameraOnlyPatch(ack.camera);
@@ -1372,12 +1369,8 @@
       patch["scene.uirevision"] = uiBase + "#ack" + [eye.x, eye.y, eye.z, center.x, center.y, center.z].map(function (value) {
         return Number(value).toFixed(4);
       }).join(",");
-      const still = renderMetadataFromLayout(graph.layout);
-      if (!still || String(still.scene_id || "") !== String(sceneId)) return Promise.resolve();
-      if (ack.scene_generation !== undefined && ack.scene_generation !== null &&
-          still.scene_generation !== undefined && still.scene_generation !== null &&
-          String(ack.scene_generation) !== String(still.scene_generation)) return Promise.resolve();
-      if (Number.isFinite(ackRevision) && ackRevision < Number(still.camera_revision || 0)) return Promise.resolve();
+      const owner = Object.assign({}, mounted, {camera_revision: ack.camera_revision});
+      if (!cameraOwnerCurrent(owner, graph)) return Promise.resolve();
       graph.__mvApplyingServerCamera = true;
       graph.__mvOwnedRelayoutDepth = Number(graph.__mvOwnedRelayoutDepth || 0) + 1;
       window.__mvProgrammaticCameraDepth = Number(window.__mvProgrammaticCameraDepth || 0) + 1;
@@ -1405,12 +1398,10 @@
           /* The book may have been the previous distance when this
            * relayout started. A wheel that landed while it was in
            * flight is the pose to leave on the controller. */
-          const latest = wheelPoseOverBook(sceneId, (window.__mvServerCameraByScene || {})[String(sceneId || "")]);
-          /* After a fallback paint the book is behind this figure. Only a
-           * wheel that landed for this figure replaces the painted pose. */
-          const latestFits = !usedFallback ||
-            acceptedCameraFitsMount(latest, renderMetadataFromLayout(graph.layout), sceneId);
-          const pose = latest && latest.camera && latestFits ? latest.camera : ack.camera;
+          const current = renderMetadataFromLayout(graph.layout);
+          if (graph !== graphDiv() || !cameraOwnerCurrent(owner, graph) || sameSceneDragInProgress(graph)) return value;
+          const latest = wheelPoseOverBook(sceneId, (window.__mvServerCameraByScene || {})[String(sceneId || "")], current);
+          const pose = acceptedCameraFitsMount(latest, current, sceneId) ? latest.camera : ack.camera;
           cameraApi.commitControllerPose(controller, pose);
         }
         return value;
@@ -2042,7 +2033,9 @@
         }
         const queueState = target && target.__mvRenderQueueState;
         if (allowCamera && queueState && queueState.running && !queueState.reentrantToken && !queueState.parked) {
+          const owner = Object.assign({}, renderMetadataFromLayout(target.layout));
           return enqueueRender(target, function () {
+            if (owner.scene_id && !cameraOwnerCurrent(owner, target)) return target;
             return original.apply(window.Plotly, args);
           }).then(function (result) {
             if (window.MatterVisViewCamera && typeof window.MatterVisViewCamera.installContextLoss === "function") {

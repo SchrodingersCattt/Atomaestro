@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import base64
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pytest
+from dash import no_update
 
+from mat_viewer.app import callbacks_view, create_app
 from mat_viewer.app.backend_camera import _plotly_camera
 from mat_viewer.app.backend import ViewerBackend
 
@@ -145,3 +150,48 @@ def test_flat_ortep_camera_drag_replaces_cached_embedded_image(monkeypatch, tmp_
     assert len(seen) == 2
     assert np.allclose(seen[0], [1.0, 0.0, 0.0])
     assert np.allclose(seen[1], [0.0, 1.0, 0.0])
+
+
+@pytest.mark.parametrize(
+    "source,has_adp",
+    [
+        ("tests/fixtures/scientific_io.cif", True),
+        ("benchmarks/structures/molecular_water.cif", False),
+    ],
+)
+def test_flat_ortep_download_or_missing_adp_banner(tmp_path, monkeypatch, source, has_adp):
+    warning = pytest.warns(UserWarning, match="Structure contains disorder") if has_adp else nullcontext()
+    with warning:
+        app = create_app(
+            preset_path=str(tmp_path / "preset.json"),
+            root_dir=str(tmp_path),
+            cif_paths=[source],
+        )
+    try:
+        callback = next(
+            spec["callback"].__wrapped__
+            for spec in app.callback_map.values()
+            if getattr(spec.get("callback"), "__name__", None) == "save_or_export"
+        )
+        backend = app.crystal_backend
+        state = {**backend.get_state(), "material": "flat", "style": "ortep"}
+        monkeypatch.setattr(backend, "get_state", lambda: state)
+        monkeypatch.setattr(
+            callbacks_view, "callback_context",
+            SimpleNamespace(triggered=[{"prop_id": "export-btn.n_clicks"}]),
+        )
+        message, class_name, download, cif = callback(0, 1, 0)
+        assert cif is no_update
+        if has_adp:
+            assert class_name.endswith("--success")
+            assert download["filename"].endswith("_ortep.pdf") and download["base64"]
+            assert message == f"Export ready: {download['filename']}"
+            pdf = base64.b64decode(download["content"])
+            assert pdf.startswith(b"%PDF-") and b"/Subject" in pdf
+        else:
+            assert class_name.endswith("--error")
+            assert "no ADP data" in message
+            assert download is no_update
+    finally:
+        app.close_extensions()
+        app.crystal_backend.close()

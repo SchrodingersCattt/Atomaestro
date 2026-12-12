@@ -945,26 +945,32 @@ def register_view_callbacks(app, backend):
             render_style = state.get("style", "ball_stick")
 
             if material == "flat" and render_style == "ortep":
-                # Flat + ORTEP: export as PDF via Matplotlib 2D renderer
-                import io
-                from mat_viewer.render.api import render as unified_render
-                from mat_viewer.scene import scene_style as _ss
-                scene = backend.scene_for_state(state)
-                style = backend.style_for_state(state, scene=scene)
-                result = unified_render(scene, style)
-                buf = io.BytesIO()
-                from ..render.export import ortep_figure_metadata
+                # Flat ORTEP needs measured ADPs unless the style explicitly
+                # supplies another policy. Surface a refusal in the same banner.
+                try:
+                    import io
+                    import matplotlib.pyplot as plt
+                    from ..render.api import render as unified_render
+                    from ..render.export import ortep_figure_metadata
 
-                result.mpl_figure.savefig(
-                    buf, format="pdf", bbox_inches="tight",
-                    metadata=ortep_figure_metadata(result.ortep_adp, "pdf"),
-                )
-                import matplotlib.pyplot as plt
-                plt.close(result.mpl_figure)
-                buf.seek(0)
-                filename = f"{scene_label.replace(os.sep, '_')}_ortep.pdf"
+                    scene = backend.scene_for_state(state)
+                    style = backend.style_for_state(state, scene=scene)
+                    result = unified_render(scene, style)
+                    try:
+                        buf = io.BytesIO()
+                        result.mpl_figure.savefig(
+                            buf, format="pdf", bbox_inches="tight",
+                            metadata=ortep_figure_metadata(result.ortep_adp, "pdf"),
+                        )
+                    finally:
+                        plt.close(result.mpl_figure)
+                    filename = f"{scene_label.replace(os.sep, '_')}_ortep.pdf"
+                    download = dcc.send_bytes(buf.getvalue(), filename)
+                except Exception as exc:
+                    message, class_name = _status_message(f"Export failed: {exc}", "error")
+                    return message, class_name, no_update, no_update
                 message, class_name = _status_message(f"Export ready: {filename}", "success")
-                return message, class_name, dcc.send_bytes(buf.getvalue, filename), no_update
+                return message, class_name, download, no_update
 
             # Default: PNG export via Plotly
             from ..capabilities import resolve_requirements

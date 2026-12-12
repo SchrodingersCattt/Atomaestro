@@ -10,12 +10,27 @@ from __future__ import annotations
 from ..effects.errors import ValidationError
 
 
+def _membership_state(state):
+    """The scene state that lists every member of a displayed molecule.
+
+    Hiding hydrogens or showing only minor disorder changes what is drawn,
+    not which sites a molecule or PART is made of, so membership is read
+    with hydrogens shown and the minor-only filter off. The display scope
+    (mode, transforms) still decides which molecule instances exist.
+    """
+    options = [item for item in (state.get("display_options") or []) if item != "minor_only"]
+    if "hydrogens" not in options:
+        options.append("hydrogens")
+    return dict(state, display_options=options)
+
+
 def _member_atom_targets(backend, state, targets):
     """Yield ``(atom_target, parent_id)`` for each selected atom.
 
-    A molecule or disorder PART target expands to the displayed atoms whose
-    loader membership names it (``atom_parent_targets``), each as the same atom
-    target a single click on it would produce. No molecule is re-derived here.
+    A molecule or disorder PART target expands to the atoms whose loader
+    membership names it (``atom_parent_targets``), each as the same atom
+    target a single click on it would produce, including atoms the display
+    currently hides. No molecule is re-derived here.
     """
     parents = [t for t in targets if t.get("kind") in {"molecule", "part"}]
     members = {}
@@ -23,7 +38,7 @@ def _member_atom_targets(backend, state, targets):
         from ..render.picking import atom_parent_targets
         from .backend_selection import _selection_target
 
-        scene = backend.scene_for_state(state)
+        scene = backend.scene_for_state(_membership_state(state))
         fragments = scene.get("atom_fragment_labels") or []
         wanted = {str(t.get("id")) for t in parents}
         for index, atom in enumerate(scene.get("draw_atoms") or []):
@@ -43,8 +58,9 @@ def scene_context(backend, scene_id, query="", offset=0, limit=80):
     """Expose revision-local pick identities, with paged options for large cells.
 
     ``selected`` lists source sites. A selected molecule or disorder PART is
-    listed as its member sites with their periodic images, tagged with the
-    parent's ``parent_id``; a site selected twice is listed once.
+    listed as all its member sites with their periodic images, hidden
+    hydrogens included, tagged with the parent's ``parent_id``; a site
+    selected twice is listed once.
     """
     if scene_id not in backend.scene_store.scenes:
         raise KeyError(scene_id)

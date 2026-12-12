@@ -1,8 +1,14 @@
 """Which display scope a stored scene camera was accepted under.
 
-Every camera write goes through ``patch_state``. A drag or zoom persisted
-there has already passed ``camera_that_frames``: it shows the scene, though a
-deliberate orbit or zoom may leave a unit-cell corner outside the frustum.
+Every camera write goes through ``patch_state``. A browser orbit, pan or zoom
+is committed there as a fenced ``set_camera`` (revision and generation
+compare-and-set) after ``camera_that_frames`` accepted it: it shows the scene,
+though a deliberate pose may leave a unit-cell corner outside the frustum.
+Only those fenced writes (and Recommend, also fenced) are recorded as
+accepted. Any other write that moves the pose -- a REST ``/camera`` post, a
+preset, Reset, Fit or a refit -- clears the record; a write that only changes
+the projection keeps it.
+
 Display-scope changes made through the panel install the structure default
 themselves (``refit_scene_camera(force=True)``).
 
@@ -33,13 +39,27 @@ def display_scope(state: dict[str, Any]) -> tuple:
     )
 
 
+def _pose(state: dict[str, Any]) -> tuple:
+    camera = state.get("camera") if isinstance(state.get("camera"), dict) else {}
+    return tuple(json.dumps(camera.get(key), sort_keys=True) for key in ("eye", "center", "up"))
+
+
 class _CameraScopeMixin:
-    def _record_camera_scope(self, scene_id: Optional[str], state: dict[str, Any]) -> None:
-        """Remember the scope ``state``'s camera was written under."""
+    def _note_camera_write(
+        self,
+        scene_id: Optional[str],
+        before: dict[str, Any],
+        after: dict[str, Any],
+        fenced: bool,
+    ) -> None:
+        """Record a fenced camera commit's scope; forget it on other pose writes."""
         if not scene_id:
             return
         scopes = self.__dict__.setdefault("_camera_scopes", {})
-        scopes[str(scene_id)] = display_scope(state)
+        if fenced:
+            scopes[str(scene_id)] = display_scope(after)
+        elif _pose(before) != _pose(after):
+            scopes.pop(str(scene_id), None)
 
     def camera_accepted_for_display(
         self, scene_id: Optional[str], state: dict[str, Any]

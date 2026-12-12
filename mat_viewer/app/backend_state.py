@@ -551,7 +551,7 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
                 revisions[str(target_scene_id)] = camera_version
             self._last_update_kind_by_scene[str(target_scene_id)] = change_kind.value
             if "camera" in (patch or {}):
-                self._record_camera_scope(target_scene_id, working_state)
+                self._note_camera_write(target_scene_id, state_before, working_state, _camera_fence)
             if target_scene_id:
                 scene_payload = copy.deepcopy(working_state)
                 scene_payload.pop("scene_id", None)

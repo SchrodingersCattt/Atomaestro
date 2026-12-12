@@ -359,6 +359,20 @@ MISSED = {
 UNIT_CELL_BOX = {"display_mode": "unit_cell", "display_options": ["unit_cell_box", "hydrogens"]}
 
 
+def _commit_drag(backend, scene_id, camera):
+    """Persist a camera the way a browser orbit/pan/zoom does: a fenced write."""
+    state = backend.get_state(scene_id)
+    backend.patch_state(
+        {"camera": camera},
+        scene_id=scene_id,
+        broadcast=False,
+        expected_camera_revision=int(state.get("camera_revision", 0) or 0),
+        expected_scene_generation=backend.scene_generation(scene_id),
+        _camera_fence=True,
+    )
+    return backend.get_state(scene_id)
+
+
 def _return_to_tab(backend, scene_id, monkeypatch):
     registry = _Registry()
     callbacks_state.register_state_callbacks(registry, backend)
@@ -401,8 +415,7 @@ def test_tab_switch_keeps_a_zoom_accepted_for_the_shown_scope(tmp_path: Path, mo
     try:
         first = backend.active_scene_id()
         backend.patch_state(UNIT_CELL_BOX, scene_id=first, broadcast=False)
-        backend.patch_state({"camera": ZOOMED}, scene_id=first, broadcast=False)
-        stored = backend.get_state(first)
+        stored = _commit_drag(backend, first, ZOOMED)
         assert backend.camera_accepted_for_display(first, stored)
         scene = backend.scene_for_state(stored)
         style = backend.style_for_state(stored, scene=scene)
@@ -423,8 +436,7 @@ def test_tab_switch_still_refits_a_camera_that_misses_the_scene(tmp_path: Path, 
     try:
         first = backend.active_scene_id()
         backend.patch_state(UNIT_CELL_BOX, scene_id=first, broadcast=False)
-        backend.patch_state({"camera": MISSED}, scene_id=first, broadcast=False)
-        stored = backend.get_state(first)
+        stored = _commit_drag(backend, first, MISSED)
         assert backend.camera_accepted_for_display(first, stored)
         scene = backend.scene_for_state(stored)
         style = backend.style_for_state(stored, scene=scene)
@@ -435,3 +447,43 @@ def test_tab_switch_still_refits_a_camera_that_misses_the_scene(tmp_path: Path, 
         assert state["camera"]["center"] != MISSED["center"]
     finally:
         backend.close()
+
+
+def test_tab_switch_refits_an_api_camera_that_clips_the_cell_box(tmp_path: Path, monkeypatch):
+    """A REST ``/camera`` post is not a validated drag, even under this scope."""
+    backend = _backend(tmp_path, DAP4, "DAP-4")
+    try:
+        first = backend.active_scene_id()
+        backend.patch_state(UNIT_CELL_BOX, scene_id=first, broadcast=False)
+        _commit_drag(backend, first, ZOOMED)
+        # The same kind of pose, posted through the API instead of a drag.
+        backend.set_camera(dict(ZOOMED, eye={"x": 0.04, "y": 0.02, "z": 0.01}), scene_id=first, broadcast=False)
+        stored = backend.get_state(first)
+        assert not backend.camera_accepted_for_display(first, stored)
+        backend.create_scene(structure="DAP-4", label="Other")
+        state = _return_to_tab(backend, first, monkeypatch)
+        assert state["camera"]["eye"] != {"x": 0.04, "y": 0.02, "z": 0.01}
+    finally:
+        backend.close()
+
+
+def test_camera_scope_records_fenced_writes_and_forgets_other_pose_writes():
+    from mat_viewer.app.camera_scope import _CameraScopeMixin
+
+    owner = _CameraScopeMixin()
+    unit = {"display_mode": "unit_cell", "display_options": ["unit_cell_box"], "transforms": []}
+    posed = dict(unit, camera=dict(ZOOMED))
+    moved = dict(unit, camera=dict(ZOOMED, eye={"x": 1.0, "y": 1.0, "z": 1.0}))
+    ortho = dict(unit, camera=dict(ZOOMED, projection={"type": "orthographic"}))
+
+    owner._note_camera_write("s", unit, posed, True)
+    assert owner.camera_accepted_for_display("s", posed)
+    # A projection-only write keeps the accepted pose.
+    owner._note_camera_write("s", posed, ortho, False)
+    assert owner.camera_accepted_for_display("s", ortho)
+    # The record belongs to its scope: another display scope does not match.
+    assert not owner.camera_accepted_for_display("s", dict(ortho, display_mode="formula_unit"))
+    # An unfenced write that moves the pose forgets it.
+    owner._note_camera_write("s", ortho, moved, False)
+    assert not owner.camera_accepted_for_display("s", moved)
+    assert not owner.camera_accepted_for_display("other", posed)

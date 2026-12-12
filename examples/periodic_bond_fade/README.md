@@ -34,7 +34,8 @@ Style / API keys (defaults keep today's look):
 - `periodic_bond_opacity` (float in `[0, 1]`, default `0.0`) — opacity at the
   outer tip of each outward extension; the core-side end is opaque
 
-`RenderSpec` accepts the same two fields for the CPU raster path.
+`RenderSpec` accepts the same two fields for the CPU raster and vector
+(SVG / PDF) paths.
 
 CLI:
 
@@ -46,8 +47,19 @@ mat-vis render structure.cif -o out.html --view unit_cell --fade-periodic-bonds 
 ## Backends
 
 - CPU raster: continuous per-pixel alpha ramp along each stub cylinder.
+- CPU vector (SVG / PDF): each ramped stub cylinder is split into axial bands
+  (`mat_viewer.render.cpu.ramp_bands`, same band count as the Plotly steps);
+  every band is a filled path whose `fill-opacity` (SVG) or `/ca` fill alpha
+  (PDF) is the raster ramp value at the band centre, so the export fades the
+  same way as the PNG instead of writing opaque stubs.
 - Plotly (HTML): stepped approximation (short pieces grouped by opacity),
-  because Plotly traces carry one opacity each.
+  because Plotly traces carry one opacity each. Stub traces bake their
+  resolved opacity, so the Plotly geometry cache keys every input they read
+  (`mat_viewer.render.periodic_fade_cache.periodic_fade_cache_key`: the fade
+  flag, `periodic_bond_opacity`, `disorder`, `major_opacity`,
+  `minor_opacity`, `force_minor_fade`, `show_hydrogen`, `show_minor`, and
+  atom-group opacity on the endpoints); changing any of them rebuilds the
+  stubs instead of replaying stale ones.
 - Wireframe / line strokes on the CPU: stepped approximation.
 - GPU and Matplotlib backends cannot apply the alpha ramp; they omit the
   added stubs and record a plan warning instead of drawing them opaque.

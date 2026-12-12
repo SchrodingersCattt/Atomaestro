@@ -360,4 +360,18 @@ WORKAROUNDS: tuple[Workaround, ...] = (
             "viewer-side GraphMatcher."
         ),
     ),
+    Workaround(
+        id="cif-parallel-images",
+        summary="Prefer recorded home contacts when opposite periodic images tie.",
+        applies_to=f"molcrys-kit=={PIN}",
+        upstream=(
+            "0.9.0 picks the first parallel ASE neighbour for its simple graph "
+            "and get_supercell copies that embedding without the parallel records. "
+            "No numbered upstream issue is recorded in Atomaestro."
+        ),
+        removal=(
+            "Delete when the CIF reader and supercell builder preserve the same "
+            "periodic contacts regardless of neighbour enumeration order."
+        ),
+    ),
 )

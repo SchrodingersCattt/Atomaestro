@@ -2,9 +2,9 @@
 
 A painted x span has to satisfy the fixed exclusive cap
 ``ELONGATED_SPAN_MIN_ANGSTROM < span < ELONGATED_SPAN_MAX_ANGSTROM``
-before the Fit box is computed. 32.256 Å was a race: the cell-box
-checkbox applied to the previous scene. Matching the server Fit box
-does not make that span legal.
+before the Fit box is computed. Inconsistent choices between opposite
+periodic contacts produced 32.256 Å even in a boxed Fit. Matching the
+server Fit box does not make that span legal.
 
 Spans that pass the cap still have to land on the x width of the Fit
 data box for the public 4×1×1 supercell, on both the painted side and
@@ -12,12 +12,11 @@ the server side. The slack is the frame tolerance (1.5 px on the short
 side, or one eighth of the fit margin). A range that cannot hold the
 cell still fails on its own.
 
-The reference Fit box is measured in-process, and that measurement can
-lose the cell box the same way the browser did. So it is not trusted on
-its own: the server state must hold ``unit_cell_box`` when Fit runs, and
+The in-process reference checks both display state and geometry. The
+server state must hold ``unit_cell_box`` when Fit runs, and
 the measured span must sit within the frame tolerance of the boxed Fit
 span, about 29.10 Å. Without the box the same Fit measures about
-32.2 Å, which is the number the race painted.
+32.2 Å.
 """
 
 from __future__ import annotations
@@ -34,8 +33,6 @@ NACL_A_ANGSTROM = 5.64
 ELONGATED_A_REPEAT = 4
 ELONGATED_CELL_EXTENT = NACL_A_ANGSTROM * ELONGATED_A_REPEAT
 # Exclusive on both ends, matching the historical browser assertion.
-# 32.256 Å was a race: the cell-box checkbox applied to the previous
-# scene. Matching the server Fit box does not make it legal.
 ELONGATED_SPAN_MIN_ANGSTROM = 18.0
 ELONGATED_SPAN_MAX_ANGSTROM = 32.0
 # X width of the Fit data box for the 4×1×1 supercell with the unit-cell
@@ -185,9 +182,9 @@ def measure_elongated_fit() -> dict:
                 "projection": before_fit.get("projection"),
             }
             # Diagnostics only: which Fit branch ran and from which pose.
-            # The no-box branch rebuilds all three ranges from the atoms;
-            # the boxed branch widens all three by one factor when the
-            # projected box leaves the 0.92 window for the default eye.
+            # The no-box branch rebuilds all three ranges from the atoms.
+            # An eye camera bypasses legacy perspective expansion. Check
+            # the periodic images for a boxed change on just one axis.
             fit_style = backend.style_for_state(before_fit)
             at_fit["show_unit_cell"] = bool(fit_style.get("show_unit_cell"))
             at_fit["default_eye"] = backend.default_camera(before_fit).get("eye")

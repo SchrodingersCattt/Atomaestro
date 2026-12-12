@@ -85,6 +85,13 @@ MolCrysKit `site_id` and each chemical bond carries endpoint `site_ids`,
 `source_atom_indices` and the signed `right_image_shift` from the first
 endpoint to the second. Draw-list indices identify visible copies.
 
+For CIFs with opposite, equally distant periodic contacts, the loader
+uses the original CIF image when MolCrysKit reports a home contact for
+every edge of that component and every alternative is its opposite.
+This keeps supercell placement independent of neighbour order. The source
+site identifiers and all signed contact records are retained. Finite
+molecules crossing a cell face keep their continuous image.
+
 A complete `MolecularCrystal` uses the same scene builder in formula-unit,
 asymmetric-unit and unit-cell modes. To render a cluster, pass a loaded
 bundle or a scene that includes the caller's selection. Existing scene

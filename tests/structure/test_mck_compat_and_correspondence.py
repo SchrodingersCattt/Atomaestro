@@ -33,6 +33,7 @@ def test_workarounds_name_the_pin_the_defect_and_the_removal_condition():
         "reorient-bond-records",
         "graph-node-symbols",
         "unique-symbol-isomorphism",
+        "cif-parallel-images",
     }
     for item in WORKAROUNDS:
         assert item.applies_to == "molcrys-kit==0.9.0"

@@ -204,8 +204,8 @@ def test_painted_fit_frames_elongated_triclinic_and_water(tmp_path):
     assert len(shots) == 9
     assert all(shot.get("boundaryChecked") is shot["boundary"] for shot in shots)
     # The server's display_options for the painted scene, read before
-    # Fit, must already agree with the checkbox. 32.256 Å came from a
-    # box written onto the previous scene while this one was fitted bare.
+    # Fit, must already agree with the checkbox. The span alone cannot
+    # tell a raced checkbox from inconsistent periodic images.
     stored = [(shot["file"], shot.get("serverUnitCellBox"), shot["boundary"]) for shot in shots]
     assert all(server is boundary for _file, server, boundary in stored), stored
     _assert_painted_gaps(shots, shots_dir)

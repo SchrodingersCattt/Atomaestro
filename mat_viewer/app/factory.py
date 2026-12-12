@@ -260,12 +260,7 @@ def _create_app(
                     dcc.Store(id="disorder-persist-sink", data=None),
                     dcc.Download(id="export-download"),
                     dcc.Download(id="cif-download"),
-                    dcc.Interval(
-                        id="status-dismiss-timer",
-                        interval=5000,
-                        n_intervals=0,
-                        disabled=True,
-                    ),
+                    dcc.Store(id="status-dismiss-timer"),
                     dcc.Interval(id="agent-state-poll", interval=500, n_intervals=0),
                     html.Div(id="state-sync-sentinel", style={"display": "none"}),
                     dcc.Store(id="rightclick-target", data=None),
@@ -353,12 +348,7 @@ def _create_app(
                 dcc.Store(id="disorder-persist-sink", data=None),
                 dcc.Download(id="export-download"),
                 dcc.Download(id="cif-download"),
-                dcc.Interval(
-                    id="status-dismiss-timer",
-                    interval=5000,
-                    n_intervals=0,
-                    disabled=True,
-                ),
+                dcc.Store(id="status-dismiss-timer"),
                 # 500 ms while the figure socket is down. mattervis.js backs
                 # this off to 30 s once /api/v2/ws is open; the socket is the
                 # steady-state path and this interval only fills gaps.

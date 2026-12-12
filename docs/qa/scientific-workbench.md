@@ -2,8 +2,11 @@
 
 This audit covers the [reference workflows](../architecture/scientific-workbench.md#reference-workflows)
 in [#253](https://github.com/SchrodingersCattt/Atomaestro/issues/253).
-It uses the application code at `7c5091a` with Python 3.12 and the
+It was first run on the application code at `7c5091a` with Python 3.12 and the
 [CI dependency versions](../../requirements/ci-constraints.txt), including MolCrysKit 0.9.0.
+The molecule-selection results below were updated for main at `3a715b4`,
+which includes [#405](https://github.com/SchrodingersCattt/Atomaestro/pull/405)
+and [#408](https://github.com/SchrodingersCattt/Atomaestro/pull/408).
 Keep the issue open for the gaps below.
 
 **DELIVERED** applies to the named workflow and fixtures. **PARTIAL** means a
@@ -12,7 +15,7 @@ completed directly. **DEFER** identifies a separate verification task.
 
 | Package and scope | Status | Verified behavior and limits | Implementation · tests · documentation |
 |---|---|---|---|
-| W0 · contracts and identity (S00–S02) | PARTIAL | Versioned schemas, typed refusals, sealed companions, legacy archives and site lineage survive reload. A viewport molecule selection still needs an explicit source site in the workbench. | [Registry](../../mat_viewer/workbench/registry.py), [artifacts](../../tests/contracts/test_scientific_artifacts.py), [lineage](../../tests/effects/test_site_lineage.py), [API](../agents/scientific_workbench.md) |
+| W0 · contracts and identity (S00–S02) | PARTIAL | Versioned schemas, typed refusals, sealed companions, legacy archives and site lineage survive reload. A viewport molecule or disorder PART selection gives the workbench every member site. The browser cases do not yet double-click a molecule before importing the selection. | [Registry](../../mat_viewer/workbench/registry.py), [artifacts](../../tests/contracts/test_scientific_artifacts.py), [lineage](../../tests/effects/test_site_lineage.py), [API](../agents/scientific_workbench.md) |
 | W1 · chemistry and validation (S03, S15) | PARTIAL | Read-only site, bond, entity, ring and validation reports preserve unknown values and skipped checks. The browser exposes expandable records. Picking an ordered ring or focusing a failed check from the report still needs acceptance. | [Analysis](../../mat_viewer/workbench/analysis.py), [reports](../../tests/contracts/test_scientific_reports.py), [TUI](../../tests/tui/test_chemistry_inspector.py), [guide](../agents/scientific_analysis.md) |
 | W2 · contacts and networks (S04–S05) | DELIVERED | Hydrogen, halogen and π contacts retain participants and signed images. Network reports retain rank, boundary evidence and separate disorder alternatives. Filtering a bound layer reuses the report. | [Interactions](../../mat_viewer/workbench/scientific_contacts.py), [networks](../../mat_viewer/workbench/scientific_network.py), [layers](../../tests/contracts/test_scientific_contact_layers.py), [guide](../agents/scientific_analysis.md) |
 | W3 · disorder and construction (S06–S09) | DELIVERED | Replay a seeded ensemble, assign realizations by cell, carve whole molecules, compare terminations, stage one output, commit and undo. Coordinate edits and replacement carry source mappings. | [Assembly](../../mat_viewer/workbench/replica_assembly.py), [edits](../../mat_viewer/workbench/structural_edits.py), [construction](../../tests/contracts/test_scientific_construction.py), [replay](../../tests/operations/test_disorder_ensemble_replay.py), [guide](../agents/scientific_construction.md) |
@@ -23,12 +26,18 @@ completed directly. **DEFER** identifies a separate verification task.
 
 ## Molecules and periodic images
 
-- **BLOCKED** · Directly importing a double-clicked molecule. In
-  `scientific_construction.cif`, selecting O1 gives a site, molecule index and
-  image at `GET /api/v2/science/scenes/<scene_id>`. Selecting its
-  [molecule parent](../../tests/selection/test_double_click_parent_selection.py)
-  gives an empty `selected` list. The [Scene adapter](../../mat_viewer/app/science_views.py)
-  reads atom targets only. Select a member atom or choose a source site.
+- **DELIVERED** · Importing a double-clicked molecule. Selecting an atom gives
+  its site, molecule index and image at `GET /api/v2/science/scenes/<scene_id>`.
+  Selecting its [molecule parent](../../tests/selection/test_double_click_parent_selection.py)
+  or a disorder PART lists every member atom of that displayed instance with
+  its source `site_id`, `molecule_index`, periodic image and `parent_id`.
+  Members hidden by the display options stay in the list, and a site selected
+  both directly and through its parent appears once. The
+  [Scene adapter](../../mat_viewer/app/science_views.py) takes membership from
+  the same MolCrysKit assignment as the selection layer, and the
+  [membership tests](../../tests/app/test_science_scene_molecule_selection.py)
+  cover molecules, disorder PARTs and periodic copies. **Use selection** in the
+  form imports this list. The browser cases do not yet exercise a molecule parent.
   The [form](../../frontend/assets/science_forms.js) preserves images for
   `instances`. For `interactions`, supply `molecule_site_ids` and an explicit
   `image` to restrict a participant to one periodic copy.
@@ -82,7 +91,7 @@ and an independent REST client.
 python -m pytest -q tests/contracts/test_scientific_*.py tests/effects/test_site_lineage.py \
   tests/operations/test_scientific_*.py tests/operations/test_disorder_ensemble_replay.py \
   tests/selection/test_double_click_parent_selection.py tests/tui/test_chemistry_inspector.py \
-  tests/topology/test_polyhedron_specs_mck04.py
+  tests/topology/test_polyhedron_specs_mck04.py tests/app/test_science_scene_molecule_selection.py
 MATTERVIS_REQUIRE_BROWSER=1 python -m pytest -q tests/app/test_science_workbench_browser.py \
   tests/app/test_scientific_construction_browser.py
 ```

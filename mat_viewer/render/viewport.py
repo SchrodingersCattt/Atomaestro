@@ -500,7 +500,7 @@ def _visible_atoms(scene: dict, style: dict):
     return atoms or scene.get("draw_atoms") or []
 
 
-def _scene_ranges(scene: dict, style: dict, topology_data: dict | None = None):
+def _scene_ranges(scene: dict, style: dict, topology_data: dict | None = None, *, trace=None):
     """Compute ``[xr, yr, zr]`` axis ranges for the Plotly scene.
 
     When the unit-cell box is visible, the scene cube must include the full
@@ -514,6 +514,8 @@ def _scene_ranges(scene: dict, style: dict, topology_data: dict | None = None):
     """
     override = scene.get("viewport")
     if override:
+        if trace is not None:
+            trace["source"] = "scene_viewport"
         return [
             [float(override["x"][0]), float(override["x"][1])],
             [float(override["y"][0]), float(override["y"][1])],
@@ -553,6 +555,7 @@ def _scene_ranges(scene: dict, style: dict, topology_data: dict | None = None):
     atom_mins = None
     atom_maxs = None
     cell_corners = _cell_corners()
+    overlay_bounds = None
     if cell_owns_cube and cell_corners:
         # In unit-cell mode the viewport is anchored on the cell, not the
         # spread of complete molecular images that may be drawn to keep
@@ -578,14 +581,15 @@ def _scene_ranges(scene: dict, style: dict, topology_data: dict | None = None):
         cell_max = corners_arr.max(axis=0)
         atom_mins = cell_min.copy()
         atom_maxs = cell_max.copy()
+        slack = 0.15 * np.maximum(cell_max - cell_min, 1e-6)
+        overlay_bounds = (cell_min - slack, cell_max + slack)
         if atoms:
             carts = np.array([atom["cart"] for atom in atoms], dtype=float)
             radii = _display_atom_radii(atoms, style)
-            cell_span = np.maximum(cell_max - cell_min, 1e-6)
-            slack = 0.15 * cell_span
-            keep = np.all(carts >= cell_min - slack, axis=1) & np.all(
-                carts <= cell_max + slack, axis=1
-            )
+            keep = np.all((carts >= overlay_bounds[0]) & (carts <= overlay_bounds[1]), axis=1)
+            if scene.get("one_hop_bond_context"):
+                # Every displayed neighbour was requested through a signed source edge.
+                keep[:] = True
             if keep.any():
                 kept = carts[keep]
                 kept_radii = radii[keep]
@@ -605,24 +609,7 @@ def _scene_ranges(scene: dict, style: dict, topology_data: dict | None = None):
     if style.get("show_unit_cell", False) and not isosurface_content_fit:
         extras.extend(cell_corners)
 
-    # Gate that decides whether a given overlay's bbox should grow the
-    # viewport. Use the same "near the cell" predicate the atom kept-mask
-    # uses (cell + 0.15 * span slack on every axis) so that a far-replica
-    # overlay whose centre sits at e.g. x=40 -- the contract pinned by
-    # ``test_off_viewport_polyhedra_extras_are_not_drawn_as_clipped_edges``
-    # -- can never balloon the viewport. Cluster mode falls through with
-    # ``None`` and accepts every overlay; the legacy single-spec path
-    # (no `spec_results`) likewise has no far-replica problem so it stays
-    # unconditional.
-    overlay_bounds: tuple[np.ndarray, np.ndarray] | None = None
-    if cell_owns_cube and cell_corners:
-        corners_arr = np.array(cell_corners, dtype=float)
-        cell_min = corners_arr.min(axis=0)
-        cell_max = corners_arr.max(axis=0)
-        cell_span = np.maximum(cell_max - cell_min, 1e-6)
-        slack = 0.15 * cell_span
-        overlay_bounds = (cell_min - slack, cell_max + slack)
-
+    # Apply the same near-cell bounds to topology and geometry overlays.
     def _overlay_near_cell(coords: np.ndarray) -> bool:
         if overlay_bounds is None:
             return True
@@ -723,6 +710,8 @@ def _scene_ranges(scene: dict, style: dict, topology_data: dict | None = None):
                 atom_maxs = np.maximum(atom_maxs, vector_max)
 
     if atom_mins is None:
+        if trace is not None:
+            trace["source"] = "empty_scene"
         return [[-1.0, 1.0], [-1.0, 1.0], [-1.0, 1.0]]
 
     span = np.maximum(atom_maxs - atom_mins, 0.8)
@@ -734,13 +723,17 @@ def _scene_ranges(scene: dict, style: dict, topology_data: dict | None = None):
         [float(mins[1]), float(maxs[1])],
         [float(mins[2]), float(maxs[2])],
     ]
-    return _auto_camera_fit_ranges(
-        scene,
-        style,
-        ranges,
-        extra_points=extras,
-        include_cell=not isosurface_content_fit,
+    fitted = _auto_camera_fit_ranges(
+        scene, style, ranges, extra_points=extras, include_cell=not isosurface_content_fit,
     )
+    if trace is not None:
+        trace.update(
+            source="cell_and_nearby_atoms" if cell_owns_cube and cell_corners else "visible_geometry",
+            geometry_bounds_A=[atom_mins.tolist(), atom_maxs.tolist()],
+            padding_A=pad.tolist(), padded_ranges_A=ranges,
+            orientation_expansion=(fitted[0][1] - fitted[0][0]) / (ranges[0][1] - ranges[0][0]),
+        )
+    return fitted
 
 
 def _auto_camera_fit_ranges(

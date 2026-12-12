@@ -684,7 +684,8 @@ class _CameraBackendMixin:
         control that brought the atoms back. ``force`` does that install.
         A drag or a startup camera that no longer shows the scene is
         replaced the same way. A zoom that still spans the viewport is
-        left unchanged, including its revision.
+        left unchanged, including its revision. A clipped cell box refits
+        only a camera written under another display scope (camera_scope).
         """
         state = self.get_state(scene_id)
         target = state.get("scene_id") or scene_id
@@ -710,10 +711,8 @@ class _CameraBackendMixin:
             fitted, replaced = self.camera_that_frames(
                 state, camera, scene=scene, style=style
             )
-            if not replaced and _unit_cell_box_is_clipped(camera, scene, style):
-                fitted = self.default_camera(state)
-                if camera != fitted and not _unit_cell_box_is_clipped(fitted, scene, style):
-                    replaced = True
+            if not replaced and not self.camera_accepted_for_display(target, state):
+                fitted, replaced = self._refit_clipped_cell_box(state, camera, scene, style)
         except (KeyError, ValueError, OSError, TypeError):
             return state
         if not replaced:

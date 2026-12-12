@@ -22,6 +22,7 @@ from .pending_queue import pending_slot, queued_pending, remember_pending, set_p
 from .selectors import scene_uirevision, show_hydrogen, viewport_signature
 from .shared import build_bundle_scene, style_from_controls
 from .property_range import _PropertyRangeMixin
+from .camera_scope import _CameraScopeMixin
 from .view_updates import (
     UpdateKind,
     classify_change,
@@ -32,7 +33,7 @@ from .view_updates import (
 )
 
 
-class _StateBackendMixin(_PropertyRangeMixin):
+class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
     @property
     def pending_state(self):
         """Last armed poll snapshot. Per-scene copies live in ``_pending_by_scene``."""
@@ -549,6 +550,8 @@ class _StateBackendMixin(_PropertyRangeMixin):
             if isinstance(revisions, dict) and target_scene_id:
                 revisions[str(target_scene_id)] = camera_version
             self._last_update_kind_by_scene[str(target_scene_id)] = change_kind.value
+            if "camera" in (patch or {}):
+                self._note_camera_write(target_scene_id, state_before, working_state, _camera_fence)
             if target_scene_id:
                 scene_payload = copy.deepcopy(working_state)
                 scene_payload.pop("scene_id", None)

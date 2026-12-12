@@ -269,6 +269,7 @@ jobs:
           node-version: ${{ env.CI_NODE_VERSION }}
 
       - name: Install Chrome
+        id: chrome
         uses: browser-actions/setup-chrome@v1
         with:
           chrome-version: ${{ env.CI_CHROME_VERSION }}
@@ -295,6 +296,7 @@ jobs:
       - name: Run orthographic, perspective, and reset browser regression
         env:
           MATTERVIS_REQUIRE_BROWSER: "1"
+          MATTERVIS_CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
           # test_kaleido_capability needs the plotly-export extra. Without
           # this a missing Kaleido is a skip, not the required real write.
           MATTERVIS_REQUIRE_CAPABILITY: "1"
@@ -310,6 +312,7 @@ jobs:
       - name: Run scientific workbench browser tests
         env:
           MATTERVIS_REQUIRE_BROWSER: "1"
+          MATTERVIS_CHROME_PATH: ${{ steps.chrome.outputs.chrome-path }}
         run: python -m pytest tests/app/test_science_workbench_browser.py tests/app/test_scientific_construction_browser.py -q --tb=short --junitxml=pytest-science-browser.xml
 
       - name: Write browser failure signatures

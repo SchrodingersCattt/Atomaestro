@@ -225,6 +225,20 @@ existing group id exactly once. Returns the new ordered list.
 
 ## Worked examples
 
+### Whole molecules in context
+
+The [Python example](../../examples/molecule_focus/README.md) combines
+`molecule_indices` atom and [bond groups](bond_groups_api.md) to render
+selected molecules in ball-and-stick and other molecules in wireframe.
+Source scope includes every displayed image. The unit-cell scene retains
+whole finite molecules across cell faces. The example multiplies the final
+wireframe alpha by the requested context opacity so that disordered bonds
+keep their relative occupancy weights. It exports a CPU PNG and a JSON map
+from displayed atom IDs to source sites, lattice images, disorder components,
+world coordinates and orthographically projected pixel centres.
+
+### HTTP requests
+
 ```bash
 # Hide every hydrogen.
 curl -s -X POST http://localhost:50001/api/v2/atom_groups \

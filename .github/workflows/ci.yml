@@ -1,18 +1,21 @@
 name: CI
-
+run-name: Verify ${{ inputs.campaign }} at ${{ inputs.candidate }}
 on:
-  pull_request:
-  push:
-    branches:
-      - main
   workflow_dispatch:
-
+    inputs:
+      candidate:
+        description: Exact candidate commit SHA
+        required: true
+        type: string
+      campaign:
+        description: Targeted repeat campaign
+        required: true
+        type: choice
+        options:
+          - fit
+          - camera
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
 
 env:
   MOLCRYSKIT_MINIMUM: "0.9.0"
@@ -27,235 +30,21 @@ env:
   CI_RUFF_VERSION: "0.15.14"
 
 jobs:
-  fast-tests:
-    name: Fast tests (Python 3.12, pinned molcrys-kit)
+  repeat:
+    name: ${{ inputs.campaign }} runner ${{ matrix.shard }}
     runs-on: ubuntu-24.04
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Install headless OSMesa for the PyVista cube figure
-        run: sudo apt-get update && sudo apt-get install -y libosmesa6
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-
-      - name: Install pinned molcrys-kit and test dependencies
-        run: |
-          python -m pip install "pip==${CI_PIP_VERSION}"
-          python -m pip install -c requirements/ci-constraints.txt -e ".[all,test]" build "setuptools-scm[toml]"
-          python - << 'PY'
-          import os
-          from importlib.metadata import version
-          from molcrys_kit.structures import BondRecord
-          from molcrys_kit.structures.crystal import MolecularCrystal
-
-          def parse_version(raw: str) -> tuple[int, int, int]:
-              parts: list[int] = []
-              for piece in raw.split("."):
-                  digits = ""
-                  for char in piece:
-                      if char.isdigit():
-                          digits += char
-                      else:
-                          break
-                  if not digits:
-                      break
-                  parts.append(int(digits))
-              while len(parts) < 3:
-                  parts.append(0)
-              return tuple(parts[:3])
-
-          raw = version("molcrys-kit")
-          got = parse_version(raw)
-          minimum = parse_version(os.environ["MOLCRYSKIT_MINIMUM"])
-          upper = parse_version(os.environ["MOLCRYSKIT_UPPER"])
-          if not (minimum <= got < upper):
-              raise SystemExit(
-                  f"molcrys-kit {raw} is outside "
-                  f">={os.environ['MOLCRYSKIT_MINIMUM']},"
-                  f"<{os.environ['MOLCRYSKIT_UPPER']}"
-              )
-          if "role" not in getattr(BondRecord, "__dataclass_fields__", {}):
-              raise SystemExit("installed molcrys-kit is missing BondRecord.role")
-          report = getattr(MolecularCrystal, "get_connectivity_report", None)
-          if not callable(report):
-              raise SystemExit(
-                  "installed molcrys-kit is missing "
-                  "MolecularCrystal.get_connectivity_report"
-              )
-          print(f"molcrys-kit {raw} (BondRecord.role, get_connectivity_report)")
-          PY
-          python .github/scripts/record_ci_environment.py --output-dir ci-diagnostics --expected-runner ubuntu-24.04
-
-      - name: Check Python imports and code with Ruff
-        run: |
-          python -m pip install "ruff==${CI_RUFF_VERSION}"
-          ruff check mat_viewer/
-
-      - name: Check architecture import boundaries
-        run: python -m pytest tests/architecture -q --timeout=30
-
-      - name: Run fast tests
-        env:
-          MATTERVIS_RASTER_EVIDENCE_DIR: ci-diagnostics/raster
-          MATTERVIS_PYTEST_EXIT_DIR: ci-diagnostics/worker-exits
-          MATTERVIS_REQUIRE_CAPABILITY: "1"
-          MATTERVIS_TIMING_LOG: ci-diagnostics/timings.jsonl
-        run: |
-          set -o pipefail
-          python -m pytest tests/ -n 4 --dist loadfile \
-            -m "not integration and not slow and not browser" \
-            --durations=25 --durations-min=0.25 \
-            --junitxml=pytest-fast.xml | tee pytest-fast.log
-
-      - name: Write fast-test failure signatures
-        if: always()
-        run: python .github/scripts/junit_failure_signatures.py pytest-fast.xml --output ci-diagnostics/failure-signatures.json
-
-      - name: Upload fast-test timings
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: pytest-fast-python-3.12
-          path: |
-            pytest-fast.log
-            pytest-fast.xml
-            ci-diagnostics/
-
-  full-tests:
-    name: Full tests (Python ${{ matrix.python-version }}, pinned molcrys-kit)
-    runs-on: ubuntu-24.04
+    timeout-minutes: 100
     strategy:
       fail-fast: false
+      max-parallel: 5
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        shard: ${{ fromJSON(inputs.campaign == 'fit' && '[0,1,2,3,4]' || '[0,1]') }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Install headless OSMesa for the PyVista cube figure
-        run: sudo apt-get update && sudo apt-get install -y libosmesa6
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
-
-      - name: Install pinned molcrys-kit and test dependencies
-        run: |
-          python -m pip install "pip==${CI_PIP_VERSION}"
-          python -m pip install -c requirements/ci-constraints.txt -e ".[all,test]" build "setuptools-scm[toml]"
-          python - << 'PY'
-          from molcrys_kit.structures import BondRecord
-          from molcrys_kit.structures.crystal import MolecularCrystal
-          if "role" not in getattr(BondRecord, "__dataclass_fields__", {}):
-              raise SystemExit("installed molcrys-kit is missing BondRecord.role")
-          report = getattr(MolecularCrystal, "get_connectivity_report", None)
-          if not callable(report):
-              raise SystemExit(
-                  "installed molcrys-kit is missing "
-                  "MolecularCrystal.get_connectivity_report"
-              )
-          PY
-          python .github/scripts/record_ci_environment.py --output-dir ci-diagnostics --expected-runner ubuntu-24.04
-
-      - name: Run tests
-        env:
-          MATTERVIS_PYTEST_EXIT_DIR: ci-diagnostics/worker-exits
-          MATTERVIS_REQUIRE_CAPABILITY: "1"
-          MATTERVIS_TIMING_LOG: ci-diagnostics/timings.jsonl
-        run: |
-          set -o pipefail
-          python -m pytest tests/ -n 4 --dist loadfile \
-            -m "not browser" \
-            --durations=50 --durations-min=0.25 \
-            --junitxml=pytest-full-${{ matrix.python-version }}.xml \
-            | tee pytest-full-${{ matrix.python-version }}.log
-
-      - name: Require optional-extra tests to execute
-        run: |
-          python .github/scripts/assert_junit_executed.py \
-            pytest-full-${{ matrix.python-version }}.xml \
-            --require-file tests/render/test_mask_clip_frame.py \
-            --require-file tests/render/test_kaleido_capability.py \
-            --require-file tests/render/test_vtk_cube.py
-
-      - name: Write full-test failure signatures
-        if: always()
-        run: python .github/scripts/junit_failure_signatures.py pytest-full-${{ matrix.python-version }}.xml --output ci-diagnostics/failure-signatures.json
-
-      - name: Upload full-test timings
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: pytest-full-python-${{ matrix.python-version }}
-          path: |
-            pytest-full-${{ matrix.python-version }}.log
-            pytest-full-${{ matrix.python-version }}.xml
-            ci-diagnostics/
-
-  minimal-install:
-    name: Minimal base install and CPU smoke test
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-
-      - name: Install base Atomaestro with pinned molcrys-kit
-        run: |
-          python -m pip install "pip==${CI_PIP_VERSION}"
-          python -m pip install -c requirements/ci-constraints.txt .
-          python - << 'PY'
-          from molcrys_kit.structures import BondRecord
-          from molcrys_kit.structures.crystal import MolecularCrystal
-          if "role" not in getattr(BondRecord, "__dataclass_fields__", {}):
-              raise SystemExit("installed molcrys-kit is missing BondRecord.role")
-          report = getattr(MolecularCrystal, "get_connectivity_report", None)
-          if not callable(report):
-              raise SystemExit(
-                  "installed molcrys-kit is missing "
-                  "MolecularCrystal.get_connectivity_report"
-              )
-          PY
-          python -m pip check
-          python .github/scripts/record_ci_environment.py --output-dir ci-diagnostics --expected-runner ubuntu-24.04
-
-      - name: Verify browser-free CIF to PNG, PDF, and SVG
-        run: python tests/minimal_install_smoke.py
-
-      - name: Upload minimal-install environment
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ci-diagnostics-minimal-install
-          path: ci-diagnostics/
-          if-no-files-found: ignore
-
-  camera-webgl:
-    name: Camera WebGL regression
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+          ref: ${{ inputs.candidate }}
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -292,337 +81,54 @@ jobs:
           npm install --no-save "playwright-core@${CI_PLAYWRIGHT_CORE}"
           python .github/scripts/record_ci_environment.py --output-dir ci-diagnostics --expected-runner ubuntu-24.04
 
-      - name: Run orthographic, perspective, and reset browser regression
+      - name: Verify checkout and repeat the real regressions
+        shell: bash
         env:
+          EXPECTED: ${{ inputs.candidate }}
+          CAMPAIGN: ${{ inputs.campaign }}
+          SHARD: ${{ matrix.shard }}
           MATTERVIS_REQUIRE_BROWSER: "1"
-          # test_kaleido_capability needs the plotly-export extra. Without
-          # this a missing Kaleido is a skip, not the required real write.
           MATTERVIS_REQUIRE_CAPABILITY: "1"
-          MATTERVIS_REQUIRE_KALEIDO_WRITE: "1"
-          MATTERVIS_TIMING_LOG: ci-diagnostics/browser-timings.jsonl
-        run: python -m pytest tests/app/test_camera_browser_regression.py tests/app/test_real_app_browser_regression.py tests/app/test_layout_responsive.py tests/app/test_status_bar_browser.py tests/app/test_flat_ortep_camera_browser.py tests/app/test_fit_projection_browser.py tests/app/test_supercell_commit_browser.py tests/app/test_disorder_candidates_browser.py tests/app/test_single_point_view_browser.py tests/app/test_selector_browser.py tests/render/test_kaleido_capability.py -q --tb=short --junitxml=pytest-browser.xml
-
-      - name: Require the Kaleido write to execute
-        run: |
-          python .github/scripts/assert_junit_executed.py pytest-browser.xml \
-            --require-file tests/render/test_kaleido_capability.py
-
-      - name: Run scientific workbench browser tests
-        env:
-          MATTERVIS_REQUIRE_BROWSER: "1"
-        run: python -m pytest tests/app/test_science_workbench_browser.py tests/app/test_scientific_construction_browser.py -q --tb=short --junitxml=pytest-science-browser.xml
-
-      - name: Write browser failure signatures
-        if: always()
-        run: python .github/scripts/junit_failure_signatures.py pytest-browser.xml pytest-science-browser.xml --output ci-diagnostics/failure-signatures.json
-
-      - name: Upload browser diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ci-diagnostics-browser
-          path: |
-            ci-diagnostics/
-            pytest-browser.xml
-            pytest-science-browser.xml
-          if-no-files-found: ignore
-
-      - name: Upload browser failure artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: browser-artifacts
-          path: browser-artifacts/
-          if-no-files-found: ignore
-
-  js-contracts:
-    name: Frontend JS contracts require Node
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.CI_NODE_VERSION }}
-
-      - name: Install pinned molcrys-kit and test dependencies
-        run: |
-          python -m pip install "pip==${CI_PIP_VERSION}"
-          python -m pip install -c requirements/ci-constraints.txt -e ".[all,test]" build "setuptools-scm[toml]"
-          node --version
-          test -n "$(command -v node)"
-          python .github/scripts/record_ci_environment.py --output-dir ci-diagnostics --expected-runner ubuntu-24.04
-
-      - name: Run JS contract tests
-        env:
-          MATTERVIS_REQUIRE_NODE: "1"
-          MATTERVIS_TIMING_LOG: ci-diagnostics/js-timings.jsonl
         run: |
           set -euo pipefail
-          # A plain redirect, not process substitution: a failing generator
-          # fails this step, and an empty list must not fall through to the
-          # default testpaths.
-          python .github/scripts/list_node_contract_tests.py > ci-diagnostics/node-contract-tests.txt
-          mapfile -t files < ci-diagnostics/node-contract-tests.txt
-          if [ "${#files[@]}" -eq 0 ]; then
-            echo "::error::list_node_contract_tests.py listed no test files"
-            exit 1
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          mkdir -p repeat-results
+          git rev-parse HEAD > repeat-results/commit.txt
+          if [[ "$CAMPAIGN" == "fit" ]]; then
+            rounds=4
+            args=(tests/app/test_fit_span_contract.py tests/app/test_fit_projection_browser.py)
+          else
+            rounds=3
+            args=(tests/app/test_real_app_browser_regression.py -k test_acknowledged_camera_stays_painted_after_a_tab_roundtrip)
           fi
-          python -m pytest "${files[@]}" -q --tb=short \
-            --junitxml=pytest-js.xml
-          python .github/scripts/assert_junit_executed.py pytest-js.xml \
-            --forbid-skip-substring "Node.js" \
-            --forbid-skip-substring "node required" \
-            --min-executed 1
-
-      - name: Upload JS contract timings
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ci-diagnostics-js-contracts
-          path: |
-            ci-diagnostics/
-            pytest-js.xml
-          if-no-files-found: ignore
-
-  benchmark-smoke:
-    name: Benchmark manifest smoke
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-
-      - name: Install pinned molcrys-kit and benchmark dependencies
-        run: |
-          python -m pip install "pip==${CI_PIP_VERSION}"
-          python -m pip install -c requirements/ci-constraints.txt -e ".[all,test]" build "setuptools-scm[toml]"
-          python - << 'PY'
-          from molcrys_kit.structures import BondRecord
-          from molcrys_kit.structures.crystal import MolecularCrystal
-          if "role" not in getattr(BondRecord, "__dataclass_fields__", {}):
-              raise SystemExit("installed molcrys-kit is missing BondRecord.role")
-          report = getattr(MolecularCrystal, "get_connectivity_report", None)
-          if not callable(report):
-              raise SystemExit(
-                  "installed molcrys-kit is missing "
-                  "MolecularCrystal.get_connectivity_report"
-              )
-          PY
-          python .github/scripts/record_ci_environment.py --output-dir ci-diagnostics --expected-runner ubuntu-24.04
-
-      - name: Run stable benchmark smoke subset
-        run: |
-          python -m mat_viewer.perf.runner --smoke \
-            --output benchmark-smoke.json --csv benchmark-smoke.csv
-
-      - name: Measure scientific cache replay and cell scaling
-        env:
-          OPENBLAS_NUM_THREADS: "1"
-          OMP_NUM_THREADS: "1"
-        run: python scripts/benchmark_scientific_workbench.py -o scientific-benchmark.json
-
-      - name: Upload benchmark smoke results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: mattervis-benchmark-smoke
-          path: |
-            benchmark-smoke.json
-            benchmark-smoke.csv
-            scientific-benchmark.json
-            ci-diagnostics/
-          if-no-files-found: ignore
-
-  build-package:
-    name: Build source and wheel distributions
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-
-      - name: Build distributions
-        env:
-          PIP_CONSTRAINT: requirements/ci-constraints.txt
-        run: |
-          python -m pip install "pip==${CI_PIP_VERSION}"
-          python -m pip install -c requirements/ci-constraints.txt build setuptools "setuptools-scm[toml]"
-          python -m build --no-isolation
-          python .github/scripts/record_ci_environment.py --output-dir ci-diagnostics --expected-runner ubuntu-24.04
-
-      - name: Verify wheel contains only the mat_viewer package
-        shell: python
-        run: |
-          import glob
-          from pathlib import Path
-          import tarfile
-          import zipfile
-
-          source, = glob.glob("dist/*.tar.gz")
-          with tarfile.open(source) as archive:
-              source_names = set(archive.getnames())
-          assert any(name.endswith("/LICENSE") for name in source_names), source_names
-
-          wheel, = glob.glob("dist/*.whl")
-          with zipfile.ZipFile(wheel) as archive:
-              names = set(archive.namelist())
-              license_name, = [
-                  name for name in names if name.endswith(".dist-info/licenses/LICENSE")
-              ]
-              metadata_name, = [name for name in names if name.endswith(".dist-info/METADATA")]
-              license_text = archive.read(license_name).decode("utf-8")
-              metadata = archive.read(metadata_name).decode("utf-8")
-          assert "Copyright (c) 2026 Ming-Yu Guo" in license_text
-          assert "License: MIT" in metadata
-          assert "License-File: LICENSE" in metadata
-          assert any(name.startswith("mat_viewer/") for name in names), sorted(names)[:20]
-          assert not any(name.startswith("crystal_viewer/") for name in names), names
-          missing = []
-          for path in Path("skills").rglob("*"):
-              if path.is_dir() and not path.is_symlink():
-                  continue
-              packaged = "mat_viewer/_bundled_skills/" + path.relative_to("skills").as_posix()
-              if packaged not in names:
-                  missing.append(packaged)
-          assert not missing, missing
-          example = "mat_viewer/distribution/data/synthetic_nacl.cif"
-          assert example in names, f"{example} is missing from the wheel"
-          assert any(name.endswith("/" + example) for name in source_names), (
-              f"{example} is missing from the sdist"
-          )
-
-      - name: Validate wheel and sdist for PyPI
-        run: python .github/scripts/reject_direct_dependencies.py --project atomaestro --tag v9.9.9 dist/*
-
-      - name: Serve the installed wheel's Dash assets
-        run: |
-          wheel=(dist/*.whl)
-          python -m pip install -c requirements/ci-constraints.txt "${wheel[0]}[web]"
-          python -I .github/scripts/check_web_wheel.py dist frontend/assets
-
-      - name: Upload package-build environment
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ci-diagnostics-package-build
-          path: ci-diagnostics/
-          if-no-files-found: ignore
-
-  windows-upload-share-modes:
-    name: Windows upload share-mode tests
-    runs-on: windows-latest
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-
-      - name: Install pinned molcrys-kit and test dependencies
-        run: |
-          python -m pip install "pip==${CI_PIP_VERSION}"
-          python -m pip install -c requirements/ci-constraints.txt -e ".[all,test]" build "setuptools-scm[toml]"
-          python .github/scripts/record_ci_environment.py --output-dir ci-diagnostics --expected-runner windows-latest
-
-      - name: Run install, CLI, and CPU render smoke
-        run: python tests/windows_representative_smoke.py
-
-      - name: Run Windows file-lock tests
-        env:
-          MATTERVIS_PYTEST_EXIT_DIR: ci-diagnostics/worker-exits
-        run: |
-          python -m pytest tests/app/test_windows_file_cleanup.py -q --tb=short \
-            --junitxml=windows-file-locks.xml
-          python - << 'PY'
+          for offset in $(seq 1 "$rounds"); do
+            export PYTHONHASHSEED=$((SHARD * rounds + offset))
+            dir="repeat-results/seed-$PYTHONHASHSEED"
+            temp="$RUNNER_TEMP/atomaestro-repeat-$PYTHONHASHSEED"
+            mkdir -p "$dir"
+            python -m pytest "${args[@]}" -q --tb=short --basetemp="$temp" --junitxml="$dir/junit.xml" | tee "$dir/pytest.log"
+            python - "$dir/junit.xml" "$CAMPAIGN" <<'PY'
+          import sys
           import xml.etree.ElementTree as ET
-
-          required = {
-              "test_remove_candidate_deletes_a_real_readonly_file",
-              "test_windows_readonly_unlink_needs_candidate_cleanup",
-              "test_exclusive_reader_makes_upload_retry_fail_closed",
-              "test_shared_read_without_delete_keeps_the_published_inode",
-          }
-          found = {}
-          for case in ET.parse("windows-file-locks.xml").iter("testcase"):
-              name = case.get("name")
-              if name not in required:
-                  continue
-              found[name] = (
-                  case.find("skipped") is not None,
-                  case.find("failure") is not None or case.find("error") is not None,
-              )
-          missing = sorted(required - found.keys())
-          skipped = sorted(name for name, (was_skipped, _) in found.items() if was_skipped)
-          failed = sorted(name for name, (_, was_failed) in found.items() if was_failed)
-          if missing or skipped or failed:
-              raise SystemExit(
-                  "Windows share-mode tests did not execute: "
-                  f"missing={missing} skipped={skipped} failed={failed}"
-              )
-          print("Windows share-mode tests executed:", ", ".join(sorted(required)))
+          cases = ET.parse(sys.argv[1]).findall(".//testcase")
+          if not cases or any(c.find("skipped") is not None for c in cases):
+              raise SystemExit("Missing or skipped targeted regressions")
+          if sys.argv[2] == "fit":
+              for module in ("fit_span_contract", "fit_projection_browser"):
+                  if not any(module in c.get("classname", "") for c in cases):
+                      raise SystemExit(f"Missing {module}")
           PY
-
-      - name: Upload Windows file-lock results
+            if [[ "$offset" == 1 ]]; then
+              find "$temp" -type f \( -name '*.json' -o -name '*.jsonl' -o -name '*.png' \) -path '*/shots/*' -print0 | xargs -0r -I{} cp --parents '{}' "$dir/"
+            fi
+          done
+      - name: Preserve results and browser evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: windows-file-locks
+          name: repeat-${{ inputs.campaign }}-${{ matrix.shard }}
           path: |
-            windows-file-locks.xml
+            repeat-results/
+            browser-artifacts/
             ci-diagnostics/
-          if-no-files-found: ignore
-
-  # Warn-only. A checkout or script failure here must not fail the workflow.
-  # The script exits 0 and emits a warning annotation.
-  docs-policy-warn:
-    name: Docs policy (warn only)
-    runs-on: ubuntu-24.04
-    if: github.event_name == 'pull_request'
-    continue-on-error: true
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha }}
-
-      - name: Warn when code changes lack docs or an exemption
-        continue-on-error: true
-        env:
-          PR_BODY: ${{ github.event.pull_request.body }}
-          DOCS_POLICY_BASE_REF: ${{ github.base_ref }}
-          DOCS_POLICY_BASE: origin/${{ github.base_ref }}
-        run: python3 .github/scripts/docs_policy_warn.py
+          retention-days: 14

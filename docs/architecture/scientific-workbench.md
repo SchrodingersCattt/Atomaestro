@@ -26,6 +26,14 @@ seed from their scientific report.
 CPU panels, path movies, and figure packages are
 `workbench.artifact_projection`. The Dash module supplies scene context
 and the process fingerprint. The benchmark imports the projection module.
+
+Scene context lists the viewport selection as source sites. A selected
+molecule or disorder PART (a double-click) contributes every displayed member
+atom, each with its source `site_id`, `molecule_index` and periodic image,
+tagged with the parent's `parent_id`. Membership is the loader's MolCrysKit
+molecule assignment (`render.picking.atom_parent_targets`), the same one the
+selection and style layers use, so a molecule selection and a selection of its
+atoms give the workbench the same sites. A site selected twice is listed once.
 The page script keeps form state; job HTTP, revision addresses, and the
 in-flight job map are separate client modules.
 

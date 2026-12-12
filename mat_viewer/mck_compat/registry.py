@@ -304,6 +304,16 @@ class Workaround:
 
 WORKAROUNDS: tuple[Workaround, ...] = (
     Workaround(
+        id="supercell-bond-records",
+        summary="Lift source bonds, periodic images and roles into the repeated crystal.",
+        applies_to=f"molcrys-kit=={PIN}",
+        upstream=(
+            "create_supercell drops explicit periodic bond records in 0.9.0 and 0.9.1. "
+            "No numbered upstream issue is recorded in Atomaestro."
+        ),
+        removal="Delete when create_supercell preserves signed BondRecords and periodic rank.",
+    ),
+    Workaround(
         id="cli-periodic-chain-request",
         summary="Decode a periodic-chain JSON request through the MolCrysKit CLI module.",
         applies_to=f"molcrys-kit=={PIN}",

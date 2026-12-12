@@ -576,6 +576,7 @@ def build_bundle_scene(
     transforms: Optional[list[Dict[str, Any]]] = None,
     include_boundary_replicas: bool = True,
     include_cross_boundary_bond_endpoints: bool = True,
+    one_hop_bond_context: bool = False,
     include_minor: bool = True,
     ops=None,
 ) -> Dict[str, Any]:
@@ -593,13 +594,14 @@ def build_bundle_scene(
         show_hydrogen=show_hydrogen,
         include_boundary_replicas=include_boundary_replicas,
         include_cross_boundary_bond_endpoints=include_cross_boundary_bond_endpoints,
+        one_hop_bond_context=one_hop_bond_context,
         include_minor=include_minor,
         bond_scale=bundle.bond_scale,
         bond_thresholds=bundle.bond_thresholds,
     )
     base_scene = bundle.scene_cache.get(base_cache_key)
     scene_hit_key = base_cache_key if base_scene is not None else None
-    if base_scene is None and include_cross_boundary_bond_endpoints and include_minor:
+    if base_scene is None and include_cross_boundary_bond_endpoints and include_minor and not one_hop_bond_context:
         # Scenes cached before this option existed implicitly included bonded
         # boundary endpoints. Reuse those entries instead of rebuilding them
         # through a possibly unavailable source-analysis contract.
@@ -646,6 +648,7 @@ def build_bundle_scene(
             include_cross_boundary_bond_endpoints=(
                 include_cross_boundary_bond_endpoints
             ),
+            one_hop_bond_context=one_hop_bond_context,
             include_minor=include_minor,
             bond_scale=bundle.bond_scale,
             bond_thresholds=bundle.bond_thresholds,
@@ -666,6 +669,7 @@ def build_bundle_scene(
             show_hydrogen=show_hydrogen,
             include_boundary_replicas=include_boundary_replicas,
             include_cross_boundary_bond_endpoints=include_cross_boundary_bond_endpoints,
+            one_hop_bond_context=one_hop_bond_context,
             include_minor=include_minor,
         )
         cached_fragments = bundle.fragment_table_cache.get(fragment_cache_key)
@@ -737,6 +741,7 @@ def build_bundle_scene(
         show_hydrogen=show_hydrogen,
         include_boundary_replicas=include_boundary_replicas,
         include_cross_boundary_bond_endpoints=include_cross_boundary_bond_endpoints,
+        one_hop_bond_context=one_hop_bond_context,
         include_minor=include_minor,
         transforms=transforms,
     )

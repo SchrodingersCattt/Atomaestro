@@ -1,22 +1,9 @@
-"""Painted WebGL span limits for the elongated NaCl supercell.
+"""Screen-space and data-range contracts for the 4×1×1 NaCl supercell.
 
-A painted x span has to satisfy the fixed exclusive cap
-``ELONGATED_SPAN_MIN_ANGSTROM < span < ELONGATED_SPAN_MAX_ANGSTROM``
-before the Fit box is computed. Inconsistent choices between opposite
-periodic contacts produced 32.256 Å even in a boxed Fit. Matching the
-server Fit box does not make that span legal.
-
-Spans that pass the cap still have to land on the x width of the Fit
-data box for the public 4×1×1 supercell, on both the painted side and
-the server side. The slack is the frame tolerance (1.5 px on the short
-side, or one eighth of the fit margin). A range that cannot hold the
-cell still fails on its own.
-
-The in-process reference checks both display state and geometry. The
-server state must hold ``unit_cell_box`` when Fit runs, and
-the measured span must sit within the frame tolerance of the boxed Fit
-span, about 29.10 Å. Without the box the same Fit measures about
-32.2 Å.
+The conventional closed cell has boundary atom centres at x=0 and 22.56 Å.
+Each sphere extends 0.30 Å, and the viewport pads each side by 6%.
+Both the live WebGL ranges and the independent backend Fit have to match
+that geometry within the frame tolerance and pass the exclusive 32 Å cap.
 """
 
 from __future__ import annotations
@@ -32,13 +19,10 @@ from mat_viewer.render.screen_projection import FIT_MARGIN_FRACTION
 NACL_A_ANGSTROM = 5.64
 ELONGATED_A_REPEAT = 4
 ELONGATED_CELL_EXTENT = NACL_A_ANGSTROM * ELONGATED_A_REPEAT
-# Exclusive on both ends, matching the historical browser assertion.
+# Exclusive bounds also catch an unexpectedly small or oversized painted frame.
 ELONGATED_SPAN_MIN_ANGSTROM = 18.0
 ELONGATED_SPAN_MAX_ANGSTROM = 32.0
-# X width of the Fit data box for the 4×1×1 supercell with the unit-cell
-# box on, at the reference 1280×800 perspective plot. Measured 29.0976 Å
-# at be1fe9a5. The same Fit without the box measures about 32.2 Å.
-ELONGATED_BOXED_FIT_SPAN_ANGSTROM = 29.10
+ELONGATED_BOXED_FIT_SPAN_ANGSTROM = 25.9392
 REFERENCE_PLOT = (1280, 800)
 _FIT_PIXEL_SLACK = 1.5
 # One eighth of the 8% fit pad. The painted shutter already uses this
@@ -111,8 +95,7 @@ def reference_fit_problem(record: dict) -> str | None:
         }
         return (
             f"reference Fit span {span:.6g} Å is {delta:.6g} Å from the boxed Fit span "
-            f"{anchor:g} Å, past the {slack:.6g} frame tolerance; about 32.2 Å is the "
-            f"Fit without the cell box; Fit inputs {diagnostics}"
+            f"{anchor:g} Å, past the {slack:.6g} frame tolerance; Fit inputs {diagnostics}"
         )
     return None
 
@@ -181,10 +164,7 @@ def measure_elongated_fit() -> dict:
                 "display_mode": before_fit.get("display_mode"),
                 "projection": before_fit.get("projection"),
             }
-            # Diagnostics only: which Fit branch ran and from which pose.
-            # The no-box branch rebuilds all three ranges from the atoms.
-            # An eye camera bypasses legacy perspective expansion. Check
-            # the periodic images for a boxed change on just one axis.
+            # Report the public pose beside the live Fit trace.
             fit_style = backend.style_for_state(before_fit)
             at_fit["show_unit_cell"] = bool(fit_style.get("show_unit_cell"))
             at_fit["default_eye"] = backend.default_camera(before_fit).get("eye")

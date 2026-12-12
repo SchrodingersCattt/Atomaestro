@@ -109,6 +109,7 @@ def build_scene_from_atoms(
     unwrapped_atoms=None,
     include_boundary_replicas: bool = True,
     include_cross_boundary_bond_endpoints: bool = True,
+    one_hop_bond_context: bool = False,
     include_minor: bool = True,
     bond_scale: float | None = None,
     bond_thresholds: dict[tuple[str, str], float] | None = None,
@@ -116,6 +117,11 @@ def build_scene_from_atoms(
     canonical_bond_records: list[dict[str, Any]] | None = None,
     molcrys_analysis=None,
 ) -> Dict[str, Any]:
+    if one_hop_bond_context:
+        if display_mode != "unit_cell":
+            raise ValueError("one_hop_bond_context requires unit_cell display")
+        include_boundary_replicas = False
+        include_cross_boundary_bond_endpoints = True
     ops = scene_ops() if ops is None else ops
     preset = default_preset() if preset is None else preset
     style = deep_merge(DEFAULT_STYLE, preset.get("style"))
@@ -292,11 +298,10 @@ def build_scene_from_atoms(
     )
     bonded_image_replica_count = 0
     framework_context_replica_count = 0
-    # Lattice sites already carry their symmetric boundary images. Adding
-    # signed coordination endpoints here rebuilds the exterior halo
-    # (strict-cell NaCl grows to the full neighbour shell outside [0, 1]).
+    # Conventional lattice display already has symmetric boundary images.
+    # Only the explicit one-hop view adds signed neighbours for these sites.
     if (
-        not lattice_site_display
+        (one_hop_bond_context or not lattice_site_display)
         and strict_cell
         and display_bond_records
         and include_cross_boundary_bond_endpoints
@@ -306,6 +311,7 @@ def build_scene_from_atoms(
             source_atoms,
             M,
             display_bond_records,
+            one_hop=one_hop_bond_context,
         )
     elif (
         not lattice_site_display
@@ -466,6 +472,7 @@ def build_scene_from_atoms(
         "preset_entry": entry,
         "display_mode": display_mode,
         "unit_cell_boundary_replicas": bool(include_boundary_replicas),
+        "one_hop_bond_context": one_hop_bond_context,
         "bonded_image_replica_count": bonded_image_replica_count,
         "framework_context_replica_count": framework_context_replica_count,
         "bond_scale": bond_scale,

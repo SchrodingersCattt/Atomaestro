@@ -107,6 +107,7 @@ The same routing as a quick table:
 | Review a set of disorder candidates, commit one realization and export its P1 CIF and provenance | [`effects_api.md#disorder-candidate-sets`](effects_api.md#disorder-candidate-sets) |
 | Wrap displayed unit-cell atoms into the home cell, including bond-context images that stay aligned across lattice translations, without changing source coordinates | [`scene_api.md`](scene_api.md) |
 | Keep each finite molecule in one piece in the default unit-cell and formula-unit packing of an extended or mixed crystal | [`scene_api.md`](scene_api.md) |
+| Draw the first shell of signed periodic bond endpoints around half-open home sites | [`scene_api.md`](scene_api.md) |
 | Draw unit-cell ball-and-stick sticks from MolCrysKit bond role and connectivity regime | [`scene_api.md`](scene_api.md) |
 | Audit which backend-neutral render controls are available from the CLI | [`cli-api-parity.md`](cli-api-parity.md) |
 | Use the optional native GPU backend for PNG, GIF, and MP4 | [`gpu_backend.md`](gpu_backend.md) |

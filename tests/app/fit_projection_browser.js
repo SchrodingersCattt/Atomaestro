@@ -4,6 +4,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const shutter = require("./fit_shutter");
+const {waitForControl, saveSetupFailure} = require("./fit_display_controls");
 const { chromium } = require(process.argv[2]);
 const chrome = process.argv[3];
 const base = process.argv[4];
@@ -185,32 +186,6 @@ function sameSample(left, right) {
     && JSON.stringify(left.ranges) === JSON.stringify(right.ranges);
 }
 
-async function axesCompassOff(page) {
-  const box = page.locator("#display-options input[value='axes']");
-  if (await box.count() && await box.isChecked()) {
-    await box.locator("xpath=ancestor::label[1]").click();
-  }
-  try {
-    await page.waitForFunction(() => {
-      const node = document.querySelector("#display-options input[value='axes']");
-      const svg = document.getElementById("mv-compass-svg");
-      return !!node && node.checked === false && (!svg || svg.childElementCount === 0);
-    }, null, {timeout: 10000});
-  } catch (error) {
-    const observed = await page.evaluate(() => {
-      const node = document.querySelector("#display-options input[value='axes']");
-      const svg = document.getElementById("mv-compass-svg");
-      return {
-        checked: node ? node.checked : null,
-        children: svg ? svg.childElementCount : null,
-        enabled: window.__mv_axes_enabled,
-      };
-    });
-    error.message += " axes-compass=" + JSON.stringify(observed);
-    throw error;
-  }
-}
-
 async function fit(page, projection) {
   const posted = await page.evaluate(async (mode) => {
     const gd = document.querySelector("#crystal-graph .js-plotly-plot");
@@ -226,7 +201,7 @@ async function fit(page, projection) {
       }),
     });
     const state = await response.json();
-    return {revision: Number(state.render_revision || 0), projection: mode};
+    return {sceneId, revision: Number(state.render_revision || 0), projection: mode};
   }, projection);
   const settleProjection = Date.now() + 20000;
   let previousProjection = null;
@@ -238,7 +213,7 @@ async function fit(page, projection) {
     await new Promise((resolve) => setTimeout(resolve, 50));
     if (Date.now() >= settleProjection) fail("projection did not settle " + JSON.stringify(sample));
   }
-  await axesCompassOff(page);
+  await waitForControl(page, outDir, posted.sceneId, "axes", false);
   const beforeClick = await page.evaluate(liveSample);
   const pending = page.waitForResponse((response) => {
     return response.url().includes("/api/v2/camera/action") && response.request().method() === "POST";
@@ -283,6 +258,7 @@ async function fit(page, projection) {
     }
   }
   const frame = await painted(page);
+  frame.sceneId = posted.sceneId;
   frame.serverScale = expected.scale;
   frame.boundaryChecked = true;
   return frame;
@@ -321,7 +297,7 @@ async function main() {
       for (const projection of ["perspective", "orthographic"]) {
         const frame = await fit(page, projection);
         if (frame.projection !== projection) fail("painted projection " + frame.projection);
-        await axesCompassOff(page);
+        await waitForControl(page, outDir, frame.sceneId, "axes", false);
         if (!(frame.width > 200 && frame.height > 200)) fail("plot size " + frame.width + "x" + frame.height);
         const name = `${size.width}x${size.height}-${projection}.png`;
         await page.evaluate(() => new Promise((resolve) => {
@@ -335,6 +311,9 @@ async function main() {
       }
     }
     console.log(JSON.stringify(shots));
+  } catch (error) {
+    await saveSetupFailure(page, outDir, error);
+    throw error;
   } finally {
     await browser.close();
   }

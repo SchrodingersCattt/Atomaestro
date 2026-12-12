@@ -41,6 +41,9 @@ def _unavailable(reason: str) -> None:
 
 
 def _chrome() -> str | None:
+    configured = os.environ.get("MATTERVIS_CHROME_PATH")
+    if configured:
+        return configured if Path(configured).is_file() else None
     for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"):
         found = shutil.which(name)
         if found:

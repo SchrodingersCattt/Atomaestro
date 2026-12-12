@@ -1688,7 +1688,15 @@
              * and ranges stay. Such a frame is not newer than the applied
              * command, so it keeps the live pose. A frame whose camera
              * revision is newer than the applied command still owns it. */
-            const appliedRevision=sameMount?scopedLiveRevision(gd,render.scene_id,render.scene_generation,render.server_started_at):NaN;
+            /* The applied revision is scoped to scene:generation and the
+             * server session, as view_camera.js stamps it. Read it here
+             * without a helper: this wrapper is also loaded on its own. */
+            const mountScope=String(render.scene_id||"")+":"+(render.scene_generation===undefined||render.scene_generation===null?"":String(render.scene_generation));
+            const liveScope=gd.__mvCameraRevisionScope!=null?String(gd.__mvCameraRevisionScope):"";
+            const liveEpoch=gd.__mvCameraRevisionEpoch!=null?String(gd.__mvCameraRevisionEpoch):"";
+            const frameEpoch=render.server_started_at!=null?String(render.server_started_at):"";
+            const scopeMatches=liveScope===mountScope&&!(liveEpoch&&frameEpoch&&liveEpoch!==frameEpoch);
+            const appliedRevision=sameMount&&scopeMatches?Number(gd.__mvCameraRevision):NaN;
             const frameRevision=Number(render.camera_revision||0);
             const frameNotNewer=Number.isFinite(appliedRevision)&&Number.isFinite(frameRevision)&&frameRevision<=appliedRevision;
             if (sameMount&&(revision(gd.layout)===revision(layout)||frameNotNewer)) {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections import Counter
 
 import numpy as np
 
@@ -60,6 +61,10 @@ def record_fit_geometry(trace, state, scene, style, viewport, branch, ranges, as
         "atom_centers_A": _bounds([atom["cart"] for atom in atoms]),
         "atom_radius_range_A": [float(radii.min()), float(radii.max())] if len(radii) else None,
         "atom_count": len(atoms),
+        "representation": style.get("style"),
+        "atom_scale": style.get("atom_scale"),
+        "bond_radius_A": style.get("bond_radius"),
+        "display_bond_roles": dict(Counter(b.get("role") for b in scene.get("bonds", []))),
         "viewport": trace,
         "viewport_ranges_A": viewport.ranges,
         "aspectratio": dict(aspect) if aspect else None,
@@ -69,5 +74,6 @@ def record_fit_geometry(trace, state, scene, style, viewport, branch, ranges, as
         "aspect_scale": float(scale),
         "target_bounds_px": _bounds(projected),
         "plot_size_px": [width, height],
+        "visible_height_px": min(_viewport_length(payload.get("visible_height"), height), height),
     }
     logger.debug("Fit geometry %s", record, extra={"fit_geometry": record})

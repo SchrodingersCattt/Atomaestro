@@ -18,6 +18,53 @@ from ..structure.connectivity import integer_image
 from .registry import require_supported_molcryskit
 
 
+def _component_atoms(result, generated, indices):
+    """Gather atom arrays and ASE constraints from the contributing tile copies."""
+    from ase import Atoms
+
+    by_molecule = defaultdict(list)
+    for destination, index in enumerate(indices):
+        site = generated[index]
+        by_molecule[site.molecule_index].append((destination, site.local_index))
+    parts = []
+    destinations = []
+    for molecule_index, rows in by_molecule.items():
+        positions, local_indices = zip(*rows)
+        parts.append(result.molecules[molecule_index][list(local_indices)])
+        destinations.append(list(positions))
+
+    # Each connected component comes from copies of the same source molecule.
+    # Concatenating per field retains user arrays and widens string dtypes for
+    # replicated site IDs. Unrelated guest molecules can have a different schema.
+    order = np.argsort(np.concatenate(destinations))
+    arrays = {
+        key: np.concatenate([part.arrays[key] for part in parts])[order]
+        for key in parts[0].arrays
+        if key != "molecule_index"
+    }
+    atoms = Atoms(numbers=arrays.pop("numbers"), positions=arrays.pop("positions"),
+                  cell=result.lattice, pbc=result.pbc)
+    for key, values in arrays.items():
+        atoms.set_array(key, values)
+
+    constraints = []
+    for part, positions in zip(parts, destinations):
+        if not part.constraints:
+            continue
+        # ASE owns index remapping (including multi-site constraints). Put
+        # this part first, then permute the constrained atoms to output order.
+        positions_set = set(positions)
+        perm = positions + [i for i in range(len(atoms)) if i not in positions_set]
+        reordered = atoms[perm]
+        reordered.set_constraint(copy.deepcopy(part.constraints))
+        restored = reordered[np.argsort(perm)].constraints
+        if len(restored) != len(part.constraints):
+            raise ValueError("cannot remap a source constraint into the supercell component")
+        constraints.extend(restored)
+    atoms.set_constraint(constraints)
+    return atoms
+
+
 def preserve_supercell_bonds(source, result, scaling, mappings):
     """Reattach exactly the replicated source edges to the MCK-created sites."""
     require_supported_molcryskit()
@@ -85,7 +132,6 @@ def preserve_supercell_bonds(source, result, scaling, mappings):
         idx, mol = site.global_index, site.molecule_index
         key = ("component", components[idx]) if mol in changed_partitions else ("copy", mol)
         groups[key].append(idx)
-    flat = result.to_ase() if changed_partitions else None
     by_left = defaultdict(list)
     for record in records:
         by_left[record["left"]].append(record)
@@ -97,8 +143,7 @@ def preserve_supercell_bonds(source, result, scaling, mappings):
             # Input global indices can be interleaved across molecules.
             indices = sorted(indices, key=lambda i: generated[i].local_index)
         else:
-            atoms = flat[indices]
-            atoms.set_array("molecule_index", None)
+            atoms = _component_atoms(result, generated, indices)
             molecule = CrystalMolecule(atoms, crystal=result, check_pbc=False)
             molecule.info = copy.deepcopy(result.molecules[generated[indices[0]].molecule_index].info)
         local = {idx: i for i, idx in enumerate(indices)}

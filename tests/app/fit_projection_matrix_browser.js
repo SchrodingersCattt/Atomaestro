@@ -4,6 +4,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const shutter = require("./fit_shutter");
+const {setControl, waitForControl, saveSetupFailure} = require("./fit_display_controls");
 const { chromium } = require(process.argv[2]);
 const chrome = process.argv[3];
 const base = process.argv[4];
@@ -42,7 +43,7 @@ async function showScene(page, sceneId) {
 }
 
 async function fit(page, projection, boundary) {
-  await page.evaluate(async (mode) => {
+  const sceneId = await page.evaluate(async (mode) => {
     const gd = document.querySelector("#crystal-graph .js-plotly-plot");
     const sceneId = gd.layout.meta.mattervis_render.scene_id;
     await fetch("/api/v2/state", {
@@ -50,6 +51,7 @@ async function fit(page, projection, boundary) {
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({scene_id: sceneId, display_mode: "unit_cell", projection: mode}),
     });
+    return sceneId;
   }, projection);
   await page.waitForFunction((mode) => {
     const gd = document.querySelector("#crystal-graph .js-plotly-plot");
@@ -57,49 +59,9 @@ async function fit(page, projection, boundary) {
     const box = document.querySelector("#display-options input[value='unit_cell_box']");
     return gl && (mode === "orthographic" ? gl._ortho : !gl._ortho) && box && !box.disabled;
   }, projection, { timeout: 20000 });
-  async function setChecked(value, want) {
-    const box = page.locator(`#display-options input[value='${value}']`);
-    if (!(await box.count())) return;
-    if ((await box.isChecked()) === want) return;
-    await box.locator("xpath=ancestor::label[1]").click();
-    try {
-      await page.waitForFunction(({value, want}) => {
-        const node = document.querySelector(`#display-options input[value='${value}']`);
-        return !node || node.checked === want;
-      }, {value, want}, {timeout: 10000});
-    } catch (error) {
-      const observed = await page.evaluate(() => ({
-        capture: window.__mvCaptureDiag || null,
-        gesture: window.__mvGestureSceneId || "",
-        kind: window.__mvGestureKind || "",
-        endedAt: window.__mvGestureEndedAt || 0,
-        depth: window.__mvProgrammaticCameraDepth || 0,
-      }));
-      error.message += " capture-observable=" + JSON.stringify(observed);
-      throw error;
-    }
-  }
-  await setChecked("axes", false);
-  await axesCompassOff(page);
-  await setChecked("unit_cell_box", boundary);
-  // The checklist paints the click before capture stores it. Fit frames
-  // whatever the server has at the click, so wait until that store matches.
-  const optionDeadline = Date.now() + 10000;
-  let storedBoundary = null;
-  while (Date.now() < optionDeadline) {
-    storedBoundary = await page.evaluate(async () => {
-      const gd = document.querySelector("#crystal-graph .js-plotly-plot");
-      const sceneId = gd.layout.meta.mattervis_render.scene_id;
-      const state = await fetch("/api/v2/state?scene_id=" + encodeURIComponent(sceneId)).then((response) => response.json());
-      const options = state.display_options || [];
-      return options.indexOf("unit_cell_box") >= 0;
-    });
-    if (storedBoundary === !!boundary) break;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  if (storedBoundary !== !!boundary) {
-    fail("unit cell box stored " + storedBoundary + " wanted " + !!boundary);
-  }
+  await setControl(page, outDir, sceneId, "axes", false);
+  const boundaryState = await setControl(page, outDir, sceneId, "unit_cell_box", boundary);
+  const storedBoundary = boundaryState.stored;
   const pending = page.waitForResponse((response) => response.url().includes("/api/v2/camera/action"), { timeout: 20000 });
   await page.locator("#canvas-view-fit").click();
   const action = await (await pending).json();
@@ -220,6 +182,7 @@ async function fit(page, projection, boundary) {
       }).filter(Boolean),
     };
   });
+  paint.sceneId = sceneId;
   paint.serverSpans = expected.spans;
   paint.serverUnitCellBox = expected.storedBoundary;
   return paint;
@@ -295,38 +258,12 @@ function readPaint() {
   };
 }
 
-async function axesCompassOff(page) {
-  const box = page.locator("#display-options input[value='axes']");
-  if (await box.count() && await box.isChecked()) {
-    await box.locator("xpath=ancestor::label[1]").click();
-  }
-  try {
-    await page.waitForFunction(() => {
-      const node = document.querySelector("#display-options input[value='axes']");
-      const svg = document.getElementById("mv-compass-svg");
-      return !!node && node.checked === false && (!svg || svg.childElementCount === 0);
-    }, null, {timeout: 10000});
-  } catch (error) {
-    const observed = await page.evaluate(() => {
-      const node = document.querySelector("#display-options input[value='axes']");
-      const svg = document.getElementById("mv-compass-svg");
-      return {
-        checked: node ? node.checked : null,
-        children: svg ? svg.childElementCount : null,
-        enabled: window.__mv_axes_enabled,
-      };
-    });
-    error.message += " axes-compass=" + JSON.stringify(observed);
-    throw error;
-  }
-}
-
 async function capture(page, shots, name, projection, boundary, consoleErrors) {
   const frame = await fit(page, projection, boundary);
   if (frame.projection !== projection) fail(name + " projection " + frame.projection);
   // The margin counts compass ink. Fit's relayout can repaint the triad
   // after Axes was turned off, so the shutter waits until it is gone.
-  await axesCompassOff(page);
+  await waitForControl(page, outDir, frame.sceneId, "axes", false);
   await page.evaluate(() => new Promise((resolve) => {
     requestAnimationFrame(() => requestAnimationFrame(resolve));
   }));
@@ -477,6 +414,9 @@ async function main() {
     await capture(page, shots, "water-off-1280-perspective", "perspective", false, consoleErrors);
     await capture(page, shots, "water-off-1280-orthographic", "orthographic", false, consoleErrors);
     console.log(JSON.stringify(shots.map(shot => ({...shot, browserVersion}))));
+  } catch (error) {
+    await saveSetupFailure(page, outDir, error);
+    throw error;
   } finally {
     await browser.close();
   }

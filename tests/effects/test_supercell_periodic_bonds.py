@@ -64,3 +64,40 @@ def test_rocksalt_supercell_preserves_edges_and_frames_each_display(tmp_path, sh
         assert np.all(box[:, 1] > coords.max(axis=0) + 0.30 - 1e-8)
         assert all(np.linalg.norm(b["end"] - b["start"]) == pytest.approx(2.82) for b in scene["bonds"])
     assert result.get_bond_records() == after
+
+def test_supercell_keeps_arrays_and_constraints_local_to_each_component():
+    from ase import Atoms
+    from ase.constraints import FixAtoms
+    from molcrys_kit.structures.crystal import MolecularCrystal
+    from molcrys_kit.structures.molecule import CrystalMolecule
+
+    lattice = np.diag([3.9, 6.0, 9.0])
+    chain = CrystalMolecule(Atoms("Zn", positions=[[0, 0, 0]], cell=lattice, pbc=True), check_pbc=False)
+    guest = CrystalMolecule(
+        Atoms("CO", positions=[[1, 3, 5], [2.2, 3, 5]], cell=lattice, pbc=True), check_pbc=False,
+    )
+    chain.info.update(atom_indices=[0], bond_records=[
+        {"left": 0, "right": 0, "vector": [3.9, 0, 0], "right_image_shift": [1, 0, 0], "role": "coordination"}
+    ])
+    guest.info.update(atom_indices=[1, 2], bond_records=[
+        {"left": 1, "right": 2, "vector": [1.2, 0, 0], "right_image_shift": [0, 0, 0], "role": "covalent"}
+    ])
+    chain.set_initial_magnetic_moments([1.75])
+    chain.set_constraint(FixAtoms(indices=[0]))
+    guest.set_array("probe", np.asarray([3.25, 4.5]))
+    guest.set_constraint(FixAtoms(indices=[1]))
+    source = MolecularCrystal(lattice, [chain, guest])
+    result = build_supercell(source, {"a": 2, "b": 1, "c": 1}).crystal
+
+    assert sorted(c.rank for c in result.get_connectivity_report().components) == [0, 0, 1]
+    for molecule in result.molecules:
+        if molecule.get_chemical_symbols() == ["Zn", "Zn"]:
+            assert "probe" not in molecule.arrays
+            np.testing.assert_array_equal(molecule.get_initial_magnetic_moments(), [1.75, 1.75])
+            fixed = sorted(i for constraint in molecule.constraints for i in constraint.get_indices())
+            assert fixed == [0, 1]
+        else:
+            assert molecule.get_chemical_symbols() == ["C", "O"]
+            assert "initial_magmoms" not in molecule.arrays
+            np.testing.assert_array_equal(molecule.arrays["probe"], [3.25, 4.5])
+            np.testing.assert_array_equal(molecule.constraints[0].get_indices(), [1])

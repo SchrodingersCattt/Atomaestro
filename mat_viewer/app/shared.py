@@ -39,6 +39,7 @@ from ..presets import (
     default_preset_path,
     get_default_catalog,
     load_preset,
+    preset_read_path,
     save_preset,
     workspace_root,
 )
@@ -49,7 +50,10 @@ from ..scenes import Scene, SceneStore
 from ..topology import DEFAULT_CENTROID_OFFSET_FRAC, analyze_topology, extract_coordination_shell
 
 PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WORKSPACE_DIR = workspace_root(PACKAGE_DIR)
+# Paths only. Importing the app copies no legacy install state and creates
+# no directory; ``ViewerBackend`` migrates when it is constructed. The
+# preset constant is the write location, never a legacy site-packages file.
+WORKSPACE_DIR = workspace_root(PACKAGE_DIR, migrate=False)
 DEFAULT_PRESET_PATH = default_preset_path(WORKSPACE_DIR)
 STATIC_PUBLICATION_MODULE = "mat_viewer.legacy.plot_crystal"
 LEGACY_EXPORT_MODULE = STATIC_PUBLICATION_MODULE

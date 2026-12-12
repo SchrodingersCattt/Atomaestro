@@ -10,8 +10,21 @@ from mat_viewer.loader import build_loaded_crystal
 from mat_viewer.render.viewport import _plotly_camera_from_scene
 
 
-SY_CIF = Path("scripts/data/SY.cif")
-pytestmark = pytest.mark.skipif(not SY_CIF.exists(), reason="local SY CIF fixture is not present")
+# DAP-4 is a committed multi-fragment cell. A two-atom P1 fixture has
+# the same contents in formula-unit and unit-cell views, so a display
+# change would not drop the stored camera.
+CELL_CIF = Path("scripts/data/DAP-4.cif")
+# The display-signature reset below is the contract this file pinned
+# before its private fixture went missing. Current ``patch_state`` keeps
+# the camera instead. Which one is right is a camera/display-state
+# decision, so the old expectation stays as a strict xfail.
+_CAMERA_RESET_DECISION = (
+    "open follow-up decision (camera/display state owners, PR #392 handoff): "
+    "patch_state keeps the stored camera and camera_revision on a display-mode "
+    "change; this pre-skip contract expects the camera dropped and the revision "
+    "bumped. Remove this marker if the reset is restored, or delete the test if "
+    "keeping the camera is confirmed."
+)
 
 
 def _backend() -> ViewerBackend:
@@ -19,16 +32,16 @@ def _backend() -> ViewerBackend:
         preset_path=str(Path(".local") / "missing-test-preset.json"),
         names=[],
     )
-    backend.bundles["SY"] = build_loaded_crystal(
-        name="SY",
-        cif_path="scripts/data/SY.cif",
-        title="SY",
+    backend.bundles["DAP-4"] = build_loaded_crystal(
+        name="DAP-4",
+        cif_path=str(CELL_CIF),
+        title="DAP-4",
     )
-    backend.catalog["SY"] = {"path": "scripts/data/SY.cif", "title": "SY"}
-    backend.structure_names = ["SY"]
+    backend.catalog["DAP-4"] = {"path": str(CELL_CIF), "title": "DAP-4"}
+    backend.structure_names = ["DAP-4"]
     # Keep tests independent of any persisted interactive scene tab.
     backend.scene_store.active_id = None
-    backend.current_state = backend.default_state("SY")
+    backend.current_state = backend.default_state("DAP-4")
     backend.current_state["display_mode"] = "formula_unit"
     return backend
 
@@ -65,6 +78,7 @@ def test_plain_camera_patch_preserves_camera():
     assert state["camera"] == custom_camera
 
 
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason=_CAMERA_RESET_DECISION)
 def test_display_signature_change_drops_stored_camera():
     backend = _backend()
     custom_camera = {
@@ -77,6 +91,11 @@ def test_display_signature_change_drops_stored_camera():
     previous_revision = int(with_camera.get("camera_revision", 0) or 0)
 
     state = backend.patch_state({"display_mode": "unit_cell"}, broadcast=False)
+    assert state["display_mode"] == "unit_cell"
+    # State first: with the current behavior this is the expected failure.
+    assert state["camera"] is None
+    assert int(state.get("camera_revision", 0) or 0) == previous_revision + 1
+
     fig, _ = backend.figure_for_state(state)
     scene = backend.scene_for_state(state)
     expected = _plotly_camera_from_scene(
@@ -84,9 +103,6 @@ def test_display_signature_change_drops_stored_camera():
         backend.style_for_state(state, scene=scene),
     )
     actual = fig.layout.scene.camera.to_plotly_json()
-
-    assert state["camera"] is None
-    assert int(state.get("camera_revision", 0) or 0) == previous_revision + 1
     assert not _camera_close(actual, custom_camera)
     assert _camera_close(actual, expected)
 

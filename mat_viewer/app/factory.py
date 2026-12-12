@@ -205,14 +205,14 @@ def _create_app(
         try:
             return _serve_layout_inner()
         except Exception:
-            import traceback
+            from .web_boundary import record_layout_failure
 
-            tb = traceback.format_exc()
+            summary = record_layout_failure()
             try:
                 from .. import perf_log
 
                 perf_log.record(
-                    "_serve_layout:CRASH", kind="error", info={"traceback": tb[:2000]}
+                    "_serve_layout:CRASH", kind="error", info={"summary": summary}
                 )
             except Exception:
                 pass
@@ -281,7 +281,7 @@ def _create_app(
                         children=[],
                     ),
                     html.Div(
-                        f"⚠️ Layout generation failed. Check Server log for details.\n\n{tb[:500]}",
+                        summary,
                         style={
                             "whiteSpace": "pre-wrap",
                             "padding": "2em",
@@ -1054,13 +1054,14 @@ def _create_app(
 
 
 def _build_parser():
+    from .web_boundary import DEFAULT_BIND_HOST
     parser = argparse.ArgumentParser(
         description="Standalone material viewer with topology analysis."
     )
     parser.add_argument(
         "--preset", default=DEFAULT_PRESET_PATH, help="Preset JSON to load and save."
     )
-    parser.add_argument("--host", default="0.0.0.0", help="Host to bind.")
+    parser.add_argument("--host", default=DEFAULT_BIND_HOST, help="Loopback interface to bind. A non-loopback host requires ATOMAESTRO_API_TOKEN.")
     parser.add_argument("--port", type=int, default=50001, help="Port to expose.")
     parser.add_argument(
         "--structure", nargs="*", help="Serve only selected catalog structure(s)."
@@ -1087,7 +1088,10 @@ def _build_parser():
 
 
 def main(argv=None):
-    args = _build_parser().parse_args(argv)
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    from .web_boundary import prepare_development_bind
+    prepare_development_bind(parser, args.host)
     from ..properties.cli import atom_property_spec
 
     app = create_app(

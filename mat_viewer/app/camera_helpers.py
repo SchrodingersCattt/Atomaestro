@@ -305,7 +305,38 @@ def _structure_summary(scene: dict) -> str:
         )
     else:
         loaded_text = " This does not establish that the loaded structure is ordered."
-    return f"{drawn_text}{loaded_text}{overflow_text}"
+    resolution = scene.get("disorder_resolution")
+    if isinstance(resolution, dict) and resolution.get("status") == "failure":
+        loaded_text = (
+            " Loaded structure: disorder resolution failed."
+            " The structure is not reported as ordered."
+        )
+    elif isinstance(resolution, dict) and resolution.get("status") == "degraded":
+        detail = str(resolution.get("detail") or "").strip()
+        if detail:
+            loaded_text += f" Disorder resolution at load is degraded: {detail}."
+    return f"{drawn_text}{loaded_text}{_resolve_text(scene)}{overflow_text}"
+
+
+def _resolve_text(scene: dict) -> str:
+    """Describe the latest Resolve run apart from the load-time record."""
+    resolution = scene.get("analysis_disorder_resolution")
+    if not isinstance(resolution, dict):
+        return ""
+    status = resolution.get("status")
+    detail = str(resolution.get("detail") or "").strip()
+    if status == "failure":
+        return (
+            " Resolve: disorder resolution failed."
+            " The result is not reported as ordered."
+        )
+    if status == "degraded":
+        return f" Resolve: degraded ({detail})." if detail else " Resolve: degraded."
+    if status == "candidates":
+        return " Resolve: ordered candidates were returned."
+    if status == "no_disorder":
+        return " Resolve: no competing disorder sites were found."
+    return ""
 
 
 def _display_options_from_style(style: dict) -> list[str]:

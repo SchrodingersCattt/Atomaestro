@@ -4,14 +4,13 @@ import math
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 from mat_viewer.loader import build_loaded_crystal
 from mat_viewer.presets import DEFAULT_STYLE
 from mat_viewer.renderer import build_figure
 
 
-SY_CIF = Path("scripts/data/SY.cif")
+CELL_CIF = Path("tests/fixtures/structures/synthetic_triclinic.cif")
 
 
 def _empty_scene():
@@ -55,9 +54,7 @@ def _annotation_labels(fig):
     return labels
 
 
-def test_show_axes_uses_paper_compass_for_sy():
-    if not SY_CIF.exists():
-        pytest.skip("local SY CIF fixture is not present")
+def test_show_axes_uses_paper_compass_for_a_public_cell():
     """``show_axes`` must drive the paper-coord compass overlay, not a
     3D cylinder triad in world space. The 3D shaft path used to either
     foreshorten to a tiny stub (cameras aligned with a lattice vector)
@@ -66,7 +63,7 @@ def test_show_axes_uses_paper_compass_for_sy():
     corner and is immune to both.
     """
     bundle = build_loaded_crystal(
-        name="SY", cif_path="scripts/data/SY.cif", title="SY"
+        name="triclinic", cif_path=str(CELL_CIF), title="triclinic"
     )
     style_on = {
         **DEFAULT_STYLE,
@@ -131,8 +128,6 @@ def test_axis_key_reprojects_from_current_camera():
 
 
 def test_compass_arrows_share_single_anchor():
-    if not SY_CIF.exists():
-        pytest.skip("local SY CIF fixture is not present")
     """All three compass arrows must originate from a single paper-coord
     anchor (the "single shared origin" invariant that distinguishes a
     compass from a stacked legend). Regression: an earlier row-stacked
@@ -141,7 +136,7 @@ def test_compass_arrows_share_single_anchor():
     geometric meaning.
     """
     bundle = build_loaded_crystal(
-        name="SY", cif_path="scripts/data/SY.cif", title="SY"
+        name="triclinic", cif_path=str(CELL_CIF), title="triclinic"
     )
     anchor = (0.07, 0.13)
     style = {
@@ -525,15 +520,13 @@ def test_compass_overlay_python_skipped_for_dash_interactive_path():
 
 
 def test_compass_metadata_stashed_for_clientside_reprojection():
-    if not SY_CIF.exists():
-        pytest.skip("local SY CIF fixture is not present")
     """The clientside JS handler in ``compass_overlay.js`` consumes
     ``fig.layout.meta.compass`` (lattice matrix + sizing knobs) to
     reproject the triad on every camera drag. Lock the contract so
     Python-side refactors that drop the meta payload break loudly
     rather than silently freezing the compass in the browser.
     """
-    bundle = build_loaded_crystal(name="SY", cif_path="scripts/data/SY.cif", title="SY")
+    bundle = build_loaded_crystal(name="triclinic", cif_path=str(CELL_CIF), title="triclinic")
     style = {
         **DEFAULT_STYLE,
         **bundle.scene.get("style", {}),

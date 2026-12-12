@@ -119,25 +119,35 @@ def register_state_routes(v2, backend) -> dict:
 
     @v2.post("/upload")
     def upload_cif():
-        if "file" not in request.files:
+        from werkzeug.exceptions import RequestEntityTooLarge
+
+        from ..app.web_boundary import ERROR_UPLOAD_SIZE, UploadTooLarge, read_bounded
+
+        try:
+            uploaded = request.files.get("file")
+        except RequestEntityTooLarge:
+            return jsonify({"error": ERROR_UPLOAD_SIZE}), 413
+        if uploaded is None:
             return jsonify({"error": "missing multipart file field 'file'"}), 400
-        file = request.files["file"]
-        if not file.filename:
+        if not uploaded.filename:
             return jsonify({"error": "empty filename"}), 400
+        try:
+            content = read_bounded(uploaded.stream)
+        except (UploadTooLarge, RequestEntityTooLarge):
+            return jsonify({"error": ERROR_UPLOAD_SIZE}), 413
         with perf_log.time_block(
             "http:upload",
             kind="http",
-            filename=file.filename,
+            filename=uploaded.filename,
         ):
-            content = file.read()
             try:
                 with perf_log.time_block(
                     "upload:parse_and_register",
                     kind="event",
-                    filename=file.filename,
+                    filename=uploaded.filename,
                     bytes=len(content),
                 ):
-                    bundle = backend.add_uploaded_file_bytes(content, file.filename)
+                    bundle = backend.add_uploaded_file_bytes(content, uploaded.filename)
             except ValueError as exc:
                 return jsonify({"error": str(exc)}), 400
         meta = bundle.metadata()

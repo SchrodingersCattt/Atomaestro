@@ -251,6 +251,14 @@ def _result_payload(args, result, decision, *, install_command: str) -> dict:
     }
 
 
+def asset_requested(args: argparse.Namespace) -> bool:
+    """Use the same routing decision for batch validation and asset rendering."""
+    return bool(getattr(args, "bare_asset", False)) or any(
+        getattr(args, key, None) is not None
+        for key in ("asset_config", "projection_json", "px_per_angstrom", "hkl")
+    )
+
+
 def render_batch_if_selected(
     args: argparse.Namespace, *, install_command: str
 ) -> dict | None:
@@ -261,13 +269,7 @@ def render_batch_if_selected(
         for flag, present in (
             (
                 "--asset-config/--bare-asset/--projection-json/--px-per-angstrom/--hkl",
-                any((
-                    getattr(args, "asset_config", None) is not None,
-                    getattr(args, "bare_asset", False),
-                    getattr(args, "projection_json", None) is not None,
-                    getattr(args, "px_per_angstrom", None) is not None,
-                    getattr(args, "hkl", None) is not None,
-                )),
+                asset_requested(args),
             ),
             (
                 "--bond-scale",

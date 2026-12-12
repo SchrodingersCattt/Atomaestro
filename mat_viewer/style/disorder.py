@@ -178,11 +178,12 @@ def bond_effective_opacity(
         endpoint_has_explicit_opacity |= (
             _field(atom, "_render_opacity_group_id") is not None
         )
+    endpoint_limit = 1.0
     if endpoint_has_explicit_opacity:
         try:
-            return max(0.0, min(1.0, *(float(value) for value in endpoint_scales)))
+            endpoint_limit = max(0.0, min(1.0, *(float(value) for value in endpoint_scales)))
         except (TypeError, ValueError):
-            return 1.0
+            pass
 
     is_minor, is_disordered, occ = _resolve_bond_fields(
         bond,
@@ -196,8 +197,8 @@ def bond_effective_opacity(
             occ_f = float(occ)
         except (TypeError, ValueError):
             occ_f = 1.0
-        return max(0.0, min(1.0, occ_f))
-    return minor_opacity_for(style, is_minor)
+        return max(0.0, min(endpoint_limit, occ_f))
+    return min(endpoint_limit, minor_opacity_for(style, is_minor))
 
 
 # ── Disorder helpers ────────────────────────────────────────────────────────

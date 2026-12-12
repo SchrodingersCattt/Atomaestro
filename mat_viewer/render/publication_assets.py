@@ -19,6 +19,7 @@ from .contracts import CameraSpec, ViewSpec
 from .geometry import bond_primitives
 from .isosurface_framing import DEFAULT_FRAMING_MARGIN
 from .planning import _coerce_dataclass, _normalise_source, prepare_render
+from .representations import SPHERE_ONLY_REPRESENTATIONS
 
 
 _PROJECTION_SCHEMA = "atomaestro.projection/v1"
@@ -74,7 +75,7 @@ def _load_source(source: Any) -> Any:
     return source
 
 
-def _scene_for_asset(source: Any, view: ViewSpec) -> tuple[dict[str, Any], Any]:
+def _scene_for_asset(source: Any, view: ViewSpec, representation: str) -> tuple[dict[str, Any], Any]:
     loaded = _load_source(source)
     bundle = getattr(loaded, "bundle", None)
     if bundle is None and hasattr(loaded, "frames") and loaded.frames:
@@ -85,15 +86,15 @@ def _scene_for_asset(source: Any, view: ViewSpec) -> tuple[dict[str, Any], Any]:
         display_mode=view.display,
         show_hydrogen=True,
         include_boundary_replicas=view.include_boundary_replicas,
-        include_cross_boundary_bond_endpoints=True,
+        include_cross_boundary_bond_endpoints=representation not in SPHERE_ONLY_REPRESENTATIONS,
     )
     return scene, bundle
 
 
 def _lattice_matrix(scene: Mapping[str, Any]) -> np.ndarray:
-    matrix = scene.get("matrix")
+    matrix = scene.get("M")
     if matrix is None:
-        matrix = scene.get("M")
+        matrix = scene.get("matrix")
     return np.asarray(matrix, dtype=float)
 
 
@@ -185,19 +186,23 @@ def materialise_asset_scene(
     fractional_bounds: tuple[Iterable[float], Iterable[float]] | None = None,
     plane_bounds: Mapping[str, Any] | None = None,
     complete_molecules: bool = True,
+    representation: str = "ball_stick",
 ) -> dict[str, Any]:
     """Reuse the established repeat/slab/scene pipeline for publication inputs."""
     view_spec = _coerce_dataclass(ViewSpec, view)
-    view_spec = replace(view_spec, include_boundary_replicas=bool(complete_molecules))
-    scene, bundle = _scene_for_asset(source, view_spec)
     if not isinstance(complete_molecules, bool):
         raise TypeError("complete_molecules must be a bool")
+    if not complete_molecules:
+        view_spec = replace(view_spec, include_boundary_replicas=False)
+    scene, bundle = _scene_for_asset(source, view_spec, representation)
     from ..transforms.pipeline import apply_one_transform
 
     counts = tuple(int(v) for v in supercell)
     if len(counts) != 3 or any(v < 1 for v in counts):
         raise ValueError("supercell must contain three positive integers")
     if counts != (1, 1, 1):
+        if slab is not None:
+            raise ValueError("slab rebuilds the source cell and cannot be combined with supercell")
         scene = apply_one_transform(
             scene,
             {"kind": "repeat", "params": dict(zip("abc", counts))},
@@ -211,6 +216,9 @@ def materialise_asset_scene(
             {"kind": "slab", "params": dict(slab)},
             bundle=bundle,
         )
+        # The transform replaces M. Keep both scene spellings aligned for
+        # fractional crops, reciprocal normals and downstream consumers.
+        scene["matrix"] = scene["M"]
     result = _crop_scene(
         scene,
         fractional_bounds=fractional_bounds,
@@ -372,7 +380,6 @@ def projection_payload(plan: Any) -> dict[str, Any]:
     vp = viewports[0]
     from .cpu.raster import _viewport_bounds
 
-    x, y, rw, rh = vp.rect
     left, top, right, bottom = _viewport_bounds(vp, plan.width, plan.height)
     width, height = right - left, bottom - top
     transform = CameraTransform(vp.camera, width, height)
@@ -388,12 +395,12 @@ def projection_payload(plan: Any) -> dict[str, Any]:
     return {
         "schema": _PROJECTION_SCHEMA,
         "units": "angstrom",
-        "coordinate_convention": "column homogeneous coordinates, row-vector matrix multiplication on the left",
-        "pixel_centres": "integer pixel indices identify centres; y increases downward",
+        "coordinate_convention": "multiply homogeneous column vectors on the left by the matrix, then divide by w",
+        "pixel_centres": "top-left edge origin, pixel (i, j) centred at (i + 0.5, j + 0.5), y down",
         "image_size_px": [int(plan.width), int(plan.height)],
         "viewport_rect": list(vp.rect),
         "viewport_size_px": [width, height],
-        "viewport_offset_px": [int(round(plan.width * x)), int(round(plan.height * y))],
+        "viewport_offset_px": [left, top],
         "world_to_camera": transform.view_matrix.tolist(),
         "world_to_clip": world_clip.tolist(),
         "world_to_pixel": (px_clip @ world_clip).tolist(),
@@ -534,14 +541,13 @@ def build_publication_plan(
     supported; a perspective request raises ``ValueError``.
     """
     require_orthographic_projection(projection)
-    scene = materialise_asset_scene(
-        source, view=view, supercell=supercell, slab=slab,
-        fractional_bounds=fractional_bounds, plane_bounds=plane_bounds,
-        complete_molecules=complete_molecules,
-    )
-    if isinstance(render, Mapping):
-        render = render.get("render_spec", render)
     render_spec = _coerce_render_spec(render)
+    view_spec = _coerce_dataclass(ViewSpec, view)
+    scene = materialise_asset_scene(
+        source, view=view_spec, supercell=supercell, slab=slab,
+        fractional_bounds=fractional_bounds, plane_bounds=plane_bounds,
+        complete_molecules=complete_molecules, representation=render_spec.representation,
+    )
     if polyhedra is not None:
         scene["polyhedra"] = list(polyhedra)
     groups = list(scene.get("atom_groups") or []) + semantic_style_groups(atom_groups)
@@ -555,12 +561,15 @@ def build_publication_plan(
             camera, px_per_angstrom=px_per_angstrom, height=render_spec.height,
         )
     # ``bond_annotations`` is display-only geometry, never a chemical graph edit.
+    if net_edges is not None or dashed_contacts is not None:
+        # Mapping inputs keep nested lists owned by the caller.
+        scene["bond_annotations"] = list(scene.get("bond_annotations") or ())
     edge_cylinders = ()
     if net_edges is not None:
         annotation, edge_cylinders = _edge_layer(net_edges)
-        scene.setdefault("bond_annotations", []).extend(annotation)
+        scene["bond_annotations"].extend(annotation)
     if dashed_contacts is not None:
-        scene.setdefault("bond_annotations", []).extend(
+        scene["bond_annotations"].extend(
             _contact_annotation(dict(item), index)
             for index, item in enumerate(dashed_contacts)
         )
@@ -588,8 +597,8 @@ def build_publication_plan(
         )
     plan = prepare_render(
         scene,
-        view=ViewSpec(display=scene.get("display_mode", _coerce_dataclass(ViewSpec, view).display),
-                      include_boundary_replicas=bool(complete_molecules)),
+        view=ViewSpec(display=scene.get("display_mode", view_spec.display),
+                      include_boundary_replicas=view_spec.include_boundary_replicas and complete_molecules),
         camera=camera_spec,
         render=render_spec,
         topology_data=topology_data,
@@ -657,11 +666,30 @@ def render_publication_asset(
 ) -> dict[str, Any]:
     """Render a transparent, optionally labelled-free asset and its projection."""
     output = Path(output)
-    format_name = output_format or output.suffix.lstrip(".")
+    sidecar = output.with_suffix(".projection.json") if projection_sidecar else None
+    _check_asset_paths(output, sidecar, source)
     if "render_spec" in kwargs:
         kwargs["render"] = kwargs.pop("render_spec")
     plan = build_publication_plan(source, bare_asset=bare_asset, **kwargs)
-    fmt = str(format_name).lower()
+    return _write_asset(plan, output, sidecar, output_format=output_format)
+
+
+def _check_asset_paths(output, sidecar, *sources):
+    """Check both destinations before writing either file."""
+    inputs = [Path(path) for item in sources
+              if (path := getattr(item, "path", item)) is not None and isinstance(path, (str, Path))]
+    for destination in (output, sidecar):
+        if destination is None:
+            continue
+        for other in inputs:
+            if (destination.resolve() == other.resolve() or
+                    (destination.exists() and other.exists() and destination.samefile(other))):
+                raise ValueError("asset input, output and projection paths must be distinct")
+        inputs.append(destination)
+
+
+def _write_asset(plan, output, sidecar, *, output_format=None):
+    fmt = str(output_format or output.suffix.lstrip(".")).lower()
     from .cpu.raster import render_png
     from .cpu.vector import render_vector
 
@@ -671,9 +699,8 @@ def render_publication_asset(
         result = render_vector(plan, output, format=fmt)
     else:
         raise ValueError("publication asset output must be PNG, SVG or PDF")
-    if projection_sidecar:
-        target = output.with_suffix(".projection.json")
-        write_projection_sidecar(plan, target)
+    if sidecar is not None:
+        write_projection_sidecar(plan, sidecar)
     return {
         "ok": True,
         "backend": "cpu",
@@ -683,7 +710,7 @@ def render_publication_asset(
         "plan_sha256": plan.fingerprint(),
         "output_sha256": result.output_sha256,
         "output": str(output.resolve()),
-        "projection": str(output.with_suffix(".projection.json").resolve()) if projection_sidecar else None,
+        "projection": str(sidecar.resolve()) if sidecar is not None else None,
         "warnings": list(plan.warnings),
     }
 
@@ -692,6 +719,7 @@ def render_asset_from_cli(
     args: Any,
     *,
     source: Any = None,
+    render_spec: Any = None,
     view: Any = None,
     camera: Any = None,
     topology_data: Any = None,
@@ -708,71 +736,98 @@ def render_asset_from_cli(
     path = getattr(args, "asset_config", None)
     if path is not None:
         config = json.loads(Path(path).read_text(encoding="utf-8"))
-    if view is not None:
-        config["view"] = view
-    else:
-        config.setdefault("view", {
-            "display": "cluster" if args.view == "cluster" else "unit_cell",
-            "include_boundary_replicas": True,
-        })
-    if camera is not None:
-        config["camera"] = camera
+    if not isinstance(config, dict):
+        raise ValueError("--asset-config must be a JSON object")
+    if view is None:
+        view = ViewSpec(display="cluster" if args.view == "cluster" else "unit_cell")
+    config.setdefault("view", view)
     if topology_data is not None:
         config["topology_data"] = topology_data
-    if bond_groups is not None:
-        config["bond_groups"] = bond_groups
-    config["atom_groups"] = list(atom_groups or []) + list(config.get("atom_groups", []))
-    if getattr(args, "camera_axis", None) is not None:
-        config.setdefault("view_axis", args.camera_axis)
+    for key, rules in (("atom_groups", atom_groups), ("bond_groups", bond_groups)):
+        config[key] = list(rules or ()) + list(config.get(key) or ())
     repeat = getattr(args, "repeat", None)
-    if repeat is not None and tuple(int(v) for v in repeat) != (1, 1, 1):
-        config.setdefault("supercell", tuple(int(v) for v in repeat))
-    # Explicit scalar/vector flags override the same key in --asset-config.
-    # ``--px-per-angstrom`` is a float; it must not pass through the
-    # three-vector repeat comparison above.
+    if repeat is not None and tuple(repeat) != (1, 1, 1):
+        config["supercell"] = tuple(repeat)
     if getattr(args, "px_per_angstrom", None) is not None:
         config["px_per_angstrom"] = float(args.px_per_angstrom)
     if getattr(args, "projection", None) not in (None, "orthographic"):
         config["projection"] = args.projection
-    bare = bool(getattr(args, "bare_asset", False) or config.pop("bare_asset", False))
-    if getattr(args, "hkl", None) is not None:
-        config["hkl"] = args.hkl
-    background = (0.0, 0.0, 0.0, 0.0)
-    if not bare:
+    bare = bool(config.pop("bare_asset", False) or getattr(args, "bare_asset", False))
+    supplied = dict(config.pop("render_spec", config.pop("render", {})) or {})
+    if render_spec is None:
+        from .contracts import RenderSpec
         from .geometry import color_to_rgba
 
-        background = color_to_rgba(args.background)
-    supplied = dict(config.get("render_spec", config.get("render", {})) or {})
-    supplied = {
-        "representation": args.style, "backend": "cpu",
-        "width": args.width, "height": args.height,
-        "show_hydrogen": args.show_hydrogen,
-        "show_cell": bool(args.show_unit_cell) and not bare,
-        **supplied,
-    }
-    supplied["background"] = background
+        render_spec = RenderSpec(
+            representation=args.style, width=args.width, height=args.height,
+            show_hydrogen=args.show_hydrogen, show_cell=bool(args.show_unit_cell),
+            show_axes=bool(args.show_axes), show_labels=args.show_labels,
+            background=color_to_rgba(args.background),
+        )
     if bare:
-        supplied.update({"scale": 1, "show_axes": False, "show_labels": False, "show_cell": False})
-    else:
-        supplied.setdefault("show_axes", bool(args.show_axes))
-        supplied.setdefault("show_labels", args.show_labels)
-    config["render_spec"] = supplied
-    result = render_publication_asset(
-        args.input if source is None else source,
-        args.output,
-        bare_asset=bare,
-        projection_sidecar=bool(getattr(args, "projection_json", None) or bare),
-        **config,
-    )
-    if getattr(args, "projection_json", None):
-        destination = Path(args.projection_json)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if destination.resolve() != Path(result["projection"]).resolve():
-            from shutil import copyfile
+        supplied.update(scale=1, show_axes=False, show_labels=False, show_cell=False,
+                        background=(0.0, 0.0, 0.0, 0.0))
+    spec = replace(render_spec, **supplied)
+    if spec.backend != "cpu":
+        raise ValueError("asset rendering requires the CPU backend")
+    config["render"] = spec
 
-            copyfile(result["projection"], destination)
-        result["projection"] = str(destination.resolve())
-    return result
+    # Decide the camera after reading the asset, never shadow its orientation
+    # with a default camera computed from the untransformed input.
+    if getattr(args, "hkl", None) is not None:
+        config["hkl"] = args.hkl
+    if camera is not None:
+        config["camera"] = camera
+    orientations = [k for k in ("camera", "view_axis", "hkl") if config.get(k) is not None]
+    if len(orientations) > 1:
+        raise ValueError("choose only one of camera, view_axis and hkl")
+    from .isosurface_framing import zoom_and_margin
+
+    zoom, margin = zoom_and_margin(args)
+    config.setdefault("framing_margin", margin / zoom)
+    refit = False
+    if orientations:
+        for name in ("camera_axis", "camera_position", "view_direction", "camera_target",
+                     "camera_up", "camera_clip", "ortho_scale"):
+            if getattr(args, name, None) is not None:
+                raise ValueError(f"--{name.replace('_', '-')} conflicts with {orientations[0]}")
+    elif source is not None:
+        from argparse import Namespace
+        from .cli_camera import _camera_spec
+
+        effective = Namespace(**vars(args))
+        effective.width, effective.height = spec.width, spec.height
+        effective.style, effective.show_hydrogen = spec.representation, spec.show_hydrogen
+        effective.show_unit_cell = spec.show_cell
+        effective.atom_scale, effective.bond_radius = spec.atom_scale, spec.bond_radius
+        effective.min_atom_radius = spec.min_atom_radius
+        effective_view = _coerce_dataclass(ViewSpec, config["view"])
+        effective.include_boundary_replicas = effective_view.include_boundary_replicas
+        config["camera"] = _camera_spec(
+            source, effective, display=effective_view.display, topology_data=config.get("topology_data"),
+        )
+        # The general camera orients the structure before repeat, crop and
+        # decoration. Automatic framing must measure the final primitives.
+        refit = all(getattr(args, key, None) is None for key in (
+            "camera_position", "camera_target", "camera_clip", "ortho_scale",
+        ))
+    elif getattr(args, "camera_axis", None) is not None:
+        config["view_axis"] = args.camera_axis
+    output = Path(args.output)
+    sidecar = None
+    if config.pop("projection_sidecar", False) or bare:
+        sidecar = output.with_suffix(".projection.json")
+    if getattr(args, "projection_json", None):
+        sidecar = Path(args.projection_json)
+    _check_asset_paths(output, sidecar, args.input, path, getattr(args, "property_data", None))
+    plan = build_publication_plan(
+        args.input if source is None else source, bare_asset=bare, **config,
+    )
+    if refit:
+        plan = fit_plan_camera(
+            plan, px_per_angstrom=config.get("px_per_angstrom"), framing_margin=config["framing_margin"],
+        )
+    return _write_asset(plan, output, sidecar)
 
 
 __all__ = [

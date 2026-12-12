@@ -35,8 +35,10 @@ no later text/compass raster pass is possible.
 - `px_per_angstrom` and its inverse for an orthographic image;
 - a homogeneous-column-coordinate convention and top-left, y-down pixels.
 
-The pixel maps describe the final PNG/SVG/PDF canvas, not its temporary scale
-buffer. Pixel centres use integer coordinates and y increases downwards.
+The pixel maps describe the final PNG/SVG/PDF canvas. Multiply the matrix by
+a homogeneous column vector and divide by the resulting `w`. The origin is
+the outer top-left corner. Pixel `(i, j)` has its centre at
+`(i + 0.5, j + 0.5)`, with y increasing downwards.
 `projection_payload(plan)` itself is projection-agnostic: for a perspective
 plan built elsewhere, the matrices need division by homogeneous `w` and
 `px_per_angstrom` is `null`.
@@ -140,12 +142,13 @@ share the same range handling and colormap implementation. Scalar arrays must
 contain one value per display atom, or one per connected molecule in a source
 that already provides molecule indices. Per-atom group colour overrides
 outrank scalar colours. Endpoint atom-group opacity also propagates to an
-ordinary bond (using the smaller endpoint scale), unless an explicit bond-group
-opacity overrides it. Atom-specific `vdw` styling is independent of its opacity.
+ordinary bond. The smaller endpoint scale caps the bond opacity, preserving a
+lower disorder occupancy. An explicit bond-group opacity overrides both. Atom-specific `vdw` styling is independent of its opacity.
 
 ## Display-only geometry primitives
 
-A `net_edges` record can provide either explicit endpoints or indexed nodes.
+Building a plan leaves the input scene's `bond_annotations` unchanged, so
+callers can reuse a scene across renders. A `net_edges` record can provide either explicit endpoints or indexed nodes.
 Use a world-space `radius` for cylinders. It is not converted to screen width.
 `polyhedra` is accepted in the source scene as `{vertices, faces, color,
 opacity, edge_opacity}` and follows the same flat/unlit material/depth path as
@@ -195,8 +198,13 @@ render_publication_asset(
   fractional range of the current lattice.
 - `plane_bounds={"hkl": (...), "range": (lo, hi)}` selects hkl-projected
   fractional coordinates. `slab` accepts the existing slab parameters
-  (`miller`, optional `layers`, `min_thickness`, `vacuum`).
-- `complete_molecules=True` enables full boundary replicas. Only finite,
+  (`miller`, optional `layers`, `min_thickness`, `vacuum`). Indexed views and
+  crops use the slab lattice. A slab rebuilds the cell from the source and
+  cannot be combined with a nontrivial `supercell` in the same call.
+- `materialise_asset_scene(..., representation="ball_stick")` uses the same
+  bond-endpoint policy as `prepare_render`. Sphere-only representations omit
+  extra bonded endpoints. A strict `ViewSpec(include_boundary_replicas=False)`
+  suppresses boundary copies even when `complete_molecules=True`. Only finite,
   rank-zero seeds undergo fragment completion through the authoritative
   connectivity graph, with an explicit error if the walk fails to converge
   within the configured bound. Clipping an extended network, or a component
@@ -212,11 +220,16 @@ mat-vis render structure.cif -o indexed.png --hkl 1 1 0 \
 mat-vis render structure.cif -o styled.png --asset-config asset-options.json
 ```
 
-The asset config is a JSON object using the keyword arguments above. `--hkl`
-and `--px-per-angstrom` are also convenient aliases for those options and
-override the same keys in the config. Without `--hkl` the CLI passes the
-general renderer's camera, so the CLI camera flags apply instead of automatic
-framing. `--perspective` with any asset flag exits with the perspective error
-above. Asset
-rendering bypasses automatic batch selection: per-image cameras, physical
-scale and projection sidecars cannot be substituted after the fact.
+The asset config is a JSON object using the keyword arguments above. Choose
+one of `camera`, `view_axis` or `hkl`. The flags `--hkl` and
+`--px-per-angstrom` override the corresponding JSON keys. With an automatic
+camera, the general CLI supplies the direction and the final primitives set
+the framing. Explicit position, target, clipping and scale controls keep
+the general camera. The asset adapter takes the shared `RenderSpec`, then
+applies `render_spec` fields from JSON. Bare mode always hides decorations.
+
+Set `--projection-json PATH` to write the sidecar directly at that path.
+Keep the source, configuration, image and projection destinations distinct.
+The asset path requires the CPU renderer. It rejects perspective projection,
+explicit batch rendering, overlays and source property colouring. Supply
+`scalar_values` in the JSON object for display-indexed colours.

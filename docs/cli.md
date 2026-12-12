@@ -406,8 +406,14 @@ un-normalised reciprocal matrix of the source cell. It is different from a
 real-space `[uvw]` direction. With `--hkl` the asset camera is framed
 automatically to the drawn primitives of the final image (sphere radii,
 per-atom radius overrides, ORTEP ellipsoids, cylinder radii, polyhedra, lines
-and any drawn cell box); without it the general renderer's camera flags
-(`--camera-axis`, `--zoom`, `--framing-margin`, ...) are used unchanged.
+and any drawn cell box). An asset config can specify one of `hkl`, `view_axis`
+and `camera`. Otherwise the general camera controls supply the orientation.
+The automatic fit includes transformed geometry and honours `--zoom` and
+`--framing-margin`. Explicit camera position, target, clip or ortho scale
+keeps the general camera. Asset rendering shares the general atom, bond,
+disorder and ORTEP settings. Configured `render_spec` fields override them.
+An explicit `--projection-json` writes only to the requested sidecar path.
+Use distinct paths for inputs, image and sidecar.
 `--px-per-angstrom PX` fixes the final orthographic physical scale from the
 actual viewport height; content outside that window is clipped. It overrides
 a `px_per_angstrom` key in `--asset-config`.
@@ -416,7 +422,9 @@ Asset output is orthographic only. `--perspective` together with any asset
 flag (`--bare-asset`, `--projection-json`, `--px-per-angstrom`, `--hkl`,
 `--asset-config`) exits with status 2 and the error "perspective publication
 output is not supported yet"; it is never silently rendered orthographic.
-Asset output is CPU-only and bypasses automatic batch selection. Example:
+Asset output is CPU-only. It rejects explicit batch selection, overlay
+files and source property colouring. For display-indexed colours, use
+`scalar_values` in the asset config.
 
 ```bash
 mat-vis render structure.cif -o asset.png --backend cpu --bare-asset

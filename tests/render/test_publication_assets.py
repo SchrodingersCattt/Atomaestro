@@ -473,3 +473,111 @@ def test_real_cli_rejects_perspective_publication_asset(tmp_path, monkeypatch, c
         )
     assert excinfo.value.code == 2
     assert "perspective publication output is not supported yet" in capsys.readouterr().err
+
+
+def test_asset_guides_leave_caller_annotations_unchanged_on_reuse():
+    scene = _single_cell_scene([{"label": "C1", "elem": "C", "cart": [0, 0, 0]}])
+    segment = {"start": [0, 0, 0], "end": [1, 0, 0]}
+    original = {"id": "existing", **segment}
+    scene["bond_annotations"] = [original]
+    kwargs = {"net_edges": [segment], "dashed_contacts": [segment]}
+    first = build_publication_plan(scene, **kwargs)
+    assert scene["bond_annotations"] == [original]
+    ids = {primitive.semantic_id for primitive in first.primitives}
+    assert {"bond-annotation:existing", "bond-annotation:contact:0",
+            "bond-annotation:contact:net-edge:0"} <= ids
+    assert build_publication_plan(scene, **kwargs).fingerprint() == first.fingerprint()
+
+
+def test_projection_pixel_centres_agree_with_raster_samples():
+    from mat_viewer.render.cpu.raster import render_rgba
+
+    scene = _single_cell_scene([{"label": "C1", "elem": "C", "cart": [0, 0, 0]}])
+    plan = build_publication_plan(scene, bare_asset=True, render={"width": 121, "height": 101})
+    sidecar = projection_payload(plan)
+    rows, cols = np.nonzero(render_rgba(plan)[:, :, 3])
+    projected = np.asarray(sidecar["world_to_pixel"]) @ np.array([0, 0, 0, 1])
+    assert np.allclose(projected[:2] / projected[3], [cols.mean() + 0.5, rows.mean() + 0.5])
+    assert "(i + 0.5, j + 0.5)" in sidecar["pixel_centres"]
+
+
+@pytest.mark.parametrize("orientation, expected", [
+    ({"hkl": [1, 0, 0]}, [1, 0, 0]),
+    ({"view_axis": "b"}, [0, 1, 0]),
+    ({"camera": {"position": [10, 0, 0], "target": [0, 0, 0], "up": [0, 0, 1]}}, [1, 0, 0]),
+])
+def test_asset_cli_reads_orientation_before_fitting(tmp_path, monkeypatch, orientation, expected):
+    config = tmp_path / "asset.json"
+    config.write_text(json.dumps({**orientation, "bare_asset": True}))
+    _, output, sidecar = _cli_render(tmp_path, monkeypatch, "--asset-config", str(config), "--bare-asset")
+    payload = json.loads(sidecar.read_text())
+    assert np.allclose(payload["camera_basis"]["toward_camera"], expected)
+    with Image.open(output) as image:
+        assert image.getpixel((0, 0))[3] == 0
+
+
+def test_asset_cli_uses_shared_render_controls(tmp_path, monkeypatch):
+    args = ("--hkl", "1", "0", "0", "--bare-asset", "--px-per-angstrom", "10")
+    _, output, _ = _cli_render(tmp_path, monkeypatch, *args, "--atom-scale", "0.3")
+    with Image.open(output) as image:
+        small = np.count_nonzero(np.asarray(image)[:, :, 3])
+    # Exceed the ball-and-stick minimum radius imposed by the bond size.
+    _cli_render(tmp_path, monkeypatch, *args, "--atom-scale", "3")
+    with Image.open(output) as image:
+        assert np.count_nonzero(np.asarray(image)[:, :, 3]) > small > 0
+
+
+def test_asset_cli_rejects_explicit_batch(tmp_path, monkeypatch, capsys):
+    with pytest.raises(SystemExit) as error:
+        _cli_render(tmp_path, monkeypatch, "--renderer", "batch")
+    assert error.value.code == 2
+    assert "--renderer batch does not support" in capsys.readouterr().err
+
+
+def test_slab_indexed_view_uses_transformed_lattice():
+    slab = {"miller": (1, 1, 0), "layers": 1}
+    scene = materialise_asset_scene(FIXTURE, slab=slab)
+    assert np.allclose(scene["matrix"], scene["M"])
+    hkl = (1, 0, 0)
+    plan = build_publication_plan(FIXTURE, slab=slab, hkl=hkl)
+    normal = projection_payload(plan)["camera_basis"]["toward_camera"]
+    assert np.allclose(normal, hkl_direction(scene["M"], hkl))
+
+
+def test_asset_respects_explicit_strict_unit_cell():
+    view = {"display": "unit_cell", "include_boundary_replicas": False}
+    scene = materialise_asset_scene(FIXTURE, view=view)
+    assert scene["unit_cell_boundary_replicas"] is False
+    assert len(scene["atoms"]) == 8
+    plan = build_publication_plan(FIXTURE, view=view, render={"representation": "ball"})
+    assert sum(p.metadata.get("kind") == "atom" for p in plan.primitives) == 8
+
+
+def test_asset_cli_frames_repeated_primitives(tmp_path, monkeypatch):
+    _, output, sidecar = _cli_render(tmp_path, monkeypatch, "--bare-asset", "--repeat", "4", "1", "1")
+    with Image.open(output) as image:
+        x0, y0, x1, y1 = image.getbbox()
+        assert 0 < x0 < x1 < image.width
+        assert 0 < y0 < y1 < image.height
+    assert json.loads(sidecar.read_text())["camera"]["target"][0] == pytest.approx(9.87, abs=0.1)
+
+
+def test_asset_cli_rejects_projection_collision_before_writing(tmp_path, monkeypatch, capsys):
+    output = tmp_path / "scaled.png"
+    output.write_bytes(b"previous image")
+    with pytest.raises(SystemExit) as error:
+        _cli_render(tmp_path, monkeypatch, "--projection-json", str(output))
+    assert error.value.code == 2
+    assert "paths must be distinct" in capsys.readouterr().err
+    assert output.read_bytes() == b"previous image"
+
+
+def test_endpoint_group_cannot_brighten_disordered_bond():
+    from mat_viewer.style.disorder import bond_effective_opacity
+
+    atom = {"_render_opacity_group_id": "context", "_render_opacity_scale": 0.6}
+    bond = {"is_disordered": True, "occ": 0.3}
+    assert bond_effective_opacity(bond, {"disorder": "opacity"}, atom_i=atom) == 0.3
+    assert bond_effective_opacity(bond, {"disorder": "none"}, atom_i=atom) == 0.6
+    bond.update(_render_opacity_group_id="override", _render_opacity_scale=0.8)
+    assert bond_effective_opacity(bond, {"disorder": "opacity"}, atom_i=atom) == 0.8

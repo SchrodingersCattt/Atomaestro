@@ -904,63 +904,6 @@ def _agent_render_main(args: argparse.Namespace) -> None:
             json_output=args.json_output,
         )
 
-    if (
-        getattr(args, "asset_config", None) is not None
-        or getattr(args, "bare_asset", False)
-        or getattr(args, "projection_json", None) is not None
-        or getattr(args, "px_per_angstrom", None) is not None
-        or getattr(args, "hkl", None) is not None
-    ):
-        try:
-            from .agent import load_structure
-            from .agent_topology import build_topology_data
-            from .render.contracts import ViewSpec
-            from .render.publication_assets import render_asset_from_cli
-
-            structure = load_structure(
-                args.input,
-                input_format=args.input_format,
-                type_map=args.type_map,
-                frame=0 if args.frame is None else args.frame,
-                property_data=args.property_data,
-                bond_scale=args.bond_scale,
-                bond_thresholds=bond_thresholds_from_args(args),
-            )
-            display = _display_mode(structure, args)
-            boundary = (
-                True if args.include_boundary_replicas is None
-                else args.include_boundary_replicas
-            )
-            topology_data = build_topology_data(
-                structure,
-                args.polyhedron,
-                site_index=args.polyhedron_site,
-                cutoff=args.polyhedron_cutoff,
-                disorder_policy=args.polyhedron_disorder,
-                display=display,
-                show_hydrogen=args.show_hydrogen,
-                include_boundary_replicas=boundary,
-                include_cross_boundary_bond_endpoints=(
-                    args.style not in {"ball", "space_filling", "vdw"}
-                ),
-            )
-            camera = None if args.hkl is not None else _camera_spec(
-                structure, args, display=display, topology_data=topology_data,
-            )
-            atom_groups, bond_groups = _style_groups(args)
-            payload = render_asset_from_cli(
-                args,
-                source=structure,
-                view=ViewSpec(display=display, include_boundary_replicas=boundary),
-                camera=camera,
-                topology_data=topology_data,
-                atom_groups=atom_groups,
-                bond_groups=bond_groups,
-            )
-        except Exception as exc:
-            _fail_exception(exc, json_output=args.json_output)
-        _emit(payload, json_output=args.json_output)
-        return
     try:
         fast_result = render_batch_if_selected(
             args,
@@ -1023,9 +966,6 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                     args.style not in {"ball", "space_filling", "vdw"}
                 ),
             )
-            camera = _camera_spec(
-                structure, args, display=display, topology_data=topology_data
-            )
             spec = RenderSpec(
                 representation=args.style,
                 shading=_render_shading(args),
@@ -1059,27 +999,42 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                 **isosurface_render_fields(args),
             )
             atom_groups, bond_groups = _style_groups(args)
-            animation_time = _animation_time_from_args(args)
-            frame_annotation = _frame_annotation_from_args(args)
-            result = render(
-                structure,
-                output=Path(args.output).expanduser().resolve(),
-                backend=args.backend,
-                view=view,
-                camera=camera,
-                render_spec=spec,
-                topology_data=topology_data,
-                cell_overlays=_load_overlay_file(args.cell_overlays, "--cell-overlays"),
-                vector_overlays=_load_overlay_file(args.vector_overlays, "--vector-overlays"),
-                atom_groups=atom_groups,
-                bond_groups=bond_groups,
-                fps=args.fps if args.fps is not None else 12.0,
-                animation_time=animation_time,
-                frame_annotation=frame_annotation,
-                atom_property_color=_atom_property_spec(args),
-            )
-        payload = _render_result_payload(result, structure, args, camera)
-        payload["polyhedra"] = polyhedron_summary(topology_data)
+            from .render.fast_cli import asset_requested
+
+            if asset_requested(args):
+                from .render.publication_assets import render_asset_from_cli
+
+                if check_payload["atom_property_color"] is not None:
+                    raise ValueError("asset rendering requires scalar_values in --asset-config for property colours")
+                payload = render_asset_from_cli(
+                    args, source=structure, view=view, render_spec=spec,
+                    topology_data=topology_data, atom_groups=atom_groups, bond_groups=bond_groups,
+                )
+            else:
+                camera = _camera_spec(
+                    structure, args, display=display, topology_data=topology_data
+                )
+                animation_time = _animation_time_from_args(args)
+                frame_annotation = _frame_annotation_from_args(args)
+                result = render(
+                    structure,
+                    output=Path(args.output).expanduser().resolve(),
+                    backend=args.backend,
+                    view=view,
+                    camera=camera,
+                    render_spec=spec,
+                    topology_data=topology_data,
+                    cell_overlays=_load_overlay_file(args.cell_overlays, "--cell-overlays"),
+                    vector_overlays=_load_overlay_file(args.vector_overlays, "--vector-overlays"),
+                    atom_groups=atom_groups,
+                    bond_groups=bond_groups,
+                    fps=args.fps if args.fps is not None else 12.0,
+                    animation_time=animation_time,
+                    frame_annotation=frame_annotation,
+                    atom_property_color=_atom_property_spec(args),
+                )
+                payload = _render_result_payload(result, structure, args, camera)
+                payload["polyhedra"] = polyhedron_summary(topology_data)
     except Exception as exc:
         _fail_exception(exc, json_output=args.json_output)
     _emit(payload, json_output=args.json_output)

@@ -284,6 +284,12 @@ def render_batch_if_selected(
                 "--isosurface-density-mask",
                 bool(getattr(args, "isosurface_density_mask", False)),
             ),
+            # Outward stubs need the scene's canonical bond records, which
+            # the array batch renderer does not build.
+            (
+                "--fade-periodic-bonds",
+                bool(getattr(args, "fade_periodic_bonds", False)),
+            ),
         )
         if present
     ]

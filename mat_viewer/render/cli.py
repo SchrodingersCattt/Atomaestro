@@ -10,11 +10,8 @@ import sys
 from pathlib import Path
 from typing import Any, Dict
 
-from .cli_controls import (
-    add_isosurface_arguments,
-    add_disorder_arguments,
-    bond_thresholds_from_args,
-)
+from .cli_controls import add_disorder_arguments, add_isosurface_arguments, bond_thresholds_from_args
+from .cli_controls import add_periodic_fade_arguments, apply_periodic_fade_overrides
 from .frame_selection import parse_frame_indices as _parse_frame_indices
 
 _DISPLAY_MODES = ("auto", "formula_unit", "unit_cell", "asymmetric_unit", "cluster")
@@ -329,6 +326,7 @@ def _build_render_parser(
         default=0.15,
         help="Bond cylinder radius in Å (default: 0.15).",
     )
+    add_periodic_fade_arguments(p)
     p.add_argument(
         "--min-atom-radius",
         type=float,
@@ -684,6 +682,7 @@ def _build_style_overrides(args: argparse.Namespace) -> Dict[str, Any]:
     overrides["monochrome"] = args.monochrome
     overrides["atom_scale"] = args.atom_scale
     overrides["bond_radius"] = args.bond_radius
+    apply_periodic_fade_overrides(args, overrides)
     overrides["min_atom_radius"] = args.min_atom_radius
     if args.isovalue is not None:
         overrides["isosurface_isovalue"] = args.isovalue

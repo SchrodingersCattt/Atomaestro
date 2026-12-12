@@ -240,6 +240,9 @@ class RenderSpec:
     isosurface_density_cube: str | None = None
     isosurface_density_cutoff: float | None = None
     disorder: Literal["opacity", "none"] | None = None
+    # Display-only outward periodic bond extensions with an along-bond fade.
+    fade_periodic_bonds: bool = False
+    periodic_bond_opacity: float = 0.0
 
     def __post_init__(self) -> None:
         if self.backend not in ("cpu", "matplotlib", "plotly", "gpu"):
@@ -255,6 +258,14 @@ class RenderSpec:
             raise ValueError("unknown representation")
         if self.disorder not in {None, "opacity", "none"}:
             raise ValueError("disorder must be opacity or none")
+        object.__setattr__(self, "fade_periodic_bonds", bool(self.fade_periodic_bonds))
+        try:
+            fade = float(self.periodic_bond_opacity)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("periodic_bond_opacity must be a float in [0, 1]") from exc
+        if not np.isfinite(fade) or fade < 0.0 or fade > 1.0:
+            raise ValueError("periodic_bond_opacity must lie in [0, 1]")
+        object.__setattr__(self, "periodic_bond_opacity", fade)
         if self.shading not in {"smooth", "flat"}:
             raise ValueError("unknown shading")
         if self.ortep_mode not in {"solid", "axes", "hatch"}:

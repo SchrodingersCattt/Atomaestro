@@ -9,6 +9,7 @@ scalar controls and repeatable selector rules for mixed styles.
 | Display mode | `--view` |
 | Occupancy styling for confirmed disorder | `--disorder opacity\|none` |
 | Unit-cell boundary replicas | `--include-boundary-replicas` / `--no-boundary-replicas` |
+| Display-only outward periodic bond extensions with an along-bond fade (`RenderSpec.fade_periodic_bonds`, `periodic_bond_opacity`) | `--fade-periodic-bonds`, `--periodic-bond-opacity`; `--check --json` reports both under `render` |
 | Camera axis, direction, position, target, up, projection, fit distance, FOV, orthographic scale, zoom, framing margin, and clipping | `--camera-axis`, `--view-direction`, `--camera-position`, `--camera-target`, `--camera-up`, `--orthogonal` / `--perspective`, `--camera-distance`, `--field-of-view`, `--ortho-scale`, `--zoom`, `--framing-margin`, `--camera-clip` |
 | Representation, shading, backend, canvas, background, atom/bond scale, visibility, cell, labels, rings, and ORTEP | Direct `mat-vis render` flags |
 | Blinn–Phong surface preset for CPU atoms, bonds, and isosurfaces | `--surface-material matte\|hard_plastic\|metal_like\|glass_like` |

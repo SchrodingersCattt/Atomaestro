@@ -593,6 +593,8 @@ export requires `[plotly-export]`; a failure is reported without substitution.
 |------|---------|-------------|
 | `--show-hydrogen` / `--no-hydrogen` | on | Show/hide hydrogen atoms |
 | `--disorder opacity\|none` | scene style | Use occupancy opacity for confirmed disorder, or draw those atoms and bonds opaque |
+| `--fade-periodic-bonds` | off | Display-only: add outward periodic bond extensions leaving each cell face, fading along the bond toward the outside; the drawn in-cell core is unchanged. See below |
+| `--periodic-bond-opacity ALPHA` | `0.0` | Opacity in `[0, 1]` at the outer tip of each outward periodic extension, as a fraction of the extension's core-side opacity |
 | `--include-boundary-replicas` / `--no-boundary-replicas` | periodic input on | Unit-cell fragment copies; see below |
 | `--show-cell` / `--no-cell` | auto | On for periodic input and off for nonperiodic or synthetic-cell input; explicit flags override |
 | `--show-labels` / `--no-labels` | off | Show/hide atom labels |
@@ -604,6 +606,23 @@ export requires `[plotly-export]`; a failure is reported without substitution.
 The cell and lattice compass are foreground overlays, so dense atoms, bonds,
 or polyhedra do not depth-occlude them. `--monochrome` remains a rejected
 legacy flag.
+
+`--fade-periodic-bonds` applies to `--view unit_cell` and `formula_unit`. Only
+MolCrysKit bonds of a periodic component (scene `_periodic_component_rank` of
+at least 1: a chain, layer, or framework) extend. A finite molecule or ion
+in the same cell (rank 0) never extends, even when one of its bonds crosses
+a cell face. An extension is a bond between two atoms and follows the
+ordinary bond rules: it is not drawn when either endpoint is hidden
+(`--no-hydrogen`, an `--atom-group` rule with `visible: false`). Its core-side
+opacity is the opacity an ordinary bond between the same two atoms would
+get: the lower endpoint occupancy when either endpoint is confirmed
+disorder (unless `--disorder none`), and the minor-disorder fade when either
+endpoint is minor. An atom-group opacity on either endpoint can lower it
+further. The fade then multiplies that opacity from 1 at the core side to
+`--periodic-bond-opacity` at the outer tip. The flag always uses the general
+renderer; `--renderer batch --fade-periodic-bonds` is rejected. The CPU
+backend draws a continuous ramp, Plotly a stepped one; `--backend gpu` and
+`--backend matplotlib` omit the extensions with a plan warning.
 
 `--include-boundary-replicas` and `--no-boundary-replicas` apply to
 `--view unit_cell`. When neither flag is set, periodic input includes the

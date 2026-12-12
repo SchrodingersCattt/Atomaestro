@@ -38,6 +38,7 @@ from .overlay.vectors import attach_vector_overlays, vector_primitives
 from .ortep_policy import displacement_for_atom
 from .mesh_overlays import isosurface_primitives as _isosurface_primitives
 from .mesh_overlays import polyhedron_primitives as _polyhedron_primitives
+from .periodic_fade import stamp_minor_latency_meta
 from .property_planning import prepare_render_property, property_color_for_atom, reserve_property_colorbar, resolve_render_property_context
 from ..style.disorder import bond_effective_opacity
 from .lighting import note_plan_lighting
@@ -503,6 +504,20 @@ def prepare_render(
                     )
                 )
 
+    if render_spec.fade_periodic_bonds:
+        from .periodic_fade import periodic_fade_primitives as _fade_prims
+
+        _fp, _fw = _fade_prims(
+            scene,
+            render_spec,
+            atom_representations,
+            default_representation,
+            atom_colors=atom_colors,
+            atoms=atoms,
+        )
+        primitives.extend(_fp)
+        warnings.extend(_fw)
+
     if render_spec.aromatic_rings != "bonds":
         for ring_index, ring in enumerate(scene.get("rings") or []):
             if not bool(_value(ring, "aromatic", "is_aromatic", default=False)):
@@ -574,6 +589,7 @@ def prepare_render(
     primitives.extend(vector_primitives(scene.get("vector_overlays"), lattice=scene.get("matrix")))
     primitives = attach_surface_material(primitives, render_spec.surface_material)
     if render_spec.shading == "flat":
+        from .periodic_fade import drop_unfadable_stub_primitives
         primitives = [
             (
                 replace(primitive, vertex_normals=None)
@@ -582,6 +598,9 @@ def prepare_render(
             )
             for primitive in primitives
         ]
+        primitives, fade_flat_warnings = drop_unfadable_stub_primitives(primitives)
+        warnings.extend(fade_flat_warnings)
+    primitives = stamp_minor_latency_meta(primitives, atoms)
     primitives = sorted(primitives, key=lambda primitive: primitive.semantic_id)
     _assert_unique_ids(primitives)
     viewport_width_fraction = reserve_property_colorbar(

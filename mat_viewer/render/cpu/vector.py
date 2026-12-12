@@ -26,6 +26,7 @@ from ..lighting import STUDIO_SOFT_DIRECTION, lighting_id_for_cpu
 from ..property_colorbar import draw_matplotlib_colorbar
 from ..surface_material import shade_blinn_phong
 from .bsp import BSPPolygon, build_bsp, traverse_back_to_front
+from .ramp_bands import primitive_ramp_axis, ramp_band_polygons
 from .raster_lines import _clipped_endpoint_rgb, endpoint_screen_weight
 from .visibility import anchor_occluded, projected_polygon_depth
 
@@ -332,6 +333,7 @@ def _mesh_polygons(
         if surface is not None and surface.specular <= 0.0:
             ambient = float(surface.ambient)
             diffuse = float(surface.diffuse)
+        ramp_axis = primitive_ramp_axis(primitive.metadata, transform.world_to_camera)
         for triangle_index, indices in enumerate(primitive.triangles):
             world_triangle = primitive.vertices[indices]
             normal = np.cross(
@@ -375,17 +377,27 @@ def _mesh_polygons(
                     float(base_rgb[2]) * illumination,
                     float(primitive.rgba[3]),
                 )
-            clipped = transform.clip_polygon_camera(camera_vertices[indices])
-            for fragment_index, triangle in enumerate(triangulate_polygon(clipped)):
-                result.append(
-                    BSPPolygon(
-                        vertices=triangle,
-                        rgba=rgba,
-                        semantic_id=primitive.semantic_id,
-                        source_order=primitive_order * 1_000_000 + triangle_index,
-                        fragment_order=fragment_index,
+            # An along-axis alpha ramp (periodic fade stubs) becomes axial
+            # bands with one fill opacity each, matching the raster ramp.
+            if ramp_axis is None:
+                pieces = [(camera_vertices[indices], 1.0)]
+            else:
+                pieces = ramp_band_polygons(camera_vertices[indices], *ramp_axis)
+            fragment_index = 0
+            for piece, alpha_scale in pieces:
+                piece_rgba = (rgba[0], rgba[1], rgba[2], rgba[3] * alpha_scale)
+                clipped = transform.clip_polygon_camera(piece)
+                for triangle in triangulate_polygon(clipped):
+                    result.append(
+                        BSPPolygon(
+                            vertices=triangle,
+                            rgba=piece_rgba,
+                            semantic_id=primitive.semantic_id,
+                            source_order=primitive_order * 1_000_000 + triangle_index,
+                            fragment_order=fragment_index,
+                        )
                     )
-                )
+                    fragment_index += 1
     return result
 
 

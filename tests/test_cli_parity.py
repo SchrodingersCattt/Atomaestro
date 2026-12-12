@@ -80,6 +80,8 @@ def test_backend_neutral_spec_fields_have_cli_destinations() -> None:
             "isosurface_density_mask": "isosurface_density_mask",
             "isosurface_density_cube": "isosurface_density_cube",
             "isosurface_density_cutoff": "isosurface_density_cutoff",
+            "fade_periodic_bonds": "fade_periodic_bonds",
+            "periodic_bond_opacity": "periodic_bond_opacity",
         },
         AtomPropertyColorSpec: {
             "fields": "color_by",

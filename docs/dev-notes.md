@@ -339,6 +339,21 @@ shorten those bounds in tests.
   works for planes, spheres, toroids, signed-distance fields, and future shape
   factories.
 
+### Periodic fade stubs: vector export and trace cache
+
+- Fade stubs reach the CPU backends as cylinders carrying an along-axis alpha
+  ramp (`PERIODIC_FADE_RAMP` metadata). The raster fades per pixel; the SVG/PDF
+  painter (`render/cpu/vector.py`) splits each ramped triangle into axial bands
+  (`render/cpu/ramp_bands.py`) and writes one fill opacity per band, sampled
+  from the same `alpha_ramp_grid` the raster uses. A new backend that draws
+  cylinder triangles must honour the ramp or drop the stubs with a warning.
+- The Plotly geometry cache (`render/cache._cached_atom_bond_meshes`) leaves
+  opacity controls out of its key because ordinary traces restyle them on
+  replay. Stub traces bake their opacity, so `periodic_fade_cache_key` adds
+  every input the stub builder reads (fade flag, tip opacity, disorder and
+  major/minor opacity, endpoint visibility, atom-group opacity). Add a field
+  there whenever the stub builder starts reading a new style input.
+
 ## MolCrysKit 0.9.0 compensations
 
 `mat_viewer/mck_compat` is the only place that papers over the pinned

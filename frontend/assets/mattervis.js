@@ -1679,7 +1679,19 @@
             }
             const previous=renderMetadataFromLayout(gd.layout);
             let next=layout;
-            if (layout.scene&&previous&&previous.scene_id===render.scene_id&&previous.server_started_at===render.server_started_at&&String(previous.scene_generation||"")===String(render.scene_generation||"")&&revision(gd.layout)===revision(layout)) {
+            const sameMount=!!(layout.scene&&previous&&previous.scene_id===render.scene_id&&previous.server_started_at===render.server_started_at&&String(previous.scene_generation||"")===String(render.scene_generation||""));
+            /* A camera command (Fit, Reset, Recommend) stamps its revision on
+             * scene.uirevision when it is applied. A frame built or cached
+             * before that command can arrive afterwards with the older baked
+             * camera and the unstamped token; drawing it would put the old
+             * pose back under the command's revision while the fitted aspect
+             * and ranges stay. Such a frame is not newer than the applied
+             * command, so it keeps the live pose. A frame whose camera
+             * revision is newer than the applied command still owns it. */
+            const appliedRevision=sameMount?scopedLiveRevision(gd,render.scene_id,render.scene_generation,render.server_started_at):NaN;
+            const frameRevision=Number(render.camera_revision||0);
+            const frameNotNewer=Number.isFinite(appliedRevision)&&Number.isFinite(frameRevision)&&frameRevision<=appliedRevision;
+            if (sameMount&&(revision(gd.layout)===revision(layout)||frameNotNewer)) {
               const camera=window.mattervisCurrentCamera&&window.mattervisCurrentCamera(gd);
               if (camera && !layoutOwnsUnadoptedWheel(gd, layout.scene.camera, camera)) {
                 const liveCamera=JSON.parse(JSON.stringify(camera));

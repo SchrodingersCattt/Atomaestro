@@ -87,6 +87,10 @@ def _vector_plan(scene, *, tip: float, group_opacity: float | None):
             "shading": "smooth",
             "show_cell": False,
             "show_axes": False,
+            # Coarse meshes, as in the other vector tests: the Python BSP cost
+            # grows with every sphere facet, and the ramp check needs only the stubs.
+            "sphere_detail": (3, 6),
+            "cylinder_sides": 8,
             "fade_periodic_bonds": True,
             "periodic_bond_opacity": tip,
         },
@@ -238,8 +242,12 @@ def test_pdf_stub_fill_alphas_match_raster_ramp(tip, group_opacity):
 
 def _stub_summary(scene, style) -> list[tuple]:
     from mat_viewer.render.cache import _cached_atom_bond_meshes
+    from mat_viewer.render.style.core import validate_style_schema
+    from mat_viewer.scene.style import scene_style
 
-    payload = _cached_atom_bond_meshes(scene, style, use_fast=False)
+    # Callers hand the cache a complete style: defaults merged, then validated.
+    full_style = validate_style_schema(scene_style(scene, style))
+    payload = _cached_atom_bond_meshes(scene, full_style, use_fast=False)
     summary = []
     for trace in payload["bond_dicts"]:
         meta = trace.get("meta") or {}

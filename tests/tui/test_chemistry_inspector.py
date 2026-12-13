@@ -185,6 +185,56 @@ def test_full_inspector_combines_site_bond_entity_stereo_and_crystal_records() -
     assert "! multiple chemical interpretations remain" in text
 
 
+def test_inspector_reads_loader_disorder_and_the_resolution_status() -> None:
+    from mat_viewer.tui.crystal_ir import filter_crystal
+
+    crystal = _chemistry_crystal()
+    crystal.atoms[1].loader_disorder = "major"
+    crystal.atoms[2].loader_disorder = "unresolved"
+    crystal.metadata["disorder_resolution"] = {"status": "failure", "detail": "forced"}
+
+    assert "occupancy: 0.75  disorder: 2" in format_atom_inspector(crystal, 0)
+    assert "disorder: occupancy-only (major)" in format_atom_inspector(crystal, 1)
+    assert "disorder: occupancy-only (unresolved)" in format_atom_inspector(crystal, 2)
+    unflagged = format_atom_inspector(crystal, 3)
+    assert "disorder: not resolved (disorder resolution failed)" in unflagged
+    assert "disorder: ordered" not in unflagged
+    assert "disorder resolution: failure (forced)" in unflagged
+
+    filtered = filter_crystal(crystal, {1, 2})
+    assert [atom.loader_disorder for atom in filtered.atoms] == ["major", "unresolved"]
+    assert filtered.metadata["disorder_resolution"]["status"] == "failure"
+
+
+def test_unflagged_atom_is_ordered_when_the_resolution_did_not_fail() -> None:
+    crystal = _chemistry_crystal()
+    crystal.metadata["disorder_resolution"] = {"status": "candidates", "detail": "ok"}
+
+    text = format_atom_inspector(crystal, 3)
+
+    assert "disorder: ordered" in text
+    assert "disorder resolution: candidates (ok)" in text
+
+
+def test_loader_flags_map_to_the_terminal_disorder_state() -> None:
+    from mat_viewer.tui.loader_adapter import _loader_disorder
+
+    assert _loader_disorder({"_is_minor": True, "is_disordered": True}) == "minor"
+    assert _loader_disorder({"_is_minor": False, "is_disordered": True}) == "major"
+    assert (
+        _loader_disorder(
+            {"is_minor": False, "is_disordered": True, "disorder_resolved": True}
+        )
+        == "major"
+    )
+    assert (
+        _loader_disorder({"is_disordered": True, "disorder_resolved": False})
+        == "unresolved"
+    )
+    # Occupancy alone is not a loader flag.
+    assert _loader_disorder({"occ": 0.5}) == ""
+
+
 def test_why_and_name_keep_inference_and_source_name_provenance_visible() -> None:
     crystal = _chemistry_crystal()
 

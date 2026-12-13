@@ -96,6 +96,7 @@ The same routing as a quick table:
 | Draw conventional, transformed, or simulation cells over one atomistic scene | [cell_overlays_api.md](cell_overlays_api.md) |
 | Recolour, hide, restyle, thin out, or fade chemical bonds by selector, including source molecule, from API or CLI | [`bond_groups_api.md`](bond_groups_api.md) |
 | Highlight whole source molecules in a translucent wireframe environment and export projected atom centres | [`atom_groups_api.md`](atom_groups_api.md#whole-molecules-in-context) |
+| Show how a chain or framework continues past the cell faces with display-only bond extensions that fade outward (`fade_periodic_bonds`) | [`../cli.md#visibility-toggles`](../cli.md#visibility-toggles) |
 | Draw styled, depth-tested display-only bond hints without changing chemical connectivity | [`scene_api.md#display-only-bond-annotations`](scene_api.md#display-only-bond-annotations) |
 | Repeat a unit cell, grow by radius / bonds, complete fragments / polyhedra, or generate a slab | [`transforms_api.md`](transforms_api.md) |
 | Keep finite molecular images whole through a repeat and atom radii in Å through interactive zoom | [`scene_api.md`](scene_api.md#interactive-scale-and-repeated-molecular-packing) |

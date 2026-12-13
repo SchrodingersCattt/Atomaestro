@@ -390,7 +390,13 @@ def _mesh_polygons(
             for piece, alpha_scale in pieces:
                 piece_rgba = (rgba[0], rgba[1], rgba[2], rgba[3] * alpha_scale)
                 clipped = transform.clip_polygon_camera(piece)
-                for triangle in triangulate_polygon(clipped):
+                # A band slice is convex and the BSP takes convex polygons, so
+                # keep it whole: fanning it into triangles doubles the BSP work.
+                if ramp_axis is None:
+                    fragments = triangulate_polygon(clipped)
+                else:
+                    fragments = [clipped] if len(clipped) >= 3 else []
+                for triangle in fragments:
                     result.append(
                         BSPPolygon(
                             vertices=triangle,

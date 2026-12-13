@@ -9,8 +9,9 @@ behaviour change for the two structures the refactor was driven by:
   produced 8 NH4 fragments with **inconsistent** ``cluster_size``
   values (2 / 3 / 5) and 18 orphan-H ``"?"`` fragments. After the fix
   every NH4 has ``cluster_size == 5`` and there are zero orphans.
-* SY (negative-PART disordered cation + ClO4 cell). The legacy path
-  produced 12 isolated H1 fragments; after the fix none.
+* ``tests/fixtures/structures/synthetic_explicit_disorder.cif`` (public
+  explicit assembly+group disorder). Overlapping exclusive groups stay
+  separate, ordered hubs keep their bonds, and minor atoms stay faded.
 
 Plus unit tests for the pieces:
 
@@ -44,7 +45,12 @@ from mat_viewer.loader.periodic_unwrap import unwrap_from_bond_records
 from mat_viewer.structure.bonds import bonds_conflict
 from mat_viewer.style.disorder import is_minor
 
-SY_CIF = Path("scripts/data/SY.cif")
+DISORDER_CIF = Path("tests/fixtures/structures/synthetic_explicit_disorder.cif")
+# MolCrysKit warns when a CIF keeps every partial-occupancy site.
+# The warning is upstream. The mark stays on the tests that load it.
+_DISORDER_WARNING = pytest.mark.filterwarnings(
+    "ignore:Structure contains disorder:UserWarning:molcrys_kit.io.cif"
+)
 
 
 def test_unwrap_uses_signed_bond_records_not_traversal_images():
@@ -121,26 +127,16 @@ def test_dap4_formula_unit_table_matches_per_fu_stoichiometry():
 
 
 # --------------------------------------------------------------------- #
-# 3) SY structure has zero orphan-H fragments                           #
+# 3) public disorder fixture has no unknown or orphan-H fragments       #
 # --------------------------------------------------------------------- #
-def test_sy_topology_table_has_no_orphan_hydrogens():
-    if not SY_CIF.exists():
-        pytest.skip("local SY CIF fixture is not present")
+@_DISORDER_WARNING
+def test_public_disorder_fixture_has_no_unknown_formula():
     bundle = build_loaded_crystal(
-        name="SY", cif_path="scripts/data/SY.cif", title="SY"
+        name="disorder", cif_path=str(DISORDER_CIF), title="disorder"
     )
-    table = bundle.topology_fragment_table
-
-    # The legacy fragment-table builder produced 12 isolated "H1"
-    # fragments (orphan disorder hydrogens). After the refactor the
-    # cell only has the chemically-real fragments.
-    formulas = Counter(f["formula"] for f in table)
-    assert "H1" not in formulas
+    formulas = Counter(f["formula"] for f in bundle.topology_fragment_table)
     assert "?" not in formulas
-    # All ClO4 anions show CN = 5 (1 Cl + 4 O).
-    assert all(
-        f["cluster_size"] == 5 for f in table if f["formula"] == "ClO4"
-    )
+    assert "H1" not in formulas
 
 
 # --------------------------------------------------------------------- #
@@ -353,55 +349,39 @@ def test_analysis_bond_pairs_match_mol_indices_membership():
 
 
 # --------------------------------------------------------------------- #
-# 7) SY ethylenediamine should be split, not fused                      #
+# 7) overlapping exclusive groups stay separate molecules               #
 # --------------------------------------------------------------------- #
-def test_sy_ethylenediamine_not_fused():
-    if not SY_CIF.exists():
-        pytest.skip("local SY CIF fixture is not present")
-    """Regression for SY ethylenediamine fusion. SHELX -PART disorder +
-    Pa-3 symmetry expansion creates 8 N3 + 8 N2 atoms that overlap at
-    0.15 A pairs (alternative orientations of the same nucleus).
-    MolCrysKit's neighbour-list bonded the alternates together,
-    producing one C4N4H20 fused species instead of two C2N2H10.
+def _disorder_bundle():
+    return build_loaded_crystal(
+        name="disorder", cif_path=str(DISORDER_CIF), title="disorder"
+    )
 
-    After the loader-side fix ``_tag_shelx_occupancy_disorder`` runs
-    ``generate_ordered_replicas`` on a sanitized copy of the CIF and
-    tags one orientation as minor; the resulting fragment table must
-    contain two distinct cation species (en + DABCO) plus 4 ClO4.
+
+def _groups_by_label(bundle):
+    raw = bundle.raw_atoms
+    groups = []
+    for indices in bundle.molcrys_analysis.mol_indices:
+        groups.append(frozenset(raw[int(index)].get("label") for index in indices))
+    return groups
+
+
+@_DISORDER_WARNING
+def test_overlapping_exclusive_groups_are_not_fused():
+    """Two orientations that occupy the same site must not become one molecule.
+
+    C2/O2 (assembly B, group 1) and C3/O3 (assembly B, group 2) sit on
+    top of each other. Bonding across that pair would fuse them.
     """
-    bundle = build_loaded_crystal(
-        name="SY", cif_path="scripts/data/SY.cif", title="SY"
-    )
-    table = bundle.topology_fragment_table
-    formulas = Counter(f["formula"] for f in table)
-
-    # Unit-cell-level counts: 16 ClO4 + 4 en (C2N2 heavy) + 4 DABCO
-    # (C6N2 heavy). Per-FU stoichiometry would be 4 / 1 / 1.
-    assert formulas.get("ClO4") == 16
-    assert formulas.get("C2N2") == 4, (
-        f"expected 4 ethylenediamine cations, got {formulas}"
-    )
-    assert formulas.get("C6N2") == 4, (
-        f"expected 4 DABCO cations, got {formulas}"
-    )
-    # Crucially: no fused C4N4 species.
-    assert "C4N4" not in formulas, (
-        f"two ethylenediamines fused into C4N4: {formulas}"
-    )
+    groups = _groups_by_label(_disorder_bundle())
+    assert frozenset({"C2", "O2"}) in groups
+    assert frozenset({"C3", "O3"}) in groups
+    assert not any({"C2", "C3"} <= group or {"O2", "O3"} <= group for group in groups)
 
 
-def test_sy_minor_ethylenediamine_fragments_are_grouped_whole():
-    if not SY_CIF.exists():
-        pytest.skip("local SY CIF fixture is not present")
-    """Minor SHELX -PART atoms must remain first-class fragments.
-
-    The renderer draws minor alternatives faded, but they still need MCK
-    molecule provenance so boundary handling and fragment diagnostics treat the
-    entire ethylenediamine as one object instead of orphaning individual atoms.
-    """
-    bundle = build_loaded_crystal(
-        name="SY", cif_path="scripts/data/SY.cif", title="SY"
-    )
+@_DISORDER_WARNING
+def test_minor_orientation_stays_one_fragment():
+    """Minor atoms of one orientation share a molecule instead of being orphaned."""
+    bundle = _disorder_bundle()
     raw_to_mol: dict[int, int] = {}
     for mol_idx, raw_indices in enumerate(bundle.molcrys_analysis.mol_indices):
         for raw_idx in raw_indices:
@@ -411,14 +391,17 @@ def test_sy_minor_ethylenediamine_fragments_are_grouped_whole():
         idx for idx, atom in enumerate(bundle.raw_atoms)
         if atom.get("_is_minor")
     ]
-    assert len(minor_indices) == 56
+    assert {bundle.raw_atoms[idx]["label"] for idx in minor_indices} == {"O1B", "C3", "O3"}
     assert all(idx in raw_to_mol for idx in minor_indices)
-
-    minor_mol_sizes = Counter(
-        len(bundle.molcrys_analysis.mol_indices[raw_to_mol[idx]])
+    minor_groups = {
+        frozenset(
+            bundle.raw_atoms[int(raw)].get("label")
+            for raw in bundle.molcrys_analysis.mol_indices[raw_to_mol[idx]]
+        )
         for idx in minor_indices
-    )
-    assert minor_mol_sizes == Counter({14: 56})
+        if bundle.raw_atoms[idx]["label"] in {"C3", "O3"}
+    }
+    assert minor_groups == {frozenset({"C3", "O3"})}
 
 
 # --------------------------------------------------------------------- #
@@ -450,114 +433,71 @@ def test_dap4_nh4_count_correct():
 # --------------------------------------------------------------------- #
 # 9) "Black cage" -- cross-orientation ghost bonds are filtered          #
 # --------------------------------------------------------------------- #
+@_DISORDER_WARNING
 def test_no_cross_orientation_ghost_bonds_in_unit_cell_scene():
-    if not SY_CIF.exists():
-        pytest.skip("local SY CIF fixture is not present")
-    """Regression for cross-orientation ghost bonds: ``find_bonds`` doesn't know
-    about ``_is_minor`` and would happily bond a major N3 (kept
-    orientation) to a minor C4 (discarded orientation) at 0.83 A
-    apart. The renderer drew those as full opaque lines, making
-    every disordered cation look like it's wrapped in a dark cage of
-    phantom bonds. ``build_scene_from_atoms`` now skips bonds whose
-    endpoints have incompatible disorder groups, while preserving valid
-    major/minor bonds to ordered hubs.
+    """Bonds stay inside one disorder group, including a major/minor hub bond.
+
+    ``find_bonds`` does not know ``_is_minor`` and would connect O1A to
+    O1B, or C2 to C3, across the exclusive orientations. The scene
+    builder drops those pairs and keeps Cl1 bonded to both oxygens.
     """
     from mat_viewer.loader import build_bundle_scene
 
-    bundle = build_loaded_crystal(
-        name="SY", cif_path="scripts/data/SY.cif", title="SY"
-    )
+    bundle = _disorder_bundle()
     scene = build_bundle_scene(bundle, display_mode="unit_cell", show_hydrogen=True)
     bonds = scene.get("bonds") or []
     draw_atoms = scene.get("draw_atoms") or []
-    # Each bond stores its endpoint indices into ``draw_atoms``;
-    # confirm no bond bridges mutually exclusive disorder groups.
-    for b in bonds:
-        ai = draw_atoms[b["i"]]
-        aj = draw_atoms[b["j"]]
-        assert not bonds_conflict(ai, aj), (
-            f"cross-orientation bond between atoms "
-            f"{ai.get('label')} (group={ai.get('_mv_auto_disorder_group') or ai.get('dg')}) and "
-            f"{aj.get('label')} (group={aj.get('_mv_auto_disorder_group') or aj.get('dg')})"
+    pairs = set()
+    for bond in bonds:
+        left = draw_atoms[bond["i"]]
+        right = draw_atoms[bond["j"]]
+        assert not bonds_conflict(left, right), (
+            f"cross-orientation bond between {left.get('label')} and {right.get('label')}"
         )
+        pairs.add(frozenset((left.get("label"), right.get("label"))))
+    assert frozenset(("Cl1", "O1A")) in pairs
+    assert frozenset(("Cl1", "O1B")) in pairs
+    assert frozenset(("O1A", "O1B")) not in pairs
+    assert frozenset(("C2", "C3")) not in pairs
 
 
-def test_hpep_minor_branches_keep_ordered_hub_bonds():
-    """HPEP PART-2 branches bond through ordered Cl/N hub atoms.
+@_DISORDER_WARNING
+def test_explicit_assembly_disorder_atoms_get_minor_flag():
+    """The lower-occupancy orientation of each assembly is the minor one.
 
-    Those are valid major/minor bonds and must not be removed by the
-    cross-orientation ghost-bond filter.
+    Occupancy is the scene alpha for a loader-confirmed disordered atom.
+    A fully occupied ordered hub stays at 1.
     """
-    if not Path("scripts/data/HPEP.cif").exists():
-        pytest.skip("local HPEP CIF fixture is not present")
-
-    bundle = build_loaded_crystal(
-        name="HPEP", cif_path="scripts/data/HPEP.cif", title="HPEP"
-    )
-    scene = bundle.scene
-    draw_atoms = scene.get("draw_atoms") or []
-    label_pairs = {
-        frozenset((draw_atoms[b["i"]]["label"], draw_atoms[b["j"]]["label"]))
-        for b in scene.get("bonds") or []
-    }
-
-    for pair in (("Cl3", "O10A"), ("Cl3", "O11A"), ("Cl3", "O12A"), ("N1", "C1A"), ("N2", "C2A")):
-        assert frozenset(pair) in label_pairs
-
-
-def test_hpep_explicit_assembly_disorder_atoms_get_minor_flag():
-    """End-to-end regression for the "无序的透明度没了" bug.
-
-    HPEP's CIF uses Olex2's standard explicit assembly+group disorder
-    (A/1+A/2, B/1+B/2, C/1+C/2 with paired occupancies summing to 1).
-    Previously the loader's disorder detector only looked for the
-    SHELX -PART sign convention (``dg = "-1"``) and the blank-tag
-    rotamer form, so neither alternative carried ``_is_minor`` and the
-    disorder='opacity' style had nothing to fade. The renderer must:
-
-    * tag the loser of every assembly pair with ``_is_minor=True``,
-    * carry that flag onto draw_atoms / bonds via ``is_minor``,
-    * report ``has_minor=True`` to the analysis text panel,
-    * fade those atoms' alpha to 0.22 in the scene dict so the legacy
-      static publication path also keeps disorder visible.
-    """
-    if not Path("scripts/data/HPEP.cif").exists():
-        pytest.skip("local HPEP CIF fixture is not present")
-
-    bundle = build_loaded_crystal(
-        name="HPEP", cif_path="scripts/data/HPEP.cif", title="HPEP"
-    )
-    raw_minor = sum(1 for a in bundle.raw_atoms if a.get("_is_minor"))
-    assert raw_minor > 0, (
-        "HPEP has explicit A/1+A/2, B/1+B/2, C/1+C/2 disorder; the "
-        "loader must have tagged at least one alternative as minor"
-    )
+    bundle = _disorder_bundle()
+    raw_minor = {atom.get("label") for atom in bundle.raw_atoms if atom.get("_is_minor")}
+    assert raw_minor == {"O1B", "C3", "O3"}
 
     scene = bundle.scene
     draw = scene.get("draw_atoms") or []
-    draw_minor = sum(1 for a in draw if a.get("is_minor"))
-    assert draw_minor > 0
     assert scene.get("has_minor") is True
-    minors_alpha = {round(float(a.get("disorder_alpha", 1.0)), 3) for a in draw if a.get("is_minor")}
-    assert minors_alpha == {0.22}
+    minor_alpha = {
+        atom.get("label"): round(float(atom.get("disorder_alpha", 1.0)), 3)
+        for atom in draw
+        if atom.get("is_minor")
+    }
+    assert minor_alpha == {"O1B": 0.35, "C3": 0.4, "O3": 0.4}
+    ordered = next(atom for atom in draw if atom.get("label") == "Cl1")
+    assert ordered.get("is_minor") is False
+    assert float(ordered.get("disorder_alpha", 0.0)) == 1.0
 
 
-def test_hpep_minor_atoms_get_faded_opacity_in_render_traces():
-    """Mesh3d traces for HPEP minors must ship with the configured
-    ``minor_opacity`` when ``disorder='opacity'``. Buckets are split on
-    ``(is_minor, opacity)`` so a regression that silently routes
-    minors through the major bucket would fuse them into a single
-    opacity=1.0 trace.
+@_DISORDER_WARNING
+def test_minor_atoms_use_occupancy_weight_and_stay_out_of_the_opaque_bucket():
+    """Disordered atoms render at their occupancy, and minors are not opaque.
+
+    The occupancy weight is the render contract for loader-confirmed
+    disorder. Routing a minor atom into the opaque major bucket would
+    put 1.0 in the minor opacity set.
     """
-    if not Path("scripts/data/HPEP.cif").exists():
-        pytest.skip("local HPEP CIF fixture is not present")
-
     from mat_viewer.render.style import style_from_controls
     from mat_viewer.renderer import build_figure
 
-    bundle = build_loaded_crystal(
-        name="HPEP", cif_path="scripts/data/HPEP.cif", title="HPEP"
-    )
+    bundle = _disorder_bundle()
     style = style_from_controls(
         atom_scale=1.0,
         bond_radius=0.2,
@@ -571,15 +511,16 @@ def test_hpep_minor_atoms_get_faded_opacity_in_render_traces():
     fig = build_figure(bundle.scene, style)
     minor_opacities: set[float] = set()
     major_opacities: set[float] = set()
-    for tr in fig.data:
-        meta = getattr(tr, "meta", None) or {}
+    for trace in fig.data:
+        meta = getattr(trace, "meta", None) or {}
         if meta.get("mv_role") != "atom":
             continue
+        opacity = float(getattr(trace, "opacity", 1.0))
         if bool(meta.get("mv_minor", False)):
-            minor_opacities.add(float(getattr(tr, "opacity", 1.0)))
+            minor_opacities.add(opacity)
         else:
-            major_opacities.add(float(getattr(tr, "opacity", 1.0)))
+            major_opacities.add(opacity)
 
-    assert minor_opacities, "no minor atom Mesh3d traces emitted for HPEP"
-    assert minor_opacities == {0.35}, minor_opacities
-    assert major_opacities == {1.0}, major_opacities
+    assert minor_opacities == {0.35, 0.4}
+    assert 1.0 in major_opacities
+    assert 1.0 not in minor_opacities

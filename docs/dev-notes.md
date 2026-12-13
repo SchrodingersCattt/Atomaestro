@@ -358,6 +358,12 @@ shorten those bounds in tests.
   (`render/cpu/ramp_bands.py`) and writes one fill opacity per band, sampled
   from the same `alpha_ramp_grid` the raster uses. A new backend that draws
   cylinder triangles must honour the ramp or drop the stubs with a warning.
+- Each band slice is convex and goes to the BSP whole, not fanned into
+  triangles. Vector export time grows with the polygon count in the pure-Python
+  BSP and line splitting, so the banding multiplies a stub's cost by the band
+  count. Tests that export SVG/PDF use coarse `sphere_detail` and
+  `cylinder_sides`; at the default sphere detail one small scene takes close to
+  the 60 s per-test timeout.
 - The Plotly geometry cache (`render/cache._cached_atom_bond_meshes`) leaves
   opacity controls out of its key because ordinary traces restyle them on
   replay. Stub traces bake their opacity, so `periodic_fade_cache_key` adds

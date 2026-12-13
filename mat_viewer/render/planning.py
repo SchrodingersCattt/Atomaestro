@@ -38,7 +38,7 @@ from .overlay.vectors import attach_vector_overlays, vector_primitives
 from .ortep_policy import OrtepPolicy, resolve_adp_mode
 from .mesh_overlays import isosurface_primitives as _isosurface_primitives
 from .mesh_overlays import polyhedron_primitives as _polyhedron_primitives
-from .periodic_fade import stamp_minor_latency_meta
+from .periodic_fade import drop_unfadable_stub_primitives, periodic_fade_primitives, stamp_minor_latency_meta
 from .property_planning import prepare_render_property, property_color_for_atom, reserve_property_colorbar, resolve_render_property_context
 from ..style.disorder import bond_effective_opacity
 from .lighting import note_plan_lighting
@@ -514,18 +514,9 @@ def prepare_render(
                 )
 
     if render_spec.fade_periodic_bonds:
-        from .periodic_fade import periodic_fade_primitives as _fade_prims
-
-        _fp, _fw = _fade_prims(
-            scene,
-            render_spec,
-            atom_representations,
-            default_representation,
-            atom_colors=atom_colors,
-            atoms=atoms,
-        )
-        primitives.extend(_fp)
-        warnings.extend(_fw)
+        fade_primitives, fade_warnings = periodic_fade_primitives(scene, render_spec, atom_representations, default_representation, atom_colors=atom_colors, atoms=atoms)
+        primitives.extend(fade_primitives)
+        warnings.extend(fade_warnings)
 
     if render_spec.aromatic_rings != "bonds":
         for ring_index, ring in enumerate(scene.get("rings") or []):
@@ -598,13 +589,8 @@ def prepare_render(
     primitives.extend(vector_primitives(scene.get("vector_overlays"), lattice=scene.get("matrix")))
     primitives = attach_surface_material(primitives, render_spec.surface_material)
     if render_spec.shading == "flat":
-        from .periodic_fade import drop_unfadable_stub_primitives
         primitives = [
-            (
-                replace(primitive, vertex_normals=None)
-                if isinstance(primitive, TriangleMeshPrimitive)
-                else primitive
-            )
+            replace(primitive, vertex_normals=None) if isinstance(primitive, TriangleMeshPrimitive) else primitive
             for primitive in primitives
         ]
         primitives, fade_flat_warnings = drop_unfadable_stub_primitives(primitives)

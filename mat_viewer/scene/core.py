@@ -38,8 +38,13 @@ from ..viewpoint import auto_view_dir as auto_view_dir
 from ..legacy.plot_crystal import _compute_label_positions as _compute_label_positions
 
 # ── New layered modules ──────────────────────────────────────────────
-from ..render.display_modes import _wrap_fractional, selected_atoms_for_mode
+from ..render.display_modes import (
+    _wrap_fractional,
+    selected_atoms_for_mode,
+    uses_continuous_atoms,
+)
 from ..render.boundary_replicas import expand_boundary_replicas
+from ..structure.periodic_unwrap import unwrap_from_bond_records
 
 # Re-export serialization / style helpers from their canonical homes.
 from .serialize import (  # noqa: F401
@@ -152,6 +157,16 @@ def build_scene_from_atoms(
         input_atoms,
         molcrys_analysis,
     )
+    if unwrapped_atoms is None and uses_continuous_atoms(
+        display_mode, include_boundary_replicas
+    ):
+        # The caller brought no continuous images (the loader always does).
+        # Rebuild them from the signed MolCrysKit bond records the analysis
+        # already holds, so a wrapped input packs like a continuous one.
+        # Images that were supplied are reused as they are.
+        unwrapped_atoms = unwrap_from_bond_records(
+            input_atoms, M, molcrys_analysis
+        )
     canonical_unwrapped_atoms = None
     if unwrapped_atoms is not None:
         if len(unwrapped_atoms) != len(source_atoms):

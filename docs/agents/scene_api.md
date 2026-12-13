@@ -224,6 +224,14 @@ limit of the decomposition, not an element rule. Honours `display_mode`:
   translation (rank above 0) makes a component a network that stays on
   wrapped sites. The extent is only a fallback for a scene without a
   MolCrysKit connectivity report.
+  `build_bundle_scene` passes the loader's continuous molecule images as
+  `unwrapped_atoms`. A direct `build_scene_from_atoms` call that omits them
+  (for `unit_cell` with boundary replicas, and for `asymmetric_unit`) rebuilds
+  the same images with `unwrap_from_bond_records` from the signed bond
+  records of its MolCrysKit analysis, so a wrapped input draws the same atoms
+  and bonds on either entry point. Images passed in are reused and not
+  computed again. The helper lives in `mat_viewer.structure.periodic_unwrap`;
+  `mat_viewer.loader.periodic_unwrap` re-exports it.
   Library callers that need a strict publication cell can pass
   `include_boundary_replicas=False` to `build_scene_from_atoms` or
   `build_bundle_scene`. Every site is wrapped into the half-open home cell

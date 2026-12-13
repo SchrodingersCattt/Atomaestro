@@ -290,7 +290,7 @@ def _unwrapped_atoms_from_molcrys(
     include_minor: bool = True,
 ) -> tuple[list[dict[str, Any]], list[list[int]]]:
     """Build deterministic molecule images from public MCK bond records."""
-    from .periodic_unwrap import unwrap_from_bond_records
+    from ..structure.periodic_unwrap import unwrap_from_bond_records
 
     out = unwrap_from_bond_records(atoms, M, molcrys_analysis)
 

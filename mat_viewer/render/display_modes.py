@@ -288,6 +288,21 @@ def _formula_unit_with_finite_molecules(
     ]
 
 
+def uses_continuous_atoms(
+    display_mode: str,
+    include_boundary_replicas: bool = True,
+) -> bool:
+    """Whether ``selected_atoms_for_mode`` reads the continuous molecule images.
+
+    Unit-cell packing with boundary replicas and the asymmetric unit place
+    whole molecules, so they need unwrapped coordinates. The strict wrap,
+    ``cluster`` and ``formula_unit`` read other atom lists.
+    """
+    if display_mode == "unit_cell":
+        return bool(include_boundary_replicas)
+    return display_mode == "asymmetric_unit"
+
+
 def selected_atoms_for_mode(
     ops: Any,
     atoms: list[dict[str, Any]],

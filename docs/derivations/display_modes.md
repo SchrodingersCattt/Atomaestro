@@ -214,7 +214,10 @@ Mode dispatch is centralized in `_selected_atoms_for_mode`:
   `unit_cell` so periodic boundary fragments remain visually complete.
 - `mat_viewer/loader/core.py:625-637` passes `bundle.formula_unit_atoms` only
   when `display_mode == "formula_unit"` and passes `bundle.unwrapped_atoms`
-  for continuous molecule coordinates.
+  for continuous molecule coordinates. A direct `build_scene_from_atoms` call
+  without `unwrapped_atoms` builds them with
+  `mat_viewer/structure/periodic_unwrap.py` when the display mode reads them
+  (`unit_cell` with boundary replicas, `asymmetric_unit`).
 
 The asymmetric-unit key is implemented directly:
 

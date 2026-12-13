@@ -163,7 +163,7 @@ mat-vis render structure.cif -o figure.pdf \
 mat-vis render structure.cif -o si_figure.html --backend plotly \
   --show-hydrogen --show-labels
 
-# Launch the interactive browser viewer (Dash 2.18.2 or newer).
+# Launch the interactive browser viewer (Dash >=2.18.2,<4.6 and Plotly >=5,<8).
 python -m pip install "atomaestro[web]"
 # This source checkout: python -m pip install -e ".[web]"
 mat-vis serve --cif structure.cif

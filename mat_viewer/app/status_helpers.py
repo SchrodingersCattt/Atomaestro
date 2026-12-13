@@ -5,6 +5,22 @@ from typing import Any
 from .. import perf_log
 
 
+# Resetting dcc.Interval.n_intervals leaves an enabled interval on its old
+# schedule. Cancel the browser timer on each delivery, even for repeated text.
+# Clearing the banner locally also prevents late server dismissals.
+SCHEDULE_STATUS_DISMISS = """
+function(message, previous) {
+    window.clearTimeout(previous);
+    if (!message) return null;
+    return window.setTimeout(function() {
+        window.dash_clientside.set_props("status-banner", {
+            children: "", className: "status-banner status-banner--idle"
+        });
+    }, 5000);
+}
+"""
+
+
 def status_banner_class(level: str = "info") -> str:
     return f"status-banner status-banner--{level}"
 
@@ -54,6 +70,7 @@ def surface_callback_error(prefix: str, exc: BaseException, *, callback_ctx: Any
 
 
 __all__ = [
+    "SCHEDULE_STATUS_DISMISS",
     "callback_error_message",
     "classify_status_level",
     "emit_legacy_status",

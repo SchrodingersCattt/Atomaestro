@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 import numpy as np
 
@@ -105,6 +106,94 @@ def test_supercell_like_mesh_traces_respect_byte_budget(monkeypatch):
         assert len(cache) <= MESH_CACHE_MAX_ENTRIES
         assert len(cache) < inserted
         assert cache.accounted_bytes() <= MESH_CACHE_MAX_BYTES
+        assert mesh_pool_nbytes() <= MESH_POOL_MAX_BYTES
+    finally:
+        scene.get("_mesh_trace_cache", BudgetedCache("mesh")).clear()
+
+
+def test_concurrent_first_mesh_build_shares_one_cache(monkeypatch):
+    scene = {
+        "draw_atoms": [
+            {
+                "label": "Na1",
+                "elem": "Na",
+                "cart": [0.0, 0.0, 0.0],
+                "atom_radius": 1.0,
+                "color": "#aaaaaa",
+                "color_light": "#cccccc",
+                "is_minor": False,
+                "occ": 1.0,
+            }
+        ],
+        "bonds": [],
+    }
+    style = {"material": "mesh", "style": "ball", "bond_radius": 0.1, "atom_scale": 1.0}
+    created: list = []
+    original = retention.ensure_budgeted_cache
+
+    def counting(existing, kind):
+        cache = original(existing, kind)
+        if not isinstance(existing, retention.BudgetedCache):
+            created.append(cache)
+            time.sleep(0.15)
+        return cache
+
+    monkeypatch.setattr(retention, "ensure_budgeted_cache", counting)
+    start = threading.Barrier(2)
+    errors: list[BaseException] = []
+
+    def run() -> None:
+        try:
+            start.wait(timeout=5)
+            mesh_cache._cached_atom_bond_meshes(scene, style, use_fast=True)
+        except BaseException as exc:  # noqa: BLE001 - report the worker failure
+            errors.append(exc)
+
+    workers = [threading.Thread(target=run) for _ in range(2)]
+    try:
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=5)
+        assert errors == []
+        assert all(not worker.is_alive() for worker in workers)
+        assert len(created) == 1
+        assert scene["_mesh_trace_cache"] is created[0]
+        other = {"draw_atoms": list(scene["draw_atoms"]), "bonds": []}
+        mesh_cache._cached_atom_bond_meshes(other, style, use_fast=True)
+        assert other["_mesh_trace_cache"] is not scene["_mesh_trace_cache"]
+    finally:
+        scene.get("_mesh_trace_cache", BudgetedCache("mesh")).clear()
+        other_cache = locals().get("other", {}).get("_mesh_trace_cache")
+        if isinstance(other_cache, dict):
+            other_cache.clear()
+
+
+def test_oversized_mesh_is_drawn_and_rebuilt_on_the_next_request(monkeypatch):
+    calls = {"n": 0}
+    payload = _fat_mesh(3_000_000)
+
+    def fat_atoms(_scene, _style):
+        calls["n"] += 1
+        return payload["atom_dicts"]
+
+    monkeypatch.setattr(mesh_cache, "_atom_mesh_traces", fat_atoms)
+    monkeypatch.setattr(mesh_cache, "_bond_mesh_traces", lambda *_a, **_k: [])
+    monkeypatch.setattr(mesh_cache, "_minor_outline_traces", lambda *_a, **_k: [])
+    monkeypatch.setattr(
+        mesh_cache, "_minor_bond_wireframe_traces", lambda *_a, **_k: []
+    )
+    scene = {"draw_atoms": [{"elem": "Na", "cart": [0.0, 0.0, 0.0]}], "bonds": []}
+    style = {"material": "mesh", "style": "ball_stick", "bond_radius": 0.1}
+    try:
+        assert payload_nbytes(payload) > MESH_CACHE_MAX_BYTES
+        first = mesh_cache._cached_atom_bond_meshes(scene, style, use_fast=False)
+        assert len(first["atom_dicts"][0]["x"]) == 3_000_000
+        assert scene["_mesh_trace_cache"] == {}
+        second = mesh_cache._cached_atom_bond_meshes(scene, style, use_fast=False)
+        assert len(second["atom_dicts"][0]["x"]) == 3_000_000
+        assert calls["n"] == 2
+        assert scene["_mesh_trace_cache"].accounted_bytes() == 0
         assert mesh_pool_nbytes() <= MESH_POOL_MAX_BYTES
     finally:
         scene.get("_mesh_trace_cache", BudgetedCache("mesh")).clear()

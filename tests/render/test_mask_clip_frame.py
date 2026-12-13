@@ -14,6 +14,10 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+
+from _optional_capability import require_capability
+
+require_capability("vtk")
 import pyvista as pv
 
 from mat_viewer.cli import _camera_spec

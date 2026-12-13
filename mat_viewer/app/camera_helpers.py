@@ -305,7 +305,38 @@ def _structure_summary(scene: dict) -> str:
         )
     else:
         loaded_text = " This does not establish that the loaded structure is ordered."
-    return f"{drawn_text}{loaded_text}{overflow_text}"
+    resolution = scene.get("disorder_resolution")
+    if isinstance(resolution, dict) and resolution.get("status") == "failure":
+        loaded_text = (
+            " Loaded structure: disorder resolution failed."
+            " The structure is not reported as ordered."
+        )
+    elif isinstance(resolution, dict) and resolution.get("status") == "degraded":
+        detail = str(resolution.get("detail") or "").strip()
+        if detail:
+            loaded_text += f" Disorder resolution at load is degraded: {detail}."
+    return f"{drawn_text}{loaded_text}{_resolve_text(scene)}{overflow_text}"
+
+
+def _resolve_text(scene: dict) -> str:
+    """Describe the latest Resolve run apart from the load-time record."""
+    resolution = scene.get("analysis_disorder_resolution")
+    if not isinstance(resolution, dict):
+        return ""
+    status = resolution.get("status")
+    detail = str(resolution.get("detail") or "").strip()
+    if status == "failure":
+        return (
+            " Resolve: disorder resolution failed."
+            " The result is not reported as ordered."
+        )
+    if status == "degraded":
+        return f" Resolve: degraded ({detail})." if detail else " Resolve: degraded."
+    if status == "candidates":
+        return " Resolve: ordered candidates were returned."
+    if status == "no_disorder":
+        return " Resolve: no competing disorder sites were found."
+    return ""
 
 
 def _display_options_from_style(style: dict) -> list[str]:
@@ -780,6 +811,22 @@ def _rotate_vector(vec: np.ndarray, axis: np.ndarray, angle_deg: float) -> np.nd
         vec * np.cos(theta)
         + np.cross(axis, vec) * np.sin(theta)
         + axis * np.dot(axis, vec) * (1.0 - np.cos(theta))
+    )
+
+
+def recommend_tool_button():
+    """Canvas toolbar control for ``camera/action`` ``recommend``.
+
+    Reset restores the stored scene camera; Recommend re-runs the shared
+    viewpoint recommendation (``app.backend_viewpoint``).
+    """
+    from dash import html
+
+    return html.Button(
+        "Recommend",
+        id="canvas-view-recommend",
+        className="mv-canvas-tool",
+        title="Point the camera along the recommended, least occluded view",
     )
 
 

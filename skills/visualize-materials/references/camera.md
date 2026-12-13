@@ -16,6 +16,10 @@ Choose exactly one direction control:
 - `--view-direction X Y Z`
 - `--camera-position X Y Z`
 
+Without one of these, `--view-strategy occlusion` (or `auto`) asks the
+shared viewpoint scorer for a less occluded direction instead of the largest
+face; the `--json` receipt records the strategy under `camera_fit.viewpoint`.
+
 `--camera-up X Y Z` and `--camera-distance D` are optional. Vectors must be
 finite and nonzero; distance must be positive. Reciprocal axes are for lattice
 plane normals.

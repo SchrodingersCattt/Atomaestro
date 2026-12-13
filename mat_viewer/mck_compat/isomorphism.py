@@ -12,6 +12,9 @@ def assert_unique_symbol_isomorphism(left_graph, right_graph, chosen: dict) -> N
     an atom map that is one of several symbol-preserving isomorphisms.
     """
 
+    from .registry import require_supported_molcryskit
+
+    require_supported_molcryskit()
     from networkx.algorithms.isomorphism import GraphMatcher, categorical_node_match
 
     matcher = GraphMatcher(

@@ -151,16 +151,83 @@ The loader owns in-memory crystal-to-bundle projection in
 loader. State changes belong to the effect session. The fast CI job checks
 these boundaries before running the rest of the suite.
 
+## Development web server
+
+`mat-vis serve` and `python -m mat_viewer.app.factory` start Flask's
+single-process development server. That process is the local viewer, not
+a production deployment boundary, and it does not trust forwarded client
+addresses. The default bind address is `127.0.0.1`. A non-loopback bind is
+refused at startup unless the operator set `ATOMAESTRO_API_TOKEN` in the
+environment, and a token shorter than 32 characters is refused for any
+bind. The token is not a command-line flag and is not written into
+responses, the page, or the perf log.
+
+REST and WebSocket share one request decision. With no token configured,
+a loopback TCP peer whose `Host` is `localhost` or a loopback address
+needs no token, so the local Dash page and a local client keep working
+without setup. That exemption is dropped when the request carries
+`Forwarded`, `X-Forwarded-*`, or `Via`: a same-host reverse proxy that
+rewrites `Host` would otherwise make every outside caller look local.
+A loopback peer that presents any other `Host` is rejected, as is every
+non-loopback peer. Once a token is configured, every client must present
+it, the local browser included (it prompts for the token as the HTTP
+Basic password and then holds an HttpOnly session cookie). Other local
+users on a shared machine are therefore also outside the boundary.
+When `Origin` or `Referer` is present it must match `Host`; `Origin: null`
+is rejected. A missing browser source is a non-browser client and is
+allowed only under the host and token rules. `POST /api/` accepts
+`application/json`, `multipart/form-data`, and a request with no content
+type and no body; the check reads headers only and never consumes the
+body. `text/plain` and form-urlencoded bodies are rejected.
+Other methods stay available to a local client that sends no body. Preset
+save and load ignore any client
+`allow_external` field. Paths stay inside the process-local directory
+unless the process was started with `mat-vis serve --allow-external-presets`
+or `ATOMAESTRO_ALLOW_EXTERNAL_PRESETS`. The operator's startup preset path
+remains readable and writable, and a later save rechecks the same path. A
+relative startup path is resolved against the launch directory when the
+backend starts, so it names the same file for the whole process.
+Request bodies are capped in the boundary: upload routes at 32 MiB plus
+multipart framing, every other request (JSON APIs, other multipart posts,
+Dash callbacks) at 128 MiB. A declared length over the cap is rejected
+with `413` before the body is read; a chunked body is read through a
+bounded input that stops one byte past the cap. The cap does not use
+Flask's per-request `max_content_length` setter, which only Flask 3.1
+provides. Layout failures return a fixed summary. A background upload
+failure returns one sanitized line of the parser message. The traceback
+stays in the server log.
+
 ## Live API session
 
-An already-open Dash page and an external script share one `SceneStore`.
+An already-open Dash page and an external script share one `SceneStore`
+in one process. `WEB_CONCURRENCY`, `MATTERVIS_WORKERS`, and
+`GUNICORN_WORKERS` greater than 1 are refused, as is a gunicorn
+`-w`/`--workers` count greater than 1 in `GUNICORN_CMD_ARGS` or on its
+command line: the journal, poll fence, and scene snapshots are not
+shared across worker processes. Per-page tables (intent locks, watched
+scenes, comparison slots, projection tickets) keep a bounded number of
+entries and drop the oldest idle ones.
+An intent that names `client_id` or `client_seq` takes that client's
+intent lock before the backend lock, and no code path takes them in the
+other order: an intent type added by a backend mixin (for example
+`set_source_frame`) overrides the intent body that runs inside the client
+lock instead of calling `apply_intent` while it holds the backend lock.
+Work done outside the backend lock, such as parsing a source frame, is
+committed only after a compare-and-set against the scene identity it was
+started for (structure, bundle, source and scene generation).
 `POST /api/v2/state`, `POST /api/v2/intent`, scene CRUD, and the figure
 WebSocket all commit through `ViewerBackend`. That commit schedules a
 complete frame on `AsyncRenderWorker` when the change needs one, and
 publishes a lightweight `view_update` when it does not. The page applies
 those journal envelopes over the existing WebSocket, falling back to
-`GET /api/v2/view-updates`. Scene-list changes travel in the same snapshot
-and journal as `scene_catalog`. The page rebuilds the existing tab strip
+`GET /api/v2/view-updates`. Both transports read one journal. The `cursor`
+on that response is the sequence counter from the same snapshot as
+`updates`, not a later counter read after the copy. Scene-list changes
+travel in the same snapshot and journal as `scene_catalog`. A broadcast
+write queues a poll snapshot for the scene it changed. Another scene keeps
+its own queued snapshot. A WebSocket `subscribe_figure` may name
+`scene_id` and `client_id`; the snapshot for that connection is that
+scene, and its `version` is the version stamped on that state. The page rebuilds the existing tab strip
 and keeps the selected tab unless the caller explicitly focuses a scene,
 the selected scene has been removed, this page clicked Duplicate, or this
 page committed a structural supercell. Duplicate and Commit each select
@@ -176,8 +243,12 @@ gesture back through the poll.
 Publication is scene-scoped. A figure, camera, or sidebar capture for
 scene A does not apply to scene B. `layout.scene.uirevision` includes the
 scene id, so two scenes that share a structure and viewport do not keep
-one WebGL camera. Duplicating a scene schedules a complete frame for the
-copy. A build that is already running is published only when its
+one WebGL camera. A queued camera relayout checks the scene id, generation,
+server session and camera revision when it runs. Wheel and acknowledged
+camera writes check those clocks again when Plotly resolves the relayout,
+before touching the controller that is now on the graph. Duplicating a
+scene schedules a complete frame for the copy. A build that is already
+running is published only when its
 generation, render revision, and camera revision are still current; a
 newer complete-frame identity is requeued, and an older one is dropped.
 `update_view` supplies that frame from the requesting browser's mounted
@@ -188,6 +259,11 @@ contract is `docs/reliability-scene-delivery.md`.
 ## CIF upload and native extension files
 
 Uploaded CIFs are named from a content hash plus the sanitized filename.
+`POST /api/v1/upload` and `POST /api/v2/upload` stop reading at 32 MiB and
+reject a larger body, declared or chunked, before the filename is
+registered. The stored name
+still passes through the existing filename sanitizer. Artifact ids are
+still the 64-character lowercase hex digest checked before any path is used.
 Each request writes a private temporary file. The backend lock covers
 concurrent requests in one process and publishes that file only when the
 destination is absent. A later retry does not replace the published path.
@@ -207,6 +283,23 @@ remove.
 The read-only deletion case and the Win32 `CreateFileW` share-mode cases
 run in CI on `windows-latest`. A result that skips those cases does not
 meet this contract.
+
+The upload manifest and a saved preset are replaced with `os.replace`
+after `fsync`, keeping the file's permission bits, retrying a Windows
+sharing violation a few times, and syncing the directory where the
+platform allows it. A failed write leaves the previous file. Each
+manifest copy carries a sequence; a copy older than the one already
+written is skipped, so a slow writer cannot put back an older upload
+record. Loading a preset
+builds the replacement scene store and its generation clocks first, then
+publishes that store, the preset, and a cleared journal together, and
+drops every queued poll snapshot of the replaced store.
+Scientific blobs are leased in the catalog from staging until
+publication. Orphan cleanup decides and deletes inside one catalog write
+transaction, skips leased and young blobs, and leaves a file it cannot
+delete for a later pass; a cleanup failure never fails a publication.
+Reloading bond policy rebuilds bundles outside the bundle lock, then
+advances each open scene's render revision and queues a new figure.
 
 ## Documentation of the render interface
 
@@ -228,9 +321,9 @@ the pull request template are in
 
 ## Scene-store shutdown
 
-`ViewerBackend.close()` signals the persistence thread, stops render
-executors with a fixed wait, joins that thread, and flushes the scene
-store in a `finally` block. Workers still running after that wait are
+`ViewerBackend.close()` signals the persistence thread, stops scientific
+jobs and the extension writer, stops render executors with a fixed wait,
+joins that thread, and flushes the scene store in a `finally` block. Workers still running after that wait are
 detached from interpreter shutdown and `workers_quiescent` is false.
 The detach drops CPython's private shutdown registries because a running
 thread cannot be marked daemon through the public setter. A registry

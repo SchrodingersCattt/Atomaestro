@@ -9,6 +9,7 @@ from typing import Any, Mapping
 import numpy as np
 
 from .contracts import LinePrimitive, Primitive, RenderSpec
+from .facets import polyhedron_facets
 from .geometry import (
     color_to_rgba,
     mesh_primitive,
@@ -16,7 +17,48 @@ from .geometry import (
     polyhedron_primitive,
     triangle_mesh_edge_index_pairs,
     triangle_mesh_edge_segments,
+    triangulate_faces,
 )
+
+_EDGE_STYLE_KEYS = ("edge_width", "edge_color", "feature_angle")
+# Only the CPU renderer shades facet normals and depth-tests a wide stroke as a
+# tube; the other backends would accept the keys and draw something else.
+EDGE_STYLE_BACKENDS = frozenset({"cpu"})
+
+
+def polyhedron_edge_style(record: Any) -> dict[str, Any] | None:
+    """Validate the edge-style keys of one polyhedron overlay record.
+
+    Returns ``None`` when the record sets none of ``edge_width``,
+    ``edge_color`` and ``feature_angle``, otherwise a dict with all three:
+    ``edge_width`` is a finite number of output pixels, ``0`` hiding the edges
+    (default ``1``); ``edge_color`` is an RGBA tuple or ``None`` for a darker
+    shade of the face colour; ``feature_angle`` is in ``[0, 180)`` degrees
+    (default ``0``). Raises ``ValueError`` for anything else, so every caller
+    rejects the same inputs before any geometry is built.
+    """
+    raw = {key: _value(record, key, default=None) for key in _EDGE_STYLE_KEYS}
+    if all(value is None for value in raw.values()):
+        return None
+    width = 1.0 if raw["edge_width"] is None else raw["edge_width"]
+    if isinstance(width, bool) or not isinstance(width, (int, float, np.number)):
+        raise ValueError("edge_width must be a number of pixels")
+    width = float(width)
+    if not np.isfinite(width) or width < 0.0:
+        raise ValueError("edge_width must be finite and non-negative")
+    angle = 0.0 if raw["feature_angle"] is None else raw["feature_angle"]
+    if isinstance(angle, bool) or not isinstance(angle, (int, float, np.number)):
+        raise ValueError("feature_angle must be a number of degrees")
+    angle = float(angle)
+    if not np.isfinite(angle) or not 0.0 <= angle < 180.0:
+        raise ValueError("feature_angle must lie in [0, 180)")
+    color = raw["edge_color"]
+    if color is not None:
+        try:
+            color = color_to_rgba(color)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"edge_color is not a colour: {color!r}") from exc
+    return {"edge_width": width, "edge_color": color, "feature_angle": angle}
 
 
 def _value(record: Any, *names: str, default: Any = ...):
@@ -42,9 +84,73 @@ def _polyhedron_edge_color(color: Any) -> tuple[float, float, float, float]:
     return (*edge_rgb, alpha)
 
 
-def polyhedron_primitives(
-    scene: Mapping[str, Any], topology_data: Mapping[str, Any] | None
+def _styled_polyhedron(
+    semantic_id: str,
+    vertices: Any,
+    faces: Any,
+    *,
+    color: Any,
+    opacity: float,
+    edge_opacity: float,
+    edge_color: Any,
+    edge_width: float,
+    feature_angle: float,
+    metadata: dict[str, Any],
 ) -> list[Primitive]:
+    """One polyhedron with flat facets and a caller-styled edge stroke."""
+    points = np.asarray(vertices, dtype=float)
+    results: list[Primitive] = []
+    groups, normals, edges = polyhedron_facets(
+        points, faces, feature_angle=feature_angle
+    )
+    if opacity > 0.0:
+        corners: list[np.ndarray] = []
+        corner_normals: list[np.ndarray] = []
+        for group, normal in zip(groups, normals):
+            for face in group:
+                triangles = triangulate_faces([faces[face]], len(points))
+                corners.extend(points[triangles.ravel()])
+                corner_normals.extend([normal] * triangles.size)
+        results.append(
+            mesh_primitive(
+                semantic_id,
+                corners,
+                np.arange(len(corners)).reshape(-1, 3),
+                color,
+                normals=corner_normals,
+                alpha=opacity,
+                metadata=metadata,
+            )
+        )
+    if edge_opacity > 0.0 and edge_width > 0.0 and edges:
+        stroke = (
+            _polyhedron_edge_color(color)[:3]
+            if edge_color is None
+            else tuple(edge_color[:3])
+        )
+        results.append(
+            LinePrimitive(
+                semantic_id=f"{semantic_id}:edges",
+                segments=np.asarray([points[list(edge)] for edge in edges]),
+                rgba=(*stroke, edge_opacity),
+                width_px=edge_width,
+                metadata={"kind": "polyhedron_edges", "stroke_depth_offset": True},
+            )
+        )
+    return results
+
+
+def polyhedron_primitives(
+    scene: Mapping[str, Any],
+    topology_data: Mapping[str, Any] | None,
+    *,
+    backend: str = "cpu",
+) -> list[Primitive]:
+    """Polyhedron faces and edges for ``scene["polyhedra"]`` and topology overlays.
+
+    An entry with edge-style keys (see :func:`polyhedron_edge_style`) is
+    rejected unless ``backend`` is in ``EDGE_STYLE_BACKENDS``.
+    """
     results: list[Primitive] = []
     explicit = list(scene.get("polyhedra") or [])
     if topology_data:
@@ -73,6 +179,32 @@ def polyhedron_primitives(
         color = _value(item, "color", default="#7C5CBF")
         opacity = float(_value(item, "opacity", default=0.50))
         edge_opacity = float(_value(item, "edge_opacity", default=0.40))
+        style = polyhedron_edge_style(item)
+        if style is not None:
+            if backend not in EDGE_STYLE_BACKENDS:
+                raise ValueError(
+                    "polyhedron edge_width, edge_color and feature_angle are "
+                    f"drawn only by the CPU renderer; backend {backend!r} would "
+                    "not show them"
+                )
+            results.extend(
+                _styled_polyhedron(
+                    semantic_id,
+                    vertices,
+                    faces,
+                    color=color,
+                    opacity=opacity,
+                    edge_opacity=edge_opacity,
+                    edge_color=style["edge_color"],
+                    edge_width=style["edge_width"],
+                    feature_angle=style["feature_angle"],
+                    metadata={
+                        "kind": "polyhedron",
+                        "spec_id": _value(item, "spec_id", default=None),
+                    },
+                )
+            )
+            continue
         if opacity > 0.0:
             results.append(
                 polyhedron_primitive(

@@ -52,7 +52,10 @@ def bond_thresholds_from_args(args: argparse.Namespace) -> dict[tuple[str, str],
 
 
 def _add_render_control_arguments(parser: argparse.ArgumentParser) -> None:
+    from .cli_viewpoint import add_view_strategy_arguments
+
     add_bond_policy_arguments(parser)
+    add_view_strategy_arguments(parser)
     parser.add_argument(
         "--cell-overlays",
         type=Path,
@@ -197,9 +200,11 @@ def _add_render_control_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def _camera_request(args: argparse.Namespace) -> dict:
+    from .cli_viewpoint import camera_request_fields
+
     return {
         "projection": args.projection,
-        "axis": args.camera_axis or "auto_largest_face",
+        **camera_request_fields(args),
         "view_direction": args.view_direction,
         "position": args.camera_position,
         "target": args.camera_target,
@@ -222,8 +227,50 @@ def _render_shading(args: argparse.Namespace) -> str:
     return str(args.shading)
 
 
+def add_ortep_arguments(parser: argparse.ArgumentParser) -> None:
+    from .ortep_policy import ADP_MODES
+
+    parser.add_argument(
+        "--ortep-probability",
+        type=float,
+        default=0.5,
+        help="ORTEP ellipsoid probability (0.0–1.0, default: 0.5).",
+    )
+    parser.add_argument(
+        "--ortep-adp-mode", choices=ADP_MODES,
+        help=(
+            "ORTEP size policy: visual_clamped (display ceilings; the default), "
+            "crystallographic (measured ADPs), or fixed_hydrogen_radius "
+            "(H/D at a display radius; other atoms keep the 0.08 Å² display ceiling). "
+            "A hydrogen radius without this flag selects fixed_hydrogen_radius."
+        ),
+    )
+    parser.add_argument(
+        "--ortep-hydrogen-radius",
+        type=float,
+        default=None,
+        metavar="ANGSTROM",
+        help=(
+            "H/D display radius in angstroms for fixed_hydrogen_radius. "
+            "Not a measured ADP. Defaults to 0.15 when that mode is selected "
+            "without a number. The other size modes ignore it."
+        ),
+    )
+    parser.add_argument(
+        "--ortep-mode",
+        choices=("ortep_solid", "ortep_axes", "ortep_octant", "ortep_hatch"),
+        default="ortep_axes",
+        help="ORTEP rendering variant (default: ortep_axes).",
+    )
+
+
 def _render_ortep_mode(args: argparse.Namespace) -> str:
+    from .ortep_policy import resolve_adp_mode
+
+    resolve_adp_mode(args.ortep_adp_mode, args.ortep_hydrogen_radius)
     if args.style != "ortep":
+        if args.ortep_adp_mode is not None:
+            raise ValueError("--ortep-adp-mode requires --style ortep")
         if args.ortep_mode is not None:
             raise ValueError("--ortep-mode requires --style ortep")
         if args.ortep_probability is not None:
@@ -270,8 +317,9 @@ def _validate_render_options(args: argparse.Namespace) -> None:
         unsupported.append("--monochrome")
     if args.config is not None:
         unsupported.append("--config")
-    if args.view_weights is not None:
-        unsupported.append("--view-weights")
+    from .cli_viewpoint import validate_view_strategy
+
+    validate_view_strategy(args)
     if args.publication_layout:
         unsupported.append("--publication-layout")
     if args.publication_preset is not None:

@@ -1,0 +1,32 @@
+# Synthetic P1 cell. Not a published structure.
+#
+# Na1 is the lone group-0 partial occupancy of
+# synthetic_lone_partial_occupancy.cif. F1 and F2 are two refined
+# alternatives of one site (assembly A, groups 1 and 2, 0.14 angstrom
+# apart). Every other pair of sites is more than 5.5 angstrom apart, so
+# only F1 and F2 compete.
+data_synthetic_lone_partial_with_disorder
+_symmetry_space_group_name_H-M   'P 1'
+_symmetry_Int_Tables_number       1
+_cell_length_a                    10.0
+_cell_length_b                    10.0
+_cell_length_c                    10.0
+_cell_angle_alpha                 90
+_cell_angle_beta                  90
+_cell_angle_gamma                 90
+loop_
+_symmetry_equiv_pos_as_xyz
+x,y,z
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+_atom_site_disorder_assembly
+_atom_site_disorder_group
+Na1 Na 0.10 0.20 0.30 0.50 . 0
+Cl1 Cl 0.60 0.70 0.80 1.00 . 0
+F1 F 0.35 0.70 0.30 0.65 A 1
+F2 F 0.36 0.71 0.30 0.35 A 2

@@ -917,9 +917,9 @@ def _normalize_atom_property_color(raw: Any) -> dict[str, Any] | None:
         build_color_lut,
         coerce_atom_property_color_spec,
     )
+    from ..properties.color_spec import require_color_spec
 
-    spec = coerce_atom_property_color_spec(raw)
-    assert spec is not None
+    spec = require_color_spec(coerce_atom_property_color_spec(raw))
     # Fail during state normalisation instead of in the asynchronous renderer.
     build_color_lut(spec.colormap)
     payload = asdict(spec)

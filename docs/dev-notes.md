@@ -24,6 +24,18 @@ module level. `callbacks_disorder.register_disorder_callbacks` still
 imports the candidate registration function inside that function so one
 panel can install the other.
 
+The `confirmed_disorder_sites` count from `inspect`,
+`operations.disorder.resolve_disorder` (including the `highlight_indices`
+of each summary) and the candidate generator all take disorder membership
+from `operations.disorder.confirmed_disorder_sites`, which reads
+MolCrysKit's exclusive realizations. A partial occupancy that no other site
+competes with, such as a lone group-0 site, is counted only under
+`partial_occupancy_sites`. Resolve lists no candidate for it and does not
+highlight it. MolCrysKit 0.9.0 keeps its refined occupancy on an ordered
+replica of the rest of the structure. Do not add an occupancy threshold to
+these paths. `_disorder_raw_indices` is only an early exit for an input
+with no partial sites.
+
 Artifact panels, path movies, and figure packages live in
 `workbench.artifact_projection`. `app.science_views` keeps scene context
 and passes `build_sha()` into those downloads. Benchmarks import the
@@ -150,6 +162,17 @@ re-emits the selected scene's controls even without a pending state. A camera
 command on the same scene also needs this acknowledgement so the projection
 radio cannot remain on the previous value after a superseded poll. A
 server-side "filled controls" flag alone cannot confirm browser delivery.
+The only projection ticket key is `(client_id, scene_id, scene_generation)`.
+Checklist order uses that same generation: within one generation, the
+sidebar stamp's existing `display_version` orders a checklist write. A
+write whose stamp is older than the stored display version cannot drop a
+token stored after the stamp was issued; a stamp at the current display
+version is the user's uncheck. Do not add another revision clock in this
+PR. Dash polling, WebSocket, and HTTP still all exist; a later design
+replaces them with one channel. This PR does not add that design. A
+projection click is recorded on that ticket key before its commit, and a
+Dash response that left the browser before that click cannot put the radio
+or the checklist back.
 
 A pointer-drag relayout whose gesture scene is not the mounted canvas is
 not applied there. The canvas is restored only from a camera saved for
@@ -349,6 +372,51 @@ shorten those bounds in tests.
 and the removal condition. No numbered upstream issue is recorded in this
 repository. Do not copy these helpers back into workbench adapters.
 
+`require_supported_molcryskit()` refuses a release outside the declared
+range `>=0.9.0,<0.10.0`. `DECLARED_RANGE` is built from
+`MOLCRYSKIT_MINIMUM` and `MOLCRYSKIT_UPPER` in `mat_viewer/capabilities.py`,
+and `tests/structure/test_mck_version_gate.py` asserts that it matches the
+molcrys-kit requirement in `pyproject.toml`. The version is parsed with PEP
+440 rules in `registry.py` (`packaging` is not a declared runtime
+dependency). Dev, pre, post, and local builds inside the range are accepted,
+for example `0.9.1rc1`, `0.9.1.post1`, `0.9.1-1`, and an editable
+`0.9.2.dev0+g1234abc`. A pre-release of the ceiling (`0.10.0rc1`,
+`0.10.0.dev0`) is outside. A version that is not PEP 440 is refused with
+`reason="unparseable"`, not reported as out of range. Without dist-info the
+installed version falls back to `molcrys_kit.__version__`. The version is
+read once per process. `SUPPORTED_RELEASES` (`0.9.0`, `0.9.1`) is the
+subset the adapter tests verified; a local label does not change that
+(`0.9.1+local` counts as `0.9.1`). Another release inside the range still
+runs the resolver and the 0.9 workarounds, and the disorder resolution
+records an `UnverifiedMolCrysKit` warning. A refused release raises
+`MolCrysKitCompatibilityError`. The gate runs before these
+disorder-resolution entries: the loader, `resolve_disorder` (before the canonical classifier),
+`generate_realizations` (Dash Operate, REST, CLI, replica assembly),
+`preview_disorder_candidates`, a regenerating `commit_disorder_candidate`,
+and the phone candidate and commit entries. `resolve_disorder` and the
+loader turn a refusal into `failure` with `path=mck_compat` rather than an
+exception, and do not report the structure as ordered. PKG records the pin
+in `pyproject.toml`; this module does not. `networkx` is imported by the
+isomorphism workaround.
+
+Disorder scans and deterministic replica calls are cached by SHA-256 of the
+CIF bytes plus the installed MolCrysKit release. A failed scan or a failed
+replica call is not stored. Rewriting the same path changes the hash and
+misses the cache. Each cache is guarded by a lock. The replica cache keeps at
+most 8 calls and 128 retained crystals, because it holds whole crystals.
+Scientific warnings are captured only for the duration of
+`capture_scientific_warnings` and then the previous `warnings.warn` is
+restored. The dispatcher is never saved as the function to restore, and a
+function that other code installed during a capture is left for its owner
+to restore. A nested capture on the same thread keeps the outer
+`molcrys_kit` log records; each capture owns its own bucket. Diagnostics
+captured while Resolve loads and classifies the source are attached to its
+resolution.
+Sidecar alignment raises `ValueError` when a required values path or
+`atoms.ids` array is missing, including under `python -O`. The legacy
+candidate cutoff asks for each covalent radius directly. A radius lookup
+that fails propagates; it is not replaced by the 12 Å guard.
+
 - `cli-periodic-chain-request` calls `molcrys_kit.cli.periodic_chain_cmd.load_chain_request`.
   Remove it when a public loader outside `molcrys_kit.cli` returns the same templates, rules, and chain spec.
 - `reorient-bond-records` rewrites declared bond vectors and integer images after `reorient_crystal`.
@@ -357,6 +425,21 @@ repository. Do not copy these helpers back into workbench adapters.
   Remove it when `molecule.get_graph()` already stores `symbol`.
 - `unique-symbol-isomorphism` requires one element-labelled graph isomorphism after molecule matching.
   Remove it when the public matcher itself reports or refuses that uniqueness.
+- `cif-parallel-images` keeps the CIF home image when every simple-graph edge
+  has that recorded contact and its alternative is exactly opposite.
+  Remove it when CIF import and supercell construction preserve the same
+  contacts for any ASE neighbour order.
+
+For #406, ASE guarantees order by the first atom index only. Visiting larger
+second indices first makes MolCrysKit's simple graph choose opposite images
+for different half-cell contacts. Its supercell copies that embedding without
+the parallel contact records. In the 4×1×1 NaCl fixture this placed centres
+at both −2.82 and 25.38 Å. Both fit the 15% cell slack. Adding two 0.30 Å
+sphere radii and the 6% pad on each side gives
+`(25.38 + 2.82 + 0.60) × 1.12 = 32.256` Å, even with the cell box enabled.
+Consistent home images give `(25.38 + 0.60) × 1.12 = 29.0976` Å. Fit supplies
+an eye camera, so the legacy perspective expansion does not run. The
+regression is `test_boxed_fit_is_independent_of_parallel_contact_order`.
 
 Comparison and path generation both call `structure.correspondence.resolve_correspondence`.
 The request is `CorrespondenceRequest` (`site_map`, `match`). It does not depend on comparison options.

@@ -258,6 +258,8 @@ def render(plan: RenderPlan, output: str | Path | None = None) -> RenderResult:
     output_format = destination.suffix.lower().lstrip(".") if destination else "png"
     if output_format not in {"png", "pdf", "svg"}:
         raise ValueError("Matplotlib output must be PNG, PDF, or SVG")
+    from .export import ortep_figure_metadata
+
     dpi = 100.0 * max(1, int(plan.metadata.get("scale", 1)))
     figure = build_figure(plan, dpi=dpi)
     buffer = BytesIO()
@@ -267,7 +269,7 @@ def render(plan: RenderPlan, output: str | Path | None = None) -> RenderResult:
         dpi=dpi,
         facecolor=_rgba(plan.background),
         edgecolor="none",
-        metadata={"Creator": "MatterVis"},
+        metadata={"Creator": "MatterVis", **ortep_figure_metadata(plan.metadata.get("ortep_adp"), output_format)},
     )
     plt.close(figure)
     data = buffer.getvalue()

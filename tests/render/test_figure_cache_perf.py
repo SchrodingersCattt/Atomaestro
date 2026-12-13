@@ -147,7 +147,7 @@ def test_preset_load_invalidates_figure_cache(tmp_path):
     assert len(backend._figure_cache) >= 1
 
     preset_payload = backend.save_preset("regression.json")
-    backend.load_preset_from_path(preset_payload["path"], allow_external=True)
+    backend.load_preset_from_path(preset_payload["path"])
     assert backend._figure_cache == {}
 
 

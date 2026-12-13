@@ -252,7 +252,7 @@ def _unit_cell_with_finite_molecules(
             lattice_atoms.append(atom)
     chosen: list[dict[str, Any]] = []
     if finite_atoms:
-        chosen.extend(expand_boundary_replicas(finite_atoms, M))
+        chosen.extend(expand_boundary_replicas(finite_atoms, M, ranked_components=True))
     if lattice_atoms:
         sites = _independent_wrapped_sites(lattice_atoms, M)
         chosen.extend(expand_boundary_replicas(sites, M))
@@ -298,6 +298,7 @@ def selected_atoms_for_mode(
     unwrapped_atoms: list[dict[str, Any]] | None = None,
     include_boundary_replicas: bool = True,
     lattice_site_display: bool = False,
+    ranked_components: bool = False,
 ) -> list[dict[str, Any]]:
     """Return the drawable atom list for the given display mode.
 
@@ -339,7 +340,7 @@ def selected_atoms_for_mode(
             chosen = _wrapped_unit_cell_atoms(atoms, M)
         else:
             base = [dict(atom) for atom in continuous_atoms]
-            chosen = expand_boundary_replicas(base, M)
+            chosen = expand_boundary_replicas(base, M, ranked_components=ranked_components)
     elif display_mode == "asymmetric_unit":
         chosen = _asymmetric_unit_atoms(continuous_atoms)
     elif display_mode == "cluster":

@@ -27,12 +27,19 @@ mat-vis serve --input trajectory.extxyz --frame 0
 
 Flags that exist today:
 
-- `--host` (default `0.0.0.0`) and `--port` (default `50001`);
+- `--host` (default `127.0.0.1`) and `--port` (default `50001`).
+  A non-loopback host requires `ATOMAESTRO_API_TOKEN` (at least 32
+  characters) in the environment. Once the token is set, every client,
+  including a local browser or script, must present it.
+  This command starts the Flask development server, not a production deployment;
+- `--allow-external-presets` lets this process use preset paths outside
+  `.local`. A request body cannot enable it;
 - `--cif` (repeatable CIF preload) and `--input` (one supported
   structure or trajectory preload);
 - `--input-format`, `--type-map`, and `--frame` for `--input`;
 - `--structure` to limit the catalog to named structure(s);
-- `--preset` for a preset JSON path;
+- `--preset` for a preset JSON path (a relative path is resolved against
+  the launch directory, and saving writes that same file);
 - the same per-atom property-color flags as `mat-vis render`.
 
 `--api-only` is reserved and is not a supported automation mode. Do not

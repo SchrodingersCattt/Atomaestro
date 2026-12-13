@@ -12,6 +12,7 @@ from ..properties import (
     resolve_source_property_context,
     rgba_to_hex,
 )
+from ..properties.color_spec import require_color_spec
 
 
 def resolve_render_property_context(
@@ -22,8 +23,7 @@ def resolve_render_property_context(
         return None
     if isinstance(atom_property_color, SourcePropertyContext):
         return atom_property_color
-    spec = coerce_atom_property_color_spec(atom_property_color)
-    assert spec is not None
+    spec = require_color_spec(coerce_atom_property_color_spec(atom_property_color))
     return resolve_source_property_context(source, spec)
 
 
@@ -65,9 +65,18 @@ def property_color_for_atom(
     colors: list[str] | None,
     source_index: int,
     display_index: int,
+    *,
+    by_display_index: bool = False,
 ) -> str | None:
     if colors is None:
         return None
+    if by_display_index:
+        if not 0 <= display_index < len(colors):
+            raise ValueError(
+                f"display atom {display_index} is outside the explicit "
+                f"display-index property with {len(colors)} values"
+            )
+        return colors[display_index]
     if not 0 <= source_index < len(colors):
         raise ValueError(
             f"display atom {display_index} maps to source index {source_index}, "

@@ -15,6 +15,7 @@ from molcrys_kit.structures.crystal import MolecularCrystal
 from mat_viewer.effects import EffectSession
 from mat_viewer.cli import main
 from mat_viewer.structure.molcrys_bridge import chemistry_records
+from mat_viewer.workbench.artifact_projection import artifact_views
 from mat_viewer.workbench.service import ScientificWorkbench, import_file
 
 
@@ -109,6 +110,26 @@ def test_periodic_hbond_and_pi_contacts_retain_mck_images_and_source_ids(
         "molcrys_kit.analysis.interactions.interaction_profile", recomputed
     )
     assert board.run("interactions", ref) == report
+
+
+def test_archived_hydrogen_bond_replays_in_an_empty_session(contacts):
+    board, ref = contacts
+    report = board.run("interactions", ref)
+    bond = next(c for c in report["data"]["contacts"] if c["kind"] == "hydrogen_bond")
+
+    def detail(client):
+        return artifact_views(
+            client, report["artifact_id"], contact_id=bond["id"], cancel=lambda: False
+        )
+
+    original = detail(board)
+    fresh = ScientificWorkbench(EffectSession(), board.artifacts.directory)
+    replay = detail(fresh)
+    assert replay["contact"] == original["contact"]
+    assert replay["contact"]["input_fingerprint"] == board.session.fingerprint(ref)
+    assert replay["contact"]["endpoints"][1]["image"] == [1, 0, 0]
+    for field in ("camera", "plan_sha256", "png_sha256"):
+        assert replay["panels"][0][field] == original["panels"][0][field]
 
 
 def test_explicit_validation_profiles_and_reference_checks(contacts):
@@ -248,6 +269,61 @@ def test_network_keeps_mck_periodic_contacts_boundary_and_rank(tmp_path, rank, s
         assert any(
             abs(s["image"][0]) == abs(s["image"][1]) == 1 for s in data["segments"]
         )
+
+
+def test_network_centers_use_one_unwrapped_molecule_and_selected_species(tmp_path):
+    session = EffectSession()
+    ref = import_file(session, FIXTURES / "scientific_construction.cif")
+    board = ScientificWorkbench(session, tmp_path / "reports")
+    snapshot = session.snapshot(ref)
+    sites = {site.label: site for site in snapshot.sites}
+    # H11 is across the a face from O1. A site selector must pick their
+    # whole water molecule, leaving the other water out of this network.
+    center, ligand = sites["H11"], sites["N1"]
+    assert center.image_shift == (1, 0, 0)
+    crystal = session.checkout(ref)
+    water = crystal.molecules[center.molecule_index]
+    expected = {
+        "centroid": water.positions.mean(axis=0),
+        "com": water.get_center_of_mass(),
+        "heavy_centroid": sites["O1"].cartesian,
+    }
+    identities = set()
+    for kind, position in expected.items():
+        options = {
+            "central": "H2O",
+            "ligand": "N2",
+            "central_species": "H2O_1",
+            "ligand_species": "N2_1",
+            "center_kind": kind,
+            # Include enough nitrogen images to enclose all three centers.
+            "hard_cutoff": 21.0,
+        }
+        result = board.run(
+            "polyhedron_network",
+            ref,
+            {
+                **options,
+                "central_site_ids": [center.site_id],
+                "ligand_site_ids": [ligand.site_id],
+            },
+        )
+        direct = molecular_polyhedron_network(
+            crystal,
+            **options,
+            central_indices=[center.molecule_index],
+            ligand_indices=[ligand.molecule_index],
+        )
+        assert result["data"]["networks"] == direct.to_dict()["networks"]
+        (network,) = result["data"]["networks"]
+        (shell,) = network["shells"]
+        assert shell["rejection_reason"] is None
+        assert shell["center_position_A"] == pytest.approx(position)
+        assert {v["species_id"] for v in shell["vertices"]} == {"N2_1"}
+        identities.add(result["artifact_id"])
+    assert len(identities) == len(expected)
+    assert session.revisions(ref.id) == [ref]
+    assert session.fingerprint(ref) == snapshot.fingerprint
 
 
 @pytest.mark.parametrize("kind", ["edge", "face"])

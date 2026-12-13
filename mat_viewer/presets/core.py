@@ -4,6 +4,9 @@ import copy
 from collections.abc import Mapping
 import json
 import os
+import secrets
+import stat
+import time
 from typing import Any, Dict, Iterable, Optional
 
 import numpy as np
@@ -74,15 +77,20 @@ DEFAULT_STYLE = {
     "topology_enabled": False,
     "monochrome": False,
     "ortep_probability": 0.5,
+    "ortep_adp_mode": None,
+    # Flat and billboard outlines. marginal_2d is the 2D confidence contour.
+    # ellipsoid_silhouette is the explicit 3D probability silhouette.
+    "ortep_outline_contour": "marginal_2d",
     "ortep_mode": "ortep_solid",
     "ortep_mode_minor": None,
     "ortep_octant_shading": False,
     "ortep_octant_shadow_color": "#000000",
     "ortep_octant_shadow_alpha": 0.18,
-    # Hatch shading (classic ORTEP-III): parallel surface arcs on one octant
-    # plus three boundary arcs framing it.  Mutually compatible with the
-    # solid-fill octant shading above; both can be on at once but normally
-    # callers pick one or the other via ``ortep_mode``.
+    # Hatch shading: camera-facing halves of the three principal sections
+    # plus surface arcs in the octant that faces the camera. A section
+    # viewed straight on stays a closed silhouette. Mutually compatible
+    # with the solid-fill octant shading above; callers normally pick one
+    # via ``ortep_mode``.
     "ortep_octant_hatching": False,
     "ortep_octant_hatch_color": "#1A1A1A",
     "ortep_octant_hatch_linewidth": 1.4,
@@ -131,9 +139,9 @@ ORTEP_MODES = {
     "ortep_octant": {
         "ortep_octant_shading": True,
     },
-    # Classic ORTEP-III publication look: white open ellipsoid + dark
-    # silhouette outline + parallel hatch lines on one octant facing the
-    # camera + three boundary arcs framing the hatch.
+    # Publication hatch: white open ellipsoid, dark silhouette, the
+    # camera-facing halves of the three principal sections, and hatch arcs
+    # in the octant that faces the camera.
     "ortep_hatch": {
         "ortep_octant_shading": False,
         "ortep_octant_hatching": True,
@@ -199,15 +207,58 @@ def _deep_merge(base: Dict[str, Any], override: Optional[Dict[str, Any]]) -> Dic
     return merged
 
 
-def workspace_root(package_dir: Optional[str] = None) -> str:
+def workspace_root(package_dir: Optional[str] = None, *, migrate: bool = True) -> str:
+    """Parent of ``package_dir``.
+
+    In a source checkout this is the repository (or the package directory
+    when called with no argument from this module). In a wheel the parent
+    is site-packages, and the returned directory is the per-user data
+    directory instead. Nothing is written into the install tree.
+
+    The default call first copies legacy install state into the user
+    directory. ``migrate=False`` only computes the path and creates
+    nothing; module-level constants use it at import.
+    """
+
     if package_dir is None:
         package_dir = os.path.dirname(os.path.abspath(__file__))
-    return os.path.dirname(package_dir)
+    candidate = os.path.dirname(os.path.abspath(package_dir))
+    from ..distribution.paths import state_root_for
+
+    return state_root_for(candidate, migrate=migrate)
 
 
 def default_preset_path(root_dir: Optional[str] = None) -> str:
-    root = workspace_root() if root_dir is None else root_dir
+    """Write location of the default preset: ``<root>/.local/crystal_view_preset.json``.
+
+    This neither migrates nor creates anything. Without ``root_dir`` an
+    installed wheel resolves to the user data directory, never to
+    site-packages. Read through ``preset_read_path`` to pick up a legacy
+    site-packages preset that has not been copied yet.
+    """
+
+    root = workspace_root(migrate=False) if root_dir is None else root_dir
     return os.path.join(root, LOCAL_STATE_DIRNAME, LOCAL_PRESET_FILENAME)
+
+
+def preset_read_path(path: Optional[str]) -> Optional[str]:
+    """File to read for the preset whose write location is ``path``.
+
+    That is ``path`` when it exists. Otherwise, when ``path`` is the
+    default preset in an installed wheel's user data directory and the
+    legacy migration has not finished, it is the legacy site-packages
+    preset. ``save_preset`` keeps writing ``path`` and refuses the legacy
+    file.
+    """
+
+    if not path or os.path.isfile(path):
+        return path
+    from ..distribution.paths import fallback_preset_for
+
+    legacy = fallback_preset_for(path)
+    if legacy and os.path.isfile(legacy):
+        return legacy
+    return path
 
 
 def _resolve_catalog_entry(base_dir: str, entry: Dict[str, Any]) -> Optional[Dict[str, str]]:
@@ -245,8 +296,14 @@ def _load_local_catalog(root: str) -> Dict[str, Dict[str, str]]:
 
 
 def get_default_catalog(root_dir: Optional[str] = None) -> Dict[str, Dict[str, str]]:
+    explicit = root_dir is not None
     root = workspace_root() if root_dir is None else root_dir
     catalog = _load_local_catalog(root)
+    from ..distribution.paths import fallback_catalog_roots
+
+    for extra in fallback_catalog_roots(root):
+        for name, entry in _load_local_catalog(extra).items():
+            catalog.setdefault(name, entry)
     for name, entry in DEFAULT_CATALOG.items():
         if name in catalog:
             continue
@@ -257,6 +314,16 @@ def get_default_catalog(root_dir: Optional[str] = None) -> Dict[str, Dict[str, s
             "title": entry["title"],
             "cif_path": cif_path,
         }
+    from ..distribution.examples import (
+        BUNDLED_EXAMPLE_KEY,
+        bundled_catalog_entry,
+        bundled_example_applies,
+    )
+
+    if bundled_example_applies(root, explicit=explicit):
+        bundled = bundled_catalog_entry()
+        if bundled and BUNDLED_EXAMPLE_KEY not in catalog:
+            catalog[BUNDLED_EXAMPLE_KEY] = bundled
     return catalog
 
 
@@ -278,10 +345,91 @@ def load_preset(path: Optional[str]) -> Dict[str, Any]:
     return _deep_merge(default_preset(), raw)
 
 
+# ``os.replace`` onto a file another process has open fails on Windows with
+# a sharing violation. An indexer or reader usually lets go quickly, so
+# the replace is retried a few times with a growing pause before failing.
+_REPLACE_ATTEMPTS = 6
+_REPLACE_PAUSE_S = 0.05
+# Same flags as ``tempfile.mkstemp``, but the file is created with the
+# default ``0o666 & ~umask`` that ``open(path, "w")`` uses, not 0600.
+_TEMP_FLAGS = (
+    os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOINHERIT", 0) | getattr(os, "O_CLOEXEC", 0)
+)
+_NEW_FILE_MODE = 0o666
+
+
+def _replace_with_retry(source: str, target: str) -> None:
+    for attempt in range(_REPLACE_ATTEMPTS):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt + 1 >= _REPLACE_ATTEMPTS:
+                raise
+            time.sleep(_REPLACE_PAUSE_S * (attempt + 1))
+
+
+def _fsync_directory(directory: str) -> None:
+    """Persist the rename where the platform can ``fsync`` a directory."""
+    flag = getattr(os, "O_DIRECTORY", None)
+    if flag is None:
+        # Windows has no directory descriptor to flush.
+        return
+    try:
+        descriptor = os.open(directory, os.O_RDONLY | flag)
+    except OSError:
+        return
+    try:
+        os.fsync(descriptor)
+    except OSError:
+        pass
+    finally:
+        os.close(descriptor)
+
+
+def replace_json_file(path: str, payload: Any) -> None:
+    """Replace a JSON file without exposing a partial document.
+
+    The temporary file is flushed and ``fsync``ed in the destination
+    directory, then ``os.replace`` installs it and the directory is synced
+    where supported. A failed dump leaves the previous file in place. An
+    existing file keeps its permission bits; a new file gets the same mode
+    a plain ``open(path, "w")`` would give it. This uses the portable ``os``
+    calls, not a POSIX-only lock.
+    """
+    directory = os.path.dirname(os.path.abspath(path)) or "."
+    os.makedirs(directory, exist_ok=True)
+    try:
+        mode = stat.S_IMODE(os.stat(path).st_mode)
+    except OSError:
+        mode = None
+    temporary = os.path.join(directory, f".atomaestro-{secrets.token_hex(8)}.tmp")
+    descriptor = os.open(temporary, _TEMP_FLAGS, _NEW_FILE_MODE)
+    installed = False
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(_json_safe(payload), handle, indent=2, ensure_ascii=False)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if mode is not None:
+            os.chmod(temporary, mode)
+        _replace_with_retry(temporary, path)
+        installed = True
+    finally:
+        if not installed:
+            try:
+                os.remove(temporary)
+            except OSError:
+                pass
+    _fsync_directory(directory)
+
+
 def save_preset(path: str, preset: Dict[str, Any]) -> None:
-    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(_json_safe(preset), handle, indent=2, ensure_ascii=False)
+    from ..distribution.paths import assert_outside_install_tree
+
+    assert_outside_install_tree(path)
+    replace_json_file(path, preset)
 
 
 def scene_from_camera(position: Iterable[float], focal_point: Iterable[float], up: Iterable[float]):

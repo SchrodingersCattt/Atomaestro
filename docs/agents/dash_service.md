@@ -9,6 +9,38 @@ preset save/load.
 
 `/api/v1` is a deprecated active-scene shim for one transition release.
 
+The development server binds loopback unless the operator sets
+`ATOMAESTRO_API_TOKEN` and chooses another host. A token shorter than
+32 characters is refused at startup. REST and WebSocket use the same
+rule.
+
+- No token configured: only a loopback TCP peer whose `Host` is
+  `localhost` or a loopback address, and whose request carries no
+  `Forwarded`, `X-Forwarded-*`, or `Via` header, is accepted. Any other
+  `Host` (for example a DNS-rebound name) and any request that passed
+  through a proxy is rejected with `401`.
+- Token configured: every client presents it, loopback clients and the
+  local browser included. A same-host reverse proxy that rewrites `Host`
+  therefore cannot make outside callers look local.
+
+A client sends `Authorization: Bearer <token>`, HTTP Basic with the
+token as the password (any user name; this is what a browser prompts
+for), or `X-Atomaestro-Token`. Query-string tokens are ignored.
+A presented secret receives an HttpOnly `SameSite=Strict` session cookie
+that is not the token itself. A browser `Origin` or `Referer` must match
+this host. `POST` under `/api/` accepts `application/json`,
+`multipart/form-data`, and a request with no content type and no body.
+That check reads `Content-Length` and `Transfer-Encoding` only; it never
+consumes the body. `text/plain` and form-urlencoded bodies are rejected
+because an HTML form can send them without a preflight. `PUT`, `PATCH`,
+and `DELETE` are rejected when the browser source does not match this
+host, and a body-less `DELETE` stays valid. Every request body is
+capped: uploads at 32 MiB plus multipart framing, any other request
+(JSON API calls, other multipart posts, Dash callbacks) at 128 MiB. A
+declared length over the cap is rejected before the body is read, and a
+chunked body stops one byte past it. Rejected calls return `401`, `403`,
+`413`, or `415` with a fixed `error` string and no credential.
+
 The `web` extra serves the frontend from the installed wheel. Dash uses
 the same versioned asset URLs and build fingerprint in a source checkout.
 The browser application reads its JavaScript and CSS from the package
@@ -20,6 +52,9 @@ Upload a CIF, open **Operations → Resolve disorder**, select a method and
 count, and click **Resolve**. Random sampling accepts a seed. Each row
 names one retained MolCrysKit candidate and gives the number of scientific
 sites. Hover a row to outline its visible alternate sites on the main canvas.
+A recorded status of `candidates` with an empty row list stays
+`candidates`. The panel says candidates were recorded and no rows were
+returned. It does not describe that result as no disorder.
 
 Select a row to see the source revision and the candidate side by side.
 The reference selector also accepts a second candidate from the same set.
@@ -28,7 +63,14 @@ source sites and uses that world-space camera, target, projection and
 scale for both images. **Enlarge comparison**
 opens both images together. **Cancel candidates** discards the generation.
 **Commit selected candidate** creates one revision and selects its scene on
-the committing page. A stale parent revision is refused.
+the committing page. A stale parent revision is refused. Each comparison
+request carries the generation it last observed. A callback that still
+holds an older generation does not replace the newer ticket or release
+its job, so a late poll cannot publish the superseded preview. Tickets are
+kept per page and scene: another page opening the same scene, or choosing
+a different candidate there, does not release or supersede this page's
+preview. Generation numbers never restart, so a cleared comparison cannot
+hand an old number to a new one.
 
 Under **Current structure**, **Export CIF and provenance** downloads a ZIP
 for the revision displayed in the selected scene. It contains
@@ -145,7 +187,7 @@ sequenceDiagram
     B->>S: mutate scene row, bump version → N+1
     B-->>B: mark SceneStore dirty (debounced save)
     B-->>B: schedule the complete frame on the render worker
-    B-->>B: arm pending_state when the patched scene is the active scene
+    B-->>B: arm that scene's pending snapshot; other scenes keep theirs
     API-->>C: 200 OK
 
     loop WS tick
@@ -174,13 +216,24 @@ Notes for callers:
   vector uses the existing finite eye fallback. The orbit scene background
   is transparent so its paper image stays visible; an opaque background
   covers the raster and leaves the caption.
-- `pending_state` is armed for a broadcast write to the active scene
+- A broadcast write arms a poll snapshot for the scene it changed
   (REST `POST /state`, WebSocket `set_state`, and external `/intent`
-  calls). The existing agent-state poll writes the matching page's
-  controls from that snapshot, and it also re-reads the selected scene
-  when the browser's control acknowledgement is behind the live
-  versions. A write to some other scene does not switch the selected
-  tab. Selecting that tab later shows the committed state.
+  calls). Each scene keeps its own snapshot, so a write to scene B does
+  not drop scene A's queued poll. The existing agent-state poll writes
+  the matching page's controls from that scene's snapshot, and it also
+  re-reads the selected scene when the browser's control acknowledgement
+  is behind the live versions. A write to some other scene does not
+  switch the selected tab. Selecting that tab later shows the committed
+  state. A failed intent does not consume `client_seq`; the same sequence
+  can be retried. A later sequence cannot be overwritten by an older one
+  from the same client. Only an intent that names `client_id` or
+  `client_seq` waits on that client's lock. An anonymous intent, which
+  includes every Dash callback, takes no shared lock, so one page's drag
+  does not queue behind another caller's synchronous `operate`. The
+  process serves one worker. `WEB_CONCURRENCY`, `MATTERVIS_WORKERS`, or
+  `GUNICORN_WORKERS` greater than 1 is refused, and so is a gunicorn
+  `-w`/`--workers` count greater than 1 in `GUNICORN_CMD_ARGS` or on the
+  gunicorn command line. A count of 1 is accepted.
 - Scene create, rename, delete, reorder, duplicate, and undo append a
   `scene_catalog` envelope to the same journal and include
   `scene_catalog` on the WebSocket snapshot and on `GET /view-updates`.
@@ -383,6 +436,14 @@ Notes for callers:
   `{"ok": true, "version": N, "state": {...}}` plus action-specific
   details such as `scene` or `removed`.
 
+  `set_source_frame` switches a scene to another frame of a multi-frame
+  input (`{"index": N}` or `{"step": ±N}`) and adds `source_frame` to the
+  response. It commits through `patch_state`, so the ordering and broadcast
+  rules above apply; a no-op frame request is checked and records
+  `client_seq` too. A frame that finished loading after the scene was
+  switched to another structure is dropped with `409`. See
+  [`source_frames_api.md`](source_frames_api.md).
+
   A drag `set_camera` may also send `expected_scene_generation` and
   `expected_camera_revision`. When either key is present, the write
   compares both values inside the backend lock and leaves the camera
@@ -398,7 +459,24 @@ Notes for callers:
   `{"action": "orbit", "yaw_deg": 12, "pitch_deg": -6}`,
   `{"action": "pan", "dx": 0.05, "dy": -0.03, "dz": 0.0}`,
   `{"action": "reset"}`,
+  `{"action": "recommend", "strategy": "occlusion"}`,
   `{"action": "fit", "width": 939, "height": 750, "visible_height": 682}`,
+  Reset restores the stored scene camera. Recommend (also the canvas
+  **Recommend** button) re-runs `mat_viewer.viewpoint.recommend_view` for
+  the scene's source structure, optionally with `strategy`, `weights` and
+  `selector`, and points the eye along that direction with the current
+  look-at point, eye distance and projection. The scorer runs in the
+  request; its result is cached by content and the search is bounded by
+  the size policy in [`viewpoint_api.md`](viewpoint_api.md). The direction
+  is computed for the source structure's formula unit, not for the
+  displayed supercell, slab, crop or fragment selection. The response
+  is the camera; `ViewerBackend.view_recommendation(scene_id)` returns the
+  diagnostics. The search runs outside the backend lock. The camera is
+  written only if the target scene, its `scene_generation`, the structure,
+  `geometry_version`, the loaded bundle and `camera_revision` are unchanged
+  since the search read them; otherwise the camera is left as it is and
+  the request returns 409 with an `error` and a `hint` (in process,
+  `ApiError` with `status_code == 409`).
   Fit frames the displayed target inside an 8% margin of the shorter
   side of the clear WebGL viewport. `width` and `height` are the
   canvas CSS box in pixels. `visible_height` is that box cut off where
@@ -517,7 +595,14 @@ Notes for callers:
   Reads or changes the active scene. `POST` also focuses that scene in
   an already-open page.
 - `POST /upload`
-  Multipart form upload with field `file`. Uploaded CIFs are recorded
+  Multipart form upload with field `file`. The server reads at most
+  32 MiB and returns `413` with `{"error": "upload exceeds the size limit"}`
+  when the body is larger, whether the length is declared or the body is
+  chunked. If background parsing fails, `GET /upload/{job_id}` reports
+  `status: "error"` and `error: "upload failed: <message>"`: the first
+  line of the parser message with directories removed. The exception
+  class and traceback stay in the server log. The original filename is still sanitized by
+  the upload store before it is written. Uploaded CIFs are recorded
   in `.local/crystal_view_uploads.json` by SHA-256 and restored on
   service restart when the on-disk file still exists. Re-uploading the
   same bytes is idempotent: the existing structure is returned with
@@ -560,6 +645,16 @@ Notes for callers:
   counts read `instance_kind`. The line reads
   loader disorder flags (`is_disordered`, `_is_minor`,
   `disorder_resolved`). It does not infer disorder from occupancy.
+  When the scene carries `disorder_resolution.status=failure`, the line
+  says disorder resolution failed and does not say the loaded structure
+  is ordered. `degraded` keeps the disorder counts and appends the
+  resolver detail. Bundle metadata repeats that object. The load-time
+  record stays on every scene of the bundle: another display mode,
+  hidden hydrogens, a bond-policy reload, transforms, and native or
+  operation bundles keep it. A Resolve run is reported separately from
+  `analysis_disorder_resolution` with a `Resolve:` prefix and does not
+  replace the load-time record. The decision table is in
+  [effects_api.md](effects_api.md#disorder-resolution-decision-table).
 - `POST /topology`
   JSON body: `{"structure": "SY", "center_index": 0, "cutoff": 10.0}`.
   `center_index` is the fragment-table `index` returned by
@@ -647,14 +742,21 @@ Notes for callers:
   `order` / `active_id`, so scene tabs, cameras, atom groups, bond
   groups, polyhedron specs, and transforms round-trip together. The
   legacy `structures` block is still written for v1-style callers.
-  Paths are jailed under `.local/` by default; pass
-  `allow_external=true` in the body or query string to explicitly write
-  outside that directory.
+  Paths are jailed under `.local/` by default. A body or query field
+  named `allow_external` is ignored. The only way to write outside that
+  directory is to start the process with `mat-vis serve
+  --allow-external-presets` or `ATOMAESTRO_ALLOW_EXTERNAL_PRESETS=1`.
+  The preset path given at startup stays writable, and a later save uses
+  the same check as the load that selected it. A relative startup path
+  such as `--preset my.json` is resolved against the directory the server
+  was started from, so saving writes that same file. A relative `path`
+  in a request body still lands under `.local/`.
 - `POST /preset/load`
   JSON body: `{"path": "custom_preset.json"}`. `version: 2` presets
   rebuild scene tabs; older presets continue to load via the legacy
-  per-structure style path. The same `.local/` jail and
-  `allow_external=true` escape hatch apply.
+  per-structure style path. The same server-owned `.local/` boundary
+  applies. A rejected path does not replace the preset used by a later
+  save.
 - `POST /export`
   Triggers the vendored `mat_viewer.static_publication.plot_crystal` exporter
   with the current preset.
@@ -690,9 +792,18 @@ REST endpoints return JSON error bodies whenever possible:
 ```
 
 Use status codes to distinguish caller mistakes from service state:
-`400` for malformed payloads, `404` for unknown ids, `409` for missing
-scene preconditions, `503` for temporary renderer/export failures, and
-`500` for unexpected server errors.
+`400` for malformed payloads, `401` when a client has not authenticated
+(any client once a token is configured; otherwise a non-loopback peer, a
+non-loopback `Host`, or a proxied request), `403` for a cross-origin
+browser request, `404` for unknown ids, `409` for missing scene
+preconditions, `413` for an upload over 32 MiB or any other body over
+128 MiB, `415` for a `POST /api/` body that is `text/plain`,
+form-urlencoded, or untyped and non-empty, `503` for temporary
+renderer/export failures, and `500` for
+unexpected server errors. Layout generation failures return a fixed
+summary. A background upload failure returns `upload failed: <message>`
+with directories removed. The traceback and exception class stay in the
+server log and are not written into the page or the perf event.
 
 ## Local Proxy Note
 
@@ -702,22 +813,40 @@ configure Python `requests` with `session.trust_env = False` (or
 `proxies={"http": None, "https": None}`) when calling
 `http://127.0.0.1:<port>/api/v2`.
 
+A request that reaches the server through a proxy carries `Forwarded`,
+`X-Forwarded-*`, or `Via` and never gets the token-less loopback path.
+Put a reverse proxy in front of the viewer only with
+`ATOMAESTRO_API_TOKEN` set, and have clients present the token.
+
 ## Dash version
 
-The web extra requires Dash 2.18.2 or newer. Scene selection is always
-`scene-tabs`. Dash 4.0.0 is the first stable release that accepts a
-component as `dcc.Tab.label`. On that release and later, the per-tab
-close control is inside that label (`scene-tab-label-{id}` and
-`scene-tab-close-{id}`). On Dash 2.18.2 through 3.x the label is the
-scene name string, and the same close control is a child of
-`scene-tab-close-row`. The scene catalog message is the only label
-source (`MatterVisSceneLabels`). HTML projections carry
-`data-scene-id` and `data-display-name` on the component label or the
-close-row span. `dcc.Tab` is not given those attributes, and the
-adapter does not extend its private wildcard list. Tab text is not
-read back as the scene name. Passing a component label to Dash 2.18.2
+The web extra requires `plotly>=5,<8` and Dash `>=2.18.2,<4.6`. Exact
+versions live only in `requirements/ci-constraints.txt`. Scene selection
+is always `scene-tabs`. Dash 4.0.0 is the first stable release that
+accepts a component as `dcc.Tab.label`. On that release and later, inside
+the declared range, the per-tab close control is inside that label
+(`scene-tab-label-{id}` and `scene-tab-close-{id}`). On Dash 2.18.2
+through 3.x the label is the scene name string, and the same close
+control is a child of `scene-tab-close-row`. The scene catalog message
+is the only label source (`MatterVisSceneLabels`). HTML projections
+carry `data-scene-id` and `data-display-name` on the component label or
+the close-row span. `dcc.Tab` is not given those attributes, and the
+adapter does not extend its private wildcard list. Tab text is not read
+back as the scene name. Passing a component label to Dash 2.18.2
 through 3.x raises `TypeError` while the layout is built and the page
 falls back to the error screen.
+
+Returning to a tab restores that scene's stored camera and its
+`camera_revision`. A browser orbit, pan or zoom (a fenced `set_camera`
+commit) persisted under the display scope the scene still shows (display
+mode, cell box on or off, transforms) is kept even when it leaves a
+unit-cell corner outside the frustum; a projection switch keeps that
+status. The tab return refits a camera that no longer shows the scene, and
+refits on a clipped cell box a camera that was not accepted for this scope:
+one written under another scope (for example a formula-unit camera left in
+front of a unit cell by an API scope change), or one set through
+`POST /api/v2/camera`, a preset, Reset, Fit or a refit. Reset, Fit and
+Recommend remain the explicit ways to replace a stored pose.
 
 A sidebar edit that arrives after `scene-tabs` has selected another scene,
 but before that scene's controls are recorded as filled, is not stored.
@@ -725,8 +854,18 @@ The tab callback records the filled scene before it refits the camera, so a
 click after that record is an ordinary capture. A scene-tab control sync
 that lands after a later edit is dropped; the tab's own sync still applies
 while its epoch is current. A complete frame for the newly selected scene
-stays parked until that control stamp names the scene, so the canvas the
-page treats as current already has that scene's sidebar. The selection dock reserves its gutter when the column width actually changes. A hit paints its outline on the viewport the pointer sampled, without waiting for a width/height relayout when that column is already the right width. An open or close still refits the canvas. The outline is painted first and re-projected after the relayout settles. Escape and an empty-space clear drop the plot selection traces immediately, and the server clear is written only after that close relayout has settled, so the next pick uses the settled viewport.
+stays parked until that control stamp names the scene, including when an
+optimistic tab intent already matches the frame, so the canvas the
+page treats as current already has that scene's sidebar. A programmatic
+selection records that scene on the poll fence without opening a new
+interaction epoch, and a state poll whose snapshot names another scene
+is dropped. A tab value the server writes (closing the active tab, an
+agent or extension focus) is recorded the same way, from the response
+that writes it and from the scene-tab sync request that follows, so later
+polls for that scene still apply. A poll is compared with the tab value
+its own request carried. A poll the page drops leaves the control stamp
+where it was, so the next poll re-reads the selected scene from live
+state instead of losing the snapshot the server already took. The selection dock reserves its gutter when the column width actually changes. A hit paints its outline on the viewport the pointer sampled, without waiting for a width/height relayout when that column is already the right width. An open or close still refits the canvas. The outline is painted first and re-projected after the relayout settles. Escape and an empty-space clear drop the plot selection traces immediately, and the server clear is written only after that close relayout has settled, so the next pick uses the settled viewport.
 
 ## Stable UI element IDs
 
@@ -774,6 +913,13 @@ The full list (authoritative; the diagram only groups them):
 - `scene-new-tab-btn`: duplicate/new scene button
 - `scene-tab-rename-input`: active scene rename input
 - `scene-cif-upload`: upload zone
+- `status-banner`: shared status line below the upload zone. At startup
+  it names the preset by file name only (`Preset: preset.json`). A save
+  reports `Saved preset: preset.json`. The full path is in
+  `preset-file-details`. Each new status message restarts the five-second
+  dismissal timer, including repeated warnings with identical text.
+  Flat ORTEP exports a PDF. If a site lacks the displacement data required
+  by the selected policy, the banner reports the error and no file downloads.
 - `display-options`: labels / axes / minor-only / wireframe checklist
 - `display-mode-selector`: `formula_unit`, `unit_cell`,
   `asymmetric_unit`, `cluster`
@@ -820,8 +966,20 @@ The full list (authoritative; the diagram only groups them):
 - `view-projection` (Phase 4 view tools — `dcc.RadioItems` with
   values `perspective` / `orthographic`; mirrors
   `state["projection"]` and the camera's `projection.type` in both
-  directions). A click mints `view-projection-ticket` at pointerdown.
+  directions). A primary press on a different enabled radio reserves
+  `view-projection-ticket` at pointerdown. A cancelled press or a
+  release without a change lets the next scene refresh its projection.
+  A change keeps the ticket until its request settles.
   An older ticket cannot overwrite a newer projection for that scene.
+  The server orders tickets on `(client_id, scene_id, scene_generation)`,
+  where `scene_id` is the selected tab. The click carries the canvas
+  scene's id and generation. Generations come from one process-wide
+  counter and compare only within one scene, so a click made while the
+  canvas still shows the previous tab is keyed by the selected scene's
+  current generation and is applied. A click from the same scene at a
+  different generation (closed and reopened under the same id) is
+  refused, as is a ticket lower than one already accepted on that key. A
+  reload or a new tab has a new `client_id` and starts its own count.
 - `crystal-graph`
 - `topology-histogram`
 - `topology-results`
@@ -854,8 +1012,17 @@ The full list (authoritative; the diagram only groups them):
 - `perf-log-level`: server-log level filter (`debug` shows all,
   `info` hides fast callbacks, `warn` and `error` are stricter)
 - `save-preset-btn`
+- `preset-file-details`, `preset-file-path`: a closed `<details>` block
+  below the Save Preset and export buttons that holds the full preset
+  file path. The path is not shown in the normal workflow, so
+  screenshots and screen sharing do not show local directory names. The
+  block is display only; preset load and save use the same file.
 - `export-btn`
 - `export-cif-btn` and `cif-download`
+- `source-frame-panel`, `source-frame-slider`, `source-frame-input`,
+  `source-frame-play`, `source-frame-status`: source-frame selector for a
+  multi-frame input, hidden for single-frame sources. See
+  [`source_frames_api.md`](source_frames_api.md) for the full list.
 
 ## Suggested automation pattern
 
@@ -896,6 +1063,13 @@ call:
 
 ## WebSocket messages
 
+`/api/v1/ws` and `/api/v2/ws` use the same authentication and origin
+decision as REST. A rejected handshake receives an HTTP `401` or `403`
+response with the fixed `error` summary before the upgrade, so no socket
+opens and no state snapshot is sent. The socket handler repeats the
+decision; it sends `{"error": "<fixed summary>"}` and closes only when it
+runs on a server where that request boundary was not installed.
+
 - Server → client:
   `{"version": <int>, "state": {...}, "structures": [...]}`
   whenever state or structure inventory changes.
@@ -911,9 +1085,14 @@ call:
   {"type": "set_state", "scene_id": "scene-2", "payload": {"atom_scale": 1.2}}
   ```
 
-## Local-only data
+## Local data
 
-- No CIF files are bundled in the repository.
-- Default presets are written under `.local/`.
+- The wheel includes `mat_viewer/distribution/data/synthetic_nacl.cif`
+  (catalog key `synthetic-nacl`). `scripts/data/DAP-4.cif` is a checkout
+  catalog entry and is not in the wheel.
+- A checkout keeps presets and scene files under the repository
+  `.local/`. An installed wheel writes that same `.local/` directory
+  under the platform user data directory. See
+  [user state](../architecture/user-state.md).
 - Optional local catalog files can be provided via
   `catalog.local.json` or `.local/catalog.local.json`.

@@ -8,14 +8,10 @@ from mat_viewer.presets import DEFAULT_STYLE
 from mat_viewer.renderer import build_figure
 
 
-# DAP-4 and MPEP are fully ordered (no `_atom_site_disorder_assembly`
-# rows that the loader needs to resolve via MolCrysKit). PEP and HPEP
-# both carry Olex2 explicit assembly+group disorder, so they DO have
-# minor atoms / bonds in the scene -- we still want to assert their
-# major-major bonds (the chemically real backbone) stay opaque.
-FULLY_ORDERED_CIFS = ("DAP-4", "MPEP")
-PARTIALLY_DISORDERED_CIFS = ("PEP", "HPEP")
-ALL_CIFS = FULLY_ORDERED_CIFS + PARTIALLY_DISORDERED_CIFS
+# DAP-4 is the committed, licensed ordered catalog structure. The
+# gitignored MPEP, PEP, and HPEP files are not test dependencies.
+FULLY_ORDERED_CIFS = ("DAP-4",)
+ALL_CIFS = FULLY_ORDERED_CIFS
 
 
 def _bond_traces(fig):
@@ -31,8 +27,6 @@ def test_fully_ordered_catalog_structures_have_no_minor_atoms(
     name: str, catalog_bundle_factory
 ):
     cif_path = Path("scripts/data") / f"{name}.cif"
-    if not cif_path.exists():
-        pytest.skip(f"{cif_path} is not present")
     bundle = catalog_bundle_factory(
         name=name, cif_path=str(cif_path), title=name, source="catalog"
     )
@@ -51,9 +45,6 @@ def test_major_major_bonds_render_opaque(
     minor-to-minor) bonds may legitimately fade under
     ``disorder='opacity'``; this test does NOT pin those."""
     cif_path = Path("scripts/data") / f"{name}.cif"
-    if not cif_path.exists():
-        pytest.skip(f"{cif_path} is not present")
-
     bundle = catalog_bundle_factory(
         name=name, cif_path=str(cif_path), title=name, source="catalog"
     )

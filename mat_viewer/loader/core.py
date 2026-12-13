@@ -30,6 +30,7 @@ from ..render.retention import (
     scene_geometry_nbytes,
     touch_plain_lru,
 )
+from ..structure.disorder_status import copy_resolutions
 # Preserve the original loader.core exports used by crystal loaders and callers.
 from .disorder import (  # noqa: F401
     _PARTIAL_SOLVENT_LABEL,
@@ -94,6 +95,10 @@ class LoadedCrystal:
     )
 
     source_sha256: str | None = None
+    # Load-time disorder resolution, and the latest Resolve result. Resolve
+    # never writes the load-time record.
+    disorder_resolution: Dict[str, Any] = field(default_factory=dict)
+    analysis_disorder_resolution: Dict[str, Any] = field(default_factory=dict)
 
     def metadata(self) -> Dict[str, Any]:
         meta = scene_metadata(self.scene)
@@ -111,6 +116,12 @@ class LoadedCrystal:
                 "asu_atom_count": len(self.raw_atoms or []),
             }
         )
+        if self.disorder_resolution:
+            meta["disorder_resolution"] = dict(self.disorder_resolution)
+        if self.analysis_disorder_resolution:
+            meta["analysis_disorder_resolution"] = dict(
+                self.analysis_disorder_resolution
+            )
         return meta
 
 
@@ -565,6 +576,7 @@ def build_bundle_scene(
     transforms: Optional[list[Dict[str, Any]]] = None,
     include_boundary_replicas: bool = True,
     include_cross_boundary_bond_endpoints: bool = True,
+    one_hop_bond_context: bool = False,
     include_minor: bool = True,
     ops=None,
 ) -> Dict[str, Any]:
@@ -582,13 +594,14 @@ def build_bundle_scene(
         show_hydrogen=show_hydrogen,
         include_boundary_replicas=include_boundary_replicas,
         include_cross_boundary_bond_endpoints=include_cross_boundary_bond_endpoints,
+        one_hop_bond_context=one_hop_bond_context,
         include_minor=include_minor,
         bond_scale=bundle.bond_scale,
         bond_thresholds=bundle.bond_thresholds,
     )
     base_scene = bundle.scene_cache.get(base_cache_key)
     scene_hit_key = base_cache_key if base_scene is not None else None
-    if base_scene is None and include_cross_boundary_bond_endpoints and include_minor:
+    if base_scene is None and include_cross_boundary_bond_endpoints and include_minor and not one_hop_bond_context:
         # Scenes cached before this option existed implicitly included bonded
         # boundary endpoints. Reuse those entries instead of rebuilding them
         # through a possibly unavailable source-analysis contract.
@@ -635,6 +648,7 @@ def build_bundle_scene(
             include_cross_boundary_bond_endpoints=(
                 include_cross_boundary_bond_endpoints
             ),
+            one_hop_bond_context=one_hop_bond_context,
             include_minor=include_minor,
             bond_scale=bundle.bond_scale,
             bond_thresholds=bundle.bond_thresholds,
@@ -655,6 +669,7 @@ def build_bundle_scene(
             show_hydrogen=show_hydrogen,
             include_boundary_replicas=include_boundary_replicas,
             include_cross_boundary_bond_endpoints=include_cross_boundary_bond_endpoints,
+            one_hop_bond_context=one_hop_bond_context,
             include_minor=include_minor,
         )
         cached_fragments = bundle.fragment_table_cache.get(fragment_cache_key)
@@ -705,6 +720,10 @@ def build_bundle_scene(
             },
         )
 
+    # The bundle owns the load-time and Resolve records. A rebuilt or cached
+    # scene for another display mode, hydrogen setting, or bond policy must
+    # not lose them, and a cached scene must show a later Resolve.
+    copy_resolutions(base_scene, bundle)
     if not transforms:
         return base_scene
 
@@ -722,6 +741,7 @@ def build_bundle_scene(
         show_hydrogen=show_hydrogen,
         include_boundary_replicas=include_boundary_replicas,
         include_cross_boundary_bond_endpoints=include_cross_boundary_bond_endpoints,
+        one_hop_bond_context=one_hop_bond_context,
         include_minor=include_minor,
         transforms=transforms,
     )
@@ -753,7 +773,7 @@ def build_bundle_scene(
             for transform in transforms
             if transform.get("enabled", True)
         ]
-        return cached_view
+        return copy_resolutions(cached_view, bundle)
 
     transformed = apply_transforms(
         base_scene,
@@ -786,6 +806,7 @@ def build_bundle_scene(
     transformed["view_direction"] = base_scene.get("view_direction")
     transformed["up"] = base_scene.get("up")
     transformed["unwrap_overflow"] = []
+    copy_resolutions(transformed, bundle)
     if isinstance(transformed_cache, dict):
         ordered = remember_plain_lru(
             transformed_cache,
@@ -821,6 +842,16 @@ def _upload_default_view(
     honours the ``SY`` preset), then falls back to a 3D-friendly
     diagonal so elongated cells don't render as flat 2D projections.
     """
+    found = _upload_preset_view(name, preset)
+    if found is not None:
+        return found
+    return _UPLOAD_DEFAULT_VIEW_DIR.copy(), _UPLOAD_DEFAULT_UP.copy()
+
+
+def _upload_preset_view(
+    name: str, preset: Optional[Dict[str, Any]]
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Preset ``(view_direction, up)`` for an upload name, or ``None``."""
     structures = (
         (preset or {}).get("structures", {}) if isinstance(preset, dict) else {}
     )
@@ -851,7 +882,7 @@ def _upload_default_view(
         if view_direction:
             up = entry.get("up", [0.0, 0.0, 1.0])
             return np.asarray(view_direction, dtype=float), np.asarray(up, dtype=float)
-    return _UPLOAD_DEFAULT_VIEW_DIR.copy(), _UPLOAD_DEFAULT_UP.copy()
+    return None
 
 
 def build_loaded_crystal(
@@ -865,8 +896,14 @@ def build_loaded_crystal(
     bond_scale: float | None = None,
     bond_thresholds: dict[tuple[str, str], float] | dict[str, float] | None = None,
     ops=None,
+    view_strategy: str | None = None,
 ) -> LoadedCrystal:
-    """Parse CIF (or the first stored MRYX structure) into the shared pipeline."""
+    """Parse CIF (or the first stored MRYX structure) into the shared pipeline.
+
+    ``view_strategy`` overrides the source's default initial direction
+    (``mat_viewer.viewpoint.ENTRY_DEFAULT_STRATEGIES``); a preset camera
+    still wins.
+    """
     from ..structure.cif_parse import load_cif
     if str(cif_path).lower().endswith(".native.json"):
         from .bundle_builder import native_bundle
@@ -877,7 +914,7 @@ def build_loaded_crystal(
         return build_mryx_bundle(
             path=cif_path, name=name, title=title, preset=preset, source=source,
             view_weights=view_weights, bond_scale=bond_scale,
-            bond_thresholds=bond_thresholds,
+            bond_thresholds=bond_thresholds, view_strategy=view_strategy,
         )
     with perf_log.time_block(
         "loader:parse_asu",
@@ -892,9 +929,9 @@ def build_loaded_crystal(
         structure=name,
         cif_path=cif_path,
     ):
-        from .disorder import crystal_disorder_atoms
+        from .disorder import load_crystal_disorder, publish_disorder_resolution
 
-        raw_atoms = crystal_disorder_atoms(parsed.atoms, parsed.crystal)
+        raw_atoms, resolution = load_crystal_disorder(parsed.atoms, parsed.crystal)
     from .bundle_builder import build_loaded_crystal_from_atoms
 
     bundle = build_loaded_crystal_from_atoms(
@@ -909,8 +946,10 @@ def build_loaded_crystal(
         preset=preset,
         source=source,
         view_weights=view_weights,
+        view_strategy=view_strategy,
         bond_scale=bond_scale,
         bond_thresholds=bond_thresholds,
     )
     bundle.source_sha256 = parsed.source_sha256
+    publish_disorder_resolution(bundle, resolution)
     return bundle

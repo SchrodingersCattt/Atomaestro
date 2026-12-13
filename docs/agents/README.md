@@ -28,6 +28,7 @@ flowchart LR
     STATIC --> CLI["../cli.md<br/>(files, frames, animation)"]
     STATIC --> SCENE["scene_api.md<br/>(canonical scene API)"]
     STATIC --> CUBE["cube_api.md<br/>(orbitals / volumetric)"]
+    STATIC --> ASSETS["publication_assets.md<br/>(bare geometry + projection)"]
     STATIC --> ORTEP["ortep_api.md<br/>(thermal ellipsoids)"]
     STATIC --> COMPASS["compass_api.md<br/>(axis triads, k-paths)"]
     STATIC --> PROPERTY["atom_property_coloring.md<br/>(charge / velocity / stress)"]
@@ -56,6 +57,7 @@ The same routing as a quick table:
 | Construct symmetry mates or a statistical disorder model, choose an ordered realization, or open a periodic fragment graph with its sidecar | [`scientific_construction_models.md`](scientific_construction_models.md) |
 | Preflight CIF, ExtXYZ, POSCAR or XYZ exports and recover the original native scientific operand | [`scientific_io.md`](scientific_io.md) |
 | Fit the camera to unit-cell corners or atom extents in either projection | [`dash_service.md`](dash_service.md) |
+| Recommend one less-occluded initial view, with diagnostics, the same way from catalog, upload, `serve --cif`, `render` and the Recommend button | [`viewpoint_api.md`](viewpoint_api.md) |
 | Update an already-open viewer from an external script without reloading the page | [`dash_service.md`](dash_service.md) |
 | Download the active loaded source structure as CIF | [`dash_service.md#rest-endpoints`](dash_service.md) |
 | Detect a running server whose code is older than the files on disk | [`dash_service.md`](dash_service.md) |
@@ -71,6 +73,7 @@ The same routing as a quick table:
 | Render CIF, Cube, VASP, XYZ, ASE trajectory, or LAMMPS files from the CLI | [`../cli.md`](../cli.md) |
 | Choose `vdw` (MolCrysKit/Bondi radii) or `flat_illustration` without changing the default ball-and-stick look | [`../cli.md`](../cli.md) and [`scene_api.md`](scene_api.md) |
 | Label trajectory frames with physical simulation time while keeping playback FPS independent | [`../cli.md`](../cli.md#frames-and-animations) |
+| Scrub or play the source frames of a trajectory, or pick a stored structure of a Mercury document, in the running viewer or through `set_source_frame` | [`source_frames_api.md`](source_frames_api.md) |
 | Build or compose a canonical structure scene from Python | [`scene_api.md`](scene_api.md) |
 | Render project-independent 3-D mesh or implicit geometry entities with real depth | [`scene_api.md`](scene_api.md) |
 | Match a dense coordination-polyhedron publication layout | [`static_publication.md`](static_publication.md) |
@@ -83,7 +86,8 @@ The same routing as a quick table:
 | Write one offscreen PyVista PNG of a cube isosurface | [`cube_api.md`](cube_api.md#vtk-offscreen-figures) |
 | Clip displayed cube geometry to the primitive cell (experimental PyVista entry today) | [`cube_api.md`](cube_api.md#cell-boundary-policy) |
 | Hide high-density regions of an interaction isosurface with an opt-in density ceiling | [`cube_api.md`](cube_api.md#density-mask) |
-| Render ORTEP / thermal ellipsoid figures | [`ortep_api.md`](ortep_api.md) |
+| Render measured or visually clamped ORTEP ellipsoids, or fixed-radius hydrogens | [`ortep_api.md`](ortep_api.md) |
+| Export orthographic geometry and projection matrices with automatic framing or a fixed physical scale | [`publication_assets.md`](publication_assets.md) |
 | Color atoms by charge, velocity, stress, or another per-atom field | [`atom_property_coloring.md`](atom_property_coloring.md) |
 | Add a/b/c (or x/y/z, k-path, dipole) direction indicators to any 3D plot | [`compass_api.md`](compass_api.md) |
 | Manage and analyse named coordination polyhedra while drawing is off (per-row colour, ligand restriction, per-instance overrides, disorder component) | [`polyhedron_api.md`](polyhedron_api.md) |
@@ -91,8 +95,10 @@ The same routing as a quick table:
 | Draw anchored polarization, dipole, force, displacement, magnetic, or response vectors with real 3D depth | [`vector_overlays_api.md`](vector_overlays_api.md) |
 | Draw conventional, transformed, or simulation cells over one atomistic scene | [cell_overlays_api.md](cell_overlays_api.md) |
 | Recolour, hide, restyle, thin out, or fade chemical bonds by selector, including source molecule, from API or CLI | [`bond_groups_api.md`](bond_groups_api.md) |
+| Highlight whole source molecules in a translucent wireframe environment and export projected atom centres | [`atom_groups_api.md`](atom_groups_api.md#whole-molecules-in-context) |
 | Draw styled, depth-tested display-only bond hints without changing chemical connectivity | [`scene_api.md#display-only-bond-annotations`](scene_api.md#display-only-bond-annotations) |
 | Repeat a unit cell, grow by radius / bonds, complete fragments / polyhedra, or generate a slab | [`transforms_api.md`](transforms_api.md) |
+| Keep finite molecular images whole through a repeat and atom radii in Å through interactive zoom | [`scene_api.md`](scene_api.md#interactive-scale-and-repeated-molecular-packing) |
 | Commit a structural supercell, slab, insertion, deletion, substitution, hydrogen, solvent, cluster, or disorder candidate. The committing page selects the supercell result from the typed commit payload once the catalog lists it | [`effects_api.md`](effects_api.md) |
 | Feed an Android/phone client a transport snapshot (`schema` `mattervis.phone.snapshot.v1`), choose disorder with assembly-aware `disorder_selection` or the global display filter `disorder_group`, or commit the major component and get its P1 CIF | [`../architecture/display-operate-analysis.md#phone-snapshots`](../architecture/display-operate-analysis.md#phone-snapshots) |
 | Generate a bounded, ordered set of disorder candidates (enumerate or seeded random), each with a transport snapshot and P1 CIF, for Android preview/export | [`../architecture/display-operate-analysis.md#multiple-ordered-disorder-candidates`](../architecture/display-operate-analysis.md#multiple-ordered-disorder-candidates) |
@@ -102,6 +108,7 @@ The same routing as a quick table:
 | Review a set of disorder candidates, commit one realization and export its P1 CIF and provenance | [`effects_api.md#disorder-candidate-sets`](effects_api.md#disorder-candidate-sets) |
 | Wrap displayed unit-cell atoms into the home cell, including bond-context images that stay aligned across lattice translations, without changing source coordinates | [`scene_api.md`](scene_api.md) |
 | Keep each finite molecule in one piece in the default unit-cell and formula-unit packing of an extended or mixed crystal | [`scene_api.md`](scene_api.md) |
+| Draw the first shell of signed periodic bond endpoints around half-open home sites | [`scene_api.md`](scene_api.md) |
 | Draw unit-cell ball-and-stick sticks from MolCrysKit bond role and connectivity regime | [`scene_api.md`](scene_api.md) |
 | Audit which backend-neutral render controls are available from the CLI | [`cli-api-parity.md`](cli-api-parity.md) |
 | Use the optional native GPU backend for PNG, GIF, and MP4 | [`gpu_backend.md`](gpu_backend.md) |
@@ -109,6 +116,7 @@ The same routing as a quick table:
 | Show an opt-in cached PNG or WebP thumbnail, then open one Plotly viewer for that plan | [`preview_api.md`](preview_api.md) |
 | Choose CPU lighting (`studio_soft`, `unlit`) without changing the mesh/flat technique | [`lighting.md`](lighting.md) |
 | Read or override global Atomaestro defaults | [`config_api.md`](config_api.md) |
+| Install within the declared ranges and load the packaged example from any working directory | [`install.md`](install.md) |
 | Select atoms/fragments in the live viewer and promote a selection to a group | [`selection_api.md`](selection_api.md) |
 | Pick visible atoms, bonds, polyhedron/mesh faces and BFDH facets; edit selected appearance with per-property inheritance | [`selection_api.md`](selection_api.md) |
 | Double-click an atom or bond to select its molecule instance or disorder PART, including that parent's visible bonds | [`selection_api.md`](selection_api.md) |

@@ -8,7 +8,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from mat_viewer.loader import build_loaded_crystal, build_bundle_scene  # noqa: E402
-from mat_viewer.renderer import build_figure  # noqa: E402
+from mat_viewer.render.api import render  # noqa: E402
 from mat_viewer.scene import scene_style  # noqa: E402
 
 
@@ -25,15 +25,16 @@ def main() -> None:
         {
             "material": "flat",
             "style": "ortep",
+            "ortep_adp_mode": "crystallographic",
             "disorder": "outline_rings",
             "ortep_octant_shading": True,
             "show_labels": False,
             "show_axes": False,
         },
     )
-    fig = build_figure(scene, style)
-    fig.write_image(str(OUTPUT_DIR / "09_ortep_publication.pdf"), width=800, height=700, scale=2)
-    fig.write_image(str(OUTPUT_DIR / "09_ortep_publication.png"), width=800, height=700, scale=2)
+    fig = render(scene, style)
+    fig.save(str(OUTPUT_DIR / "09_ortep_publication.pdf"), width=800, height=700, scale=2)
+    fig.save(str(OUTPUT_DIR / "09_ortep_publication.png"), width=800, height=700, scale=2)
 
 
 if __name__ == "__main__":

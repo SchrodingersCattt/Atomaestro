@@ -270,6 +270,21 @@ def ensure_budgeted_cache(existing: Any, kind: str) -> BudgetedCache:
     return cache
 
 
+def attach_budgeted_cache(scene: dict, field: str, kind: str) -> BudgetedCache:
+    """Attach one cache of ``kind`` at ``scene[field]``.
+
+    The first render of a scene used to read and assign the map without
+    a lock. Two threads could each build a private cache, and the later
+    assignment discarded the other. Callers share one map; mesh
+    construction stays outside this critical section.
+    """
+
+    with _LOCK:
+        cache = ensure_budgeted_cache(scene.get(field), kind)
+        scene[field] = cache
+        return cache
+
+
 def retain_scene_render_caches(scene: dict) -> None:
     """Attach the scene's trace caches before a shallow copy.
 

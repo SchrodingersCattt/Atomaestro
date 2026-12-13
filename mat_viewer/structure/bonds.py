@@ -365,12 +365,7 @@ def _effective_cutoff(atoms, *, bond_scale=None, bond_thresholds=None):
             for j in range(i, len(probes))
         ]
         return max(cutoffs, default=0.0)
-    radii = []
-    for e in elems:
-        try:
-            radii.append(cov_r(e))
-        except Exception:
-            return 12.0
+    radii = [cov_r(element) for element in elems]
     max_sum = radii[-1] + radii[-1]  # placeholder
     radii.sort(reverse=True)
     max_sum = radii[0] + (radii[1] if len(radii) > 1 else radii[0])

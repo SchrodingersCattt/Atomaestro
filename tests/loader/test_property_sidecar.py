@@ -6,12 +6,17 @@ from dataclasses import dataclass, replace as dataclass_replace
 from hashlib import sha256
 import json
 from pathlib import Path
+import subprocess
+import sys
+from textwrap import dedent
 
 import numpy as np
 import pytest
 
 from _atom_property_fixtures import write_lammps_sidecar_trajectory
 from mat_viewer.loader.property_sidecar import (
+    AtomPropertyManifest,
+    SidecarProperty,
     align_sidecar_property,
     load_atom_property_manifest,
     strict_alignment_order,
@@ -186,3 +191,125 @@ def test_lammps_trajectory_sidecar_aligns_frames_ids_and_velocity(
     assert structure.frames[0].atom_arrays["id"].tolist() == [1, 2]
     assert general_context.frames[0].values.tolist() == pytest.approx([1.0, 2.0])
     assert general_context.frames[1].values.tolist() == pytest.approx([3.0, 4.0])
+
+
+def _id_manifest_without_atom_ids(tmp_path: Path) -> AtomPropertyManifest:
+    return AtomPropertyManifest(
+        path=tmp_path / "manifest.json",
+        manifest_hash="hash",
+        source_sha256=None,
+        frame_key=None,
+        frame_ids_path=None,
+        atom_key="id",
+        atom_ids_path=None,
+        properties={
+            "charge": SidecarProperty(
+                name="charge",
+                path=tmp_path / "charge.npy",
+                dtype="float64",
+                shape=(1,),
+                unit=None,
+                components=(),
+            )
+        },
+    )
+
+
+def test_id_alignment_without_atom_ids_raises(tmp_path: Path) -> None:
+    frame = _Frame(0, {}, {"id": np.asarray([1])})
+    with pytest.raises(ValueError, match="requires atoms.ids"):
+        align_sidecar_property(
+            _id_manifest_without_atom_ids(tmp_path),
+            "charge",
+            [frame],
+            source_path=tmp_path / "source",
+            property_values=np.asarray([1.0]),
+        )
+
+
+def test_missing_values_path_raises_value_error(monkeypatch, tmp_path: Path) -> None:
+    def lookup(_manifest_path, _value, name, *, required=False):
+        if str(name).endswith(".values"):
+            return None
+        if required:
+            raise ValueError(f"manifest {name} is required")
+        return None
+
+    monkeypatch.setattr(
+        "mat_viewer.loader.property_sidecar._relative_npy",
+        lookup,
+    )
+    payload = {
+        "schema": "mattervis.atom-properties/v1",
+        "source": {"sha256": "a" * 64},
+        "atoms": {"key": "row"},
+        "properties": {"charge": {"values": "charge.npy"}},
+    }
+    manifest_path = tmp_path / "row.json"
+    manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(ValueError, match=r"properties\.charge\.values is required"):
+        load_atom_property_manifest(manifest_path)
+
+
+def test_sidecar_checks_hold_under_optimize() -> None:
+    script = dedent(
+        """
+        import sys
+        from pathlib import Path
+
+        import numpy as np
+
+        from mat_viewer.loader.property_sidecar import (
+            AtomPropertyManifest,
+            SidecarProperty,
+            align_sidecar_property,
+        )
+
+        class Frame:
+            def __init__(self):
+                self.index = 0
+                self.info = {}
+                self.atom_arrays = {"id": np.asarray([1])}
+
+        manifest = AtomPropertyManifest(
+            path=Path("manifest.json"),
+            manifest_hash="hash",
+            source_sha256=None,
+            frame_key=None,
+            frame_ids_path=None,
+            atom_key="id",
+            atom_ids_path=None,
+            properties={
+                "charge": SidecarProperty(
+                    name="charge",
+                    path=Path("charge.npy"),
+                    dtype="float64",
+                    shape=(1,),
+                    unit=None,
+                    components=(),
+                )
+            },
+        )
+        try:
+            align_sidecar_property(
+                manifest,
+                "charge",
+                [Frame()],
+                source_path="source",
+                property_values=np.asarray([1.0]),
+            )
+        except ValueError as exc:
+            if "requires atoms.ids" not in str(exc):
+                sys.exit(2)
+        else:
+            sys.exit(3)
+        sys.exit(0)
+        """
+    )
+    completed = subprocess.run(
+        [sys.executable, "-O", "-c", script],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0, completed.stderr

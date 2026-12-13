@@ -12,6 +12,7 @@ import pytest
 from dash import no_update
 
 from mat_viewer.app import ViewerBackend, callbacks_state
+from mat_viewer.app.scene_controls import _POLL_CLIENT_CONTROL_INDEX
 
 
 class _CallbackRegistry:
@@ -35,8 +36,7 @@ def _trigger(monkeypatch, prop_id):
 
 
 def _controls(response):
-    # Editable values in the Dash callback contract; skip dropdown options.
-    return list((*response[1:13], *response[14:17], *response[18:25]))
+    return [response[index] for index in _POLL_CLIENT_CONTROL_INDEX]
 
 
 def _apply(browser, response):
@@ -86,6 +86,23 @@ def scene_sync(tmp_path, monkeypatch):
         yield backend, scene_id, registry.callbacks, browser
     finally:
         backend.close()
+
+
+def test_ortep_control_hydration_preserves_the_figure_revision(scene_sync, monkeypatch):
+    backend, scene_id, callbacks, (stamp, _, controls) = scene_sync
+    capture = callbacks["capture_state"]
+    before = backend.get_state(scene_id)
+    assert before["ortep_adp_mode"] is None
+    assert controls[-2] == "visual_clamped"
+    _trigger(monkeypatch, "ortep-adp-selector.value")
+    hydrated, _, _ = capture(scene_id, *controls, stamp)
+    assert hydrated is no_update
+    assert backend.get_state(scene_id)["render_revision"] == before["render_revision"]
+
+    controls[-2] = "crystallographic"
+    selected, _, _ = capture(scene_id, *controls, stamp)
+    assert selected["ortep_adp_mode"] == "crystallographic"
+    assert selected["render_revision"] == before["render_revision"] + 1
 
 
 @pytest.mark.parametrize(

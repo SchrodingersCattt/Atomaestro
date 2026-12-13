@@ -137,7 +137,21 @@ must not change scene B, and a stale revision must not replace a newer one.
   mouseup relayout before that paint, and the committed pan stays
   with the server. The paint is dropped when a newer pointer gesture
   has started or the mounted scene is no longer the one that was
-  released.   It counts as a camera relayout after pointer-up even
+  released. The store can hold no camera for the figure on screen: the
+  canvas Fit and Reset buttons, a refit, and other commands from the
+  view-update journal are painted without writing it, and a scene that
+  was never dragged has no entry. A store entry that is missing, behind
+  the mounted camera revision, or without an eye, center, and up is not
+  painted. The paint then uses the pose the canvas showed at that
+  gesture's pointer-down, when that pose still names the mounted scene,
+  generation, server session, and camera revision. The gesture never
+  reached the server, so that pose is still the accepted camera. A
+  camera command that advanced the revision during the drag is newer
+  than the pose, and the pose is not painted over it. Pointer cancel
+  uses the same pose. A press whose pointerup never reached the page,
+  such as a release over a frame or outside the window, ends on the
+  next move of that pointer with no button held and runs the same
+  paint.   It counts as a camera relayout after pointer-up even
   while a frame react is still open, so that frame does not put the
   sampled eye back over the accepted camera. A dotted relayout that
   only puts that in-progress sample back is not stored, including

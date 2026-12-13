@@ -35,7 +35,7 @@ from .geometry import (
 )
 from .overlay.cells import attach_cell_overlays, cell_overlay_primitives
 from .overlay.vectors import attach_vector_overlays, vector_primitives
-from .ortep_policy import displacement_for_atom
+from .ortep_policy import OrtepPolicy, resolve_adp_mode
 from .mesh_overlays import isosurface_primitives as _isosurface_primitives
 from .mesh_overlays import polyhedron_primitives as _polyhedron_primitives
 from .periodic_fade import stamp_minor_latency_meta
@@ -43,7 +43,6 @@ from .property_planning import prepare_render_property, property_color_for_atom,
 from ..style.disorder import bond_effective_opacity
 from .lighting import note_plan_lighting
 from .radius import (
-    clamp_displacement_radius,
     hydrogen_radius_floor,
     rendered_atom_radius,
 )
@@ -68,6 +67,7 @@ def prepare_render(
     atom_groups: Sequence[Mapping[str, Any]] | None = None,
     bond_groups: Sequence[Mapping[str, Any]] | None = None,
     atom_property_color: Any = None,
+    display_property_color: Any = None,
 ) -> RenderPlan:
     """Compile a scene, CrystalIR, or MolCrysKit object into a RenderPlan.
 
@@ -77,7 +77,18 @@ def prepare_render(
     """
     view_spec = _coerce_dataclass(ViewSpec, view)
     render_spec = _coerce_render_spec(render)
+    if atom_property_color is not None and display_property_color is not None:
+        raise ValueError("atom_property_color and display_property_color are mutually exclusive index domains")
     property_context = resolve_render_property_context(source, atom_property_color)
+    if display_property_color is not None:
+        from ..properties import DisplayPropertyContext
+
+        if not isinstance(display_property_color, DisplayPropertyContext):
+            raise TypeError("display_property_color must be an explicit DisplayPropertyContext")
+        property_context = display_property_color
+        color_by_display_index = True
+    else:
+        color_by_display_index = False
     camera_spec = _coerce_dataclass(CameraSpec, camera) if camera is not None else None
     scene = _normalise_source(
         source,
@@ -105,7 +116,11 @@ def prepare_render(
     if atom_groups:
         from ..style.atom_groups import tag_atoms_with_groups
 
-        atoms = tag_atoms_with_groups(atoms, list(atom_groups))
+        atoms = tag_atoms_with_groups(
+            atoms,
+            list(atom_groups),
+            fragment_labels=list(scene.get("atom_fragment_labels") or []),
+        )
     if bond_groups:
         from ..style.bond_groups import tag_bonds_with_groups
 
@@ -126,6 +141,12 @@ def prepare_render(
     default_representation = str(render_spec.representation).lower().replace("-", "_")
     supported_representations = REPRESENTATIONS
     lat_steps, lon_steps = render_spec.sphere_detail
+    ortep_policy = OrtepPolicy(
+        resolve_adp_mode(render_spec.ortep_adp_mode, render_spec.ortep_hydrogen_radius),
+        render_spec.ortep_probability,
+        render_spec.ortep_hydrogen_radius,
+        hydrogen_radius_floor(bond_radius=render_spec.bond_radius, min_atom_radius=render_spec.min_atom_radius),
+    )
     ortep_view_direction = (
         np.asarray(camera_spec.position) - np.asarray(camera_spec.target)
         if camera_spec is not None
@@ -172,6 +193,7 @@ def prepare_render(
             property_colors,
             source_index,
             index,
+            by_display_index=color_by_display_index,
         )
         base_color = _value(
             atom,
@@ -233,20 +255,7 @@ def prepare_render(
 
         atom_primitive_start = len(primitives)
         if representation == "ortep":
-            displacement = displacement_for_atom(atom, element=element, hydrogen_radius=render_spec.ortep_hydrogen_radius, probability=render_spec.ortep_probability, crystallographic_displacement=_displacement_matrix)
-            if (
-                displacement is not None
-                and element in {"H", "D"}
-                and render_spec.ortep_hydrogen_radius is None
-            ):
-                displacement = clamp_displacement_radius(
-                    displacement,
-                    hydrogen_radius_floor(
-                        bond_radius=render_spec.bond_radius,
-                        min_atom_radius=render_spec.min_atom_radius,
-                    ),
-                    probability=render_spec.ortep_probability,
-                )
+            displacement = ortep_policy.displacement(_displacement_matrix(atom), element)
             if displacement is None:
                 if render_spec.missing_adp_policy == "error":
                     raise ValueError(
@@ -582,7 +591,7 @@ def prepare_render(
         )
     primitives.extend(cell_overlay_primitives(scene.get("cell_overlays")))
     primitives.extend(bond_annotation_primitives(scene.get("bond_annotations")))
-    primitives.extend(_polyhedron_primitives(scene, topology_data))
+    primitives.extend(_polyhedron_primitives(scene, topology_data, backend=render_spec.backend))
     isosurface_primitives, isosurface_warnings = _isosurface_primitives(scene, render_spec=render_spec)
     primitives.extend(isosurface_primitives)
     warnings.extend(isosurface_warnings)
@@ -637,6 +646,8 @@ def prepare_render(
         "bond_groups": [dict(group) for group in (bond_groups or ())],
         "atom_property_color": property_metadata_payload,
     }
+    if default_representation == "ortep" or "ortep" in atom_representations.values():
+        metadata["ortep_adp"] = ortep_policy.metadata()
     note_plan_lighting(
         metadata, backend=render_spec.backend, lighting=render_spec.lighting
     )

@@ -1,15 +1,18 @@
 """Capture fixed 160x48 headless Textual frames for issue #211.
 
-Run this script against each checkout using PYTHONPATH, with --output pointing
-to separate before/after directories. PNG conversion requires cairosvg; SVG and
-plain canvas text are always saved. Sources are repository fixtures, with no
-external data downloads.
+Writes SVG, canvas text, and PNG (when cairosvg is installed) for the
+repository fixtures. The default directory is a temporary location outside
+the repository; pass ``--output`` to choose another path, such as separate
+before/after directories. ``verification_screens/`` is gitignored and is not
+part of the tree; do not commit these captures. Sources are repository
+fixtures, with no external data downloads.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import tempfile
 from pathlib import Path
 
 from mat_viewer.math.camera import Camera
@@ -18,6 +21,11 @@ from mat_viewer.tui.loader_adapter import load_for_tui
 
 ROOT = Path(__file__).resolve().parents[1]
 SIZE = (160, 48)
+
+
+def default_output() -> Path:
+    """Temporary review directory, outside the repository."""
+    return Path(tempfile.gettempdir()) / "atomaestro-verification-screens" / "tui_depth"
 
 
 async def capture(output: Path) -> None:
@@ -63,6 +71,11 @@ async def capture(output: Path) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--output", type=Path, default=ROOT / "verification_screens/tui_depth/after"
+        "--output",
+        type=Path,
+        default=None,
+        help="Directory for captures. Defaults to a temporary directory outside the repository.",
     )
-    asyncio.run(capture(parser.parse_args().output.resolve()))
+    destination = (parser.parse_args().output or default_output()).resolve()
+    asyncio.run(capture(destination))
+    print(destination)

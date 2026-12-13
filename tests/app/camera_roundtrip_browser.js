@@ -54,6 +54,27 @@ module.exports = async function runCameraRoundtrip(page, clickTab, waitForServer
     }
     fail(`${label} painted ${JSON.stringify(last)} wanted ${JSON.stringify(wanted)}`);
   }
+  // The canvas can show the new tab before Dash has finished the switch: the
+  // status bar still names the old structure and shows "Working…". A gesture
+  // in that window is repainted away by the frame that completes the switch
+  // and never reaches the server, so gestures wait for the switch to finish.
+  async function settled(page, name) {
+    await page.waitForFunction((wanted) => {
+      const busy = document.getElementById("mv-status-busy");
+      const render = document.getElementById("mv-render-status");
+      const footer = (document.getElementById("mv-status-structure") || {}).textContent || "";
+      const working = busy && !busy.classList.contains("is-hidden");
+      const rendering = render && !render.hidden;
+      // Plotly turntable writes its last interpolation key in the future.
+      // Earlier mouse events leave the controller at the pre-gesture pose
+      // even if the canvas and footer already show the requested scene.
+      const gd = document.querySelector("#crystal-graph .js-plotly-plot");
+      const scene = gd && gd._fullLayout && gd._fullLayout.scene && gd._fullLayout.scene._scene;
+      const view = scene && scene.camera && scene.camera.view;
+      const ready = view && view.lastT() <= performance.now();
+      return footer.indexOf(wanted) >= 0 && !working && !rendering && ready;
+    }, name, {timeout: 60000});
+  }
   async function roundTrip(page) {
     await clickTab(page, "molecular_water");
     await clickTab(page, "ionic_nacl");
@@ -64,21 +85,48 @@ module.exports = async function runCameraRoundtrip(page, clickTab, waitForServer
       const text = String((title && (title.text || title)) || "");
       return /ionic_nacl/i.test(text) || /ionic_nacl/i.test(String(meta && meta.scene_id || ""));
     }, null, {timeout: 60000});
+    await settled(page, "ionic_nacl");
+  }
+  async function canvasBox(page) {
+    const found = await page.locator("#crystal-graph canvas").first().boundingBox();
+    if (!found) fail("plot canvas has no box");
+    return found;
+  }
+
+  // A checked unit cell is intentionally refitted on tab return if a
+  // single corner clips. Leave room for the orbit, pan and inward wheel
+  // so this test exercises persistence separately from the refit below.
+  async function zoomOut(before) {
+    const box = await canvasBox(page);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 360);
+    await waitForServerState(page, async ({id, radius}) => {
+      const data = await (await fetch("/api/v2/state?scene_id=" + encodeURIComponent(id), {cache: "no-store"})).json();
+      const eye = data.camera && data.camera.eye;
+      return eye && Math.hypot(eye.x, eye.y, eye.z) > radius + 0.05;
+    }, {id, radius: Math.hypot(before.eye.x, before.eye.y, before.eye.z)});
+    const wider = await serverCamera(page, id);
+    if (wider.revision !== before.revision) fail("wheel bumped camera revision");
+    await waitPaintedMatches(page, wider, "outward wheel");
+    await settled(page, "ionic_nacl");
+    return wider;
   }
 
   await clickTab(page, "ionic_nacl");
+  await settled(page, "ionic_nacl");
   await page.waitForFunction(() => {
     const gd = document.querySelector("#crystal-graph .js-plotly-plot");
     const scene = gd && gd._fullLayout && gd._fullLayout.scene && gd._fullLayout.scene._scene;
     return !!(scene && scene.glplot && scene.camera);
   }, null, {timeout: 90000});
-  await page.locator("#canvas-view-reset").click();
   const id = await sceneId(page);
-  if (!id) fail("ionic_nacl scene id missing after reset");
-  await waitForServerState(page, async (scene) => {
+  if (!id) fail("ionic_nacl scene id missing before reset");
+  const initial = await serverCamera(page, id);
+  await page.locator("#canvas-view-reset").click();
+  await waitForServerState(page, async ({scene, revision}) => {
     const data = await (await fetch("/api/v2/state?scene_id=" + encodeURIComponent(scene), {cache: "no-store"})).json();
-    return !!(data.camera && data.camera.eye);
-  }, id);
+    return !!(data.camera && data.camera.eye && data.camera_revision > revision);
+  }, {scene: id, revision: initial.revision});
   const reset = await serverCamera(page, id);
   await waitPaintedMatches(page, reset, "reset");
   await page.waitForFunction((revision) => {
@@ -87,9 +135,9 @@ module.exports = async function runCameraRoundtrip(page, clickTab, waitForServer
     return !!(meta && Number(meta.camera_revision) === Number(revision));
   }, reset.revision, {timeout: 20000});
 
-  const canvas = page.locator("#crystal-graph canvas").first();
-  const box = await canvas.boundingBox();
-  if (!box) fail("plot canvas has no box");
+  await settled(page, "ionic_nacl");
+  const beforeOrbit = await zoomOut(reset);
+  const box = await canvasBox(page);
   await page.mouse.move(box.x + box.width * 0.62, box.y + box.height * 0.48);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.62 - 80, box.y + box.height * 0.48 - 46, {steps: 12});
@@ -100,7 +148,7 @@ module.exports = async function runCameraRoundtrip(page, clickTab, waitForServer
     if (!eye) return false;
     const moved = Math.hypot(eye.x - payload.eye.x, eye.y - payload.eye.y, eye.z - payload.eye.z) > 0.05;
     return moved && Number(data.camera_revision) === Number(payload.revision);
-  }, {id, eye: reset.eye, revision: reset.revision});
+  }, {id, eye: beforeOrbit.eye, revision: reset.revision});
   const orbit = await serverCamera(page, id);
   if (Number(orbit.revision) !== Number(reset.revision)) {
     fail(`drag bumped camera_revision ${reset.revision} -> ${orbit.revision}`);
@@ -126,9 +174,11 @@ module.exports = async function runCameraRoundtrip(page, clickTab, waitForServer
     fail(`stale frame left the reset eye painted ${JSON.stringify(afterStale.eye)}`);
   }
 
-  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await settled(page, "ionic_nacl");
+  const panBox = await canvasBox(page);
+  await page.mouse.move(panBox.x + panBox.width * 0.5, panBox.y + panBox.height * 0.5);
   await page.mouse.down({button: "right"});
-  await page.mouse.move(box.x + box.width * 0.5 + 70, box.y + box.height * 0.5 - 30, {steps: 8});
+  await page.mouse.move(panBox.x + panBox.width * 0.5 + 70, panBox.y + panBox.height * 0.5 - 30, {steps: 8});
   await page.mouse.up({button: "right"});
   await waitForServerState(page, async (payload) => {
     const data = await (await fetch("/api/v2/state?scene_id=" + encodeURIComponent(payload.id), {cache: "no-store"})).json();
@@ -139,12 +189,13 @@ module.exports = async function runCameraRoundtrip(page, clickTab, waitForServer
   const panned = await serverCamera(page, id);
   await roundTrip(page);
   const afterPan = await serverCamera(page, id);
-  if (!close(afterPan.center, panned.center)) {
+  if (afterPan.revision !== panned.revision || !close(afterPan.eye, panned.eye) || !close(afterPan.center, panned.center)) {
     fail(`server lost the pan ${JSON.stringify(panned.center)} -> ${JSON.stringify(afterPan.center)}`);
   }
   await waitPaintedMatches(page, afterPan, "pan return");
 
-  const zoomBox = await canvas.boundingBox();
+  const beforeZoom = await zoomOut(afterPan);
+  const zoomBox = await canvasBox(page);
   await page.mouse.move(zoomBox.x + zoomBox.width * 0.5, zoomBox.y + zoomBox.height * 0.5);
   await page.mouse.wheel(0, -240);
   await waitForServerState(page, async (payload) => {
@@ -153,8 +204,8 @@ module.exports = async function runCameraRoundtrip(page, clickTab, waitForServer
     if (!eye) return false;
     const before = Math.hypot(payload.eye.x, payload.eye.y, payload.eye.z);
     const after = Math.hypot(eye.x, eye.y, eye.z);
-    return Math.abs(after - before) > 0.05;
-  }, {id, eye: afterPan.eye});
+    return before - after > 0.05;
+  }, {id, eye: beforeZoom.eye});
   const zoomed = await serverCamera(page, id);
   await roundTrip(page);
   const afterZoom = await serverCamera(page, id);

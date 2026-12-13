@@ -22,6 +22,9 @@ from .ws import handle_ws_message, register_ws_routes
 def register_api(dash_app, backend) -> None:
     server = dash_app.server
     register_error_handler(server)
+    from ..app.web_boundary import install_web_boundary
+
+    install_web_boundary(server)
 
     v2 = Blueprint("mat_viewer_api_v2", __name__, url_prefix="/api/v2")
     handlers: dict = {}

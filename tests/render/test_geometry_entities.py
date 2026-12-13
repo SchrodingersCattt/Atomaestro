@@ -309,6 +309,10 @@ def test_geometry_entities_disable_automatic_large_scene_scatter_fallback():
     assert _should_use_fast(scene, style) is False
     scene.pop("geometry_entities")
     assert _should_use_fast(scene, style) is True
+    assert _should_use_fast(scene, style, force_quality=True) is False
+    figure = build_figure(scene, style, include_interaction_traces=False)
+    atom_traces = [trace for trace in figure.data if (trace.meta or {}).get("mv_role") == "atom"]
+    assert atom_traces and all(trace.type == "mesh3d" for trace in atom_traces)
 
 
 def test_build_figure_uses_geometry_aware_fast_path(monkeypatch):

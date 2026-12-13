@@ -121,12 +121,12 @@ def _camera_spec(
 
     from ..agent_topology import topology_fit_points
     from .cli_controls import _is_animation_output
+    from .cli_viewpoint import note_viewpoint, render_view_recommendation
     from .contracts import CameraSpec
     from .isosurface_framing import (
         absorb_content_fit,
         append_fit_points,
         bounds_corners,
-        content_direction_or_none,
         isosurface_content_fit,
         orthographic_scale_for_points,
         remember_camera_fit,
@@ -234,6 +234,7 @@ def _camera_spec(
             radii=fit_radii,
             includes_cell=fit_mode != "isosurface_content",
         )
+        note_viewpoint(args, explicit="--camera-position")
         return CameraSpec(
             position=tuple(position),
             target=tuple(target),
@@ -245,19 +246,28 @@ def _camera_spec(
             ortho_scale=ortho_scale,
         )
 
-    from ..math.rotation import axis_camera_basis, largest_face_camera_axis
+    from ..math.rotation import axis_camera_basis
 
-    content_view = content_direction_or_none(fit_mode, args, orientation_cloud)
+    recommendation = None
     if args.view_direction is not None:
         direction = np.asarray(args.view_direction, dtype=float)
         default_up = matrix[1]
-    elif content_view is not None:
-        direction, default_up = content_view
-    else:
-        axis = args.camera_axis or largest_face_camera_axis(matrix)
-        basis = axis_camera_basis(matrix, axis)
+    elif getattr(args, "camera_axis", None) is not None:
+        basis = axis_camera_basis(matrix, args.camera_axis)
         direction = basis[2]
         default_up = basis[1]
+    else:
+        # Largest face (or isosurface content) by default, via the shared
+        # entry point that ``--view-strategy`` also selects.
+        recommendation = render_view_recommendation(
+            selected.bundle,
+            args,
+            matrix=matrix,
+            fit_mode=fit_mode,
+            orientation_cloud=orientation_cloud,
+        )
+        direction = np.asarray(recommendation.direction, dtype=float)
+        default_up = np.asarray(recommendation.up, dtype=float)
     direction_norm = float(np.linalg.norm(direction))
     if direction_norm < 1.0e-12:
         raise ValueError("direction must be non-zero")
@@ -306,6 +316,11 @@ def _camera_spec(
         radii=fit_radii,
         includes_cell=fit_mode != "isosurface_content"
         and (display == "unit_cell" or effective_show_cell(structure, args)),
+    )
+    note_viewpoint(
+        args,
+        recommendation,
+        explicit="--view-direction" if args.view_direction is not None else "--camera-axis",
     )
     return CameraSpec.looking_along(
         direction,

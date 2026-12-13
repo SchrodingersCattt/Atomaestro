@@ -10,6 +10,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Iterable
 
+from ..distribution.paths import assert_outside_install_tree
 from ..presets import json_safe
 
 
@@ -190,6 +191,7 @@ class SceneStore:
 
         The replace is atomic. A crash mid-write leaves the previous file.
         """
+        assert_outside_install_tree(self.path)
         directory = os.path.dirname(os.path.abspath(self.path)) or "."
         os.makedirs(directory, exist_ok=True)
         descriptor, temporary = tempfile.mkstemp(

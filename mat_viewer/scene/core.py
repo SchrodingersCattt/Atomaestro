@@ -32,6 +32,7 @@ from ..presets import (  # noqa: F401
     default_preset,
     json_safe,
     resolved_show_hydrogen,
+    workspace_root,
 )
 from ..viewpoint import auto_view_dir as auto_view_dir
 from ..legacy.plot_crystal import _compute_label_positions as _compute_label_positions
@@ -74,7 +75,7 @@ _selected_atoms_for_mode = selected_atoms_for_mode
 _expand_boundary_replicas = expand_boundary_replicas
 
 PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WORKSPACE_DIR = os.path.dirname(PACKAGE_DIR)
+WORKSPACE_DIR = workspace_root(PACKAGE_DIR, migrate=False)  # path only; no copy at import
 from ..legacy import crystal_scene as legacy_scene  # noqa: E402
 
 __all__ = [
@@ -108,6 +109,7 @@ def build_scene_from_atoms(
     unwrapped_atoms=None,
     include_boundary_replicas: bool = True,
     include_cross_boundary_bond_endpoints: bool = True,
+    one_hop_bond_context: bool = False,
     include_minor: bool = True,
     bond_scale: float | None = None,
     bond_thresholds: dict[tuple[str, str], float] | None = None,
@@ -115,6 +117,11 @@ def build_scene_from_atoms(
     canonical_bond_records: list[dict[str, Any]] | None = None,
     molcrys_analysis=None,
 ) -> Dict[str, Any]:
+    if one_hop_bond_context:
+        if display_mode != "unit_cell":
+            raise ValueError("one_hop_bond_context requires unit_cell display")
+        include_boundary_replicas = False
+        include_cross_boundary_bond_endpoints = True
     ops = scene_ops() if ops is None else ops
     preset = default_preset() if preset is None else preset
     style = deep_merge(DEFAULT_STYLE, preset.get("style"))
@@ -273,6 +280,7 @@ def build_scene_from_atoms(
         unwrapped_atoms=canonical_unwrapped_atoms,
         include_boundary_replicas=include_boundary_replicas,
         lattice_site_display=lattice_site_display,
+        ranked_components=connectivity_regime in {"molecular", "extended"},
     )
     draw_atoms = [dict(atom) for atom in sel_atoms if show_h or atom["elem"] != "H"]
     if not include_minor:
@@ -290,11 +298,10 @@ def build_scene_from_atoms(
     )
     bonded_image_replica_count = 0
     framework_context_replica_count = 0
-    # Lattice sites already carry their symmetric boundary images. Adding
-    # signed coordination endpoints here rebuilds the exterior halo
-    # (strict-cell NaCl grows to the full neighbour shell outside [0, 1]).
+    # Conventional lattice display already has symmetric boundary images.
+    # Only the explicit one-hop view adds signed neighbours for these sites.
     if (
-        not lattice_site_display
+        (one_hop_bond_context or not lattice_site_display)
         and strict_cell
         and display_bond_records
         and include_cross_boundary_bond_endpoints
@@ -304,6 +311,7 @@ def build_scene_from_atoms(
             source_atoms,
             M,
             display_bond_records,
+            one_hop=one_hop_bond_context,
         )
     elif (
         not lattice_site_display
@@ -464,6 +472,7 @@ def build_scene_from_atoms(
         "preset_entry": entry,
         "display_mode": display_mode,
         "unit_cell_boundary_replicas": bool(include_boundary_replicas),
+        "one_hop_bond_context": one_hop_bond_context,
         "bonded_image_replica_count": bonded_image_replica_count,
         "framework_context_replica_count": framework_context_replica_count,
         "bond_scale": bond_scale,
@@ -504,19 +513,36 @@ def build_scene_from_cif(
     show_hydrogen: bool | None = None,
     display_mode: str = "formula_unit",
     ops=None,
+    include_boundary_replicas: bool = True,
+    include_cross_boundary_bond_endpoints: bool = True,
+    include_minor: bool = True,
+    bond_scale: float | None = None,
+    bond_thresholds: dict[tuple[str, str], float] | dict[str, float] | None = None,
 ) -> Dict[str, Any]:
-    """Build a compatibility scene from the same CIF bundle as the GUI and CLI."""
+    """Build a compatibility scene from the same CIF bundle as the GUI and CLI.
+
+    This adapter adds no chemistry. It loads with ``build_loaded_crystal``
+    and selects the display with ``build_bundle_scene``, the path that
+    ``agent.load_structure`` takes into ``prepare_render``. The bond and
+    display policies are forwarded unchanged, so equal settings draw the
+    same sites, MolCrysKit bond records with their signed image shifts,
+    and loader-confirmed disorder on both entry points.
+    """
     from ..loader import build_bundle_scene, build_loaded_crystal
 
     preset = default_preset() if preset is None else preset
     bundle = build_loaded_crystal(
         name=name, title=title, cif_path=cif_path, preset=preset, ops=ops,
+        bond_scale=bond_scale, bond_thresholds=bond_thresholds,
     )
     scene = build_bundle_scene(
         bundle,
         display_mode=display_mode,
         show_hydrogen=bundle.scene["show_hydrogen"] if show_hydrogen is None else show_hydrogen,
         preset=preset,
+        include_boundary_replicas=include_boundary_replicas,
+        include_cross_boundary_bond_endpoints=include_cross_boundary_bond_endpoints,
+        include_minor=include_minor,
         ops=ops,
     )
     return {**scene, "title": title}

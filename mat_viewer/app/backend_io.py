@@ -6,7 +6,9 @@ from .normalizers import *
 from .camera_helpers import *
 from .style_helpers import *
 from .runtime import _prewarm_bundle_async
+from .upload_manifest import snapshot_upload_manifest, write_upload_manifest
 from ..loader.cif_export import loaded_crystal_to_cif
+from .web_boundary import preset_target_allowed, record_upload_failure
 
 # A sharing violation is transient. Retry the digest read, then fail closed.
 # Equal file size is not a substitute for the SHA-256 check.
@@ -48,8 +50,9 @@ class _IOBackendMixin:
         Upload parsing happens outside the request thread.  The old endpoint
         returned a pending placeholder but had no completion/error channel, so
         a MolCrysKit parser error left the browser's ``Processing`` message in
-        place forever.  Keep the internal path/exception details private and
-        expose only the stable job id, scene name, and a human-readable error.
+        place forever. The public error is ``upload failed: <message>``, the
+        first line of the parser message with directories removed. The
+        exception class and traceback stay in the server log.
         """
         key = str(job_id or "")
         with self._lock:
@@ -403,6 +406,8 @@ class _IOBackendMixin:
             self._upload_reserved_names.discard(safe_name)
 
         # Persist manifest early (idempotent protection for restarts).
+        # The file replace runs after the backend lock so a slow disk
+        # does not stall scene commits.
         with self._lock:
             self.upload_manifest.setdefault("uploads", {})[digest] = {
                 "name": safe_name,
@@ -412,10 +417,11 @@ class _IOBackendMixin:
                 "title": stem,
                 "status": "pending",
             }
-            try:
-                self._save_upload_manifest()
-            except OSError:
-                pass
+            manifest_snapshot = snapshot_upload_manifest(self)
+        try:
+            write_upload_manifest(self, manifest_snapshot)
+        except OSError:
+            pass
 
         # Submit only after the pending bundle and scene are registered.
         self._submit_load_job(job_id, safe_name, path, stem, filename, digest)
@@ -491,10 +497,11 @@ class _IOBackendMixin:
                 "original_filename": filename,
                 "title": stem,
             }
-            try:
-                self._save_upload_manifest()
-            except OSError as exc:  # pragma: no cover - read-only / disk-full
-                print(f"[mat_viewer] could not persist upload manifest: {exc}", file=sys.stderr)
+            manifest_snapshot = snapshot_upload_manifest(self)
+        try:
+            write_upload_manifest(self, manifest_snapshot)
+        except OSError as exc:  # pragma: no cover - read-only / disk-full
+            print(f"[mat_viewer] could not persist upload manifest: {exc}", file=sys.stderr)
         setattr(bundle, "_upload_existing", False)
         return bundle
 
@@ -550,10 +557,11 @@ class _IOBackendMixin:
                         if isinstance(record, dict):
                             record.pop("status", None)
                             record.pop("error", None)
-                        try:
-                            self._save_upload_manifest()
-                        except OSError:
-                            pass
+                        manifest_snapshot = snapshot_upload_manifest(self)
+                    try:
+                        write_upload_manifest(self, manifest_snapshot)
+                    except OSError:
+                        pass
                     # ``get_state`` acquires ``self._lock``.  Never call it
                     # while holding that non-reentrant lock: doing so left
                     # every successful upload's placeholder in place and made
@@ -594,67 +602,73 @@ class _IOBackendMixin:
                     self._render_worker.request_figure_build(render_state)
                 _prewarm_bundle_async(self, bundle.name)
             except Exception as exc:
-                print(f"[mat_viewer] background upload failed for {safe_name}: {type(exc).__name__}: {exc}", file=sys.stderr)
-                message = f"{type(exc).__name__}: {exc}"
+                message = record_upload_failure(safe_name, exc)
                 with self._lock:
                     # Mark the job before dropping the placeholder so a
-                    # browser polling the status endpoint receives the real
-                    # parser error even if the scene disappears immediately.
+                    # browser polling the status endpoint sees the failure
+                    # even if the scene disappears immediately. The summary
+                    # is one sanitized line; the traceback stays in the log.
                     self._set_upload_status_locked(job_id, status="error", error=message)
                     record = (self.upload_manifest.get("uploads") or {}).get(digest)
                     if isinstance(record, dict):
+                        # The manifest keeps no exception text. The server
+                        # log above has it; the job status carries the reply.
                         record["status"] = "error"
-                        record["error"] = message
-                        try:
-                            self._save_upload_manifest()
-                        except OSError:
-                            pass
+                        record.pop("error", None)
                     self._remove_failed_upload_locked(
                         safe_name, digest, remove_manifest=False
                     )
+                    manifest_snapshot = snapshot_upload_manifest(self)
+                try:
+                    write_upload_manifest(self, manifest_snapshot)
+                except OSError:
+                    pass
 
         load_executor.submit(_job)
 
 
-    def _safe_preset_path(self, path: Optional[str], *, allow_external: bool = False) -> Optional[str]:
-        """Resolve ``path`` against ``<root>/.local`` and reject anything
-        that escapes that directory.
+    def _preset_root(self) -> str:
+        safe_root = os.path.realpath(os.path.join(self.root_dir, LOCAL_STATE_DIRNAME))
+        os.makedirs(safe_root, exist_ok=True)
+        return safe_root
 
-        The REST handlers expose ``/api/v{1,2}/preset/save`` and
-        ``/preset/load`` with a client-controlled ``path`` field. Without
-        this guard, any caller able to reach the API has an
-        arbitrary-file-write (and an arbitrary-JSON-read) primitive on
-        the host. Restricting to ``<root>/.local`` keeps the caller-
-        facing contract (``path`` still works) while collapsing the
-        attack surface to a single state directory the app already
-        owns. ``path=None`` falls through to the default location.
+    def _startup_preset(self) -> str:
+        startup = getattr(self, "_startup_preset_path", None) or self.preset_path
+        return os.path.realpath(startup)
+
+    def _safe_preset_path(self, path: Optional[str]) -> Optional[str]:
+        """Resolve ``path`` and reject anything outside the server boundary.
+
+        Relative paths land in ``<root>/.local``. The operator's startup
+        preset stays writable. Any other path outside that directory is
+        reachable only when this process was started with external presets
+        enabled. A request body cannot widen the boundary. ``path=None``
+        falls through to the caller.
         """
         if path is None:
             return None
-        if allow_external:
-            return os.path.realpath(path)
-        safe_root = os.path.realpath(os.path.join(self.root_dir, LOCAL_STATE_DIRNAME))
-        os.makedirs(safe_root, exist_ok=True)
+        safe_root = self._preset_root()
         candidate = path if os.path.isabs(path) else os.path.join(safe_root, path)
         resolved = os.path.realpath(candidate)
-        try:
-            inside_safe_root = os.path.commonpath([resolved, safe_root]) == safe_root
-        except ValueError:
-            # Windows rejects commonpath across drives. Such a path is
-            # necessarily outside the app-local preset directory.
-            inside_safe_root = False
-        if not inside_safe_root:
-            raise ValueError(
-                f"preset path must resolve inside {safe_root!r}, got {path!r}"
-            )
-        return resolved
+        if preset_target_allowed(
+            resolved,
+            safe_root=safe_root,
+            startup_path=self._startup_preset(),
+            allow_external=bool(getattr(self, "allow_external_presets", False)),
+        ):
+            return resolved
+        raise ValueError(
+            f"preset path must resolve inside {safe_root!r}, got {path!r}"
+        )
 
-    def save_preset(self, path: Optional[str] = None, *, allow_external: bool = False) -> dict[str, Any]:
-        target = self._safe_preset_path(path, allow_external=allow_external) or self.preset_path
+    def save_preset(self, path: Optional[str] = None) -> dict[str, Any]:
+        chosen = self.preset_path if path is None else path
+        target = self._safe_preset_path(chosen)
         state = self.get_state()
         bundle = self.get_bundle(state["structure"])
         scene = self.scene_for_state(state)
-        preset_data = load_preset(target) if os.path.exists(target) else default_preset()
+        source = preset_read_path(target)  # legacy preset until its copy exists
+        preset_data = load_preset(source) if os.path.exists(source) else default_preset()
         preset_data["version"] = max(int(preset_data.get("version", 1) or 1), 2)
         preset_data["style"].update(self.style_for_state(state))
         preset_data.setdefault("structures", {})
@@ -670,15 +684,14 @@ class _IOBackendMixin:
         self.preset = preset_data
         return {"path": target, "structure": bundle.name, "scenes": len(preset_data["scenes"])}
 
-    def load_preset_from_path(self, path: Optional[str], *, allow_external: bool = False) -> dict[str, Any]:
+    def load_preset_from_path(self, path: Optional[str]) -> dict[str, Any]:
         if not path:
             raise ValueError("path is required")
-        target = self._safe_preset_path(path, allow_external=allow_external)
-        self.preset = load_preset(target)
-        self.preset_path = target
-        if isinstance(self.preset.get("scenes"), list):
+        target = self._safe_preset_path(path)
+        loaded = load_preset(target)
+        if isinstance(loaded.get("scenes"), list):
             store = SceneStore(self.scene_store.path)
-            for item in self.preset.get("scenes") or []:
+            for item in loaded.get("scenes") or []:
                 try:
                     scene = Scene.from_dict(item)
                 except Exception:
@@ -689,39 +702,54 @@ class _IOBackendMixin:
                     continue
                 store.scenes[scene.id] = scene
                 store.order.append(scene.id)
-            order = [str(item) for item in (self.preset.get("order") or [])]
+            order = [str(item) for item in (loaded.get("order") or [])]
             if order and set(order) == set(store.scenes):
                 store.order = order
-            active_id = self.preset.get("active_id")
-            store.active_id = str(active_id) if active_id in store.scenes else (store.order[0] if store.order else None)
-            if store.scenes:
+            active_id = loaded.get("active_id")
+            store.active_id = (
+                str(active_id) if active_id in store.scenes else (store.order[0] if store.order else None)
+            )
+            scenes_replaced = bool(store.scenes)
+        else:
+            store = None
+            scenes_replaced = False
+        # Build the replacement clocks before publishing them. A failure
+        # while reading the preset leaves the live session untouched.
+        revisions: dict[str, int] = {}
+        generations: dict[str, int] = {}
+        camera_revisions: dict[str, int] = {}
+        generation_counter = int(getattr(self, "_scene_generation_counter", 0) or 0)
+        if scenes_replaced and store is not None:
+            # Do not restart the counter at zero: a replacement store with
+            # one scene must not receive the same generation number as the
+            # old store's one scene.
+            for scene_id in store.order:
+                key = str(scene_id)
+                generation_counter += 1
+                revisions[key] = 0
+                generations[key] = generation_counter
+                camera_revisions[key] = int(
+                    (store.scenes[key].state_patch or {}).get("camera_revision", 0) or 0
+                )
+        with self._lock:
+            self.preset = loaded
+            self.preset_path = target
+            if scenes_replaced and store is not None:
                 self.scene_store = store
-                self._render_revisions = {
-                    str(scene_id): 0 for scene_id in self.scene_store.scenes
-                }
-                # A loaded preset can reuse scene IDs from an earlier
-                # server lifetime.  Reset delivery generations and camera
-                # clocks so an in-flight frame for the old scene cannot pass
-                # the revision checks and paint over the newly loaded state.
-                # Do not restart the counter at zero: a replacement store
-                # with one scene must not receive the same generation number
-                # as the old store's one scene.
-                generation_epoch = int(getattr(self, "_scene_generation_counter", 0) or 0)
-                self._scene_generation_counter = generation_epoch
-                self._scene_generations = {}
-                self._camera_revisions = {}
+                self._render_revisions = revisions
+                self._scene_generation_counter = generation_counter
+                self._scene_generations = generations
+                self._camera_revisions = camera_revisions
                 self._last_update_kind_by_scene = {}
-                for scene_id in self.scene_store.order:
-                    key = str(scene_id)
-                    self._scene_generation_counter += 1
-                    self._scene_generations[key] = self._scene_generation_counter
-                    self._camera_revisions[key] = int(
-                        self.scene_state(key).get("camera_revision", 0) or 0
-                    )
+                # Queued poll snapshots describe the replaced store. A new
+                # scene can reuse an id, and its first poll must not paint
+                # the old scene's controls.
+                self._pending_by_scene = {}
+                self._pending_slot = None
                 with self._figure_broadcast_lock:
                     # Keep the sequence monotonic for clients, but discard
                     # envelopes whose scene payload belongs to the replaced
-                    # store.  Their IDs may be identical to the new scenes.
+                    # store. Their IDs may be identical to the new scenes.
                     self._figure_broadcasts.clear()
                     sizes = getattr(self, "_figure_broadcast_bytes", None)
                     if isinstance(sizes, dict):
@@ -729,12 +757,8 @@ class _IOBackendMixin:
                     drop_ids = getattr(self, "_journal_drop_scene_ids", None)
                     if isinstance(drop_ids, set):
                         drop_ids.clear()
-                self.scene_store.save()
-                scenes_replaced = True
-            else:
-                scenes_replaced = False
-        else:
-            scenes_replaced = False
+        if scenes_replaced:
+            self.scene_store.save()
         from ..render.retention import clear_bundle_render_caches
 
         for bundle in self.bundles.values():
@@ -747,13 +771,14 @@ class _IOBackendMixin:
         # any cached figures from the previous preset are stale even
         # when the state-dict keys happen to collide.
         self._invalidate_figure_cache()
-        structure = self.get_state()["structure"]
-        if self.scene_store.active_id:
-            self.current_state = self.scene_state(self.scene_store.active_id)
-            self.pending_state = self._state_snapshot(self.current_state, self.scene_store.active_id)
-            self._bump_version()
-        else:
-            self.patch_state(self.default_state(structure))
+        with self._lock:
+            active = self.scene_store.active_id
+            if active:
+                self.current_state = self.scene_state(active)
+                self.pending_state = self._state_snapshot(self.current_state, active)
+                self._bump_version()
+        if not active:
+            self.patch_state(self.default_state(self.get_state()["structure"]))
         if scenes_replaced:
             # The loaded preset is an explicit session replacement. Tell every
             # open page which tab is active, and queue that scene's frame
@@ -853,22 +878,40 @@ class _IOBackendMixin:
             payload["output_path"] = output_path
         return payload
 
-    def websocket_snapshot(self, *, include_figure: bool = False) -> dict[str, Any]:
+    def websocket_snapshot(
+        self,
+        *,
+        include_figure: bool = False,
+        scene_id: Optional[str] = None,
+    ) -> dict[str, Any]:
         from .build_info import asset_sha, build_sha
 
-        state = self.get_state()
-        snapshot = {
-            "version": self.version,
-            "state": state,
-            "structures": self.list_structures(),
-            "build_sha": build_sha(),
-            "asset_sha": asset_sha(),
-        }
-        catalog = getattr(self, "scene_catalog", None)
-        if catalog is not None:
-            snapshot["scene_catalog"] = catalog(focus=False)
+        identity = {"build_sha": build_sha(), "asset_sha": asset_sha()}
+        # One reading of state, structure list, and scene list: a concurrent
+        # scene CRUD must not change the store while it is iterated.
+        with self._lock:
+            try:
+                state = self.get_state(scene_id) if scene_id else self.get_state()
+            except KeyError:
+                state = self.get_state()
+            snapshot = {
+                "version": int(state.get("version", self.version) or 0),
+                "state": state,
+                "structures": self.list_structures(),
+                **identity,
+            }
+            catalog = getattr(self, "scene_catalog", None)
+            if catalog is not None:
+                snapshot["scene_catalog"] = catalog(focus=False)
         if include_figure:
-            latest = self.latest_figure_broadcast()
+            # Unscoped callers keep the journal-head rule: a newer broadcast
+            # for another scene withholds the figure. Only an explicit
+            # subscribe_figure scene_id looks up that scene's latest frame.
+            latest = (
+                self.latest_figure_broadcast(scene_id)
+                if scene_id
+                else self.latest_figure_broadcast()
+            )
             if (
                 latest
                 and latest.get("scene_id") == state.get("scene_id")

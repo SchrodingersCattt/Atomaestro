@@ -158,6 +158,10 @@ def test_ws_figure_broadcast_rejects_empty_2d_payload(tmp_path):
         other_scene = "stale-scene"
         backend.broadcast_figure(scene_id=other_scene, figure=valid)
         assert "figure" not in backend.websocket_snapshot(include_figure=True)
+        # A subscriber that names its scene still gets that scene's frame.
+        scoped = backend.websocket_snapshot(include_figure=True, scene_id=scene_id)
+        assert scoped["figure"] == valid
+        assert scoped["scene_id"] == scene_id
     finally:
         backend._render_worker.shutdown()
 

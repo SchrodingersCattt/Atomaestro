@@ -24,6 +24,9 @@ ATOMAESTRO_PUBLISHED_MINIMUM = "0.0.7"
 GPU_INSTALL = 'python -m pip install "atomaestro[gpu]"'
 MOLCRYSKIT_MINIMUM = "0.9.0"
 MOLCRYSKIT_UPPER = "0.10.0"
+# The runtime gate accepts this range, including verified 0.9.1.
+# Exact pins live only in requirements/ci-constraints.txt. Do not narrow
+# this requirement to ==0.9.0.
 MOLCRYSKIT_REQUIREMENT = (
     f"molcrys-kit[desktop]>={MOLCRYSKIT_MINIMUM},<{MOLCRYSKIT_UPPER}"
 )
@@ -286,8 +289,24 @@ CAPABILITY_REGISTRY: Mapping[str, CapabilitySpec] = {
             "ORTEP, rings, and polyhedra"
         ),
         extra=None,
-        packages=("numpy", "ase", "matplotlib", "pillow", "molcrys-kit", "pydantic"),
-        imports=("numpy", "ase", "matplotlib", "PIL", "molcrys_kit", "pydantic"),
+        packages=(
+            "numpy",
+            "ase",
+            "matplotlib",
+            "pillow",
+            "molcrys-kit",
+            "pydantic",
+            "platformdirs",
+        ),
+        imports=(
+            "numpy",
+            "ase",
+            "matplotlib",
+            "PIL",
+            "molcrys_kit",
+            "pydantic",
+            "platformdirs",
+        ),
         note=(
             "Requires BondRecord.role and "
             "MolecularCrystal.get_connectivity_report(). "
@@ -333,11 +352,11 @@ CAPABILITY_REGISTRY: Mapping[str, CapabilitySpec] = {
         imports=("plotly", "dash", "flask_sock", "flask_compress"),
         includes=("plotly",),
         note=(
-            "Requires dash>=2.18.2. Dash 4.0.0 is the first stable release "
-            "that accepts a component in dcc.Tab.label; those releases put "
-            "the close control inside the tab label. Dash 2.18.2 through 3.x "
-            "keep a string label and render that close control in the scene "
-            "tab close row."
+            "Requires plotly>=5,<8 and dash>=2.18.2,<4.6. Dash 4.0.0 is the "
+            "first stable release that accepts a component in dcc.Tab.label; "
+            "those releases put the close control inside the tab label. Dash "
+            "2.18.2 through 3.x keep a string label and render that close "
+            "control in the scene tab close row."
         ),
     ),
     "tui": CapabilitySpec(

@@ -49,12 +49,25 @@ def _preview_mesh_for_indices(scene: dict[str, Any], style: dict[str, Any], raw_
 
 
 def _replica_rows(replicas: list[dict[str, Any]], *, status: str = "ok") -> list[Any]:
-    if status == "error":
-        return [html.Div("Resolve disorder failed. See server log for details.", className="disorder-empty disorder-empty--error")]
+    if status in {"error", "failure"}:
+        return [html.Div(
+            "Disorder resolution failed. The structure was not treated as ordered.",
+            className="disorder-empty disorder-empty--error",
+        )]
     if status == "idle":
         return [html.Div("Run Resolve to list ordered disorder replicas.", className="disorder-empty")]
     if status in {"running", "cancelled", "failed"}:
         return []
+    if status == "degraded" and not replicas:
+        return [html.Div(
+            "Disorder is present, but the solver returned no ordered candidates.",
+            className="disorder-empty disorder-empty--error",
+        )]
+    if status == "candidates" and not replicas:
+        return [html.Div(
+            "Disorder candidates were recorded, but no rows were returned.",
+            className="disorder-empty disorder-empty--error",
+        )]
     if not replicas:
         return [html.Div("No SHELX-style disorder replicas found.", className="disorder-empty")]
 

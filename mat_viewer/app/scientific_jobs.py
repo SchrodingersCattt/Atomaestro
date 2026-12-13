@@ -113,7 +113,13 @@ class ScientificJobs:
                 job.error_type = type(exc).__name__
 
     def _finish(self, job, result) -> None:
-        """Stage the result, then publish it only if cancel has not won."""
+        """Stage, then publish outside the job lock if cancel has not won.
+
+        ``cancel`` only needs the lock long enough to mark the job. It does
+        not wait for ``publish``. A cancel that lands after publish returns
+        and before the result is stored still withholds the result. A
+        content-addressed archive is not unlinked.
+        """
         with self._lock:
             if job.status == "cancelled":
                 self._release_unpublished(job, result)
@@ -126,7 +132,25 @@ class ScientificJobs:
             if job.cancelled.is_set() or job.status == "cancelled":
                 self._release_unpublished(job, result)
                 return
-            job.result = job.publish(result) if job.publish is not None else result
+            job.phase = "publishing"
+        try:
+            published = job.publish(result) if job.publish is not None else result
+        except Exception as exc:
+            with self._lock:
+                if job.cancelled.is_set() or job.status == "cancelled":
+                    self._release_unpublished(job, result)
+                    return
+                job.status = "failed"
+                job.phase = "failed"
+                job.error = str(exc)
+                job.error_type = type(exc).__name__
+            return
+        with self._lock:
+            if job.cancelled.is_set() or job.status == "cancelled":
+                withheld = published if isinstance(published, dict) else result
+                self._release_unpublished(job, withheld)
+                return
+            job.result = published
             job.phase = "published"
             job.status = "ready"
 

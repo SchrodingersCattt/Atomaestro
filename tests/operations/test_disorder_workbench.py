@@ -134,12 +134,16 @@ Cl1 Cl 0.6 0.7 0.8 1.0
     assert inspected["structure"]["partial_occupancy_sites"] == 1
     assert inspected["structure"]["confirmed_disorder_sites"] == 0
     bundle = loaded.frames[0].bundle
-    assert resolve_disorder_with_crystals(bundle, method="optimal", count=1) == ([], {})
+    resolved = resolve_disorder_with_crystals(bundle, method="optimal", count=1)
+    assert resolved == ([], {})
+    # An empty list is also what a failed solve returns; check the status.
+    assert resolved[0].status == "no_disorder"
     session = EffectSession()
     ref = session.register(bundle.crystal, structure_id="partial")
     response = session.preview_disorder_candidates(ref, method="optimal", count=1)
     assert response["candidates"] == []
     assert response["warnings"][-1]["category"] == "NoExclusiveSites"
+    assert response["resolution"] == "no_disorder"
     assert session.snapshot(ref).sites[0].occupancy == .5
 
 

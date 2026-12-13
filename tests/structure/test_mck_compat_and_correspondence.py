@@ -29,10 +29,12 @@ def test_workarounds_name_the_pin_the_defect_and_the_removal_condition():
     assert PIN == "0.9.0"
     ids = {item.id for item in WORKAROUNDS}
     assert ids == {
+        "supercell-bond-records",
         "cli-periodic-chain-request",
         "reorient-bond-records",
         "graph-node-symbols",
         "unique-symbol-isomorphism",
+        "cif-parallel-images",
     }
     for item in WORKAROUNDS:
         assert item.applies_to == "molcrys-kit==0.9.0"

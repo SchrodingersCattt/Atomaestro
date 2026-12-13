@@ -170,6 +170,39 @@ const cameraApi = sandbox.window.MatterVisViewCamera;
   );
   assert.ok(String(sceneB.__mvDeliveredFrame || '').indexOf('scene-a') >= 0);
 
+  // Plotly reuses the graph div. A relayout can resolve after its
+  // controller belongs to a different scene or a newer Reset.
+  const commit = cameraApi.commitControllerPose;
+  const commits = [];
+  cameraApi.commitControllerPose = (_controller, pose) => commits.push(pose);
+  for (const change of [
+    {scene_id: 'scene-b'}, {scene_generation: 2},
+    {server_started_at: 'epoch-b'}, {camera_revision: 3},
+  ]) {
+    active = graph(2, false);
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const busy = sandbox.window.MatterVisRenderQueue.enqueue(active, () => gate);
+    const count = relayouts.length;
+    const queued = plot.relayout(active, {'scene.camera.eye': {x: 3, y: 0, z: 0}});
+    Object.assign(active.layout.meta.mattervis_render, change);
+    release();
+    await Promise.all([busy, queued]);
+    assert.equal(relayouts.length, count, 'queued relayout crossed ' + JSON.stringify(change));
+
+    active = graph(2, false);
+    const pending = sandbox.window.__mvApplyServerCamera('scene-a');
+    assert.ok(active.__mvApplyingServerCamera);
+    Object.assign(active.layout.meta.mattervis_render, change);
+    await pending;
+    assert.equal(active.__mvApplyingServerCamera, false);
+    assert.equal(commits.length, 0, 'late camera overwrote ' + JSON.stringify(change));
+  }
+  active = graph(2, false);
+  await sandbox.window.__mvApplyServerCamera('scene-a');
+  assert.equal(commits.length, 1, 'the current acknowledgement was dropped');
+  cameraApi.commitControllerPose = commit;
+
   const lost = graph(2, true);
   sandbox.window.MatterVisViewCamera.reapplyFittedFrame = function () {
     return Promise.reject(new Error('fit was not restored'));

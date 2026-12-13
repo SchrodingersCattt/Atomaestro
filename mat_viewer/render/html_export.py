@@ -39,6 +39,7 @@ _STYLE_KEYS = (
     "view",
     "display_mode",
     "ortep_mode",
+    "ortep_adp",
 )
 
 

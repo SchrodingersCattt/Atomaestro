@@ -25,6 +25,9 @@ def test_simple_explicit_assembly_uses_occupancy_fast_path():
     # assertions below fail.
     out = loader_core._tag_shelx_occupancy_disorder(raw_atoms, "dummy.cif", None)
 
+    assert out.resolution.status == "candidates"
+    assert out.resolution.path == "occupancy_major"
+    assert "_is_minor" not in raw_atoms[0]
     assert out[0]["_is_minor"] is False
     assert out[1]["_is_minor"] is True
     assert out[0]["_mv_auto_disorder_assembly"] == "A"

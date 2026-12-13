@@ -140,7 +140,8 @@ def load_atom_property_manifest(path: str | Path) -> AtomPropertyManifest:
             f"properties.{name}.values",
             required=True,
         )
-        assert values_path is not None
+        if values_path is None:
+            raise ValueError(f"manifest properties.{name}.values is required")
         dtype, shape = _npy_metadata(values_path)
         if not shape:
             raise ValueError(
@@ -241,7 +242,11 @@ def align_sidecar_property(
                 )
             reordered = property_values
         else:
-            assert atom_ids is not None
+            if atom_ids is None:
+                raise ValueError(
+                    f"{manifest.atom_key}-aligned property {property_name!r} "
+                    "requires atoms.ids"
+                )
             property_atom_ids = _atom_ids_for_frame(atom_ids, sidecar_frame)
             order = strict_alignment_order(
                 source_atom_ids,

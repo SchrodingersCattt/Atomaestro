@@ -9,6 +9,9 @@ def load_periodic_chain_request(config):
     ``cli-periodic-chain-request``.
     """
 
+    from .registry import require_supported_molcryskit
+
+    require_supported_molcryskit()
     from molcrys_kit.cli.periodic_chain_cmd import load_chain_request
 
     return load_chain_request(config)

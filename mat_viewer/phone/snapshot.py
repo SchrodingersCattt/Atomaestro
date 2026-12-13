@@ -121,7 +121,9 @@ def _commit_major(path: str | Path) -> tuple[dict[str, Any], Any]:
     )
 
     from mat_viewer.effects import EffectSession
+    from mat_viewer.mck_compat.registry import require_supported_molcryskit
 
+    require_supported_molcryskit()
     source = _read(path)
     replicas = generate_ordered_replicas_from_disordered_sites(
         str(path),

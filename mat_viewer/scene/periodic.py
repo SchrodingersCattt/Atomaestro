@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from types import SimpleNamespace
 from typing import Any
 
@@ -114,6 +115,29 @@ def rendered_bond_keeps_record(start, end, record_distance) -> bool:
     if record_distance is None:
         return length <= LEGACY_MAX_RENDERED_BOND_LENGTH_A
     return _length_matches_record(length, record_distance)
+
+
+class DisplayBondLengthWarning(UserWarning):
+    """A manifested display bond was omitted because it is not the source contact."""
+
+
+def note_rejected_display_bonds(count: int) -> None:
+    """Warn when manifested edges were omitted by the length check.
+
+    The rebuild still drops those segments so a wrong image cannot paint
+    a cell-long stick. Zero is silent. A positive count is the caller's
+    ``_rejected_bond_count`` and this warning.
+    """
+
+    rejected = int(count)
+    if rejected <= 0:
+        return
+    warnings.warn(
+        f"dropped {rejected} display bond(s) whose segment length "
+        "is not the source contact",
+        DisplayBondLengthWarning,
+        stacklevel=2,
+    )
 
 
 def stamp_coordination_sites(
@@ -309,8 +333,10 @@ def _manifest_strict_bonded_images(
     source_atoms: list[dict[str, Any]],
     M: Any,
     canonical_bond_records: list[dict[str, Any]],
+    *,
+    one_hop: bool = False,
 ) -> int:
-    """Add complete periodic images required by strict-cell bonds.
+    """Add periodic images required by strict-cell bonds.
 
     A strict-cell image is introduced because one bond crosses a cell face.
     The image must represent the whole connected chemical fragment: adding
@@ -401,16 +427,17 @@ def _manifest_strict_bonded_images(
             candidate["cart"] = frac_to_cart(candidate_frac, M_arr)
             if bonds_conflict(source_atom, candidate):
                 continue
-            if (
-                float(
-                    np.linalg.norm(
-                        np.asarray(candidate["cart"]) - np.asarray(source_atom["cart"])
-                    )
-                )
-                > 3.5
-            ):
+            distance = float(np.linalg.norm(candidate["cart"] - np.asarray(source_atom["cart"])))
+            if one_hop:
+                if not _length_matches_record(distance, record.get("distance")):
+                    continue
+            elif distance > 3.5:
                 continue
             _add_image(target, shift)
+
+    if one_hop:
+        draw_atoms.extend(additions)
+        return len(additions)
 
     # Complete every seeded image over its canonical connected component.
     # The signed record relation maps current@q to neighbour@(q + edge).

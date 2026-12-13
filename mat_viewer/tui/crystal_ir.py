@@ -96,6 +96,9 @@ class AtomIR:
     disorder: str = "."  # Lossless source token; may be nonnumeric or namespaced
     is_minor: bool = False  # Minor disorder image (should be dimmed/hidden)
     is_boundary_replica: bool = False  # Periodic copy added across a cell face
+    # Loader disorder flag for this site: "" (not recognised as disorder),
+    # "major", "minor", or "unresolved". Read from the loader, never inferred.
+    loader_disorder: str = ""
 
     @property
     def display_label(self) -> str:
@@ -229,6 +232,7 @@ def filter_crystal(
                 disorder=atom.disorder,
                 is_minor=atom.is_minor,
                 is_boundary_replica=atom.is_boundary_replica,
+                loader_disorder=atom.loader_disorder,
             )
         )
 

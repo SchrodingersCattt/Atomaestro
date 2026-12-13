@@ -22,13 +22,18 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Visualization",
 ]
 dependencies = [
-    # Library ranges stay here. The merge gate installs
-    # requirements/ci-constraints.txt and does not float these ranges.
-    "numpy",
+    # Ranges with upper bounds live in pyproject. Exact versions live only
+    # in requirements/ci-constraints.txt. molcrys-kit stays
+    # >=0.9.0,<0.10.0 because the runtime gate accepts that range,
+    # including verified 0.9.1; do not narrow it to ==0.9.0.
+    # matplotlib and pillow stay unbounded. NumPy 2.5 is inside the range:
+    # pytest.ini already ignores the ndarray.shape deprecation ASE raises.
+    "numpy>=2.2,<2.6",
     "matplotlib",
     "pillow",
-    "ase",
+    "ase>=3.29,<3.30",
     "pydantic>=2,<3",
+    "platformdirs>=4.2,<5",
     # The desktop extra includes the optional parser dependencies used by read_mryx.
     "molcrys-kit[desktop]>=0.9.0,<0.10.0",
 ]
@@ -45,22 +50,21 @@ mat-vis = "mat_viewer.cli:main"
 "mattervis.native-v1" = "mat_viewer.tui.render_backend:create_native_renderer"
 
 [project.optional-dependencies]
-plotly = ["plotly"]
-plotly-export = ["plotly", "kaleido"]
-# 2.18.2 is the oldest Dash release the viewer callback graph is written
-# against. Component tab labels start in Dash 4.0; earlier releases in
-# this range receive a string label. Do not raise the floor to Dash 4
-# solely to keep a component in dcc.Tab.label.
-web = ["plotly", "dash>=2.18.2", "flask-sock", "flask-compress"]
+# Ranges with upper bounds live here. Exact versions live only in
+# requirements/ci-constraints.txt. Plotly.js 4.1.1 remains the private
+# gl3d field gate in the viewer assets; it is not a Python pin.
+plotly = ["plotly>=5,<8"]
+plotly-export = ["plotly>=5,<8", "kaleido"]
+web = ["plotly>=5,<8", "dash>=2.18.2,<4.6", "flask-sock", "flask-compress"]
 tui = ["textual"]
 cube = ["scikit-image"]
 vtk = ["pyvista", "scikit-image"]
 animation = ["imageio", "imageio-ffmpeg"]
 gpu = ["wgpu>=0.20"]
 all = [
-    "plotly",
+    "plotly>=5,<8",
     "kaleido",
-    "dash>=2.18.2",
+    "dash>=2.18.2,<4.6",
     "flask-sock",
     "flask-compress",
     "textual",
@@ -88,7 +92,8 @@ license-files = ["LICENSE"]
 include = ["mat_viewer*"]
 
 [tool.setuptools.package-data]
-mat_viewer = ["render/assets/*.js"]
+mat_viewer = ["render/assets/*.js", "distribution/data/*.cif"]
+"mat_viewer.distribution" = ["data/*.cif"]
 "mat_viewer._bundled_skills" = ["**/*"]
 
 [tool.setuptools.exclude-package-data]

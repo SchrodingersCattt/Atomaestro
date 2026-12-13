@@ -45,7 +45,12 @@
         socket.__mvCensusCountedOpen = true;
         census.socketsOpen += 1;
       }
-      socket.send(JSON.stringify({type: "subscribe_figure", enabled: true}));
+      socket.send(JSON.stringify({
+        type: "subscribe_figure",
+        enabled: true,
+        scene_id: root.__mvSelectedSceneId || undefined,
+        client_id: root.__mvClientId || undefined,
+      }));
     });
     socket.addEventListener("message", function (event) {
       try { deliver(JSON.parse(event.data || "{}")); } catch (_) {}
@@ -66,6 +71,8 @@
       .then(function (response) { return response.ok ? response.json() : null; })
       .then(function (body) {
         (body && body.updates || []).forEach(deliver);
+        var cursor = Number(body && body.cursor || 0);
+        if (cursor > lastSeq) lastSeq = cursor;
         if (!stopped) reconnectTimer = setTimeout(fallback, 1000);
       }).catch(function () { if (!stopped) reconnectTimer = setTimeout(fallback, 2000); });
   }

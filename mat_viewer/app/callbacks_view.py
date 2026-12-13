@@ -14,33 +14,17 @@ from ..cache_keys import topology_side_panel_cache_key
 from .view_updates import UpdateKind, classify_change, make_update, mounted_scene_id
 from .projection_controls import (
     accept_projection_ticket,
+    click_generation,
+    clear_remembered_projection,
     projection_command,
     projection_command_lock,
     selected_scene_projection,
     triggered_component_ids,
 )
 from .backend import ViewerBackend
-
-
-def client_http_frame(backend, cursor, scene_id):
-    """Return the selected scene's newest frame once for this cursor.
-
-    The cursor is browser state, keyed by scene id. One client's sequence
-    cannot hide a frame from another client, and a higher sequence on scene
-    A cannot hide an older sequence that still belongs to scene B.
-    """
-    stored = dict(cursor) if isinstance(cursor, dict) else {}
-    if not scene_id:
-        return None, stored
-    event = backend.latest_figure_broadcast(str(scene_id))
-    if not event:
-        return None, stored
-    seq = int(event.get("figure_seq") or 0)
-    key = str(scene_id)
-    if int(stored.get(key) or 0) >= seq:
-        return None, stored
-    stored[key] = seq
-    return event, stored
+from .preset_display import preset_label
+from .status_helpers import SCHEDULE_STATUS_DISMISS
+from .http_frames import client_http_frame  # re-exported for callers and tests
 
 
 def register_view_callbacks(app, backend):
@@ -570,7 +554,9 @@ def register_view_callbacks(app, backend):
             return no_update, no_update, no_update, radio
         if "view-projection-ticket" not in triggered_ids:
             return (no_update,) * 4
-        command, command_ticket = projection_command(ticket, projection)
+        command, command_ticket, command_generation, command_client = projection_command(
+            ticket, projection
+        )
         if not command or not scene_tab or scene_tab not in backend.scene_store.scenes:
             return (no_update,) * 4
         scene_id = scene_tab
@@ -578,18 +564,49 @@ def register_view_callbacks(app, backend):
         # Otherwise a newer same-as-current click can return while an older
         # differing command is still fitting and later overwrites it.
         with projection_command_lock(scene_id):
-            if not accept_projection_ticket(scene_id, command_ticket):
+            command_generation, stale = click_generation(backend, scene_id, ticket)
+            if stale:
+                return (no_update,) * 4
+            # Record the click on the shared ticket key before the fit. A
+            # hydration that reads the scene while this commit is still
+            # running must not put the previous radio back.
+            if not accept_projection_ticket(
+                scene_id,
+                command_ticket,
+                client_id=command_client,
+                generation=command_generation,
+                projection=command,
+            ):
                 return (no_update,) * 4
             # Skip the redraw if the user clicked the radio that was
             # already selected -- avoids ratcheting the figure JSON cache
-            # for a no-op.
+            # for a no-op. Still publish the command: a hydration that
+            # already wrote the previous radio is corrected by this response.
             current = backend.get_state(scene_id).get("projection", "perspective")
             if str(command) == str(current):
-                return (no_update,) * 4
+                clear_remembered_projection(
+                    scene_id,
+                    command_ticket,
+                    client_id=command_client,
+                    generation=command_generation,
+                )
+                return no_update, no_update, no_update, command
             try:
                 camera = backend.set_projection(command, scene_id=scene_id, broadcast=False)
             except Exception:  # pragma: no cover
+                clear_remembered_projection(
+                    scene_id,
+                    command_ticket,
+                    client_id=command_client,
+                    generation=command_generation,
+                )
                 return (no_update,) * 4
+            clear_remembered_projection(
+                scene_id,
+                command_ticket,
+                client_id=command_client,
+                generation=command_generation,
+            )
             state = backend.get_state(scene_id)
             camera_payload = _camera_store_for_state(state, camera)
             update = make_update(
@@ -602,7 +619,7 @@ def register_view_callbacks(app, backend):
                 camera_payload,
                 update,
                 _fast_view_metadata(backend, state, camera_payload),
-                no_update,
+                command,
             )
 
     from .camera_clientside import register_camera_clientside
@@ -878,12 +895,10 @@ def register_view_callbacks(app, backend):
         return fig, histogram, md, summary
 
     @app.callback(
-        Output("status-banner", "children"),
-        Output("status-banner", "className"),
+        Output("status-banner", "children", allow_duplicate=True),
+        Output("status-banner", "className", allow_duplicate=True),
         Output("export-download", "data"),
         Output("cif-download", "data"),
-        Output("status-dismiss-timer", "disabled"),
-        Output("status-dismiss-timer", "n_intervals"),
         Input("save-preset-btn", "n_clicks"),
         Input("export-btn", "n_clicks"),
         Input("export-cif-btn", "n_clicks"),
@@ -898,7 +913,7 @@ def register_view_callbacks(app, backend):
                 message, class_name = _status_message(
                     f"CIF export failed: {exc}", "error"
                 )
-                return message, class_name, no_update, no_update, False, 0
+                return message, class_name, no_update, no_update
             message, class_name = _status_message(
                 f"CIF export ready: {result['filename']}", "success"
             )
@@ -907,8 +922,6 @@ def register_view_callbacks(app, backend):
                 class_name,
                 no_update,
                 dcc.send_string(result["content"], result["filename"]),
-                False,
-                0,
             )
         if triggered == "export-btn":
             state = backend.get_state()
@@ -917,21 +930,32 @@ def register_view_callbacks(app, backend):
             render_style = state.get("style", "ball_stick")
 
             if material == "flat" and render_style == "ortep":
-                # Flat + ORTEP: export as PDF via Matplotlib 2D renderer
-                import io
-                from mat_viewer.render.api import render as unified_render
-                from mat_viewer.scene import scene_style as _ss
-                scene = backend.scene_for_state(state)
-                style = backend.style_for_state(state, scene=scene)
-                result = unified_render(scene, style)
-                buf = io.BytesIO()
-                result.mpl_figure.savefig(buf, format="pdf", bbox_inches="tight")
-                import matplotlib.pyplot as plt
-                plt.close(result.mpl_figure)
-                buf.seek(0)
-                filename = f"{scene_label.replace(os.sep, '_')}_ortep.pdf"
+                # Flat ORTEP needs measured ADPs unless the style explicitly
+                # supplies another policy. Surface a refusal in the same banner.
+                try:
+                    import io
+                    import matplotlib.pyplot as plt
+                    from ..render.api import render as unified_render
+                    from ..render.export import ortep_figure_metadata
+
+                    scene = backend.scene_for_state(state)
+                    style = backend.style_for_state(state, scene=scene)
+                    result = unified_render(scene, style)
+                    try:
+                        buf = io.BytesIO()
+                        result.mpl_figure.savefig(
+                            buf, format="pdf", bbox_inches="tight",
+                            metadata=ortep_figure_metadata(result.ortep_adp, "pdf"),
+                        )
+                    finally:
+                        plt.close(result.mpl_figure)
+                    filename = f"{scene_label.replace(os.sep, '_')}_ortep.pdf"
+                    download = dcc.send_bytes(buf.getvalue(), filename)
+                except Exception as exc:
+                    message, class_name = _status_message(f"Export failed: {exc}", "error")
+                    return message, class_name, no_update, no_update
                 message, class_name = _status_message(f"Export ready: {filename}", "success")
-                return message, class_name, dcc.send_bytes(buf.getvalue, filename), no_update, False, 0
+                return message, class_name, download, no_update
 
             # Default: PNG export via Plotly
             from ..capabilities import resolve_requirements
@@ -946,31 +970,28 @@ def register_view_callbacks(app, backend):
                     f"{resolution.install_command}",
                     "error",
                 )
-                return message, class_name, no_update, no_update, False, 0
+                return message, class_name, no_update, no_update
             filename = f"{scene_label.replace(os.sep, '_')}.png"
             message, class_name = _status_message(f"Export ready: {filename}", "success")
-            return message, class_name, dcc.send_bytes(lambda buffer: buffer.write(png), filename), no_update, False, 0
+            return message, class_name, dcc.send_bytes(lambda buffer: buffer.write(png), filename), no_update
         try:
             result = backend.save_preset()
         except Exception as exc:
             message, class_name = _status_message(
                 f"Save preset failed: {exc}", "error"
             )
-            return message, class_name, no_update, no_update, False, 0
-        message, class_name = _status_message(f"Saved preset: {result['path']}", "success")
-        return message, class_name, no_update, no_update, False, 0
+            return message, class_name, no_update, no_update
+        message, class_name = _status_message(f"Saved preset: {preset_label(result['path'])}", "success")
+        return message, class_name, no_update, no_update
 
-    @app.callback(
-        Output("status-banner", "children", allow_duplicate=True),
-        Output("status-banner", "className", allow_duplicate=True),
-        Output("status-dismiss-timer", "disabled", allow_duplicate=True),
-        Input("status-dismiss-timer", "n_intervals"),
-        prevent_initial_call=True,
-    )
-    def dismiss_status(n_intervals):
-        if not n_intervals:
-            return no_update, no_update, no_update
-        return "", _status_class("idle"), True
+    if hasattr(app, "clientside_callback"):
+        app.clientside_callback(
+            SCHEDULE_STATUS_DISMISS,
+            Output("status-dismiss-timer", "data"),
+            Input("status-banner", "children"),
+            State("status-dismiss-timer", "data"),
+            prevent_initial_call=True,
+        )
 
     from .panel_status import register_workbench_status
 

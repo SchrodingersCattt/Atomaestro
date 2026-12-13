@@ -9,22 +9,18 @@ from mat_viewer.app.backend import ViewerBackend
 from mat_viewer.app.shared import DEFAULT_PRESET_PATH
 from mat_viewer.loader import build_empty_bundle
 
-SY_CIF = Path("scripts/data/SY.cif")
+CELL_CIF = Path("tests/fixtures/structures/synthetic_triclinic.cif")
 
 
 @pytest.fixture
 def backend_with_crystal(tmp_path):
-    import os
-
-    from mat_viewer.app.shared import WORKSPACE_DIR
     from mat_viewer.loader import build_loaded_crystal
-    backend = ViewerBackend(preset_path=DEFAULT_PRESET_PATH, root_dir=os.path.join(WORKSPACE_DIR, "scripts", "data"))
-    cif_path = os.path.join(WORKSPACE_DIR, "scripts", "data", "SY.cif")
-    bundle = build_loaded_crystal(name="SY", cif_path=cif_path)
-    backend.bundles["SY"] = bundle
-    if "SY" not in backend.structure_names:
-        backend.structure_names.append("SY")
-    backend.create_scene(structure="SY", label="SY")
+    backend = ViewerBackend(preset_path=DEFAULT_PRESET_PATH, root_dir=str(CELL_CIF.parent))
+    bundle = build_loaded_crystal(name="triclinic", cif_path=str(CELL_CIF))
+    backend.bundles["triclinic"] = bundle
+    if "triclinic" not in backend.structure_names:
+        backend.structure_names.append("triclinic")
+    backend.create_scene(structure="triclinic", label="triclinic")
     return backend
 
 
@@ -39,7 +35,6 @@ def backend_empty(tmp_path):
     return backend
 
 
-@pytest.mark.skipif(not SY_CIF.exists(), reason="local SY CIF fixture is not present")
 def test_run_bfdh_analysis_success(backend_with_crystal):
     """Test that BFDH analysis returns expected facets for a valid crystal."""
     backend = backend_with_crystal

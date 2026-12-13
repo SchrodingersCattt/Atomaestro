@@ -1,3 +1,4 @@
 include LICENSE
 graft frontend/assets
 recursive-include skills *
+recursive-include mat_viewer/distribution/data *.cif

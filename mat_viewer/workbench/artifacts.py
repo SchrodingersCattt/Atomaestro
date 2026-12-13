@@ -12,7 +12,7 @@ import tempfile
 import time
 import zipfile
 from collections.abc import Callable
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -34,6 +34,11 @@ SCHEMA = "atomaestro.scientific-artifact/v2"
 PREVIOUS_SCHEMA = "atomaestro.scientific-artifact/v1"
 MAX_ARTIFACT_BYTES = MAX_MEMBER_BYTES
 _ARTIFACT_ID = re.compile(r"[0-9a-f]{64}")
+# An unpublished blob younger than this is never treated as an orphan.
+ORPHAN_MIN_AGE_S = 60.0
+# A staging lease protects a blob between ``stage`` and ``publish``. A lease
+# this old belongs to a job that was cancelled or died, and stops protecting.
+STAGING_LEASE_S = 3600.0
 
 
 def _summary(manifest):
@@ -117,6 +122,15 @@ def _validate(manifest, *, writing=False):
         raise ValidationError("scientific manifest references a missing companion")
 
 
+def _touch(path: Path) -> None:
+    """Make a reused blob new again for the orphan age check."""
+    try:
+        os.utime(path, None)
+    except OSError:
+        # The staging lease still protects it.
+        pass
+
+
 def _read_archive(path: Path, artifact_id: str, *, seal=None) -> dict:
     with zipfile.ZipFile(path) as archive:
         info = archive.getinfo("manifest.json")
@@ -167,27 +181,51 @@ class Artifacts:
         if not write and not self._index.is_file():
             yield None
             return
-        with closing(sqlite3.connect(self._index)) as db, db:
+        db = sqlite3.connect(self._index, timeout=5.0)
+        try:
+            db.execute("PRAGMA busy_timeout=5000")
             if write:
-                db.execute("BEGIN IMMEDIATE")
-            initialized = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='published'").fetchone()
-            if not initialized:
-                if not write:
-                    yield None
-                    return
-                db.execute("""CREATE TABLE published (
-                    id TEXT PRIMARY KEY, published_ns INTEGER NOT NULL, summary BLOB NOT NULL, blob TEXT
-                )""")
-                db.execute("CREATE INDEX latest_publications ON published(published_ns, id)")
-                db.execute("CREATE TABLE reports (recipe TEXT PRIMARY KEY, id TEXT NOT NULL)")
-                for stamp, identity in self._legacy_entries():
-                    try:
-                        manifest = _read_archive(self.directory / f"{identity}.zip", identity)
-                    except (ValueError, KeyError, zipfile.BadZipFile) as exc:
-                        logging.getLogger(__name__).warning("Skipping invalid legacy scientific archive %s: %s", identity, exc)
-                        continue
-                    db.execute("INSERT INTO published VALUES (?, ?, ?, NULL)", (identity, stamp, encoded(_summary(manifest))))
-            yield db
+                db.execute("PRAGMA journal_mode=WAL")
+            with db:
+                if write:
+                    db.execute("BEGIN IMMEDIATE")
+                initialized = db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='published'"
+                ).fetchone()
+                if not initialized:
+                    if not write:
+                        yield None
+                        return
+                    db.execute("""CREATE TABLE published (
+                        id TEXT PRIMARY KEY, published_ns INTEGER NOT NULL, summary BLOB NOT NULL, blob TEXT
+                    )""")
+                    db.execute("CREATE INDEX latest_publications ON published(published_ns, id)")
+                    db.execute("CREATE TABLE reports (recipe TEXT PRIMARY KEY, id TEXT NOT NULL)")
+                    for stamp, identity in self._legacy_entries():
+                        try:
+                            manifest = _read_archive(self.directory / f"{identity}.zip", identity)
+                        except (ValueError, KeyError, zipfile.BadZipFile) as exc:
+                            logging.getLogger(__name__).warning(
+                                "Skipping invalid legacy scientific archive %s: %s", identity, exc
+                            )
+                            continue
+                        db.execute(
+                            "INSERT INTO published VALUES (?, ?, ?, NULL)",
+                            (identity, stamp, encoded(_summary(manifest))),
+                        )
+                if write:
+                    db.execute(
+                        "CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+                    )
+                    row = db.execute("SELECT value FROM schema_meta WHERE key = 'version'").fetchone()
+                    if row is None:
+                        db.execute("INSERT INTO schema_meta (key, value) VALUES ('version', '1')")
+                    db.execute(
+                        "CREATE TABLE IF NOT EXISTS staging (blob TEXT PRIMARY KEY, leased_ns INTEGER NOT NULL)"
+                    )
+                yield db
+        finally:
+            db.close()
 
     def _published_path(self, artifact_id: str) -> Path:
         if not isinstance(artifact_id, str) or not _ARTIFACT_ID.fullmatch(artifact_id):
@@ -238,7 +276,12 @@ class Artifacts:
         self._blobs.mkdir(parents=True, exist_ok=True)
         identity = manifest["artifact_id"]
         destination = self._blobs / (manifest["manifest_sha256"] + ".zip")
+        # Lease the blob before looking for it. Orphan cleanup decides under
+        # the catalog write lock and skips a leased blob, so it cannot delete
+        # a file this call reuses or has just written.
+        self._lease(manifest["manifest_sha256"])
         if destination.exists():
+            _touch(destination)
             return StagedArtifact(self._read_path(destination, identity), report_key)
         with tempfile.NamedTemporaryFile(dir=self._blobs, suffix=".tmp", delete=False) as handle:
             temporary = Path(handle.name)
@@ -255,6 +298,7 @@ class Artifacts:
                 # Windows may already be streaming this identical immutable blob.
                 if not destination.is_file():
                     raise
+                _touch(destination)
                 manifest = self._read_path(destination, identity)
         finally:
             temporary.unlink(missing_ok=True)
@@ -265,21 +309,69 @@ class Artifacts:
         manifest = staged.manifest
         identity, blob = manifest["artifact_id"], manifest["manifest_sha256"]
         _verify_identity(manifest, identity)
-        if not (self._blobs / f"{blob}.zip").is_file():
-            raise ValidationError("the staged scientific blob is unavailable")
         with self._catalog(write=True) as db:
             db.execute("INSERT OR IGNORE INTO published VALUES (?, ?, ?, ?)",
                        (identity, time.time_ns(), encoded(_summary(manifest)), blob))
             canonical, = db.execute("SELECT blob FROM published WHERE id = ?", (identity,)).fetchone()
+            if canonical == blob and not (self._blobs / f"{blob}.zip").is_file():
+                # Checked under the write lock that orphan cleanup also takes.
+                raise ValidationError("the staged scientific blob is unavailable")
             if canonical != blob:
                 # Another build produced the same science. Serve the exact originally published evidence.
                 source = self._blobs / f"{canonical}.zip" if canonical else self.directory / f"{identity}.zip"
                 manifest = self._read_path(source, identity)
             if staged.report_key is not None:
                 db.execute("INSERT OR REPLACE INTO reports VALUES (?, ?)", (staged.report_key, identity))
+            db.execute("DELETE FROM staging WHERE blob = ?", (blob,))
             if staged.check_publication is not None:
                 staged.check_publication()
+        # The artifact is published. Housekeeping must not turn that into a
+        # failed job, for example when Windows refuses a busy file.
+        try:
+            self.cleanup_orphans()
+        except (OSError, sqlite3.Error) as exc:
+            logging.getLogger(__name__).warning("Scientific blob cleanup skipped: %s", exc)
         return manifest
+
+    def _lease(self, blob: str) -> None:
+        with self._catalog(write=True) as db:
+            db.execute("INSERT OR REPLACE INTO staging VALUES (?, ?)", (blob, time.time_ns()))
+
+    def cleanup_orphans(self, *, min_age_s: float = ORPHAN_MIN_AGE_S, lease_s: float = STAGING_LEASE_S) -> list[str]:
+        """Delete blob zips that no catalog row and no live staging lease names.
+
+        The decision and the unlink run inside one catalog write transaction.
+        ``stage`` takes its lease, and ``publish`` checks its blob, under that
+        same lock, so neither can interleave with a deletion. A blob younger
+        than ``min_age_s`` is kept. A lease older than ``lease_s`` belongs to
+        a job that never published and is dropped. A file that cannot be
+        removed (Windows keeps a file a reader has open) stays for a later
+        pass.
+        """
+        if not self._blobs.is_dir():
+            return []
+        removed: list[str] = []
+        with self._catalog(write=True) as db:
+            db.execute("DELETE FROM staging WHERE leased_ns < ?", (time.time_ns() - int(lease_s * 1e9),))
+            known = {
+                str(row[0])
+                for row in db.execute(
+                    "SELECT blob FROM published WHERE blob IS NOT NULL UNION SELECT blob FROM staging"
+                )
+                if row[0]
+            }
+            now = time.time()
+            for path in self._blobs.glob("*.zip"):
+                if path.stem in known:
+                    continue
+                try:
+                    if now - path.stat().st_mtime < min_age_s:
+                        continue
+                    path.unlink()
+                except OSError:
+                    continue
+                removed.append(path.name)
+        return removed
 
     def put(self, metadata: dict, files: dict[str, bytes]) -> dict:
         return self.publish(self.stage(metadata, files))

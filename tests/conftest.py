@@ -3,6 +3,8 @@ from __future__ import annotations
 import copy
 from hashlib import sha256
 import json
+import os
+import shutil
 import sys
 from pathlib import Path
 import threading
@@ -23,6 +25,13 @@ if str(ROOT) not in sys.path:
 _TESTS_DIR = Path(__file__).resolve().parent
 if str(_TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(_TESTS_DIR))
+
+# The suite never reads or migrates the developer's own config. An explicit
+# config path skips the legacy MatterVis copy, and this file does not exist,
+# so every process (xdist workers and subprocesses inherit the variable)
+# loads built-in defaults. Migration tests opt back in through ``user_dirs``.
+os.environ["ATOMAESTRO_CONFIG"] = str(_TESTS_DIR / ".no-user-config.toml")
+os.environ.pop("MATTERVIS_CONFIG", None)
 
 # Loaded after tests/ is on sys.path. The guard has to be a plugin so its
 # hooks run on the xdist controller, not only inside worker conftest files.
@@ -239,3 +248,72 @@ def _isolated_local_state(
     finally:
         for backend in reversed(created_backends):
             backend.close(wait=False)
+
+
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """A job that claims Node must fail when the binary is absent.
+
+    Individual frontend tests skip with a Node.js reason on a workstation
+    that has no Node. ``MATTERVIS_REQUIRE_NODE=1`` is the contract job:
+    a missing binary is an install failure, not a green skip.
+    """
+
+    if os.environ.get("MATTERVIS_REQUIRE_NODE") != "1":
+        return
+    if shutil.which("node"):
+        return
+    raise pytest.UsageError("MATTERVIS_REQUIRE_NODE=1 but node is not on PATH")
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]):
+    outcome = yield
+    report = outcome.get_result()
+    if report.when != "call":
+        return
+    destination = os.environ.get("MATTERVIS_TIMING_LOG")
+    if not destination:
+        return
+    path = Path(destination)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record = {
+        "nodeid": item.nodeid,
+        "outcome": report.outcome,
+        "duration_s": report.duration,
+    }
+    line = (json.dumps(record, sort_keys=True) + "\n").encode("utf-8")
+    # O_APPEND writes up to PIPE_BUF are atomic, so xdist workers can share the log.
+    descriptor = os.open(path, os.O_CREAT | os.O_APPEND | os.O_WRONLY, 0o644)
+    try:
+        os.write(descriptor, line)
+    finally:
+        os.close(descriptor)
+
+
+@pytest.fixture
+def user_dirs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Point every per-user Atomaestro location at ``tmp_path``.
+
+    ``platformdirs`` ignores ``XDG_*`` on macOS and Windows, so setting
+    environment variables would still reach the real user directories.
+    The path functions are replaced instead, together with the in-process
+    migration memo and the config override variables.
+    """
+    from types import SimpleNamespace
+
+    import mat_viewer.distribution.paths as paths
+
+    dirs = SimpleNamespace(
+        data=tmp_path / "user-data",
+        cache=tmp_path / "user-cache",
+        config=tmp_path / "user-config" / "config.toml",
+        legacy=tmp_path / "home" / ".config" / "mattervis" / "config.toml",
+    )
+    monkeypatch.setattr(paths, "user_data_root", lambda: dirs.data)
+    monkeypatch.setattr(paths, "user_cache_root", lambda: dirs.cache)
+    monkeypatch.setattr(paths, "user_config_file", lambda: dirs.config)
+    monkeypatch.setattr(paths, "legacy_config_file", lambda: dirs.legacy)
+    monkeypatch.setattr(paths, "_PREPARED", set())
+    monkeypatch.delenv("ATOMAESTRO_CONFIG", raising=False)
+    monkeypatch.delenv("MATTERVIS_CONFIG", raising=False)
+    return dirs

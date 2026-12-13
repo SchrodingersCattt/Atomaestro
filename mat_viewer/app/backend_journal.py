@@ -50,8 +50,38 @@ class _JournalBackendMixin:
             ]
             return refs, head
 
+    def _journal_envelope(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """Copy one journal row without cloning its figure graph.
+
+        The figure is immutable after publication. State and the small
+        envelope fields are copied so a reader can stamp them. Coordinates
+        are not rounded.
+        """
+        copied: dict[str, Any] = {}
+        for key, value in payload.items():
+            if key == "figure":
+                copied[key] = value
+            else:
+                copied[key] = copy.deepcopy(value)
+        return copied
+
+    def withdraw_journal_after(self, seq: int) -> None:
+        """Drop journal rows published after a failed commit.
+
+        The sequence counter stays put. A later event uses the next number,
+        so a client that already passed ``seq`` does not replay the withdrawn
+        rows and does not miss the following one.
+        """
+        floor = int(seq)
+        with self._figure_broadcast_lock:
+            self._figure_broadcasts = [
+                payload
+                for payload in self._figure_broadcasts
+                if int(payload.get("figure_seq", 0) or 0) <= floor
+            ]
+
     def _copy_current(self, refs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        snapshot = [copy.deepcopy(payload) for payload in refs]
+        snapshot = [self._journal_envelope(payload) for payload in refs]
         states = self._journal_current_states(snapshot)
         return [
             payload
@@ -160,7 +190,7 @@ class _JournalBackendMixin:
             return None
         if not isinstance(current, dict):
             return None
-        for payload in (copy.deepcopy(item) for item in refs):
+        for payload in (self._journal_envelope(item) for item in refs):
             if self._figure_body_still_matches(payload, current):
                 return payload
         return None
@@ -208,10 +238,20 @@ class _JournalBackendMixin:
         """Queue a figure when a subscriber arrives before any journal frame."""
         return self.ensure_scene_figure()
 
-    def peek_pending_state(self) -> Optional[dict[str, Any]]:
-        """Return the armed poll payload without consuming it."""
+    def peek_pending_state(self, scene_id: Optional[str] = None) -> Optional[dict[str, Any]]:
+        """Return one scene's armed poll payload without consuming it."""
         with self._lock:
-            return copy.deepcopy(self.pending_state) if self.pending_state else None
+            if scene_id:
+                from .pending_queue import queued_pending
+
+                state = queued_pending(self, scene_id)
+                if state is None:
+                    slot = self.pending_state
+                    if isinstance(slot, dict) and str(slot.get("scene_id") or "") == str(scene_id):
+                        state = slot
+            else:
+                state = self.pending_state
+            return copy.deepcopy(state) if isinstance(state, dict) else None
 
     def _queue_scene_render_release(
         self, scene_id: str, structure_name: str | None = None

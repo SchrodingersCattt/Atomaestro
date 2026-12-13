@@ -385,11 +385,68 @@ PNG/PDF/SVG exporter and cannot write that document. A host page that
 should stay interactive uses an embeddable fragment instead of a
 thumbnail. See [Interactive HTML](#interactive-html).
 
+The native Plotly mesh represents atomic radii and bond thicknesses in Å.
+The default molecular unit-cell placement keeps finite molecules intact
+through display repeats. See [interactive scale and molecular packing](agents/scene_api.md#interactive-scale-and-repeated-molecular-packing).
+
 `POST /api/v2/preview` is a separate, opt-in thumbnail API. It returns a
 cached CPU PNG/WebP or an explicit GPU PNG for a catalog page that
 supplies the structure, style, camera, and pixel size. Opening one
 interactive viewer is a separate activation of the same render plan.
 See [agents/preview_api.md](agents/preview_api.md).
+
+### Annotation-free assets and projection sidecars
+
+`--bare-asset` writes an RGBA PNG with a transparent background and no text,
+legend, unit-cell decoration, compass or colorbar. The final image is geometry
+for an external vector compositor, not another precomposed publication figure.
+A `.projection.json` with the same basename is included. Use
+`--projection-json PATH` to place that sidecar explicitly. `--asset-config PATH`
+accepts geometry/style/clip arguments as JSON; see
+[`agents/publication_assets.md`](agents/publication_assets.md).
+
+`--hkl H K L` points the camera along the indexed plane normal using the
+un-normalised reciprocal matrix of the source cell. It is different from a
+real-space `[uvw]` direction. With `--hkl` the asset camera is framed
+automatically to the drawn primitives of the final image (sphere radii,
+per-atom radius overrides, ORTEP ellipsoids, cylinder radii, polyhedra, lines
+and any drawn cell box). An asset config can specify one of `hkl`, `view_axis`
+and `camera`. These orientations conflict with `--view-strategy`. For slabs,
+`--camera-axis` refers to the slab lattice. Otherwise the general camera controls
+supply the orientation.
+The automatic fit includes transformed geometry and honours `--zoom` and
+`--framing-margin`. Explicit camera position, target, clip or ortho scale
+keeps the general camera. Asset rendering shares the general atom, bond,
+disorder and ORTEP settings. Configured `render_spec` fields override them.
+An explicit `--projection-json` writes only to the requested sidecar path.
+Use distinct paths for inputs, image and sidecar. The JSON `view` object can
+set individual fields. Explicit `--view` and boundary replica flags take precedence.
+The JSON receipt records the recommended direction and final target under
+`camera_fit` when the general camera selects the direction.
+`--px-per-angstrom PX` fixes the final orthographic physical scale from the
+actual viewport height; content outside that window is clipped. It overrides
+a `px_per_angstrom` key in `--asset-config`.
+
+Asset output is orthographic only. `--perspective` together with any asset
+flag (`--bare-asset`, `--projection-json`, `--px-per-angstrom`, `--hkl`,
+`--asset-config`) exits with status 2 and the error "perspective publication
+output is not supported yet"; it is never silently rendered orthographic.
+Asset output is CPU-only. It rejects explicit batch selection, overlay
+files and source property colouring. For display-indexed colours, use
+`scalar_values` in the asset config.
+
+```bash
+mat-vis render structure.cif -o asset.png --backend cpu --bare-asset
+mat-vis render structure.cif -o indexed.png --hkl 1 1 0 \
+  --px-per-angstrom 24 --projection-json indexed.projection.json --json
+```
+
+The sidecar's `world_to_pixel` matrix uses homogeneous column coordinates.
+Top-level `px_per_angstrom`, final image/viewport sizes, camera basis and matrix
+apply to the final output dimensions, not to internal sampling dimensions.
+See [the projection and primitive API](agents/publication_assets.md) for exact
+conventions, `net_edges`, `dashed_contacts`, scalar properties, and complete
+molecule clipping.
 
 ### Frames and animations
 
@@ -574,6 +631,7 @@ one recorded direction, up vector, projection, and viewport
 | `--camera-axis a|b|c|a*|b*|c*` | auto | Override automatic orientation with a real or reciprocal lattice axis. Structure auto-view uses the largest face; isosurface auto-view does not |
 | `--view-direction X Y Z` | — | Cartesian direction from scene toward camera |
 | `--camera-position X Y Z` | — | Explicit absolute Cartesian camera position in Å |
+| `--view-strategy occlusion\|largest_face\|content_pca\|auto` | `largest_face` (`content_pca` for an isosurface) | Default-camera strategy from the shared recommendation ([`agents/viewpoint_api.md`](agents/viewpoint_api.md)). Cannot be combined with the three flags above. `--view-weights JSON` reaches the occlusion scorer only with `occlusion` or `auto` and is rejected otherwise. A strategy other than `largest_face` uses the general renderer. `--json` reports the choice under `camera_fit.viewpoint` |
 | `--camera-up X Y Z` | `+b` / `+Y`, or the long content axis for an isosurface | Preferred screen-up direction |
 | `--camera-target X Y Z` | content or scene centre | Explicit Cartesian look-at target in scene angstroms, not the cube-file origin |
 | `--camera-distance D` | `1.8` | Positive scene-fit multiplier for axis/direction views. Not a distance in Å |
@@ -750,6 +808,8 @@ separate contract.
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--background` | `#FFFFFF` | Background hex colour |
+| `--ortep-adp-mode` | `visual_clamped` | Size policy: `visual_clamped` (display ceilings), `crystallographic` (measured ADPs), or `fixed_hydrogen_radius` (H/D display radius; other atoms stay capped). |
+| `--ortep-hydrogen-radius` | unset | H/D display radius in Å for `fixed_hydrogen_radius`. Not a measured ADP. The flag alone selects that mode. The mode without a number uses 0.15 Å. |
 | `--ortep-probability` | 0.5 | Ellipsoid probability (0.0–1.0) |
 | `--ortep-mode` | `ortep_axes` | ORTEP decoration: `ortep_solid`, `ortep_axes`, or `ortep_hatch` |
 | `--aromatic-rings` | `bonds` | `bonds`, `circle`, or `disk` |
@@ -757,7 +817,26 @@ separate contract.
 
 `--style ortep` selects the representation. `--shading smooth|flat` selects
 smooth or flat surface shading independently. `--ortep-mode` independently
-adds no marks, principal axes, or hatch marks.
+adds no marks, principal axes, or hatch marks. A flat publication figure
+that sets neither `--ortep-adp-mode` nor `--ortep-hydrogen-radius` draws
+H/D at the historical 0.15 Å display radius, including sites with no ADP.
+Its outline uses the two-dimensional probability factor unless
+`ortep_outline_contour` is `ellipsoid_silhouette`. The 0.025 Å² and
+0.08 Å² ceilings are visual caps, not measured ADPs.
+
+`ortep_hatch` draws the three principal-section ellipses of each thermal
+ellipsoid and the hatch arcs in the octant that faces the camera. Each
+section keeps the arc whose outward normal points toward the camera
+(`normal · view > 0`). The hidden half is not drawn, including when the
+ellipsoid is translucent and does not write a depth value. A section
+viewed straight on is the silhouette and stays a closed ellipse. CPU,
+Matplotlib, the GPU overlay, Plotly/HTML, and `material=flat` publication
+figures use those same curves. Samples sit 0.3% outside the probability
+ellipsoid so the stroke clears the surface; that factor is a visual depth
+bias, not a probability radius. Flat figures scale the sections with the
+two-dimensional probability factor of the flat ellipse. Mesh, CPU, and
+Plotly figures use the three-dimensional probability factor of the
+ellipsoid body. Neither scale is an ADP display cap.
 
 Legacy `--config`, `--view-weights`, `--publication-*`, `--title`, and
 `--subtitle` options are rejected by this agent-facing path instead of being
@@ -818,16 +897,18 @@ coordinates use `qhull_numerical_failure` as well.
 
 The published extra is `python -m pip install "atomaestro[web]"`.
 This source checkout uses `python -m pip install -e ".[web]"`.
-The extra includes Plotly and `dash>=2.18.2`.
+The extra includes `plotly>=5,<8` and `dash>=2.18.2,<4.6`. Exact
+versions live only in `requirements/ci-constraints.txt`.
 
 Dash 2.18.2 through 3.x accept only a string for `dcc.Tab.label`. Those
 releases show each scene name as that string and place the per-tab close
-control in `scene-tab-close-row`. Dash 4.0 and later accept a component
-label, and the close control sits inside the tab. Both presentations
-select a scene through `scene-tabs` and close it with the `tab-close`
-button. A `dash` extra with no lower bound lets an existing Dash 2.18.2
-install satisfy the dependency, build the component label, and replace
-the viewer with the layout error screen.
+control in `scene-tab-close-row`. Dash 4.0 and later, through the
+declared upper bound, accept a component label, and the close control
+sits inside the tab. Both presentations select a scene through
+`scene-tabs` and close it with the `tab-close` button. A `dash` extra
+with no lower bound lets an existing Dash 2.18.2 install satisfy the
+dependency, build the component label, and replace the viewer with the
+layout error screen. Dash 4.6 and newer are outside the declared range.
 
 ```
 mat-vis serve [options]
@@ -835,8 +916,9 @@ mat-vis serve [options]
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--host` | `0.0.0.0` | Host to bind |
+| `--host` | `127.0.0.1` | Loopback interface to bind. A non-loopback host requires `ATOMAESTRO_API_TOKEN` |
 | `--port` | `50001` | Port to expose |
+| `--allow-external-presets` | off | Allow this process to save and load preset paths outside `.local`. Request bodies cannot enable it |
 | `--cif` | — | CIF path to preload (repeat for multiple) |
 | `--input` | — | Any supported structure/trajectory input to preload |
 | `--input-format` | auto | Explicit format for an ambiguous `--input` |
@@ -844,8 +926,38 @@ mat-vis serve [options]
 | `--frame` | `0` | Frame of `--input`; Web v1 has no playback timeline |
 | property-color flags | — | Same sidecar, field, reduction, range, and LUT flags as render |
 | `--structure` | — | Limit catalog to named structure(s) |
-| `--preset` | — | Preset JSON to load |
+| `--preset` | — | Preset JSON to load and save. A relative path is resolved against the directory `mat-vis serve` was started from |
 | `--api-only` | — | Reserved for automation mode |
+
+`mat-vis serve` starts Flask's single-process development server. It is a
+local tool, not a production WSGI boundary, and it does not trust
+forwarded client addresses. The default listen address is loopback.
+Binding any other address is refused unless `ATOMAESTRO_API_TOKEN` is set
+in the server environment. A token shorter than 32 characters is refused
+for every bind; generate one with
+`python -c "import secrets; print(secrets.token_urlsafe(32))"`. Do not put
+that token on the command line.
+
+Without a token, a loopback client whose Host is localhost or a loopback
+address, including the local Dash page and a local REST or WebSocket
+client, does not authenticate. A loopback connection that presents any
+other Host is rejected, and so is a request carrying `Forwarded`,
+`X-Forwarded-*`, or `Via`, because a same-host reverse proxy would
+otherwise make outside callers look local. With a token set, every
+client authenticates, the local browser included: it prompts for the
+token as the HTTP Basic password (any user name). Authentication is
+`Authorization: Bearer`, `Authorization: Basic` (the password is the
+token), or `X-Atomaestro-Token`. A successful presented secret sets an
+HttpOnly `SameSite=Strict` session cookie; the cookie is not the token,
+and query-string tokens are ignored. Browser requests that carry `Origin`
+or `Referer` must name this host. A `POST` under `/api/` may be
+`application/json`, `multipart/form-data`, or empty with no content type.
+`text/plain` and form-urlencoded bodies are rejected. `PUT`, `PATCH`,
+and `DELETE` are not form submissions; a body-less `DELETE` remains
+valid, and a cross-origin one is still rejected. Uploads are capped at
+32 MiB and any other request body at 128 MiB; a larger body gets `413`.
+The same decision covers `/api/v1/ws` and `/api/v2/ws`; a rejected
+handshake gets `401` or `403` before the upgrade.
 
 ## tui — Terminal view
 
@@ -922,7 +1034,7 @@ mat-vis render crystal.cif -o cell.png \
 mat-vis render crystal.cif -o ortep.pdf \
   --backend cpu --style ortep --shading flat \
   --ortep-mode ortep_hatch --show-labels \
-  --ortep-probability 0.5 --missing-adp-policy error
+  --ortep-probability 0.5 --ortep-adp-mode crystallographic --missing-adp-policy error
 ```
 
 ### Orthographic projection (no foreshortening)

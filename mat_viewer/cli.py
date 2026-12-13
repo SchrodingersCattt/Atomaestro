@@ -131,6 +131,26 @@ def _build_render_parser(
         help="Write exactly one JSON result to stdout; diagnostics go to stderr.",
     )
     parser.add_argument(
+        "--asset-config", type=Path, default=None, metavar="JSON",
+        help="Generic publication asset options: geometry, groups, clipping and contacts.",
+    )
+    parser.add_argument(
+        "--bare-asset", action="store_true",
+        help="Write transparent RGBA geometry with no labels, legend or cell decoration.",
+    )
+    parser.add_argument(
+        "--projection-json", type=Path, default=None, metavar="PATH",
+        help="Write the exact final-image world-to-pixel projection metadata.",
+    )
+    parser.add_argument(
+        "--px-per-angstrom", type=float, default=None, metavar="PX",
+        help="Lock orthographic physical scale in pixels per Å (viewport height).",
+    )
+    parser.add_argument(
+        "--hkl", type=int, nargs=3, default=None, metavar=("H", "K", "L"),
+        help="Align the orthographic camera with the indexed lattice-plane normal.",
+    )
+    parser.add_argument(
         "--aromatic-rings",
         choices=("bonds", "circle", "disk"),
         default="bonds",
@@ -169,7 +189,22 @@ def _build_serve_parser(
         description="Start the MatterVis web application for interactive crystal visualization.",
     )
     p.add_argument("--preset", default=None, help="Preset JSON to load and save.")
-    p.add_argument("--host", default="0.0.0.0", help="Host to bind (default: 0.0.0.0).")
+    p.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help=(
+            "Host to bind (default: 127.0.0.1). A non-loopback address "
+            "requires ATOMAESTRO_API_TOKEN."
+        ),
+    )
+    p.add_argument(
+        "--allow-external-presets",
+        action="store_true",
+        help=(
+            "Let this process save and load preset paths outside its .local "
+            "directory. Off by default. Request bodies cannot enable this."
+        ),
+    )
     p.add_argument(
         "--port", type=int, default=50001, help="Port to expose (default: 50001)."
     )
@@ -949,9 +984,6 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                     args.style not in {"ball", "space_filling", "vdw"}
                 ),
             )
-            camera = _camera_spec(
-                structure, args, display=display, topology_data=topology_data
-            )
             spec = RenderSpec(
                 representation=args.style,
                 shading=_render_shading(args),
@@ -977,7 +1009,9 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                     if args.ortep_probability is not None
                     else 0.5
                 ),
-                ortep_hydrogen_radius=args.ortep_hydrogen_radius, missing_adp_policy=args.missing_adp_policy,
+                ortep_hydrogen_radius=args.ortep_hydrogen_radius,
+                ortep_adp_mode=args.ortep_adp_mode,
+                missing_adp_policy=args.missing_adp_policy,
                 sphere_detail=tuple(args.sphere_detail),
                 cylinder_sides=args.cylinder_sides,
                 lighting=args.lighting,
@@ -986,27 +1020,42 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                 **periodic_fade_render_fields(args),
             )
             atom_groups, bond_groups = _style_groups(args)
-            animation_time = _animation_time_from_args(args)
-            frame_annotation = _frame_annotation_from_args(args)
-            result = render(
-                structure,
-                output=Path(args.output).expanduser().resolve(),
-                backend=args.backend,
-                view=view,
-                camera=camera,
-                render_spec=spec,
-                topology_data=topology_data,
-                cell_overlays=_load_overlay_file(args.cell_overlays, "--cell-overlays"),
-                vector_overlays=_load_overlay_file(args.vector_overlays, "--vector-overlays"),
-                atom_groups=atom_groups,
-                bond_groups=bond_groups,
-                fps=args.fps if args.fps is not None else 12.0,
-                animation_time=animation_time,
-                frame_annotation=frame_annotation,
-                atom_property_color=_atom_property_spec(args),
-            )
-        payload = _render_result_payload(result, structure, args, camera)
-        payload["polyhedra"] = polyhedron_summary(topology_data)
+            from .render.fast_cli import asset_requested
+
+            if asset_requested(args):
+                from .render.publication_assets import render_asset_from_cli
+
+                if check_payload["atom_property_color"] is not None:
+                    raise ValueError("asset rendering requires scalar_values in --asset-config for property colours")
+                payload = render_asset_from_cli(
+                    args, source=structure, view=view, render_spec=spec,
+                    topology_data=topology_data, atom_groups=atom_groups, bond_groups=bond_groups,
+                )
+            else:
+                camera = _camera_spec(
+                    structure, args, display=display, topology_data=topology_data
+                )
+                animation_time = _animation_time_from_args(args)
+                frame_annotation = _frame_annotation_from_args(args)
+                result = render(
+                    structure,
+                    output=Path(args.output).expanduser().resolve(),
+                    backend=args.backend,
+                    view=view,
+                    camera=camera,
+                    render_spec=spec,
+                    topology_data=topology_data,
+                    cell_overlays=_load_overlay_file(args.cell_overlays, "--cell-overlays"),
+                    vector_overlays=_load_overlay_file(args.vector_overlays, "--vector-overlays"),
+                    atom_groups=atom_groups,
+                    bond_groups=bond_groups,
+                    fps=args.fps if args.fps is not None else 12.0,
+                    animation_time=animation_time,
+                    frame_annotation=frame_annotation,
+                    atom_property_color=_atom_property_spec(args),
+                )
+                payload = _render_result_payload(result, structure, args, camera)
+                payload["polyhedra"] = polyhedron_summary(topology_data)
     except Exception as exc:
         _fail_exception(exc, json_output=args.json_output)
     _emit(payload, json_output=args.json_output)

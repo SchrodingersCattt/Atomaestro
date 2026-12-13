@@ -20,12 +20,15 @@ from .backend_overlays import _OverlaysBackendMixin
 from .backend_selection import _SelectionBackendMixin
 from .backend_topology import _TopologyBackendMixin
 from .backend_vectors import _VectorBackendMixin
+from .backend_viewpoint import _ViewpointBackendMixin
+from .backend_frames import _SourceFrameBackendMixin
 
 
 _PERSIST_THREAD_JOIN_TIMEOUT_SECONDS = 2.0
 
 
 class ViewerBackend(
+    _SourceFrameBackendMixin,
     _VectorBackendMixin,
     _SceneBackendMixin,
     _JournalBackendMixin,
@@ -38,6 +41,7 @@ class ViewerBackend(
     _SelectionBackendMixin,
     _AnalysisBackendMixin,
     _TopologyBackendMixin,
+    _ViewpointBackendMixin,
     _CameraBackendMixin,
     _IOBackendMixin,
 ):
@@ -72,7 +76,7 @@ class ViewerBackend(
                 science_done = scientific_jobs.close(wait=wait) if scientific_jobs is not None else True
                 extension_host = getattr(self, "_extension_structures", None)
                 if extension_host is not None:
-                    extension_host.writer.close()
+                    extension_host.writer.close(wait=wait)
                 self.workers_quiescent = bool(self._render_worker.shutdown(wait=wait)) and science_done
                 load_executor = getattr(self, "_load_executor", None)
                 if load_executor is not None:

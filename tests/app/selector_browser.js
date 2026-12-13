@@ -28,6 +28,28 @@ async function stateOf(page) {
   }, base);
 }
 
+/* The colour must be painted within the original 400 ms after the colour
+ * callback answered. Polling returns as soon as the trace is there; a
+ * frame that is parked longer than that is the latency this test catches,
+ * so the budget is not widened to hide it. */
+const PAINT_BUDGET_MS = 400;
+
+async function waitForPaint(page, color, budget = PAINT_BUDGET_MS) {
+  const started = Date.now();
+  for (;;) {
+    const traces = await page.evaluate(() => {
+      const plot = document.querySelector("#crystal-graph .js-plotly-plot");
+      return (plot && (plot._fullData || plot.data)) || [];
+    });
+    if (traceReport(traces, color).length) return Date.now() - started;
+    const elapsed = Date.now() - started;
+    if (elapsed >= budget) {
+      fail(`figure did not paint ${color} within ${budget}ms of the colour callback (${elapsed}ms)`);
+    }
+    await page.waitForTimeout(Math.min(50, Math.max(1, budget - elapsed)));
+  }
+}
+
 async function setDashColor(page, locator, value, needle) {
   const response = page.waitForResponse((item) => changed(item, needle), { timeout: 20000 });
   await locator.evaluate((node, next) => {
@@ -103,12 +125,12 @@ function traceReport(data, color) {
     const kindChange = page.waitForResponse((response) => changed(response, "ag-row-kind"), { timeout: 20000 });
     await chooseOption(page, "by element");
     await kindChange;
-    await page.waitForTimeout(200);
-
     const atomPicker = page.locator("#atom-groups-rows-container button.dash-dropdown").filter({
       hasText: "Pick elements",
     });
-    if (!(await atomPicker.isVisible())) {
+    try {
+      await atomPicker.waitFor({ state: "visible", timeout: 4000 });
+    } catch (error) {
       const text = await page.locator("#atom-groups-rows-container").innerText();
       fail("by-element picker is not visible after choosing it:\n" + text);
     }
@@ -129,8 +151,7 @@ function traceReport(data, color) {
 
     const color = page.locator("#atom-groups-rows-container input[type='color']").first();
     await setDashColor(page, color, "#00ffcc", "ag-row-color");
-    await page.waitForTimeout(400);
-
+    await waitForPaint(page, "#00ffcc");
     state = await stateOf(page);
     const carbonRule = (state.atom_groups || []).find((group) => (group.selector.elements || []).includes("C"));
     if (!carbonRule) fail("carbon element rule missing after picker: " + JSON.stringify(state.atom_groups));
@@ -177,9 +198,10 @@ function traceReport(data, color) {
     const bondKind = page.waitForResponse((response) => changed(response, "bg-row-kind"), { timeout: 20000 });
     await chooseOption(page, "between elements");
     await bondKind;
-    await page.waitForTimeout(200);
     const bondPicker = page.locator("#bond-groups-rows-container button.dash-dropdown").nth(1);
-    if (!(await bondPicker.isVisible())) {
+    try {
+      await bondPicker.waitFor({ state: "visible", timeout: 4000 });
+    } catch (error) {
       const text = await page.locator("#bond-groups-rows-container").innerText();
       fail("between-elements picker is not visible:\n" + text);
     }
@@ -204,7 +226,7 @@ function traceReport(data, color) {
     await page.keyboard.press("Escape");
     const bondColor = page.locator("#bond-groups-rows-container input[type='color']").first();
     await setDashColor(page, bondColor, "#ff00aa", "bg-row-color");
-    await page.waitForTimeout(400);
+    await waitForPaint(page, "#ff00aa");
     state = await stateOf(page);
     const pair = (state.bond_groups || []).find((group) => {
       const values = group.selector.between_elements || [];

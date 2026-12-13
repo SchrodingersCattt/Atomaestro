@@ -115,6 +115,8 @@ def resolve_viewport(
     scene: dict,
     style: dict,
     topology_data: dict | None = None,
+    *,
+    trace: dict | None = None,
 ) -> ViewportSpec:
     """Resolve all scale inputs shared by the main viewer and compass.
 
@@ -130,7 +132,7 @@ def resolve_viewport(
     )
 
     resolved_ranges = _as_viewport_ranges(
-        _scene_ranges(scene, style, topology_data=topology_data)
+        _scene_ranges(scene, style, topology_data=topology_data, trace=trace)
     )
     xr, yr, zr = resolved_ranges
     aspectratio = _range_aspect_ratio(xr, yr, zr)

@@ -80,6 +80,8 @@ split at its midpoint and each half inherits its endpoint's final atom color:
 atom-group override, then property color, then the atom/element base color.
 An explicit bond-group `color` overrides both halves.
 
+For a caller-provided array whose indices refer to the **final displayed atom order** (including transformed or filtered scenes), use `DisplayPropertyContext`. It carries the same reduced property/scaling data as `SourcePropertyContext`, but `prepare_render(..., display_property_color=...)` reads values by `display_index` rather than `_source_index`. This is the explicit opt-in path for direct pointwise fields: source atom indices remain available for topology, repeated images do not silently share an index, and non-contiguous or filtered source indices cannot index the wrong value. `atom_property_color` and `display_property_color` are mutually exclusive. See [`publication_assets.md`](publication_assets.md) for the scalar-array adapter and examples.
+
 ```python
 render(
     source,

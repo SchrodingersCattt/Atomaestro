@@ -13,6 +13,7 @@ from .callbacks_editors import register_editor_callbacks
 from .callbacks_analysis import register_analysis_callbacks
 from .callbacks_operations import register_operations_callbacks
 from .callbacks_disorder import register_disorder_callbacks
+from .callbacks_frames import register_frame_callbacks
 from .callbacks_state import interaction_fence_children, register_state_callbacks, _scene_controls_stamp
 from .callbacks_view import register_view_callbacks
 from .backend import ViewerBackend
@@ -24,6 +25,7 @@ from .rightclick import _closed_rightclick_items
 from ..extensions import _ExtensionHost
 from .extension_structures import create_extension_context
 from .build_info import asset_url_token, frontend_asset_dir, install_index_identity
+from .web_boundary import DEFAULT_BIND_HOST, prepare_development_bind
 
 
 def create_app(
@@ -47,6 +49,9 @@ def create_app(
     """
     import atexit
 
+    from .session_limits import refuse_multiworker_session
+
+    refuse_multiworker_session()
     host = _ExtensionHost(extensions)
     try:
         app = _create_app(
@@ -127,6 +132,7 @@ def _create_app(
         if bundle.name not in backend.structure_names:
             backend.structure_names.append(bundle.name)
         backend.create_scene(structure=bundle.name, label=bundle.title)
+        backend.register_source_frames(bundle, loaded, type_map=type_map)
     if cif_paths or input_path:
         backend._drop_placeholder()
     if (
@@ -205,14 +211,14 @@ def _create_app(
         try:
             return _serve_layout_inner()
         except Exception:
-            import traceback
+            from .web_boundary import record_layout_failure
 
-            tb = traceback.format_exc()
+            summary = record_layout_failure()
             try:
                 from .. import perf_log
 
                 perf_log.record(
-                    "_serve_layout:CRASH", kind="error", info={"traceback": tb[:2000]}
+                    "_serve_layout:CRASH", kind="error", info={"summary": summary}
                 )
             except Exception:
                 pass
@@ -254,12 +260,7 @@ def _create_app(
                     dcc.Store(id="disorder-persist-sink", data=None),
                     dcc.Download(id="export-download"),
                     dcc.Download(id="cif-download"),
-                    dcc.Interval(
-                        id="status-dismiss-timer",
-                        interval=5000,
-                        n_intervals=0,
-                        disabled=True,
-                    ),
+                    dcc.Store(id="status-dismiss-timer"),
                     dcc.Interval(id="agent-state-poll", interval=500, n_intervals=0),
                     html.Div(id="state-sync-sentinel", style={"display": "none"}),
                     dcc.Store(id="rightclick-target", data=None),
@@ -281,7 +282,7 @@ def _create_app(
                         children=[],
                     ),
                     html.Div(
-                        f"⚠️ Layout generation failed. Check Server log for details.\n\n{tb[:500]}",
+                        summary,
                         style={
                             "whiteSpace": "pre-wrap",
                             "padding": "2em",
@@ -347,12 +348,7 @@ def _create_app(
                 dcc.Store(id="disorder-persist-sink", data=None),
                 dcc.Download(id="export-download"),
                 dcc.Download(id="cif-download"),
-                dcc.Interval(
-                    id="status-dismiss-timer",
-                    interval=5000,
-                    n_intervals=0,
-                    disabled=True,
-                ),
+                dcc.Store(id="status-dismiss-timer"),
                 # 500 ms while the figure socket is down. mattervis.js backs
                 # this off to 30 s once /api/v2/ws is open; the socket is the
                 # steady-state path and this interval only fills gaps.
@@ -493,6 +489,7 @@ def _create_app(
                                     className="mv-canvas-tool",
                                     title="Fit the structure in the canvas",
                                 ),
+                                recommend_tool_button(),
                             ],
                             className="mv-canvas-toolbar",
                         ),
@@ -1031,6 +1028,7 @@ def _create_app(
     register_analysis_callbacks(app, backend)
     register_operations_callbacks(app, backend)
     register_disorder_callbacks(app, backend)
+    register_frame_callbacks(app, backend)
     register_science_panel(app)
     register_view_callbacks(app, backend)
     register_api(app, backend)
@@ -1060,7 +1058,7 @@ def _build_parser():
     parser.add_argument(
         "--preset", default=DEFAULT_PRESET_PATH, help="Preset JSON to load and save."
     )
-    parser.add_argument("--host", default="0.0.0.0", help="Host to bind.")
+    parser.add_argument("--host", default=DEFAULT_BIND_HOST, help="Loopback interface to bind. A non-loopback host requires ATOMAESTRO_API_TOKEN.")
     parser.add_argument("--port", type=int, default=50001, help="Port to expose.")
     parser.add_argument(
         "--structure", nargs="*", help="Serve only selected catalog structure(s)."
@@ -1087,7 +1085,9 @@ def _build_parser():
 
 
 def main(argv=None):
-    args = _build_parser().parse_args(argv)
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    prepare_development_bind(parser, args.host)
     from ..properties.cli import atom_property_spec
 
     app = create_app(

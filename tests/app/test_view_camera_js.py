@@ -563,6 +563,19 @@ wheel({
   assert.ok(Math.abs(pending.camera.eye.x - initial[0] * factor) < 1e-6);
   const book = sandbox.window.__mvServerCameraByScene.ionic;
   assert.ok(Math.abs(book.camera.eye.x - initial[0] * factor) < 1e-6, 'wheel left the book at the previous eye');
+
+  for (const change of [
+    {scene_id: 'water'}, {scene_generation: 6},
+    {server_started_at: 'epoch-b'}, {camera_revision: 4},
+  ]) {
+    const meta = {scene_id: 'ionic', scene_generation: 5, server_started_at: 'epoch-a', camera_revision: 3};
+    gd.layout.meta.mattervis_render = meta;
+    wheel({target: canvas, deltaY: -240, preventDefault() {}, stopImmediatePropagation() {}});
+    Object.assign(meta, change);
+    const replacement = gd._fullLayout.scene._scene.camera;
+    await Promise.resolve();
+    assert.deepEqual(replacement.eye, initial, 'late wheel overwrote ' + JSON.stringify(change));
+  }
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """
     result = subprocess.run([node, "-e", program, str(source)], capture_output=True, text=True, timeout=15, check=False)

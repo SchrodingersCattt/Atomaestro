@@ -253,6 +253,7 @@ def replicate_atoms(
                 shift_cart = _shift_cart(M_arr, shift)
                 for atom in atoms:
                     new = _atom_copy(atom, image_shift=shift)
+                    new["image_shift"] = shift
                     new["cart"] = new["cart"] + shift_cart
                     if "frac" in new and new["frac"] is not None:
                         new["frac"] = new["frac"] + np.array(shift, dtype=float)
@@ -438,6 +439,7 @@ def _walk_record_graph(
     source_atoms,
     site_records,
     bond_records,
+    require_convergence: bool = False,
 ):
     sources, _sites, bonds = _require_record_payload(
         source_atoms,
@@ -464,6 +466,7 @@ def _walk_record_graph(
     adjacency = _record_adjacency(display_bond_records(sources, bonds))
     visited = set(seeds)
     frontier = set(seeds)
+    reached_hop_limit = True
     for _ in range(int(max_hops)):
         next_frontier: set[tuple[int, tuple[int, int, int]]] = set()
         for source, image in frontier:
@@ -475,9 +478,12 @@ def _walk_record_graph(
                 if target not in visited:
                     next_frontier.add(target)
         if not next_frontier:
+            reached_hop_limit = False
             break
         visited.update(next_frontier)
         frontier = next_frontier
+    if require_convergence and reached_hop_limit and int(max_hops) > 0:
+        raise ValueError("fragment graph walk did not converge before max_hops; no complete molecule is asserted")
 
     out = []
     for identity in sorted(visited, key=lambda item: (item[1], item[0])):
@@ -527,6 +533,7 @@ def atoms_completing_fragment(
     site_records,
     bond_records,
     max_hops: int = 64,
+    require_convergence: bool = False,
 ) -> List[Dict[str, Any]]:
     """Pull in every atom bonded (transitively) to any seed across cells.
 
@@ -545,6 +552,7 @@ def atoms_completing_fragment(
         source_atoms=source_atoms,
         site_records=site_records,
         bond_records=bond_records,
+        require_convergence=require_convergence,
     )
 
 
@@ -692,9 +700,11 @@ def rebuild_scene_with_atoms(
 ) -> Dict[str, Any]:
     """Build a new scene dict from ``base_scene`` keeping the metadata
     (camera defaults, view rotation, axes, preset entry) intact but
-    swapping in a fresh ``draw_atoms`` list. Bonds are lifted from the
+    swapping in a fresh ``draw_atoms`` list.     Bonds are lifted from the
     signed MolCrysKit graph; missing records fail instead of triggering
-    geometric bond perception.
+    geometric bond perception. A segment whose length is not that contact
+    is omitted, counted on ``_rejected_bond_count``, and reported with
+    ``DisplayBondLengthWarning``.
 
     ``style`` overrides ``base_scene["style"]`` for derived knobs
     (atom_scale on bounds computation, element_colors). Callers that
@@ -703,7 +713,12 @@ def rebuild_scene_with_atoms(
     from ..legacy import crystal_scene as legacy_scene
     from ..scene import scene_ops
     from ..scene.core import _canonical_display_bond_pairs
-    from ..scene.periodic import stamp_coordination_sites
+    from ..scene.periodic import (
+        note_rejected_display_bonds,
+        rendered_bond_keeps_record,
+        stamp_coordination_sites,
+    )
+    from ..render.retention import SCENE_GEOMETRY_SKIP_KEYS
 
     ops = scene_ops()
     style = style or dict(base_scene.get("style", {}))
@@ -758,6 +773,7 @@ def rebuild_scene_with_atoms(
         display_bond_records(contract_sources, contract_bonds),
     )
     bonds = []
+    rejected_bonds = 0
     for i, j in bond_pairs:
         ai = draw_atoms[int(i)]
         aj = draw_atoms[int(j)]
@@ -766,6 +782,9 @@ def rebuild_scene_with_atoms(
         record_distance = meta.get("distance")
         start = np.asarray(ai["cart"], dtype=float)
         end = np.asarray(aj["cart"], dtype=float)
+        if not rendered_bond_keeps_record(start, end, record_distance):
+            rejected_bonds += 1
+            continue
         bonds.append(
             {
                 "i": int(i),
@@ -805,7 +824,7 @@ def rebuild_scene_with_atoms(
         for i in range(3)
     ]
 
-    out = dict(base_scene)
+    out = {key: value for key, value in base_scene.items() if key not in SCENE_GEOMETRY_SKIP_KEYS}
     out["cell"] = cell
     out["M"] = M
     out["draw_atoms"] = draw_atoms
@@ -816,6 +835,8 @@ def rebuild_scene_with_atoms(
     out["bounds"] = bounds
     out["projected_axes"] = projected_axes
     out["has_minor"] = any(bool(atom.get("is_minor")) for atom in draw_atoms)
+    out["_rejected_bond_count"] = rejected_bonds
+    note_rejected_display_bonds(rejected_bonds)
     out["_canonical_source_atoms"] = copy.deepcopy(contract_sources)
     out["_canonical_site_records"] = copy.deepcopy(contract_sites)
     out["_canonical_bond_records"] = copy.deepcopy(contract_bonds)

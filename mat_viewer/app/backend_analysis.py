@@ -180,7 +180,9 @@ class _AnalysisBackendMixin:
 
         Highlight indices remain a preview. The crystal objects stay on the
         bundle until an explicit operate commit asks for one. This method
-        does not register a structure revision.
+        does not register a structure revision. The result is stored as the
+        Resolve record (``analysis_disorder_resolution``); the load-time
+        ``disorder_resolution`` is not replaced.
         """
         from ..operations.disorder import resolve_disorder_with_crystals
 
@@ -188,6 +190,11 @@ class _AnalysisBackendMixin:
         bundle = self.get_bundle(str(state.get("structure") or ""))
         summaries, stash = resolve_disorder_with_crystals(bundle, method=method, count=count, seed=seed)
         bundle._disorder_candidate_crystals = stash
+        resolution = getattr(summaries, "resolution", None)
+        if resolution is not None:
+            from ..loader.disorder import publish_analysis_resolution
+
+            publish_analysis_resolution(bundle, resolution)
         return summaries
 
     def run_analysis(

@@ -186,6 +186,7 @@ def test_render_plan_draws_every_site_of_every_copy(
         for primitive in plan.primitives
         if primitive.metadata.get("kind") == "atom"
     ]
+    assert len(drawn) == 3 * _SITES
     _assert_same_points(drawn, _centres(scene))
 
 

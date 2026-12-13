@@ -18,6 +18,14 @@ def unwrap_from_bond_records(
     ``left@q`` is connected to ``right@(q + shift)``.  Reconstructing integer
     image potentials from those records makes the selected molecule image
     independent of ASE/NumPy neighbour traversal order.
+
+    Records that give every site one consistent integer image describe a
+    finite molecule (translation rank 0), however many lattice periods its
+    continuous coordinates cover, so it is unwrapped. Records that close a
+    cycle with a nonzero lattice translation (rank above 0) describe a
+    periodic network and keep their stored images. The extent of the
+    coordinates never decides between the two: it measures how long a finite
+    molecule is, not whether it repeats.
     """
     out = [dict(atom) for atom in atoms]
     for index, atom in enumerate(out):
@@ -76,13 +84,9 @@ def unwrap_from_bond_records(
             )
 
         # A non-zero cycle translation is a periodic network, not a finite
-        # molecule image.  The span guard retains the established framework
-        # policy for acyclic representations of extended structures.
-        coords = np.asarray(list(continuous_frac.values()), dtype=float)
-        spans_cell = bool(
-            len(coords) > 1 and np.any(np.ptp(coords, axis=0) > 0.9)
-        )
-        if inconsistent or spans_cell:
+        # molecule image. Only that cycle test separates the two; a long
+        # finite molecule is unwrapped like a short one.
+        if inconsistent:
             continue
 
         for index, frac in continuous_frac.items():

@@ -320,6 +320,12 @@ wireframe is still drawn.
 - A finite fragment is translated into the anchor site's home cell before
   those replicas are chosen, so the displayed images do not depend on which
   integer cell the input used.
+- A finite fragment may be longer than one lattice period. Periodic-component
+  rank 0 alone makes it finite, and the signed bond records unwrap it into one
+  continuous image whether it was stored wrapped or continuous. Neither its
+  fractional nor its Cartesian extent turns it into a cell-spanning
+  component. Only a scene without a MolCrysKit connectivity report falls
+  back to that extent.
 - The drift-corrected shift is `canonical_shift - mck_drift`; skipping the
   case `mck_drift not in canonical_shifts` is required to avoid duplicating
   ordinary boundary-crossing molecules.

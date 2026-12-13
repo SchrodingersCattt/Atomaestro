@@ -673,6 +673,9 @@ lies in the home cell, then copies the whole fragment when any member lies
 near a face, edge, or corner. In a cell that also contains an extended
 framework, that default still completes each finite molecule (periodic-component
 rank 0, at least two atoms). Atoms of that molecule may sit outside the box.
+A finite molecule longer than one lattice period, such as a chain that covers
+1.4 cells, is still drawn as complete copies, whether its stored coordinates are
+wrapped or continuous.
 Framework sites stay on wrapped crystallographic positions, with the symmetric
 0/1 images when replicas are on. `--no-boundary-replicas` is the explicit cut:
 every site, including that molecule, is wrapped into the half-open home cell,

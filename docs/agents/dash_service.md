@@ -406,6 +406,7 @@ Notes for callers:
   Accepts any subset of:
   `structure`, `display_mode`, `atom_scale`, `bond_radius`,
   `material`, `style`, `disorder`, `minor_opacity`, `axis_scale`,
+  `fade_periodic_bonds`, `periodic_bond_opacity`,
   `display_options`,
   `topology_species_keys` (list of stoichiometric formulas like
   `"C8N1"`, `"ClO4"`, `"N1"`; retained for legacy state inspection,
@@ -971,6 +972,13 @@ The full list (authoritative; the diagram only groups them):
 - `atom-scale-slider`
 - `bond-radius-slider`
 - `minor-opacity-slider`
+- `fade-periodic-bonds`: checklist; `on` draws display-only outward
+  periodic bond extensions that fade along the bond. Off by default.
+  The in-cell bond core is unchanged.
+- `periodic-bond-opacity`: slider from 0 to 1, the outer-tip opacity
+  as a fraction of the extension's core-side opacity. Default 0. Disabled
+  while `fade-periodic-bonds` is off. The stored tip opacity is kept
+  when fade is turned off. A value outside `[0, 1]` is rejected.
 - `axis-scale-slider`
 - `topology-site-index`
 - `topology-toggle` (single "Show polyhedra overlay" checkbox; the

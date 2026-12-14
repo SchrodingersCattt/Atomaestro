@@ -16,7 +16,12 @@ from .style_helpers import (
     _status_class,
 )
 from ..properties import web_colormap_options
-from .scene_controls import DEFAULT_FIXED_HYDROGEN_RADIUS, displayed_hydrogen_radius
+from .scene_controls import (
+    DEFAULT_FIXED_HYDROGEN_RADIUS,
+    displayed_hydrogen_radius,
+    displayed_periodic_bond_opacity,
+    fade_periodic_checklist,
+)
 from ..render.ortep_policy import resolve_adp_mode
 from ..capabilities import resolve_requirements
 
@@ -443,6 +448,25 @@ def build_left_panel(
                 marks={0.05: "0.05", 0.20: "0.2", 0.40: "0.4"},
                 tooltip={"placement": "bottom", "always_visible": False},
                 updatemode="mouseup",
+            ),
+            html.Label("Periodic bond fade"),
+            dcc.Checklist(
+                id="fade-periodic-bonds",
+                options=[{"label": "Fade outward periodic bonds", "value": "on"}],
+                value=fade_periodic_checklist(first_state),
+                style={"marginBottom": "8px"},
+            ),
+            html.Label("Periodic bond tip opacity"),
+            dcc.Slider(
+                id="periodic-bond-opacity",
+                min=0.0,
+                max=1.0,
+                step=0.05,
+                value=displayed_periodic_bond_opacity(first_state),
+                marks={0: "0", 0.5: "0.5", 1: "1"},
+                tooltip={"placement": "bottom", "always_visible": False},
+                updatemode="mouseup",
+                disabled=not first_state.get("fade_periodic_bonds"),
             ),
             html.Div(
                 [

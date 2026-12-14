@@ -198,6 +198,8 @@ class _CoreBackendMixin:
         accidentally restore the very customised preset the user is trying
         to clear.
         """
+        from ..render.periodic_fade_style import _validate_periodic_bond_opacity
+
         bundle = self.get_bundle(structure)
         scene = bundle.scene
         effective_preset = self.preset if preset is None else preset
@@ -355,6 +357,10 @@ class _CoreBackendMixin:
             "atom_scale": float(style["atom_scale"]),
             "bond_radius": float(style["bond_radius"]),
             "minor_opacity": float(style["minor_opacity"]),
+            "fade_periodic_bonds": bool(style.get("fade_periodic_bonds", False)),
+            "periodic_bond_opacity": _validate_periodic_bond_opacity(
+                style.get("periodic_bond_opacity", 0.0)
+            ),
             "material": str(style.get("material", "mesh")),
             "style": default_style,
             "disorder": str(style.get("disorder", "opacity")),

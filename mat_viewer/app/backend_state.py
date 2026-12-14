@@ -161,6 +161,17 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         for key in LEGACY_STYLE_STATE_FIELDS:
             if key in patch:
                 state[key] = copy.deepcopy(patch[key])
+        if "fade_periodic_bonds" in patch and patch["fade_periodic_bonds"] is not None:
+            selected = patch["fade_periodic_bonds"]
+            state["fade_periodic_bonds"] = (
+                "on" in selected if isinstance(selected, (list, tuple)) else bool(selected)
+            )
+        if "periodic_bond_opacity" in patch and patch["periodic_bond_opacity"] is not None:
+            from ..render.periodic_fade_style import _validate_periodic_bond_opacity
+
+            state["periodic_bond_opacity"] = _validate_periodic_bond_opacity(
+                patch["periodic_bond_opacity"]
+            )
         if "ortep_adp_mode" in patch or "ortep_hydrogen_radius" in patch:
             from ..render.ortep_policy import normalize_adp_selection
 
@@ -894,6 +905,10 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
             "label_mode", style.get("label_mode", "unique_sites")
         )
         style["fast_rendering"] = bool(state.get("fast_rendering", False))
+        if "fade_periodic_bonds" in state:
+            style["fade_periodic_bonds"] = bool(state["fade_periodic_bonds"])
+        if state.get("periodic_bond_opacity") is not None:
+            style["periodic_bond_opacity"] = float(state["periodic_bond_opacity"])
         style["topology_enabled"] = bool(state.get("topology_enabled", False))
         style["topology_hull_color"] = str(state.get("topology_hull_color", "#7C5CBF"))
         # Pass through publication, isosurface, and axis-key style options.

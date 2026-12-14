@@ -129,6 +129,7 @@ LEGACY_STYLE_STATE_FIELDS = LEGACY_STYLE_FIELDS - {
     "atom_property_color", "transforms", "selection", "style_overrides", "disorder_resolve",
     "disorder_replicas", "bfdh_morphology", "bfdh_morphology_color",
     "fast_rendering", "camera_revision", "camera", "projection",
+    "fade_periodic_bonds", "periodic_bond_opacity",
 }
 
 

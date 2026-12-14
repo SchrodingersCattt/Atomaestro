@@ -42,6 +42,8 @@ FRAME_INVARIANT_STATE_KEYS = (
     "atom_scale",
     "bond_radius",
     "minor_opacity",
+    "fade_periodic_bonds",
+    "periodic_bond_opacity",
     "axis_scale",
     "cutoff",
     "material",

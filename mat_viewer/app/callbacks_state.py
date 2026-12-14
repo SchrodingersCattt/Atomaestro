@@ -58,6 +58,15 @@ def register_state_callbacks(app, backend):
     register_ortep_radius_callback(app)
 
     @app.callback(
+        Output("periodic-bond-opacity", "disabled"),
+        Input("fade-periodic-bonds", "value"),
+        prevent_initial_call=True,
+    )
+    def gate_periodic_bond_opacity(selected):
+        """The tip slider applies only while outward periodic fade is on."""
+        return "on" not in (selected or [])
+
+    @app.callback(
         Output("display-options", "options"),
         Output("display-options-hint", "children"),
         # Same writer pattern as ``sync_agent_state`` (both allow_duplicate).
@@ -439,6 +448,8 @@ def register_state_callbacks(app, backend):
         Output("property-colorbar-toggle", "value"),
         Output("ortep-adp-selector", "value"),
         Output("ortep-radius-input", "value"),
+        Output("fade-periodic-bonds", "value"),
+        Output("periodic-bond-opacity", "value"),
         Output("scene-controls-scene", "children", allow_duplicate=True),
         Output("agent-state-store", "data"),
         # Duplicate like the other writers; a mixed primary drops Dash 2.18 events.
@@ -474,6 +485,8 @@ def register_state_callbacks(app, backend):
         State("property-colorbar-toggle", "value"),
         State("ortep-adp-selector", "value"),
         State("ortep-radius-input", "value"),
+        State("fade-periodic-bonds", "value"),
+        State("periodic-bond-opacity", "value"),
         State("ui-interaction-epoch", "data"),
         State("ui-client-id", "data"),
         prevent_initial_call=True,
@@ -518,7 +531,7 @@ def register_state_callbacks(app, backend):
                 "[, controls_scene_id[, rename_value[, *client_controls]]])"
             )
         triggered = _preferred_sync_trigger(getattr(callback_context, "triggered", None))
-        n_outputs = 31
+        n_outputs = 33
         if triggered == "agent-state-poll" and poll_request_is_stale(
             client_id, scene_id, interaction_epoch, supplied=fence_supplied
         ):
@@ -768,6 +781,8 @@ def register_state_callbacks(app, backend):
         Input("property-colorbar-toggle", "value"),
         Input("ortep-adp-selector", "value"),
         Input("ortep-radius-input", "value"),
+        Input("fade-periodic-bonds", "value"),
+        Input("periodic-bond-opacity", "value"),
         State("scene-controls-scene", "children"),
         State("ui-interaction-epoch", "data"),
         State("ui-client-id", "data"),
@@ -800,6 +815,8 @@ def register_state_callbacks(app, backend):
         property_colorbar,
         ortep_adp_mode=None,
         ortep_hydrogen_radius=None,
+        fade_periodic=None,
+        periodic_bond_opacity=None,
         controls_scene_id=None,
         interaction_epoch=None,
         client_id=None,
@@ -901,6 +918,10 @@ def register_state_callbacks(app, backend):
                 "atom_scale": atom_scale,
                 "bond_radius": bond_radius,
                 "minor_opacity": minor_opacity,
+                "fade_periodic_bonds": "on" in (fade_periodic or []),
+                "periodic_bond_opacity": (
+                    0.0 if periodic_bond_opacity is None else float(periodic_bond_opacity)
+                ),
                 "material": material or "mesh",
                 "style": render_style or "ball_stick",
                 "disorder": disorder or "opacity",

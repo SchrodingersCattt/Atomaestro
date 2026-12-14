@@ -19,7 +19,7 @@ from .display_controls import (
 )
 from .scene_controls import (
     _STATE_VERSION_KEYS,
-    _POLL_CLIENT_CONTROL_INDEX,
+    omit_unchanged_switch_controls,
     _acknowledged_versions_cover,
     _parse_controls_stamp,
     _preferred_sync_trigger,
@@ -563,14 +563,7 @@ def register_state_callbacks(app, backend):
             sync_agent_state._switch_seq = seq
             outputs = list(scene_control_outputs(state))
             if fence_supplied:
-                # A tab switch already supplies the complete state and stamp.
-                # Echoing identical widget values also triggers their Dash
-                # descendants, including expensive display/edit callbacks.
-                # Always send option lists and their associated selections
-                # together, since options can change across structures.
-                for index, value in zip(_POLL_CLIENT_CONTROL_INDEX, client_controls):
-                    if index not in (11, 14, 18) and value == outputs[index]:
-                        outputs[index] = no_update
+                omit_unchanged_switch_controls(outputs, client_controls)
             return (*outputs, {"seq": seq, "scene_id": scene_id})
         selected_state = (
             backend.get_state(scene_id) if scene_id in backend.scene_store.scenes else None

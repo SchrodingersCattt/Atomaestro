@@ -24,7 +24,7 @@ from .projection_controls import (
 from .backend import ViewerBackend
 from .preset_display import preset_label
 from .status_helpers import SCHEDULE_STATUS_DISMISS
-from .http_frames import client_http_frame  # re-exported for callers and tests
+from .http_frames import client_http_frame, register_mounted_figure_info  # re-exported for callers and tests
 
 
 def register_view_callbacks(app, backend):
@@ -82,25 +82,7 @@ def register_view_callbacks(app, backend):
         return update.to_dict()
 
     if hasattr(app, "clientside_callback"):
-        # Neither the tab switch nor fragment clicks need traces or embedded
-        # PNGs. Snapshot just the fields consumed by the two server callbacks.
-        app.clientside_callback(
-            """
-            function(figure) {
-                const layout = (figure && figure.layout) || {};
-                const scene = layout.scene || {};
-                const meta = layout.meta;
-                return {layout: {
-                    meta: typeof meta === "string" ? meta : {
-                        mattervis_render: meta && meta.mattervis_render
-                    },
-                    scene: {camera: scene.camera, uirevision: scene.uirevision}
-                }};
-            }
-            """,
-            Output("mounted-figure-info", "data"),
-            Input("crystal-graph", "figure"),
-        )
+        register_mounted_figure_info(app)
         app.clientside_callback(
             """
             function(update) {

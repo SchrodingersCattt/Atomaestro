@@ -628,3 +628,13 @@ def _preserve_inflight_controls(outputs, client_controls, stamp, state) -> None:
             outputs[index] = no_update
 
 
+def omit_unchanged_switch_controls(outputs, client_controls):
+    """Avoid cascading updates for values the switching browser already has."""
+    # A tab switch already supplies the complete state and stamp.
+    # Echoing identical widget values also triggers their Dash
+    # descendants, including expensive display/edit callbacks.
+    # Always send option lists and their associated selections
+    # together, since options can change across structures.
+    for index, value in zip(_POLL_CLIENT_CONTROL_INDEX, client_controls):
+        if index not in (11, 14, 18) and value == outputs[index]:
+            outputs[index] = no_update

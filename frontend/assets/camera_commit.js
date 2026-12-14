@@ -38,7 +38,18 @@
  *
  * The request is tracked by observing the Dash POST whose changed prop is
  * ``camera-capture-store.data``. The slot is freed once that response has
- * been read, or if no such request starts within REQUEST_START_TIMEOUT_MS.
+ * been read, if no such request starts within REQUEST_START_TIMEOUT_MS, or
+ * if a started request does not settle within REQUEST_SETTLE_TIMEOUT_MS.
+ * Freeing the slot does not abort the POST. Each pose this queue sends
+ * carries ``commit_seq``, a per-page counter. The server keeps the highest
+ * sequence accepted for that scene, so the late POST cannot replace a pose
+ * that was sent later. Ordinary drags still do not advance
+ * ``camera_revision``.
+ *
+ * ``forget(sceneId)`` drops that scene's pending pose and the spacing
+ * record used to separate dotted commits. Scene eviction calls it when the
+ * catalog closes the scene. A request already in flight is left to finish;
+ * its acknowledgement does not recreate the spacing record.
  */
 (function () {
   "use strict";
@@ -167,6 +178,8 @@
     var order = [];
     var timers = {};
     var settledAt = {};
+    var closed = {};
+    var commitSeq = 0;
     var inflight = null;
     var spacingTimer = null;
     var stats = {offered: 0, sent: 0, superseded: 0, discarded: 0, acked: 0, timeouts: 0};
@@ -215,12 +228,15 @@
     function release() {
       if (!inflight) return;
       cancel(inflight.timer);
-      settledAt[inflight.scene_id] = now();
+      var id = inflight.scene_id;
+      if (!closed[id]) settledAt[id] = now();
       inflight = null;
       pump(false);
     }
 
     function dispatch(capture, inline) {
+      commitSeq += 1;
+      capture.commit_seq = commitSeq;
       var id = String(capture.scene_id);
       var token = {scene_id: id, seen: false, timer: null};
       token.timer = later(function () {
@@ -263,6 +279,7 @@
       if (!canQueue()) return capture;
       stats.offered += 1;
       var id = String(capture.scene_id);
+      delete closed[id];
       var entry = pending[id];
       if (entry) {
         stats.superseded += 1;
@@ -349,6 +366,17 @@
       release();
     }
 
+    function forget(sceneId) {
+      var id = String(sceneId || "");
+      if (!id) return;
+      closed[id] = true;
+      if (pending[id]) {
+        stats.discarded += 1;
+        remove(id);
+      }
+      delete settledAt[id];
+    }
+
     function snapshot() {
       return {
         inflight: inflight ? inflight.scene_id : null,
@@ -366,6 +394,7 @@
       noteServerCamera: noteServerCamera,
       noteRequestStarted: noteRequestStarted,
       noteRequestSettled: noteRequestSettled,
+      forget: forget,
       snapshot: snapshot,
     };
   }

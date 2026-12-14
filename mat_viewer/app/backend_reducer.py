@@ -51,6 +51,7 @@ class _ReducerBackendMixin:
         expected_camera_revision: Any = None,
         expected_scene_generation: Any = None,
         _camera_fence: bool = False,
+        commit_seq: Any = None,
     ) -> tuple[dict[str, Any], frozenset[Invalidation]]:
         """Apply one typed operation through the compatibility backend.
 
@@ -126,6 +127,7 @@ class _ReducerBackendMixin:
             expected_camera_revision=expected_camera_revision,
             expected_scene_generation=expected_scene_generation,
             _camera_fence=_camera_fence,
+            commit_seq=commit_seq,
         )
         # Report facts for the state that was actually committed. The
         # compatibility normalizer can add transitions that the pure reducer

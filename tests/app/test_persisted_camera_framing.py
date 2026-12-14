@@ -301,6 +301,70 @@ def test_drag_that_still_frames_is_stored_unchanged(tmp_path: Path):
         backend.close()
 
 
+def test_older_commit_seq_does_not_replace_the_final_pose(tmp_path: Path):
+    """A slow capture must not overwrite a pose that was sent after it.
+
+    Ordinary drags keep ``camera_revision``, so the revision fence accepts
+    both requests. ``commit_seq`` is the send order. The higher sequence
+    wins even when it is applied first, which is what happens after the
+    browser releases its in-flight slot without aborting the older POST.
+    """
+    backend = _backend(tmp_path)
+    try:
+        scene_id = backend.active_scene_id()
+        backend.set_projection("orthographic", scene_id=scene_id, broadcast=False)
+        before = backend.get_state(scene_id)
+        eye = before["camera"]["eye"]
+        up = before["camera"]["up"]
+
+        def camera_at(center_x: float) -> dict:
+            return {
+                "eye": eye,
+                "center": {"x": center_x, "y": 0.0, "z": 0.0},
+                "up": up,
+                "projection": {"type": "orthographic"},
+            }
+
+        def persist(camera: dict, commit_seq: int, *, now: float) -> dict:
+            state = backend.get_state(scene_id)
+            return _persist_relayout_camera(
+                backend,
+                {
+                    "scene_id": scene_id,
+                    "scene_generation": state["scene_generation"],
+                    "camera_revision": state["camera_revision"],
+                    "commit_seq": commit_seq,
+                    "relayout": {"scene.camera": camera},
+                },
+                _camera_store_payload(scene_id, state.get("camera")),
+                now=now,
+                last_commit=0.0,
+                min_interval_s=0.25,
+            )
+
+        final = persist(camera_at(0.4), 2, now=10.0)
+        assert final is not None
+        assert final.get("repaint") is not True
+        assert final["refit"] is False
+        late = persist(camera_at(0.6), 1, now=30.0)
+        assert late is not None
+        assert late["repaint"] is True
+        assert late["refit"] is False
+        stored = backend.get_state(scene_id)
+        assert stored["camera"]["center"]["x"] == 0.4
+        assert int(stored["camera_revision"]) == int(before["camera_revision"])
+        newer = persist(camera_at(0.5), 3, now=40.0)
+        assert newer is not None
+        assert newer.get("repaint") is not True
+        assert backend.get_state(scene_id)["camera"]["center"]["x"] == 0.5
+        replay = persist(camera_at(0.2), 3, now=50.0)
+        assert replay is not None
+        assert replay["repaint"] is True
+        assert backend.get_state(scene_id)["camera"]["center"]["x"] == 0.5
+    finally:
+        backend.close()
+
+
 def test_late_pose_follows_visibility_for_both_projections(tmp_path: Path):
     """A late capture is judged by whether it shows the structure.
 

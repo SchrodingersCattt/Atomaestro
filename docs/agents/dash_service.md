@@ -323,14 +323,23 @@ Notes for callers:
   the pointer's own mouseup commit or a settled pose arrives (sent at
   once); a pose held while the button was down settles 120 ms after
   pointer-up; or a wheel burst has been quiet for 250 ms (one trailing
-  commit per burst). At most one capture request is in flight per page.
+  commit per burst).   At most one capture request is in flight per page. A request that does
+  not settle within 15 s frees that slot and is not aborted. Each pose the
+  queue sends carries `commit_seq`, a per-page counter. The server keeps
+  the highest sequence accepted for that scene, so the late POST cannot
+  replace a pose that was sent later. Ordinary drags still do not advance
+  `camera_revision`.
   Each scene keeps at most one pending pose, and a newer pose for that
   scene replaces it (dotted relayouts with the same scene, generation and
   camera revision are merged into one complete pose). Two dotted commits
   for one scene are spaced past the server's 250 ms gate.
+  `forget(sceneId)` drops that scene's pending pose and the spacing record.
+  Catalog eviction calls it when the scene closes. A request already in
+  flight is left to finish, and its acknowledgement does not recreate the
+  spacing record.
   Every pose keeps the scene, scene generation and camera revision stamped
   when it was captured; the server still compares them under the backend
-  lock, so the queue's timing is not a correctness fence. Flush/discard
+  lock. Flush/discard
   policy: a pending pose is sent only to the scene it was captured on, never
   to the scene that is mounted when it leaves. Any pointerdown (a tab click,
   a toolbar button, the next drag) and page hide flush pending poses, oldest

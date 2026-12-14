@@ -171,7 +171,10 @@ must not change scene B, and a stale revision must not replace a newer one.
   any pointerdown (including a tab click), never to the mounted scene. It
   is dropped when `camera-state-store` reports a newer camera revision or
   another generation for that scene. The server-side revision fence is
-  unchanged. See `docs/agents/dash_service.md` for the full contract.
+  unchanged. Each sent pose also carries `commit_seq`. A lower sequence
+  does not replace a pose that scene already accepted, including when the
+  in-flight slot is released after 15 s without aborting the original POST.
+  See `docs/agents/dash_service.md` for the full contract.
 - One per-graph FIFO task owns a complete frame and the camera writes that
   belong to it. The projection follow-up, a fitted-range restore, and the
   acknowledged camera from `camera-state-store` run inside that task, in

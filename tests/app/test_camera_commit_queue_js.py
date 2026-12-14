@@ -200,6 +200,41 @@ def test_latest_pose_wins_while_a_commit_is_in_flight():
     )
 
 
+def test_commit_seq_increases_and_a_closed_scene_drops_spacing():
+    _run_node(
+        r"""
+        const queue = makeQueue();
+        const first = queue.offer(pose('a', 1), 'now');
+        assert.equal(first.commit_seq, 1);
+        ack(queue);
+        assert.equal(queue.offer(dotted('a', 2), 'now'), null, 'spacing did not hold the next dotted commit');
+        queue.forget('a');
+        const resumed = queue.offer(dotted('a', 3), 'now');
+        assert.ok(resumed, 'forget left the spacing record in place');
+        assert.equal(resumed.commit_seq, 2);
+        assert.equal(eyeX(resumed), 3);
+
+        // A wheel pose for a scene that then closes is not sent.
+        queue.offer(dotted('gone', 4), 'wheel');
+        queue.forget('gone');
+        advance(C.WHEEL_SETTLE_MS + 1000);
+        assert.equal(sent.filter((item) => item.scene_id === 'gone').length, 0, 'a closed scene was committed');
+
+        // The late acknowledgement of a request that was in flight at close
+        // does not put the spacing record back.
+        const late = makeQueue();
+        const held = late.offer(dotted('b', 1), 'now');
+        assert.equal(held.commit_seq, 1);
+        const token = late.noteRequestStarted();
+        late.forget('b');
+        late.noteRequestSettled(token);
+        const after = late.offer(dotted('b', 2), 'now');
+        assert.ok(after, 'the late ack restored spacing for a closed scene');
+        assert.equal(after.commit_seq, 2);
+        """
+    )
+
+
 def test_fit_reset_and_projection_are_not_overwritten_by_a_pending_pose():
     _run_node(
         r"""

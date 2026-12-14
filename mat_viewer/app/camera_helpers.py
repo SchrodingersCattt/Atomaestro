@@ -14,6 +14,48 @@ class StaleCameraWrite(Exception):
     """A drag camera lost the compare-and-set at the locked write."""
 
 
+# ``capture["commit_seq"]`` was present but not an integer.
+_INVALID_COMMIT_SEQ = object()
+
+
+def _coerce_commit_seq(capture: dict[str, Any]) -> Any:
+    """Return the browser send sequence, or ``None`` when the capture has none."""
+    if "commit_seq" not in capture or capture.get("commit_seq") is None:
+        return None
+    raw = capture.get("commit_seq")
+    if isinstance(raw, bool):
+        return _INVALID_COMMIT_SEQ
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return _INVALID_COMMIT_SEQ
+
+
+def _claim_camera_commit_seq(backend: Any, scene_id: Any, commit_seq: int) -> None:
+    """Record ``commit_seq`` for one scene. The caller holds ``backend._lock``.
+
+    Ordinary drags do not advance ``camera_revision``, so two capture
+    requests can both match that revision. The browser's send counter is
+    the order that decides which pose stays. A request that outlives the
+    in-flight slot must not replace a pose sent after it.
+    """
+    try:
+        seq = int(commit_seq)
+    except (TypeError, ValueError) as exc:
+        raise StaleCameraWrite("camera commit_seq is not an integer") from exc
+    table = getattr(backend, "_camera_commit_seq", None)
+    if not isinstance(table, dict):
+        table = {}
+        backend._camera_commit_seq = table
+    key = str(scene_id or "")
+    previous = table.get(key)
+    if previous is not None and seq <= int(previous):
+        raise StaleCameraWrite(
+            f"camera commit_seq {seq} is not newer than {previous}"
+        )
+    table[key] = seq
+
+
 # Sentinel for ``patch_state``: callers that omit the fence do not opt in.
 _CAMERA_FENCE_UNSET = object()
 
@@ -490,6 +532,11 @@ def _persist_relayout_camera(
     already be the next scene, and must not receive this camera.
     ``apply_intent`` persists ``set_camera`` with ``broadcast=False`` so
     the poll does not echo this camera back into the figure.
+
+    ``capture["commit_seq"]``, when present, is the browser's per-page
+    send order. The locked write keeps the highest sequence accepted for
+    the scene and refuses a lower one. Captures without the key keep the
+    previous last-write behaviour.
     """
     if not isinstance(capture, dict):
         return None
@@ -534,7 +581,12 @@ def _persist_relayout_camera(
     # it as the base of a partial relayout silently restores that projection.
     current_camera = state_before.get("camera") or _camera_from_store(camera_state, scene_id)
     camera = _camera_from_relayout_data(relayout, current_camera)
-    if not camera or (isinstance(current_camera, dict) and camera == current_camera):
+    commit_seq = _coerce_commit_seq(capture)
+    if commit_seq is _INVALID_COMMIT_SEQ:
+        return None
+    if not camera:
+        return None
+    if commit_seq is None and isinstance(current_camera, dict) and camera == current_camera:
         return None
     if not full_camera_payload and (now - last_commit) < min_interval_s:
         return None
@@ -555,15 +607,30 @@ def _persist_relayout_camera(
     # increment this requested revision twice.
     if replaced:
         payload["camera_revision"] = int(state_before.get("camera_revision", 0) or 0) + 1
-    committed = backend.apply_intent(
-        {
-            "type": "set_camera",
-            "scene_id": scene_id,
-            "payload": payload,
-            "expected_scene_generation": captured_generation,
-            "expected_camera_revision": captured_camera_revision,
-        }
-    )
+    if (
+        commit_seq is not None
+        and not replaced
+        and isinstance(current_camera, dict)
+        and camera == current_camera
+    ):
+        with backend._lock:
+            fresh = backend.get_state(scene_id).get("camera")
+            if fresh == camera:
+                try:
+                    _claim_camera_commit_seq(backend, scene_id, commit_seq)
+                except StaleCameraWrite:
+                    return _repaint_accepted_camera(backend.get_state(scene_id))
+                return None
+    intent: dict[str, Any] = {
+        "type": "set_camera",
+        "scene_id": scene_id,
+        "payload": payload,
+        "expected_scene_generation": captured_generation,
+        "expected_camera_revision": captured_camera_revision,
+    }
+    if commit_seq is not None:
+        intent["commit_seq"] = commit_seq
+    committed = backend.apply_intent(intent)
     if committed.get("stale_camera"):
         return _repaint_accepted_camera(backend.get_state(scene_id))
     state = backend.get_state(scene_id)

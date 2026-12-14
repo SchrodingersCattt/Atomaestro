@@ -974,6 +974,7 @@ class _CoreBackendMixin:
                     expected_camera_revision=payload.get("expected_camera_revision"),
                     expected_scene_generation=payload.get("expected_scene_generation"),
                     _camera_fence=fenced,
+                    commit_seq=payload.get("commit_seq"),
                 )
             except StaleCameraWrite:
                 details["stale_camera"] = True

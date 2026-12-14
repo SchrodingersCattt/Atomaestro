@@ -82,6 +82,7 @@ class _CoreBackendMixin:
         self._upload_reserved_names: set[str] = set()
         self._upload_completion_events: dict[str, threading.Event] = {}
         self._bundle_lock = threading.Lock()
+        self._topology_init_lock = threading.Lock()
         default_names = [
             name for name in DEFAULT_CATALOG.keys() if name in self.catalog
         ]

@@ -334,6 +334,19 @@ must not change scene B, and a stale revision must not replace a newer one.
   revision is not that operand is refused instead of multiplying the
   current revision while the old scene stays open.
 
+## Root causes
+
+| Symptom | Cause |
+| --- | --- |
+| Duplicate canvas title never settles | The copy's figure completed, but the `focus: false` catalog replaced the tab event before the duplicating page selected the copy. That page stayed on the source scene, the copy frame was parked, and the retry budget then dropped it. The title stayed on the source. The duplicating page now selects the catalog `active_id` locally; other pages still keep their tab. |
+| Drag on one scene reframes the next scene | The relayout wrapper applied the gesture whenever the saved camera owner was not the mounted scene. `uirevision` omitted the scene id, so a duplicate reused the source scene's WebGL camera. A settled gesture could also copy the new canvas generation onto the old gesture. |
+| Two browsers collapse onto one scene's controls | The filled-scene guard was one process-wide id. The last tab claim decided which browser's sidebar capture was allowed to write. |
+| Delayed view callback rebuilds the wrong scene | `update_view` kept one previous snapshot. A callback for scene A that arrived after scene B was classified as a scene change. The first look at a scene stays a complete frame; only later callbacks use that scene's own snapshot. |
+| Selected tab and the live canvas diverge after another browser visited the scene | The per-scene snapshot is process-wide. A camera or display delta skipped the frame without reading the requesting browser's mounted `current_figure`. |
+| In-flight build discarded after a complete-frame edit that never scheduled | Recovery requeued only a camera revision. A newer geometry identity was cancelled. Display and overlay clocks still do not requeue. |
+| Projection radio and a delayed store | The server already ignores a store for a different scene. The failure to observe that callback was harness timing, not this publication path. |
+| Scene switches multiply journal fetches (#411) | Each of the three selection paths started its own `since=0` retry chain with no shared owner, cancellation, or dedup. A burst of switches left several chains retrying every 250 ms for old scenes. Fences rejected their frames but did not stop the network work. One owner now aborts and supersedes. |
+
 ## Scene resync owner
 
 A scene switch asks the journal for that scene's newest complete frame with
@@ -377,19 +390,6 @@ aborted; its later acknowledgement does not recreate the spacing record.
 A scene no catalog has listed yet, such as an upload whose frame is parked
 before its tab exists, is kept. Reopening the same id starts from its next
 published frame.
-
-## Root causes
-
-| Symptom | Cause |
-| --- | --- |
-| Duplicate canvas title never settles | The copy's figure completed, but the `focus: false` catalog replaced the tab event before the duplicating page selected the copy. That page stayed on the source scene, the copy frame was parked, and the retry budget then dropped it. The title stayed on the source. The duplicating page now selects the catalog `active_id` locally; other pages still keep their tab. |
-| Drag on one scene reframes the next scene | The relayout wrapper applied the gesture whenever the saved camera owner was not the mounted scene. `uirevision` omitted the scene id, so a duplicate reused the source scene's WebGL camera. A settled gesture could also copy the new canvas generation onto the old gesture. |
-| Two browsers collapse onto one scene's controls | The filled-scene guard was one process-wide id. The last tab claim decided which browser's sidebar capture was allowed to write. |
-| Delayed view callback rebuilds the wrong scene | `update_view` kept one previous snapshot. A callback for scene A that arrived after scene B was classified as a scene change. The first look at a scene stays a complete frame; only later callbacks use that scene's own snapshot. |
-| Selected tab and the live canvas diverge after another browser visited the scene | The per-scene snapshot is process-wide. A camera or display delta skipped the frame without reading the requesting browser's mounted `current_figure`. |
-| In-flight build discarded after a complete-frame edit that never scheduled | Recovery requeued only a camera revision. A newer geometry identity was cancelled. Display and overlay clocks still do not requeue. |
-| Projection radio and a delayed store | The server already ignores a store for a different scene. The failure to observe that callback was harness timing, not this publication path. |
-| Scene switches multiply journal fetches (#411) | Each of the three selection paths started its own `since=0` retry chain with no shared owner, cancellation, or dedup. A burst of switches left several chains retrying every 250 ms for old scenes. Fences rejected their frames but did not stop the network work. One owner now aborts and supersedes. |
 
 ## Local repeat evidence
 

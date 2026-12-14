@@ -347,4 +347,3 @@ class CrystalGL extends HTMLElement {
 }
 customElements.define("crystal-gl",CrystalGL);
 })();
-

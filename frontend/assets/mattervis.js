@@ -2547,6 +2547,8 @@
       closedSceneEvictors.forEach(function (evict) {
         try { evict(key); } catch (_) {}
       });
+      const cameraQueue = window.__mvCameraCommitQueue;
+      if (cameraQueue && typeof cameraQueue.forget === "function") cameraQueue.forget(key);
       const owner = window.MatterVisSceneResync;
       if (owner && typeof owner.forget === "function") owner.forget(key);
     });

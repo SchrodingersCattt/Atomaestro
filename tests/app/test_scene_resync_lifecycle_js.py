@@ -278,6 +278,8 @@ function populate(scene, seq) {
   maps.latestFigureSeqByScene[scene] = seq;
   maps.pendingFigureByScene[scene] = {scene_id: scene, figure_seq: seq, figure: {data: [], layout: {}}};
 }
+const forgotten = [];
+win.__mvCameraCommitQueue = {forget(id) { forgotten.push(String(id)); }};
 (async () => {
   populate('base', 1);
   win.MatterVisReconcileSceneCatalog({scenes: [{id: 'base', label: 'base'}], scene_catalog_seq: 1});
@@ -300,6 +302,9 @@ function populate(scene, seq) {
   populate('fresh', 99);
   win.MatterVisReconcileSceneCatalog({scenes: [{id: 'base', label: 'base'}], scene_catalog_seq: 500});
   assert.ok(maps.pendingFigureByScene.fresh, 'an uncataloged parked frame was dropped');
+  assert.equal(forgotten.includes('base'), false, 'the open scene lost its camera spacing');
+  assert.equal(forgotten.includes('fresh'), false, 'an uncataloged scene was treated as closed');
+  assert.equal(forgotten.filter((id) => id === 's49').length, 1, 'a closed scene did not drop camera spacing');
   assert.equal(fetches.filter(live).length, 0, 'closed-scene fetches stayed live');
 })().catch((error) => { console.error(error); process.exitCode = 1; });
 """)

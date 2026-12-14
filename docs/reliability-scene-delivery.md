@@ -370,9 +370,13 @@ Scene-keyed records follow the scene catalog. A scene listed by the
 previous catalog and absent from the new one is closed: its parked frame and
 retry timer, sequence cursor, expected render/camera/generation clocks,
 deferred figure push, selection keys and selection clock are dropped, and
-its resync chain stops. A scene no catalog has listed yet, such as an
-upload whose frame is parked before its tab exists, is kept. Reopening the
-same id starts from its next published frame.
+its resync chain stops. When the camera commit queue is loaded, that
+scene's pending pose and its dotted-commit spacing record are dropped too
+(`__mvCameraCommitQueue.forget`). A capture already in flight is not
+aborted; its later acknowledgement does not recreate the spacing record.
+A scene no catalog has listed yet, such as an upload whose frame is parked
+before its tab exists, is kept. Reopening the same id starts from its next
+published frame.
 
 ## Root causes
 

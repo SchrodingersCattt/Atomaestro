@@ -57,7 +57,9 @@ def test_scene_resync_runs_for_programmatic_selection_and_scene_cursor():
     select_body = source[select_idx:source.index("function fastViewMetadata", select_idx)]
     assert "resyncScene(sceneTabIntentId)" in select_body
     assert "__mvSelectedSceneId = String(sceneId)" in select_body
-    assert "scene_id=" in source
+    # The single resync owner issues the scene-filtered journal request.
+    resync_source = (ROOT / "frontend" / "assets" / "scene_resync.js").read_text(encoding="utf-8")
+    assert "view-updates?since=0&scene_id=" in resync_source
 
 
 def test_programmatic_upload_selection_clears_stale_tab_intent():

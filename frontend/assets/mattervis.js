@@ -60,6 +60,32 @@
     catch (_) { return false; }
   }
 
+  /* A graph binding owns the listeners it adds. dispose() removes every
+   * one of them; a handler wrapped by add() does nothing once disposed. */
+  function listenerOwner() {
+    const entries = [];
+    const owner = {
+      live: true,
+      add: function (target, type, handler, options) {
+        if (!target || typeof target.addEventListener !== "function") return;
+        const wrapped = function (event) { if (owner.live) return handler(event); };
+        target.addEventListener(type, wrapped, options);
+        entries.push({target: target, type: type, handler: wrapped, options: options});
+      },
+      count: function () { return entries.length; },
+      dispose: function () {
+        owner.live = false;
+        entries.splice(0).forEach(function (entry) {
+          try { entry.target.removeEventListener(entry.type, entry.handler, entry.options); } catch (_) {}
+        });
+        if (typeof owner.cleanup === "function") {
+          try { owner.cleanup(); } catch (_) {}
+        }
+      },
+    };
+    return owner;
+  }
+
   // ── Interaction state (graph_interaction_store.js) ─────────────
   const INTERACTION_SETTLE_MS = 40;
   let interactionActive = false, settleTimer = null, gestureGeneration = 0;
@@ -291,49 +317,50 @@
     if (latest && latest !== list[figureIndex]) payloads.push(latest);
     return payloads;
   }
-  function resyncScene(sceneId, attempt) {
-    if (!window.fetch || !sceneId) return;
-    attempt = Number(attempt || 0);
-    window.fetch("/api/v2/view-updates?since=0&scene_id=" + encodeURIComponent(String(sceneId)), {credentials: "same-origin"})
-      .then(function (response) { return response.ok ? response.json() : null; })
-      .then(function (body) {
-        const rows = (body && body.updates || []).filter(function (item) {
-          return item && String(item.scene_id || "") === String(sceneId) && (item.figure || item.type === "view_update" || item.type === "render_error");
-        });
-        const payloads = sceneResyncPayloads(rows);
-        const pending = !!(body && body.pending);
-        const hasFigure = payloads.some(function (item) {
-          return item && item.figure && item.figure.data;
-        });
-        if (body && body.terminal) return;
-        if (!hasFigure || !window.MatterVisViewUpdates || typeof window.MatterVisViewUpdates.submit !== "function") {
-          // A camera envelope cannot paint a canvas that still shows another
-          // scene. Keep asking until the geometry frame is in the journal,
-          // but cap the wait so a failed worker cannot poll forever.
-          if (attempt < 40 || (pending && attempt < 120)) {
-            setTimeout(function () { resyncScene(sceneId, attempt + 1); }, 250);
-          } else if (pending && window.console && console.warn) {
-            console.warn("MatterVis scene resync timed out", sceneId);
-          }
-          if (!payloads.length || !window.MatterVisViewUpdates || typeof window.MatterVisViewUpdates.submit !== "function") return;
+  /* One journal response for the scene being resynced. The owner in
+   * scene_resync.js does the fetch, the single retry timer, cancellation
+   * and the deadline; this decides what the response means for the page. */
+  function sceneResyncVerdict(sceneId, body) {
+    const rows = (body && body.updates || []).filter(function (item) {
+      return item && String(item.scene_id || "") === String(sceneId) && (item.figure || item.type === "view_update" || item.type === "render_error");
+    });
+    const payloads = sceneResyncPayloads(rows);
+    const pending = !!(body && body.pending);
+    const hasFigure = payloads.some(function (item) {
+      return item && item.figure && item.figure.data;
+    });
+    if (body && body.terminal) return {status: "stop"};
+    const canSubmit = !!(window.MatterVisViewUpdates && typeof window.MatterVisViewUpdates.submit === "function");
+    if (payloads.length && canSubmit) {
+      // Feed resync frames through the same scene/sequence fence as the
+      // live transport.  A rapid tab switch can make the selected scene
+      // change between the fetch and submit; calling the typed submitter
+      // directly would drop that frame as "stale" with no retry, leaving
+      // the newly selected canvas on the previous scene.
+      payloads.forEach(function (payload) {
+        if (typeof window.__mvHandleFigurePayload === "function") {
+          window.__mvHandleFigurePayload(payload);
+        } else {
+          Promise.resolve(window.MatterVisViewUpdates.submit(payload)).catch(function (error) {
+            console.error("MatterVis scene resync failed", error);
+          });
         }
-        // Feed resync frames through the same scene/sequence fence as the
-        // live transport.  A rapid tab switch can make the selected scene
-        // change between the fetch and submit; calling the typed submitter
-        // directly would drop that frame as "stale" with no retry, leaving
-        // the newly selected canvas on the previous scene.
-        payloads.forEach(function (payload) {
-          if (typeof window.__mvHandleFigurePayload === "function") {
-            window.__mvHandleFigurePayload(payload);
-          } else {
-            Promise.resolve(window.MatterVisViewUpdates.submit(payload)).catch(function (error) {
-              console.error("MatterVis scene resync failed", error);
-            });
-          }
-        });
-      }).catch(function () {
-        if (attempt < 40) setTimeout(function () { resyncScene(sceneId, attempt + 1); }, 250);
       });
+    }
+    // A camera envelope cannot paint a canvas that still shows another
+    // scene. Keep asking until the geometry frame is in the journal; the
+    // owner caps the attempts and the wall-clock wait.
+    return hasFigure && canSubmit ? {status: "done"} : {status: "retry", pending: pending};
+  }
+  /* Every entry point (tab pointer intent, observed DOM selection,
+   * programmatic selection) funnels into the page's single resync owner.
+   * A new scene supersedes and aborts the previous chain; the same scene
+   * joins the live chain. */
+  function resyncScene(sceneId) {
+    if (!sceneId) return;
+    const owner = window.MatterVisSceneResync;
+    if (!owner || typeof owner.start !== "function") return;
+    owner.start(String(sceneId), sceneResyncVerdict);
   }
   function sceneTabNodeForId(sceneId) {
     if (sceneId === null || sceneId === undefined || sceneId === "") return null;
@@ -2492,7 +2519,37 @@
       if (!scene || scene.id === undefined || scene.id === null || scene.id === "") return;
       next[String(scene.id)] = true;
     });
+    // Closed means listed by the previous catalog and absent from this one.
+    // A scene no catalog has listed yet (an upload whose frame is parked
+    // before its tab exists) is not closed.
+    var closed = Object.keys(catalogSceneIds).filter(function (key) { return !next[key]; });
     catalogSceneIds = next;
+    return closed;
+  }
+  /* Scene-keyed records follow the catalog. A closed scene's parked frame,
+   * its retry timer, its sequence cursor and its expected render clocks
+   * are dropped, and a resync chain for it stops. Reopening the same id
+   * starts from its next published frame. */
+  const closedSceneEvictors = [];
+  function evictClosedScenes(sceneIds) {
+    (sceneIds || []).forEach(function (sceneId) {
+      const key = String(sceneId);
+      if (pendingFigureRetryTimers[key]) {
+        clearTimeout(pendingFigureRetryTimers[key]);
+        delete pendingFigureRetryTimers[key];
+      }
+      delete pendingFigureByScene[key];
+      delete latestFigureSeqByScene[key];
+      delete expectedRenderRevisionByScene[key];
+      delete expectedCameraRevisionByScene[key];
+      delete expectedSceneGenerationByScene[key];
+      if (pendingFigurePush && String(pendingFigurePush.scene_id || "") === key) pendingFigurePush = null;
+      closedSceneEvictors.forEach(function (evict) {
+        try { evict(key); } catch (_) {}
+      });
+      const owner = window.MatterVisSceneResync;
+      if (owner && typeof owner.forget === "function") owner.forget(key);
+    });
   }
   function applyPendingCommitFocus() {
     var pending = pendingCommitFocus;
@@ -2565,7 +2622,7 @@
       // server version and delivers the same sequence again.
       if (sameSeq && !(message.focus && !applied.focus)) return;
       rememberSceneCatalog(message);
-      rememberCatalogSceneIds(message);
+      evictClosedScenes(rememberCatalogSceneIds(message));
       var domDiffers = sceneCatalogDomDiffers(message.scenes);
       var selected = "";
       try { selected = String(currentSceneId() || ""); } catch (_) { selected = ""; }
@@ -2601,6 +2658,11 @@
   const persistentTargetsByScene = Object.create(null);
   const pendingSelectionKeysByScene = Object.create(null);
   const selectionGestureTsByScene = Object.create(null);
+  closedSceneEvictors.push(function (key) {
+    delete persistentTargetsByScene[key];
+    delete pendingSelectionKeysByScene[key];
+    delete selectionGestureTsByScene[key];
+  });
   function selectionKey(targets) {return (targets||[]).map(t=>t.kind+":"+t.id).sort().join("\n");}
   // Target IDs are local to one target revision. A trajectory can reuse
   // atom:source:0 for a different atom in the same scene. Use the server's
@@ -3253,10 +3315,17 @@
   });
 
   // ── Box selection (box_select.js) ───────────────────────────────
+  /* The document/window listeners close over the #crystal-graph wrapper.
+   * A replaced wrapper disposes the previous binding before binding the
+   * new one, so the detached wrapper is not kept alive by them. */
+  let boxSelectBinding = null;
   function bindBoxSelect() {
     const container = document.getElementById("crystal-graph");
     if (!container || container.dataset.boxSelectBound==="1") return;
+    if (boxSelectBinding) boxSelectBinding.dispose();
     container.dataset.boxSelectBound = "1";
+    const owner = listenerOwner();
+    boxSelectBinding = owner;
     const viewportNode = container.querySelector(".js-plotly-plot") || container;
     let start=null, overlay=null;
     function ensureOverlay() {
@@ -3319,18 +3388,20 @@
       }
       e.preventDefault(); e.stopPropagation();
     }
-    container.addEventListener("mousedown", begin, true);
-    container.addEventListener("pointerdown", begin, true);
-    document.addEventListener("mousemove", move, true);
-    document.addEventListener("pointermove", move, true);
-    document.addEventListener("mouseup", function (e) { finish(e, false); }, true);
-    document.addEventListener("pointerup", function (e) { finish(e, false); }, true);
-    document.addEventListener("pointercancel", function (e) { finish(e, true); }, true);
-    window.addEventListener("blur", function () {
+    function abandon() {
       if (!start) return;
       if (overlay) { overlay.remove(); overlay = null; }
       start = null;
-    });
+    }
+    owner.cleanup = abandon;
+    owner.add(container, "mousedown", begin, true);
+    owner.add(container, "pointerdown", begin, true);
+    owner.add(document, "mousemove", move, true);
+    owner.add(document, "pointermove", move, true);
+    owner.add(document, "mouseup", function (e) { finish(e, false); }, true);
+    owner.add(document, "pointerup", function (e) { finish(e, false); }, true);
+    owner.add(document, "pointercancel", function (e) { finish(e, true); }, true);
+    owner.add(window, "blur", abandon);
   }
 
   // ── Disorder hover (disorder_hover.js) ──────────────────────────
@@ -3911,6 +3982,10 @@
     const gd = graphDiv();
     syncCellBoundaryVisibility(gd);
     releaseStaleWebGL(gd);
+    // The compass binding follows a replaced or unmounted graph div.
+    if (window.MatterVisCompass && typeof window.MatterVisCompass.sync === "function") {
+      window.MatterVisCompass.sync();
+    }
     if (gd && window.MatterVisViewCamera && typeof window.MatterVisViewCamera.installWheelZoom === "function") {
       window.MatterVisViewCamera.installWheelZoom(gd);
     }
@@ -5027,15 +5102,18 @@
   function clearDragArm() {
     dragArm = null;
   }
-  function stopDragPoll(gd) {
-    const wasPolling = dragPollActive;
-    const armed = !!dragArm;
+  function cancelDragPoll() {
     dragPollActive = false;
     if (dragPollRaf !== null) {
       if (window.cancelAnimationFrame) window.cancelAnimationFrame(dragPollRaf);
       else window.clearTimeout(dragPollRaf);
       dragPollRaf = null;
     }
+  }
+  function stopDragPoll(gd) {
+    const wasPolling = dragPollActive;
+    const armed = !!dragArm;
+    cancelDragPoll();
     /* A pointer-down that never crossed the poll threshold still rotates
        the GL camera. Wheel zoom also commits layout.scene.camera late.
        Finish from the displayed camera so the compass does not stay on
@@ -5086,7 +5164,73 @@
     }
   }
 
-  const attached = new WeakSet();
+  /* One binding owns the compass listeners of the mounted graph div.
+   *
+   * The window-level move/up/blur/resize handlers close over that graph.
+   * When Dash replaces or unmounts the `.js-plotly-plot` div, the binding
+   * is disposed: every DOM listener it added is removed, its Plotly event
+   * handlers are removed, its first-paint timer is cleared, and a drag
+   * poll, wheel pulse or coalesced redraw still holding the old graph is
+   * cancelled. Each handler also checks the binding is live, so an old
+   * graph's handler does nothing even where removal is unavailable.
+   * Plotly.react reuses the same div across scene switches, so a switch
+   * keeps one binding. WebGL contexts stay with Plotly's own lifecycle
+   * (dcc.Graph purges its plot on unmount). */
+  let compassBinding = null;
+  function compassCensus() {
+    const census = window.__mvCensus = window.__mvCensus || {socketsOpened: 0, socketsOpen: 0, compassBinds: 0};
+    census.compassBinds = Number(census.compassBinds || 0);
+    census.compassBindingsLive = Number(census.compassBindingsLive || 0);
+    census.compassDisposals = Number(census.compassDisposals || 0);
+    census.compassListeners = Number(census.compassListeners || 0);
+    return census;
+  }
+  function cancelScheduledRedraw(gd) {
+    if (scheduled === null || (gd && scheduledGd !== gd)) return;
+    if (window.requestAnimationFrame) {
+      if (window.cancelAnimationFrame) window.cancelAnimationFrame(scheduled);
+    } else {
+      window.clearTimeout(scheduled);
+    }
+    scheduled = null;
+    scheduledGd = null;
+    scheduledCamera = null;
+  }
+  function disposeCompassBinding(reason) {
+    const binding = compassBinding;
+    if (!binding) return false;
+    compassBinding = null;
+    binding.live = false;
+    const gd = binding.gd;
+    const census = compassCensus();
+    binding.listeners.forEach(function (entry) {
+      try { entry.target.removeEventListener(entry.type, entry.handler, entry.options); } catch (_) {}
+    });
+    census.compassListeners = Math.max(0, census.compassListeners - binding.listeners.length);
+    binding.listeners.length = 0;
+    if (gd && typeof gd.removeListener === "function") {
+      binding.plotly.forEach(function (entry) {
+        try { gd.removeListener(entry.name, entry.handler); } catch (_) {}
+      });
+    }
+    binding.plotly.length = 0;
+    if (binding.firstPaintTimer !== null) {
+      clearTimeout(binding.firstPaintTimer);
+      binding.firstPaintTimer = null;
+    }
+    if (wheelStopTimer !== null) {
+      clearTimeout(wheelStopTimer);
+      wheelStopTimer = null;
+    }
+    cancelDragPoll();
+    clearDragArm();
+    cancelScheduledRedraw(gd);
+    binding.gd = null;
+    census.compassBindingsLive = Math.max(0, census.compassBindingsLive - 1);
+    census.compassDisposals += 1;
+    if (window.__mv_compass_diag) window.__mv_compass_diag.last_dispose_reason = reason || null;
+    return true;
+  }
 
   function maybeAttach(gd) {
     if (window.__mv_compass_diag) window.__mv_compass_diag.maybe_attach_called += 1;
@@ -5094,7 +5238,7 @@
       if (window.__mv_compass_diag) window.__mv_compass_diag.last_attach_skip_reason = "no_gd";
       return;
     }
-    if (attached.has(gd)) {
+    if (compassBinding && compassBinding.gd === gd) {
       if (window.__mv_compass_diag) window.__mv_compass_diag.last_attach_skip_reason = "already_attached";
       return;
     }
@@ -5102,16 +5246,32 @@
       if (window.__mv_compass_diag) window.__mv_compass_diag.last_attach_skip_reason = "no_gd_on";
       return;
     }
-    attached.add(gd);
-    window.__mvCensus = window.__mvCensus || {socketsOpened: 0, socketsOpen: 0, compassBinds: 0};
-    window.__mvCensus.compassBinds += 1;
+    disposeCompassBinding("replaced");
+    const binding = {gd: gd, live: true, listeners: [], plotly: [], firstPaintTimer: null};
+    compassBinding = binding;
+    const census = compassCensus();
+    census.compassBinds += 1;
+    census.compassBindingsLive += 1;
     if (window.__mv_compass_diag) window.__mv_compass_diag.maybe_attach_attached += 1;
+
+    function onPlotly(name, handler) {
+      const wrapped = function (eventData) { if (binding.live) handler(eventData); };
+      gd.on(name, wrapped);
+      binding.plotly.push({name: name, handler: wrapped});
+    }
+    function listen(target, type, handler, options) {
+      if (!target || typeof target.addEventListener !== "function") return;
+      const wrapped = function (event) { if (binding.live) handler(event); };
+      target.addEventListener(type, wrapped, options);
+      binding.listeners.push({target: target, type: type, handler: wrapped, options: options});
+      census.compassListeners += 1;
+    }
 
     /* Plotly events: mouseup commit and (when emitted) per-frame
        drag updates. Both go to scheduleRedraw which coalesces. */
-    gd.on("plotly_relayout", function (eventData) { scheduleRedraw(gd, cameraFromRelayout(eventData)); });
-    gd.on("plotly_relayouting", function (eventData) { scheduleRedraw(gd, cameraFromRelayout(eventData)); });
-    gd.on("plotly_afterplot", function () { redrawCompass(gd, null, true); });
+    onPlotly("plotly_relayout", function (eventData) { scheduleRedraw(gd, cameraFromRelayout(eventData)); });
+    onPlotly("plotly_relayouting", function (eventData) { scheduleRedraw(gd, cameraFromRelayout(eventData)); });
+    onPlotly("plotly_afterplot", function () { redrawCompass(gd, null, true); });
 
     /* DOM-level drag arming. Window-level mouseup so we still
        disarm if the user releases outside the graph div. */
@@ -5120,35 +5280,40 @@
     const onMouseUp = function () { stopDragPoll(gd); clearDragArm(); };
     const onPointerCancel = function () { stopDragPoll(gd); clearDragArm(); };
     const onWheel = function () { pulseDragPollOnWheel(gd); };
-    if (gd.addEventListener) {
-      gd.addEventListener("mousedown", onMouseDown);
-      gd.addEventListener("pointerdown", onMouseDown);
-      gd.addEventListener("wheel", onWheel, { passive: true });
-    }
-    if (window.addEventListener) {
-      window.addEventListener("mousemove", onMouseMove);
-      window.addEventListener("pointermove", onMouseMove);
-      window.addEventListener("mouseup", onMouseUp);
-      window.addEventListener("pointerup", onMouseUp);
-      window.addEventListener("blur", onPointerCancel);
-      window.addEventListener("pointercancel", onPointerCancel);
-    }
+    listen(gd, "mousedown", onMouseDown);
+    listen(gd, "pointerdown", onMouseDown);
+    listen(gd, "wheel", onWheel, { passive: true });
+    listen(window, "mousemove", onMouseMove);
+    listen(window, "pointermove", onMouseMove);
+    listen(window, "mouseup", onMouseUp);
+    listen(window, "pointerup", onMouseUp);
+    listen(window, "blur", onPointerCancel);
+    listen(window, "pointercancel", onPointerCancel);
     /* Resize redraw: SVG viewBox tracks the wrapper rect. */
-    if (window.addEventListener) {
-      window.addEventListener("resize", function () { scheduleRedraw(gd, null); });
-    }
+    listen(window, "resize", function () { scheduleRedraw(gd, null); });
 
     /* First-paint: strip Plotly compass, then draw SVG. The strip
        runs through Plotly.relayout exactly ONCE; that one relayout
        happens before any drag, so it cannot interfere with a live
        rotation. */
-    setTimeout(function () {
+    binding.firstPaintTimer = setTimeout(function () {
+      binding.firstPaintTimer = null;
+      if (!binding.live) return;
       stripPlotlyCompassOnce(gd);
       redrawCompass(gd, null, false);
     }, 0);
   }
 
-  function tick() { maybeAttach(graphDiv()); }
+  /* Attach to the mounted graph, or dispose the binding when its graph
+     left the document and no graph replaced it. */
+  function tick() {
+    const gd = graphDiv();
+    if (compassBinding && compassBinding.gd && compassBinding.gd !== gd &&
+        compassBinding.gd.isConnected === false) {
+      disposeCompassBinding("unmounted");
+    }
+    maybeAttach(gd);
+  }
 
   let scopedObserver = null;
   let bodyObserver = null;
@@ -5165,6 +5330,8 @@
       setTimeout(function () { redrawCompass(graphDiv(), null, false); }, 200);
       return;
     }
+    /* Already bound to the mounted graph: nothing left to wait for. */
+    if (compassBinding && compassBinding.gd && compassBinding.gd === graphDiv()) return;
     if (Date.now() > attachRetryDeadline) return;
     attachRetryTimer = window.setTimeout(attachRetryTick, 200);
   }
@@ -5176,6 +5343,12 @@
     const root = graphRoot();
     if (root) {
       if (bodyObserver) { bodyObserver.disconnect(); bodyObserver = null; }
+      /* A replaced #crystal-graph wrapper needs a new observer; the old
+         one would watch a detached subtree forever. */
+      if (scopedObserver && scopedObserver.__mvRoot !== root) {
+        scopedObserver.disconnect();
+        scopedObserver = null;
+      }
       if (!scopedObserver) {
         scopedObserver = new MutationObserver(function () {
           tick();
@@ -5186,17 +5359,33 @@
           stripPlotlyCompassOnce(gd);
           scheduleRedraw(gd, null);
         });
+        scopedObserver.__mvRoot = root;
         scopedObserver.observe(root, { childList: true, subtree: true });
       }
       startAttachRetry();
       return;
     }
+    if (scopedObserver) {
+      scopedObserver.disconnect();
+      scopedObserver = null;
+    }
+    tick();
     if (!bodyObserver) {
       bodyObserver = new MutationObserver(function () {
         if (graphRoot()) bindObservers();
       });
       bodyObserver.observe(document.body, { childList: true, subtree: true });
     }
+  }
+  /* The page's rebind pass calls this. It is cheap when the wrapper and
+     graph are unchanged. */
+  function syncCompassMount() {
+    const root = graphRoot();
+    if (!root || !scopedObserver || scopedObserver.__mvRoot !== root) {
+      bindObservers();
+      return;
+    }
+    tick();
   }
 
   /* Explicit bridge used by view_compass.js. */
@@ -5208,6 +5397,9 @@
       if (svg) clearSvg(svg);
     },
     strip: function (gd) { stripPlotlyCompassOnce(gd); },
+    sync: syncCompassMount,
+    dispose: function () { return disposeCompassBinding("external"); },
+    bound: function () { return compassBinding ? compassBinding.gd : null; },
   };
 
   if (document.readyState === "loading") {

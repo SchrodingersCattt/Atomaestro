@@ -722,6 +722,10 @@ async function runLeak(page) {
       const census = await page.evaluate(() => ({
         sockets: (window.__mvCensus || {}).socketsOpen || 0,
         webgl: (window.__mvCensus || {}).webglContexts || 0,
+        resyncLive: (window.__mvCensus || {}).resyncLive || 0,
+        resyncStarted: (window.__mvCensus || {}).resyncStarted || 0,
+        resyncAborted: (window.__mvCensus || {}).resyncAborted || 0,
+        compassBindingsLive: (window.__mvCensus || {}).compassBindingsLive || 0,
         canvases: document.getElementById("crystal-graph")
           ? document.getElementById("crystal-graph").querySelectorAll("canvas").length : 0,
       }));
@@ -738,6 +742,9 @@ async function runLeak(page) {
   if (Number(census.census.socketsOpen || 0) !== 1) fail(`socket census ${JSON.stringify(census)}`);
   if (Number(census.census.webglContexts || 0) > 2) fail(`webgl contexts leaked ${JSON.stringify(census)}`);
   if (census.canvases > 3) fail(`retired canvases stayed in the graph ${JSON.stringify(census)}`);
+  // One resync owner per page and one compass binding for the mounted graph.
+  if (Number(census.census.resyncLive || 0) > 1) fail(`more than one live scene resync ${JSON.stringify(census)}`);
+  if (Number(census.census.compassBindingsLive || 0) > 1) fail(`compass bindings grew ${JSON.stringify(census)}`);
   await nonblank(page);
   const compass = await page.evaluate(() => {
     const diag = window.__mv_compass_diag || {};

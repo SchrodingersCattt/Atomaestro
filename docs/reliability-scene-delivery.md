@@ -408,6 +408,51 @@ does not run the state consumers on every tick (issue 411).
 | In-flight build discarded after a complete-frame edit that never scheduled | Recovery requeued only a camera revision. A newer geometry identity was cancelled. Display and overlay clocks still do not requeue. |
 | Camera POSTs during a drag or wheel zoom | Every accepted relayout sample wrote `camera-capture-store`, so each one started `capture_camera`. The 250 ms gate ran on the server after dispatch, and whole-camera payloads bypassed it. The browser now sends one final pose per gesture or wheel burst, one request at a time (#411). |
 | Projection radio and a delayed store | The server already ignores a store for a different scene. The failure to observe that callback was harness timing, not this publication path. |
+| Scene switches multiply journal fetches (#411) | Each of the three selection paths started its own `since=0` retry chain with no shared owner, cancellation, or dedup. A burst of switches left several chains retrying every 250 ms for old scenes. Fences rejected their frames but did not stop the network work. One owner now aborts and supersedes. |
+
+## Scene resync owner
+
+A scene switch asks the journal for that scene's newest complete frame with
+`GET /api/v2/view-updates?since=0&scene_id=<scene>`. `since=0` stays: the
+canvas being switched to can need a frame this page already received and
+rejected against the previous scene, and a per-scene cursor would hide it.
+
+- `frontend/assets/scene_resync.js` (`MatterVisSceneResync`) is the one
+  owner per page. Tab pointer intent, the observed DOM selection, and
+  programmatic selection (`MatterVisSelectScene`) all call `start`. The
+  owner holds one chain: target scene, generation, `AbortController`, one
+  retry timer, and a deadline timer.
+- A different scene supersedes the live chain. Its fetch is aborted and its
+  timers are cleared. A response that still arrives because the abort lost
+  the race is ignored by the generation check and is not delivered. The
+  abort does not undo anything the server already did for that request.
+- The same scene while its chain is live joins that chain. A switch back to
+  a scene whose chain already finished starts a new chain.
+- The chain ends when its response carries the scene's complete frame, on a
+  terminal response, when the catalog closes the scene, at 40 attempts (120
+  while the server reports the frame pending), or at the 60 s deadline. The
+  deadline aborts a fetch that never answers. Retries are 250 ms apart.
+- A frame painted by Dash or the WebSocket does not end the chain early.
+  The journal frame the chain delivers goes through
+  `__mvHandleFigurePayload`, the same scene/sequence fence and render gate
+  as a WebSocket frame, and that is also the frame parked for replay when
+  Dash repaints the previous scene's figure.
+- `window.__mvCensus.resyncLive` is 0 or 1. `resyncStarted`,
+  `resyncAborted`, and `resyncStale` count chains, aborted fetches, and
+  ignored late responses. `MatterVisSceneResync.snapshot()` returns the
+  live chain and the outcome counters.
+
+Scene-keyed records follow the scene catalog. A scene listed by the
+previous catalog and absent from the new one is closed: its parked frame and
+retry timer, sequence cursor, expected render/camera/generation clocks,
+deferred figure push, selection keys and selection clock are dropped, and
+its resync chain stops. When the camera commit queue is loaded, that
+scene's pending pose and its dotted-commit spacing record are dropped too
+(`__mvCameraCommitQueue.forget`). A capture already in flight is not
+aborted; its later acknowledgement does not recreate the spacing record.
+A scene no catalog has listed yet, such as an upload whose frame is parked
+before its tab exists, is kept. Reopening the same id starts from its next
+published frame.
 
 ## Local repeat evidence
 

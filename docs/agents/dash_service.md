@@ -315,6 +315,33 @@ Notes for callers:
   An in-flight build publishes only for its current scene identity; a newer
   complete-frame identity is requeued and an older one cannot roll that scene
   back.
+- Camera persistence sends final poses, not drag frames. Plotly moves the
+  WebGL camera locally during an orbit, pan or zoom; no request is made per
+  frame. The relayout classifier in `camera_clientside.py` hands each user
+  pose to `frontend/assets/camera_commit.js`, which writes
+  `camera-capture-store` (and so starts `capture_camera`) only when:
+  the pointer's own mouseup commit or a settled pose arrives (sent at
+  once); a pose held while the button was down settles 120 ms after
+  pointer-up; or a wheel burst has been quiet for 250 ms (one trailing
+  commit per burst). At most one capture request is in flight per page.
+  Each scene keeps at most one pending pose, and a newer pose for that
+  scene replaces it (dotted relayouts with the same scene, generation and
+  camera revision are merged into one complete pose). Two dotted commits
+  for one scene are spaced past the server's 250 ms gate.
+  Every pose keeps the scene, scene generation and camera revision stamped
+  when it was captured; the server still compares them under the backend
+  lock, so the queue's timing is not a correctness fence. Flush/discard
+  policy: a pending pose is sent only to the scene it was captured on, never
+  to the scene that is mounted when it leaves. Any pointerdown (a tab click,
+  a toolbar button, the next drag) and page hide flush pending poses, oldest
+  scene first. When the accepted camera for a scene carries a newer camera
+  revision or another scene generation (Fit, Reset, projection, a refit, a
+  scene reload), that scene's pending pose is dropped. A pointercancel drops
+  poses taken while the button was down. An acknowledgement only frees the
+  request slot; it is never queued as a pose. Flat ORTEP uses the same queue:
+  its image is rebuilt once per committed pose, and the orbit anchor moves
+  locally until then. `window.__mvCameraCommitDiag()` returns the in-flight
+  scene, the pending poses and send/supersede/discard counts.
 - The backend commit schedules ordinary complete frames through the render
   worker. The built-in Dash view reads the validated frame journal and
   requests a build only when that journal is behind the committed revision.

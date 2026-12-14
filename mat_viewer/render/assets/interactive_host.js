@@ -17,6 +17,7 @@
   var EXPORT_SCHEMA = "mattervis.interactive-export/v1";
   var CAMERA_SCHEMA = "mattervis.plotly-camera/v1";
   var STYLE_SCHEMA = "mattervis.display-style/v1";
+  var SELECTION_SCHEMA = "mattervis.selection/v1";
   var PARTIAL_STYLE_KEYS = {
     schema: true,
     background: true,
@@ -30,6 +31,7 @@
     show_axes: {axes: true, "axes-shafts": true, "axes-labels": true},
   };
   var viewers = Object.create(null);
+  var elements = new WeakMap();
 
   function plotly() {
     var lib = root.Plotly;
@@ -225,8 +227,42 @@
   }
 
   function remember(handle) {
+    elements.set(handle.element, handle);
     if (handle.id) viewers[handle.id] = handle;
     return handle;
+  }
+
+  // Keep host events small. A mesh vertex is not an atom index. Only the
+  // explicit atom selection record supplies an index in the source structure.
+  function selection(handle, point) {
+    var meta = (point.data && point.data.meta) || {};
+    var record = point.customdata;
+    var atom = Array.isArray(record) && record[0] === "atom";
+    return Object.freeze({
+      schema: SELECTION_SCHEMA,
+      viewer: handle.id,
+      role: atom ? "atom" : (typeof meta.mv_role === "string" ? meta.mv_role : null),
+      id: atom ? (typeof record[6] === "string" ? record[6] : null)
+               : (typeof meta.mv_id === "string" ? meta.mv_id : null),
+      sourceIndex: atom && Number.isSafeInteger(record[7]) && record[7] >= 0 ? record[7] : null,
+      trace: Number.isSafeInteger(point.curveNumber) ? point.curveNumber : null,
+      point: Number.isSafeInteger(point.pointNumber) ? point.pointNumber : null,
+    });
+  }
+
+  function listen(handle) {
+    var element = handle.element;
+    if (typeof element.on !== "function" || handle._click) return;
+    handle._click = function (event) {
+      var point = event && event.points && event.points[0];
+      if (!point || handle._disposed) return;
+      var detail = selection(handle, point);
+      if (typeof element.dispatchEvent === "function" && typeof root.CustomEvent === "function") {
+        element.dispatchEvent(new root.CustomEvent("mattervis.select", {detail: detail, bubbles: true}));
+      }
+      handle._subscribers.forEach(function (listener) { listener(detail); });
+    };
+    element.on("plotly_click", handle._click);
   }
 
   function createHandle(element, payload, mounted) {
@@ -240,6 +276,12 @@
       _width: 0,
       _height: 0,
       _resizing: false,
+      _subscribers: new Set(),
+    };
+    handle.onSelect = function (listener) {
+      if (typeof listener !== "function") throw new TypeError("onSelect expects a function");
+      if (!handle._disposed) handle._subscribers.add(listener);
+      return function () { handle._subscribers.delete(listener); };
     };
     handle.setCamera = function (camera) {
       return enqueue(handle, function () { return setCamera(handle, camera); });
@@ -251,7 +293,7 @@
       return enqueue(handle, function () { return setStyle(handle, style); });
     };
     handle.resize = function () {
-      return enqueue(handle, function () { return resize(handle); });
+      return enqueue(handle, function () { return handle.mounted ? resize(handle) : show(handle); });
     };
     handle.dispose = function () {
       return enqueue(handle, function () {
@@ -415,6 +457,12 @@
     }
     handle.observer = null;
     var element = handle.element;
+    if (handle._click && typeof element.removeListener === "function") {
+      element.removeListener("plotly_click", handle._click);
+    }
+    handle._click = null;
+    handle._subscribers.clear();
+    if (elements.get(element) === handle) elements.delete(element);
     if (element && typeof element.__mvStandaloneCompassDispose === "function") {
       element.__mvStandaloneCompassDispose();
     }
@@ -456,6 +504,7 @@
     )).then(function () {
       handle._showing = false;
       handle.mounted = true;
+      listen(handle);
       refreshCompass(handle.element);
       return handle;
     }, function (error) {
@@ -467,20 +516,24 @@
   function mount(target, payload) {
     var element = typeof target === "string" ? root.document.getElementById(target) : target;
     if (!element) throw new Error("MatterVis.mount requires a host element");
-    var existing = element.id && viewers[element.id];
-    if (existing) existing.dispose();
-    var handle = createHandle(element, clone(assertExport(payload)), false);
+    var prepared = clone(assertExport(payload));
+    var existing = elements.get(element) || (element.id && viewers[element.id]);
+    var handle = createHandle(element, prepared, false);
+    // An old newPlot can still be pending. Chain the replacement behind
+    // its purge, even when the host did not assign an id.
+    if (existing) handle._tail = existing.dispose();
     watch(handle);
-    if (shown(element)) {
-      enqueue(handle, function () { return show(handle); });
-    }
+    handle.ready = enqueue(handle, function () { return show(handle); });
     return handle;
   }
 
   function registerPlot(element) {
     if (!element) throw new Error("MatterVis.registerPlot requires a plot element");
+    if (elements.has(element)) return elements.get(element);
     if (element.id && viewers[element.id]) return viewers[element.id];
     var handle = createHandle(element, null, true);
+    handle.ready = Promise.resolve(handle);
+    listen(handle);
     var size = containerSize(element);
     handle._width = size.width;
     handle._height = size.height;
@@ -493,6 +546,7 @@
     export: EXPORT_SCHEMA,
     camera: CAMERA_SCHEMA,
     style: STYLE_SCHEMA,
+    selection: SELECTION_SCHEMA,
   };
   api.mount = mount;
   api.registerPlot = registerPlot;

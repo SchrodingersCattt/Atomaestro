@@ -130,6 +130,52 @@ viewer has its own graph div, its own data, and its own compass SVG.
 A container resize updates that viewer's layout. Orbit, hover, and the
 compass on one viewer leave the others in place.
 
+### Compact Cartesian scenes
+
+For a large set of already prepared sites, the optional point representation
+uses one marker trace, with optional bond and unit-cell lines. Input coordinates
+are Cartesian Å. Cell vectors are rows. Bonds index the displayed sites
+from zero. The caller supplies connectivity, so the viewer never guesses
+bonds or generates periodic images. Marker areas are display choices.
+
+```python
+from mat_viewer.render.point_export import point_payload
+
+payload = point_payload(
+    ["C", "O"], [[0, 0, 0], [1.3, 0, 0]],
+    bonds=[(0, 1)], atom_indices=[9, 3],
+)
+```
+
+`atom_indices` defaults to the zero-based position in the displayed array.
+Pass original source indices when the caller selects or reorders sites.
+Optional `labels`, `eye`, `marker_scale`, `bond_color`, `cell_color` and
+`background` set the hover labels and presentation.
+
+### Host selection and lifecycle
+
+```javascript
+const view = MatterVis.mount(element, payload);
+const unsubscribe = view.onSelect(selection => console.log(selection));
+await view.ready;
+// At teardown
+unsubscribe();
+await view.dispose();
+```
+
+The initial attempt to draw resolves `ready`. A zero-size host waits for
+a later resize to draw. Replacing a viewer at the same element waits for
+the old graph to be purged. Disposal removes the click subscription and
+all viewer callbacks.
+
+Each Plotly click with a point also emits a bubbling `mattervis.select`
+CustomEvent. Its `detail` and the subscription callback receive the same
+frozen `mattervis.selection/v1` record with `viewer` (element ID), `role`,
+`id`, `trace`, `point` and `sourceIndex`. Missing fields are null.
+`sourceIndex` comes only from an explicit atom customdata record.
+Mesh vertices identify points on the rendered trace. Consumers should
+use source indices only when the payload establishes that mapping.
+
 ```html
 <script src="plotly.min.js"></script>
 <script src="mattervis-interactive.js"></script>

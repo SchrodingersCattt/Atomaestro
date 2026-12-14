@@ -32,6 +32,26 @@ from mat_viewer.render.html_export import (
     write_shared_interactive_assets,
 )
 from mat_viewer.render.plotly import build_figure, interactive_document, render
+from mat_viewer.render.point_export import point_payload
+
+
+def test_compact_points_are_source_indexed_and_preserve_cartesian_geometry():
+    payload = point_payload(["C", "O"], [[0, 0, 0], [1.3, 0, 0]],
+                            labels=["<first>", "second"], atom_indices=[9, 3],
+                            bonds=[[0, 1]], cell=np.eye(3))
+    cell, bond, markers = payload["figure"]["data"]
+    assert payload["camera"]["projection"] == "perspective"
+    assert cell["x"].count(None) == 12
+    assert bond["x"] == [0., 1.3, None]
+    assert markers["customdata"][0][2] == "&lt;first&gt;"
+    assert [row[7] for row in markers["customdata"]] == [9, 3]
+    json.dumps(payload, allow_nan=False)
+    with pytest.raises(ValueError):
+        point_payload(["C"], [[0, 0, 0]], bonds=[[-1, 0]])
+    with pytest.raises(ValueError):
+        point_payload(["C"], [[0, 0, np.nan]])
+    with pytest.raises(ValueError):
+        point_payload(["C"], [[0, 0, 0]], atom_indices=[0.1])
 
 
 ROOT = Path(__file__).resolve().parents[2]

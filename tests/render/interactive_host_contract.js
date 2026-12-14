@@ -293,6 +293,25 @@ async function main() {
   assert.equal(elementA.__mvStandaloneCompass.redraws > 0, true);
   assert.equal(elementB.__mvStandaloneCompass.redraws > 0, true);
   assert.equal(sandbox.listeners.mouseup.length, 2);
+  const picked = [];
+  const unsubscribe = viewerA.onSelect(event => picked.push(event));
+  const marker = {
+    points: [{data: elementA.data[0], curveNumber: 1, pointNumber: 0,
+              customdata: ["atom", 0, "site", "C", 0, "", "mv:atom:0", 9]}]
+  };
+  elementB._plotly.plotly_click(marker);
+  elementA._plotly.plotly_click(marker);
+  assert.equal(picked.length, 1);
+  assert.equal(picked[0].viewer, "view-a");
+  assert.equal(picked[0].sourceIndex, 9);
+  assert.equal(picked[0].id, "mv:atom:0");
+  assert.equal(picked[0].schema, MatterVis.schemas.selection);
+  elementA._plotly.plotly_click({points: [{data: elementA.data[0], pointNumber: 72}]});
+  assert.equal(picked[1].sourceIndex, null);
+  assert.equal(picked[1].id, "mv:alpha");
+  unsubscribe();
+  elementA._plotly.plotly_click(marker);
+  assert.equal(picked.length, 2);
 
   elementA.layout.meta.compass.labels = ["x", "y", "z"];
   elementA.__mvStandaloneCompassRedraw();
@@ -389,6 +408,7 @@ async function main() {
   assert.equal(calls.filter((call) => call.type === "relayout").length, before);
 
   await viewerA.dispose();
+  assert.equal(elementA._plotly.plotly_click, undefined);
   assert.equal(compassSvgs(parentA).length, 0);
   assert.equal(compassSvgs(parentB).length, 1);
   assert.equal(sandbox.listeners.mouseup.length, 1);
@@ -417,6 +437,14 @@ async function main() {
   assert.equal(compassSvgs(hiddenParent).length, 1);
   await observer.fn();
   assert.equal(calls.filter((call) => call.id === "view-hidden" && call.type === "newPlot").length, 1);
+  const a = MatterVis.mount(elementA, first);
+  const b = MatterVis.mount(elementA, second);
+  await b.ready;
+  assert.equal(a.mounted, false);
+  assert.equal(b.mounted, true);
+  assert.equal(elementA.data[0].name, "beta");
+  assert.equal(MatterVis.get("view-a"), b);
+  assert.deepEqual(calls.slice(-3).map(call => call.type), ["newPlot", "purge", "newPlot"]);
 }
 
 main().catch((error) => {

@@ -6,6 +6,7 @@ const path = require("node:path");
 const { chromium } = require(process.argv[2]);
 const chrome = process.argv[3];
 const base = process.argv[4];
+const { assertionsPath, waitForSelected } = require("./selector_wait.js");
 
 function fail(message) {
   throw new Error(message);
@@ -77,6 +78,30 @@ async function openKind(page, container, currentLabel) {
   await button.click();
 }
 
+function layoutValues(layout) {
+  const found = [];
+  const visit = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    const props = node.props || {};
+    const id = props.id;
+    if (id && typeof id === "object" && id.group_id && id.type) {
+      found.push({
+        type: id.type,
+        group_id: id.group_id,
+        value: props.value === undefined ? null : props.value,
+      });
+    }
+    visit(props.children);
+    visit(node.children);
+  };
+  visit(layout);
+  return found;
+}
+
 function traceReport(data, color) {
   const wanted = String(color).toLowerCase();
   const hits = [];
@@ -110,8 +135,12 @@ function traceReport(data, color) {
     headless: true,
     args: ["--no-sandbox", "--disable-dev-shm-usage"],
   });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } });
+  await context.tracing.start({ screenshots: true, snapshots: true });
+  await context.addInitScript({ path: assertionsPath });
+  const page = await context.newPage();
   const artifacts = process.env.MATTERVIS_BROWSER_ARTIFACTS || "";
+  let failed = false;
   try {
     await page.goto(base + "/", { waitUntil: "domcontentloaded" });
     await page.waitForSelector("#crystal-graph .js-plotly-plot", { timeout: 90000 });
@@ -176,12 +205,11 @@ function traceReport(data, color) {
     }
 
     await page.reload({ waitUntil: "domcontentloaded" });
-    await page.waitForSelector("#atom-groups-rows-container button.dash-dropdown", { timeout: 60000 });
+    await page.waitForSelector("#atom-groups-rows-container", { timeout: 60000 });
     state = await stateOf(page);
     const reloaded = (state.atom_groups || []).find((group) => (group.selector.elements || []).includes("C"));
     if (!reloaded) fail("carbon rule did not survive reload: " + JSON.stringify(state.atom_groups));
-    const reloadedText = await page.locator("#atom-groups-rows-container").innerText();
-    if (!reloadedText.includes("C")) fail("reloaded atom row does not show C:\n" + reloadedText);
+    await waitForSelected(page, "ag-row-elements", reloaded.id, ["C"]);
 
     const removeAtoms = page.waitForResponse((response) => changed(response, "ag-row-delete"), { timeout: 20000 });
     await page.locator("#atom-groups-rows-container button[title='Remove this group rule']").click();
@@ -256,15 +284,12 @@ function traceReport(data, color) {
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.waitForSelector("#bond-groups-rows-container", { timeout: 60000 });
     state = await stateOf(page);
-    const bondReloaded = (state.bond_groups || []).some((group) => {
+    const bondReloaded = (state.bond_groups || []).find((group) => {
       const values = (group.selector && group.selector.between_elements) || [];
       return values.includes("C") && values.includes("O");
     });
     if (!bondReloaded) fail("C-O bond rule did not survive reload: " + JSON.stringify(state.bond_groups));
-    const bondText = await page.locator("#bond-groups-rows-container").innerText();
-    if (!bondText.includes("C") || !bondText.includes("O")) {
-      fail("reloaded bond row does not show both endpoints:\n" + bondText);
-    }
+    await waitForSelected(page, "bg-row-elements", bondReloaded.id, ["C", "O"]);
     const removeBonds = page.waitForResponse((response) => changed(response, "bg-row-delete"), { timeout: 20000 });
     await page.locator("#bond-groups-rows-container button[title='Remove this bond-group rule']").click();
     await removeBonds;
@@ -274,12 +299,30 @@ function traceReport(data, color) {
     }
     console.log("selector controls ok");
   } catch (error) {
+    failed = true;
     if (artifacts) {
       fs.mkdirSync(artifacts, { recursive: true });
       await page.screenshot({ path: path.join(artifacts, "selector-failure.png"), fullPage: true }).catch(() => {});
+      await page.evaluate(() => {
+        const rows = document.querySelector("#bond-groups-rows-container, #atom-groups-rows-container");
+        return rows ? rows.outerHTML : document.body.outerHTML;
+      }).then((html) => {
+        fs.writeFileSync(path.join(artifacts, "selector-target.html"), html || "", "utf8");
+      }).catch(() => {});
+      await stateOf(page).then((live) => {
+        fs.writeFileSync(path.join(artifacts, "selector-state.json"), JSON.stringify(live, null, 2), "utf8");
+      }).catch(() => {});
+      await page.evaluate(async (url) => {
+        const response = await fetch(url + "/_dash-layout", { cache: "no-store" });
+        return response.ok ? response.json() : { status: response.status };
+      }, base).then((layout) => {
+        fs.writeFileSync(path.join(artifacts, "selector-layout.json"), JSON.stringify(layoutValues(layout), null, 2), "utf8");
+      }).catch(() => {});
+      await context.tracing.stop({ path: path.join(artifacts, "selector-trace.zip") }).catch(() => {});
     }
     throw error;
   } finally {
+    if (!failed) await context.tracing.stop().catch(() => {});
     await browser.close();
   }
 })().catch((error) => {

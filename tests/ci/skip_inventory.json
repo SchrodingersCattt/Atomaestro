@@ -150,6 +150,11 @@
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
+    "file": "tests/app/test_idle_state_sync.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
     "file": "tests/app/test_layout_responsive.py",
     "kind": "skip",
     "reason": ""

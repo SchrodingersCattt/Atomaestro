@@ -7,8 +7,9 @@ Nothing here writes the camera, the figure or the poll fence; the committed
 structure change reaches the canvas through the render worker and figure
 journal like any other structure change.
 
-The panel is refreshed from the backend on a tab change and on the existing
-agent-state poll. It deliberately does not listen to ``agent-state-store``:
+The panel is refreshed from the backend on a tab change and when the
+state-sync probe (``state_sync.py``) finds a value it would change. It
+deliberately does not listen to ``agent-state-store``:
 that store is written by the commit, and the panel writes the slider the
 controller listens to, so the three callbacks would form a dependency cycle.
 """
@@ -151,7 +152,7 @@ def register_frame_callbacks(app, backend):
     @app.callback(
         *[Output(component, prop) for component, prop in PANEL_OUTPUTS],
         Input("scene-tabs", "value"),
-        Input("agent-state-poll", "n_intervals"),
+        Input("state-sync-frames", "data"),
         State("source-frame-store", "data"),
         State("source-frame-slider", "value"),
         State("source-frame-input", "value"),

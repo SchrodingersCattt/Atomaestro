@@ -184,7 +184,7 @@ held the same way: it computed the radio from the pre-click scene.
     if (!body || typeof body !== "object") return false;
     var changed = body.changedPropIds || [];
     if (!changed.length) return false;
-    var prefixes = ["agent-state-poll.", "perf-log-poll.", "status-dismiss-timer."];
+    var prefixes = ["agent-state-poll.", "state-sync-", "perf-log-poll.", "status-dismiss-timer."];
     var index;
     var prop;
     var prefix;

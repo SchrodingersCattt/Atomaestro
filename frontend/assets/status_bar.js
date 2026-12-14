@@ -2,7 +2,8 @@
    long enough to notice (figure builds, scope changes, exports). Background
    polls must not flash the indicator. */
 (function () {
-  var POLLS = ["agent-state-poll.", "perf-log-poll.", "status-dismiss-timer."];
+  // ``state-sync-`` covers the idle probe and the wakes it fans out to.
+  var POLLS = ["agent-state-poll.", "state-sync-", "perf-log-poll.", "status-dismiss-timer."];
   var pendingRequests = 0;
 
   function busyNode() {

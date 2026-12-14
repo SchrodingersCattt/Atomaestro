@@ -108,6 +108,14 @@ def expand_boundary_replicas(
     that canonical placement, so an integer lattice translation of the
     input does not change the displayed copies. Cell-spanning components
     stay on their wrapped crystallographic sites.
+
+    A component is cell-spanning when any member has a positive
+    ``_periodic_component_rank``. A finite fragment can be longer than one
+    lattice period without any nonzero translation cycle, so scene assembly
+    passes ``ranked_components=True`` whenever MolCrysKit's connectivity
+    report vouches for the ranks. The fragment's fractional extent is then
+    never consulted. With the default ``False`` it remains the fallback for
+    scenes that predate the report.
     """
     if not atoms:
         return atoms

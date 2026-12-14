@@ -214,6 +214,24 @@ limit of the decomposition, not an element rule. Honours `display_mode`:
   uses that same placement; the extended component stays on its wrapped
   sites. An integer lattice translation of the stored coordinates does not
   change that placement.
+  A finite molecule is drawn whole however far it extends. Periodic-component
+  rank 0, which is one consistent integer image for every site in the signed
+  bond records, makes it finite; its fractional or Cartesian extent never
+  decides. A chain whose continuous coordinates cover 1.4 lattice periods
+  is drawn as complete copies, and a copy stored with wrapped coordinates is
+  unwrapped from those records first, so wrapped and continuous inputs draw
+  the same atoms and bonds. Only a bond cycle with a nonzero lattice
+  translation (rank above 0) makes a component a network that stays on
+  wrapped sites. The extent is only a fallback for a scene without a
+  MolCrysKit connectivity report.
+  `build_bundle_scene` passes the loader's continuous molecule images as
+  `unwrapped_atoms`. A direct `build_scene_from_atoms` call that omits them
+  (for `unit_cell` with boundary replicas, and for `asymmetric_unit`) rebuilds
+  the same images with `unwrap_from_bond_records` from the signed bond
+  records of its MolCrysKit analysis, so a wrapped input draws the same atoms
+  and bonds on either entry point. Images passed in are reused and not
+  computed again. The helper lives in `mat_viewer.structure.periodic_unwrap`;
+  `mat_viewer.loader.periodic_unwrap` re-exports it.
   Library callers that need a strict publication cell can pass
   `include_boundary_replicas=False` to `build_scene_from_atoms` or
   `build_bundle_scene`. Every site is wrapped into the half-open home cell

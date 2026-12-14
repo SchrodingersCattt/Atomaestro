@@ -157,6 +157,35 @@ def _principal_hatch_segments(
 
 # ── Main renderer ───────────────────────────────────────────────────────────
 
+def _orbit_payload(atoms, bonds, style, policy, contour_3d):
+    """Cartesian coordinates and scaled U tensors for local camera motion."""
+    scale2 = _probability_scale(policy.probability, dimensions=3 if contour_3d else 2) ** 2
+    sites, links, indices = [], [], {}
+    for index, atom in enumerate(atoms):
+        hydrogen = str(atom.get("elem", "")).strip().capitalize() in ("H", "D")
+        if hydrogen and not style.get("show_hydrogen", True):
+            continue
+        if hydrogen and policy.mode == "fixed_hydrogen_radius":
+            covariance = np.eye(3) * float(policy.hydrogen_radius) ** 2
+        else:
+            u, uiso = _atom_u(atom, policy)
+            covariance = _as_u_matrix(u, uiso=uiso) * scale2
+        indices[index] = len(sites)
+        sites.append([
+            *np.asarray(atom["cart"], dtype=float).tolist(),
+            *covariance[np.triu_indices(3)].tolist(),
+            _render_atom_color(atom, style),
+            bool(atom.get("is_minor") or float(atom.get("occ", 1)) < 0.999),
+            atom.get("label", "") if style.get("show_labels", True) and not hydrogen else "",
+        ])
+    for bond in bonds:
+        i, j = int(bond.get("i", -1)), int(bond.get("j", -1))
+        if i in indices and j in indices:
+            # Boundary bonds need their image endpoints, not home cell sites.
+            links.append([*map(float, bond["start"]), *map(float, bond["end"]), indices[i], indices[j]])
+    return {"sites": sites, "links": links, "width": max(1.0, 12 * float(style.get("bond_radius", 0.12)))}
+
+
 def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
     """Render a 2D publication-quality ORTEP figure.
 
@@ -402,5 +431,7 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
     ax.set_xlim(xlim[0] - margin, xlim[1] + margin)
     ax.set_ylim(ylim[0] - margin, ylim[1] + margin)
 
+    if batch:
+        fig._mv_orbit = _orbit_payload(atoms, bonds, style, policy, contour_3d)
     fig.tight_layout()
     return fig

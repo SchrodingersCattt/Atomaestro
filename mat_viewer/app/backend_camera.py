@@ -518,13 +518,14 @@ class _CameraBackendMixin:
             dict(
                 source=f"data:image/png;base64,{encoded}",
                 xref="paper", yref="paper",
-                x=0, y=1, sizex=1, sizey=1,
-                xanchor="left", yanchor="top",
+                x=0.5, y=0.5, sizex=1, sizey=1,
+                xanchor="center", yanchor="middle",
                 layer="below",
             )
         )
         fig.update_layout(
-            meta={"ortep_adp": OrtepPolicy.from_style(style).metadata()},
+            meta={"ortep_adp": OrtepPolicy.from_style(style).metadata(),
+                  "ortep_orbit": getattr(mpl_fig, "_mv_orbit", None)},
             scene=dict(
                 xaxis=dict(visible=False),
                 yaxis=dict(visible=False),

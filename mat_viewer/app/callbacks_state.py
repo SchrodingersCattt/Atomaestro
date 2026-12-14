@@ -18,6 +18,7 @@ from .display_controls import (
     visible_display_options,
 )
 from .scene_controls import (
+    register_periodic_fade_controls,
     _STATE_VERSION_KEYS,
     _acknowledged_versions_cover,
     _parse_controls_stamp,
@@ -56,15 +57,7 @@ def register_state_callbacks(app, backend):
     # between would write the previous scene's scope into the new one.
     filled_controls_scene = {"id": str(backend.active_scene_id() or "")}
     register_ortep_radius_callback(app)
-
-    @app.callback(
-        Output("periodic-bond-opacity", "disabled"),
-        Input("fade-periodic-bonds", "value"),
-        prevent_initial_call=True,
-    )
-    def gate_periodic_bond_opacity(selected):
-        """The tip slider applies only while outward periodic fade is on."""
-        return "on" not in (selected or [])
+    register_periodic_fade_controls(app)
 
     @app.callback(
         Output("display-options", "options"),
@@ -995,21 +988,3 @@ def register_state_callbacks(app, backend):
         stamp["scene_label"] = previous.get("scene_label")
         stamp["camera_revision"] = previous.get("camera_revision", 0)
         return state, checklist_out, json.dumps(stamp, sort_keys=True)
-
-    # ------------------------------------------------------------------
-    # Phase 3 UI: Named-polyhedra table.
-    #
-    # ONE callback handles Add / Delete (pattern-matched) / inline edit
-    # (pattern-matched ALL inputs) / scene-change. Dispatch is by
-    # ``callback_context.triggered_id``:
-    #
-    # - "polyhedra-add-btn" / "scene-tabs" -> rebuild children from
-    #   backend state (the inline ALL inputs are stale during these
-    #   triggers because the row count just changed).
-    # - dict with "type": "poly-row-delete" -> remove the row whose
-    #   spec_id is in the triggered_id, rebuild children.
-    # - dict with "type": "poly-row-color" / "...-center" / "...-ligand"
-    #   / "...-enabled" -> reconstruct the spec list from the live ALL
-    #   inputs, persist via ``patch_state``, return ``no_update`` so we
-    #   don't tear down the row React keys mid-edit.
-    # ------------------------------------------------------------------

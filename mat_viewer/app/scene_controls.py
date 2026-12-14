@@ -6,7 +6,7 @@ import threading
 import time
 from functools import wraps
 
-from dash import callback_context, dcc, html, no_update
+from dash import Input, Output, callback_context, dcc, html, no_update
 
 from .display_controls import visible_display_options
 from ..properties import web_colormap_options
@@ -34,6 +34,18 @@ def displayed_hydrogen_radius(state) -> float | None:
         return None
     radius = state.get("ortep_hydrogen_radius")
     return DEFAULT_FIXED_HYDROGEN_RADIUS if not radius else float(radius)
+
+
+def register_periodic_fade_controls(app) -> None:
+    """Disable the tip slider unless outward periodic fade is on."""
+
+    @app.callback(
+        Output("periodic-bond-opacity", "disabled"),
+        Input("fade-periodic-bonds", "value"),
+        prevent_initial_call=True,
+    )
+    def gate_periodic_bond_opacity(selected):
+        return "on" not in (selected or [])
 
 
 def fade_periodic_checklist(state) -> list[str]:

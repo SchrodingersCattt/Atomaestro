@@ -345,6 +345,11 @@
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
+    "file": "tests/app/test_selector_dropdown_contract_js.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
     "file": "tests/app/test_semantic_picking_js.py",
     "kind": "skip",
     "reason": "node required for appearance contracts"

@@ -94,6 +94,12 @@ the released package.
 Each job writes `ci-diagnostics/ci-environment.json` and
 `ci-freeze.txt`. The environment file includes the MolCrysKit version
 and, for a VCS install, `direct_url.json` with the resolved commit.
+`chrome` is `--version` of the executable that job's browser tests
+launch. When `MATTERVIS_CHROME_PATH` is set, that path is used instead of
+the first `google-chrome` on `PATH`. The Camera WebGL job also sets
+`MATTERVIS_RECORD_BROWSER_VERSION=1`, and
+`chrome_launch.browser_version` is Playwright's `browser.version()` for
+that executable.
 Artifacts are uploaded with `if: always()`.
 
 ## Attempts and cancellations

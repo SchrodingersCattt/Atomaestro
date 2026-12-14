@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 from importlib.metadata import PackageNotFoundError, distribution, version
@@ -50,6 +51,69 @@ def _actual_os() -> dict[str, str | None]:
     }
 
 
+def _chrome_executable() -> tuple[str | None, str]:
+    """The binary the browser tests launch, not whichever Chrome is first on PATH."""
+    configured = os.environ.get("MATTERVIS_CHROME_PATH")
+    if configured:
+        return configured, "MATTERVIS_CHROME_PATH"
+    for name in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser"):
+        found = shutil.which(name)
+        if found:
+            return found, "PATH"
+    return None, "missing"
+
+
+def _launched_browser_version(executable: str) -> str | None:
+    """Playwright ``browser.version()`` for the executable the tests start.
+
+    Only the Camera WebGL job asks for this. A missing Playwright install
+    leaves the field empty instead of failing the diagnostic.
+    """
+    if os.environ.get("MATTERVIS_RECORD_BROWSER_VERSION") != "1":
+        return None
+    script = """
+const { chromium } = require("playwright-core");
+(async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.MATTERVIS_CHROME_PATH,
+    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+  });
+  process.stdout.write(browser.version());
+  await browser.close();
+})().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
+"""
+    try:
+        completed = subprocess.run(
+            ["node", "-e", script],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env={**os.environ, "MATTERVIS_CHROME_PATH": executable},
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0:
+        return None
+    text = (completed.stdout or "").strip()
+    return text or None
+
+
+def _chrome_launch() -> dict[str, str | None]:
+    executable, source = _chrome_executable()
+    version = _tool_version([executable, "--version"]) if executable and Path(executable).is_file() else None
+    browser_version = _launched_browser_version(executable) if executable and Path(executable).is_file() else None
+    return {
+        "executable": executable,
+        "source": source,
+        "version": version,
+        "browser_version": browser_version,
+    }
+
+
 def _tool_version(command: list[str]) -> str | None:
     try:
         completed = subprocess.run(
@@ -84,14 +148,15 @@ def main() -> None:
         "first-attempt success. A cancelled workflow is concurrency "
         "cancel-in-progress, not a test flake."
     )
+    chrome_launch = _chrome_launch()
     payload = {
         "python": sys.version,
         "platform": platform.platform(),
         "actual_os": _actual_os(),
         "molcrys_kit": _molcrys(),
         "node": _tool_version(["node", "--version"]),
-        "chrome": _tool_version(["google-chrome", "--version"])
-        or _tool_version(["google-chrome-stable", "--version"]),
+        "chrome": chrome_launch["version"],
+        "chrome_launch": chrome_launch,
         "declared": {
             "node": os.environ.get("CI_NODE_VERSION"),
             "chrome": os.environ.get("CI_CHROME_VERSION"),

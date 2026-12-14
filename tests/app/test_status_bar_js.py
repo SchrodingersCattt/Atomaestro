@@ -158,6 +158,8 @@ assert.equal(visible(), false);
 
 @pytest.mark.parametrize("poll", [
     "agent-state-poll.n_intervals",
+    "state-sync-probe.data",
+    "state-sync-frames.data",
     "perf-log-poll.n_intervals",
     "status-dismiss-timer.n_intervals",
 ])

@@ -100,7 +100,7 @@ def register_view_callbacks(app, backend):
     @app.callback(
         Output("view-update-store", "data", allow_duplicate=True),
         Output("view-http-cursor", "data"),
-        Input("agent-state-poll", "n_intervals"),
+        Input("state-sync-figure", "data"),  # only while the WS fallback runs
         State("view-http-cursor", "data"),
         State("agent-state-store", "data"),
         prevent_initial_call=True,

@@ -237,8 +237,10 @@ operand revision. When the visible scene is an older revision of that
 same structure, Commit does not run and the status names both revisions.
 Control widgets follow the existing
 agent-state poll, which re-reads the selected scene when its version clocks
-move. In-process GUI edits that already own the gesture do not echo that
-gesture back through the poll.
+move. That poll runs when the idle state-sync probe finds work for the page
+(see [Idle synchronization](reliability-scene-delivery.md#idle-synchronization)),
+not on every clock tick. In-process GUI edits that already own the gesture
+do not echo that gesture back through the poll.
 
 Publication is scene-scoped. A figure, camera, or sidebar capture for
 scene A does not apply to scene B. `layout.scene.uirevision` includes the

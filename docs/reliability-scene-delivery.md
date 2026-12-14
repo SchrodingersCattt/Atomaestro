@@ -334,6 +334,52 @@ must not change scene B, and a stale revision must not replace a newer one.
   revision is not that operand is refused instead of multiplying the
   current revision while the old scene stays open.
 
+## Idle synchronization
+
+An idle page with a healthy figure WebSocket does not poll for figures and
+does not run the state consumers on every tick (issue 411).
+`mat_viewer/app/state_sync.py` and `frontend/assets/state_sync.js` own this.
+
+- `state-sync-clock` is a 500 ms browser clock. Its clientside gate does
+  not send a request by itself.
+- The Dash HTTP figure fallback (`deliver_http_fallback`) is woken through
+  `state-sync-figure` only while the `mattervis.js` journal fallback is
+  active. That flag is the figure-socket health signal: it is set before
+  the socket has delivered a real view envelope and again after a close or
+  failed upgrade, and the first real view envelope clears it. An open
+  socket that has only sent a plain snapshot is not healthy. With
+  `MATTERVIS_WS_FIGURE` disabled, or after a failed upgrade, both fallback
+  paths keep running at their previous cadence, so HTTP-only pages still
+  receive frames. After a reconnect the first real view envelope stops
+  both; no second loop is left running.
+- The scene controls (`sync_agent_state`), the source-frame panel and the
+  extension focus poll are woken by `state_sync_probe`. That one request
+  reads the selected scene's control stamp against its live clocks, the
+  pending snapshot queue for that scene, the frame panel values, and
+  whether this page's extension target has an event. It consumes nothing.
+  It writes a wake only for the consumer with work: `agent-state-poll`
+  for the controls, `state-sync-frames`, or `state-sync-extension`.
+- With a healthy figure socket the probe is sent at most once per second.
+  A socket message with a new server `version` (the existing state
+  snapshot) sends it at once, at most once per 250 ms. Extension focus and
+  frame-only changes rely on the one-second probe. Without a healthy socket
+  the probe follows every clock tick.
+- `agent-state-poll` keeps its id, so `sync_agent_state`, the poll fence
+  in `poll_fence.js` and the status bar still treat its requests as polls.
+  Its own timer is a 30 s reconciliation. Disabling it pauses the gate, and
+  with it the probe and the Dash figure fallback, as it paused the four
+  polls before. The clock latches that pause. A WebSocket `version` that
+  arrives while polling is paused is remembered and does not call
+  `set_props`; the next tick after polling resumes sends that probe. The
+  `mattervis.js` journal fallback has its own timer.
+- Requests whose changed props all start with `state-sync-` are background
+  polls for the status bar, the poll fence, and the request audit log.
+- `client_http_frame` compares the browser's per-scene cursor with that
+  scene's journal rows under the journal lock
+  (`latest_figure_broadcast_after`). When no row is newer it returns before
+  copying an envelope or reading scene state. Otherwise the newest current
+  row is returned as before.
+
 ## Root causes
 
 | Symptom | Cause |

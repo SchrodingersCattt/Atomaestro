@@ -248,6 +248,14 @@ class WebStructureHost:
                 "seq": uuid4().hex,
             }
 
+    def has_event(self, target):
+        """True when :meth:`poll` would return an event. Consumes nothing."""
+        with self.backend._lock:
+            entry = self.targets.get(target) if isinstance(target, str) else None
+            if entry is None:
+                return False
+            return entry["serial"] != self.serial or entry["focus"] is not None
+
     def is_current_event(self, event):
         entry = self.targets.get(event.get("target"))
         if entry is None or entry["epoch"] != event.get("epoch"):
@@ -264,7 +272,8 @@ class WebStructureHost:
 
         @app.callback(
             Output("scene-event-store", "data", allow_duplicate=True),
-            Input("agent-state-poll", "n_intervals"),
+            # Woken by the state-sync probe when ``has_event`` is true.
+            Input("state-sync-extension", "data"),
             State("extension-browser-target", "data"),
             prevent_initial_call=True,
         )

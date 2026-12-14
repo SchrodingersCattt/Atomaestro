@@ -90,7 +90,9 @@ have the current revision. The worker deduplicates the two requests. Neither
 path synchronously calls `figure_for_state` on a Dash request thread. Tab
 switches follow the same owner instead of directly reconstructing and
 broadcasting cached dictionaries.
-The existing state poll supplies the no-WebSocket fallback. Server checks cover
+The Dash HTTP figure fallback supplies the no-WebSocket path. It runs only
+while the `mattervis.js` journal fallback is active, so a healthy figure
+socket causes no periodic HTTP figure request. Server checks cover
 both render and camera revisions, including when work finishes after Reset.
 Patch broadcasts retain the transaction's confirmed update kind. Do not
 reclassify a stored state against its wire snapshot: the added envelope

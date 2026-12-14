@@ -16,6 +16,7 @@ from .callbacks_disorder import register_disorder_callbacks
 from .callbacks_frames import register_frame_callbacks
 from .callbacks_state import interaction_fence_children, register_state_callbacks, _scene_controls_stamp
 from .callbacks_view import register_view_callbacks
+from .state_sync import register_state_sync_callbacks, state_sync_children
 from .backend import ViewerBackend
 from .layout_left_panel import build_left_panel
 from .layout_workbench import assemble_workbench
@@ -261,7 +262,7 @@ def _create_app(
                     dcc.Download(id="export-download"),
                     dcc.Download(id="cif-download"),
                     dcc.Store(id="status-dismiss-timer"),
-                    dcc.Interval(id="agent-state-poll", interval=500, n_intervals=0),
+                    *state_sync_children(),
                     html.Div(id="state-sync-sentinel", style={"display": "none"}),
                     dcc.Store(id="rightclick-target", data=None),
                     dcc.Input(
@@ -349,10 +350,8 @@ def _create_app(
                 dcc.Download(id="export-download"),
                 dcc.Download(id="cif-download"),
                 dcc.Store(id="status-dismiss-timer"),
-                # 500 ms while the figure socket is down. mattervis.js backs
-                # this off to 30 s once /api/v2/ws is open; the socket is the
-                # steady-state path and this interval only fills gaps.
-                dcc.Interval(id="agent-state-poll", interval=500, n_intervals=0),
+                # Browser clock, cheap probe and per-consumer wakes (state_sync).
+                *state_sync_children(),
                 html.Div(id="state-sync-sentinel", style={"display": "none"}),
                 # Phase 4: right-click + keyboard shortcut wiring -----------
                 # The JS in ``assets/right_click_menu.js`` writes the
@@ -1029,6 +1028,7 @@ def _create_app(
     register_operations_callbacks(app, backend)
     register_disorder_callbacks(app, backend)
     register_frame_callbacks(app, backend)
+    register_state_sync_callbacks(app, backend)
     register_science_panel(app)
     register_view_callbacks(app, backend)
     register_api(app, backend)

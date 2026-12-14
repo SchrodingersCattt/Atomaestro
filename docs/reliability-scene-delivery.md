@@ -161,6 +161,22 @@ must not change scene B, and a stale revision must not replace a newer one.
   fence rejects is not stored, and the response still carries the
   camera that won. Every writer of
   `camera-state-store` uses `allow_duplicate`.
+- The classifier above does not write `camera-capture-store` itself. It
+  hands each accepted pose, with its scene, generation and revision
+  stamps, to `frontend/assets/camera_commit.js`. That queue keeps one
+  capture request in flight per page and one pending pose per scene
+  (latest wins). Poses taken with the button down wait for pointer-up, a
+  wheel burst sends one trailing pose, and the pointer's own mouseup
+  commit goes out at once. A pending pose is flushed to its own scene on
+  any pointerdown (including a tab click), never to the mounted scene. It
+  is dropped when `camera-state-store` reports a newer camera revision or
+  another generation for that scene. The server-side revision fence is
+  unchanged. Each sent pose also carries `commit_seq` and `commit_page`.
+  The sequence is remembered per page load, scene and scene generation.
+  A lower sequence from that same page does not replace a pose it already
+  sent, including when the in-flight slot is released after 15 s without
+  aborting the original POST. A refresh mints a new page id.
+  See `docs/agents/dash_service.md` for the full contract.
 - One per-graph FIFO task owns a complete frame and the camera writes that
   belong to it. The projection follow-up, a fitted-range restore, and the
   acknowledged camera from `camera-state-store` run inside that task, in
@@ -334,6 +350,52 @@ must not change scene B, and a stale revision must not replace a newer one.
   revision is not that operand is refused instead of multiplying the
   current revision while the old scene stays open.
 
+## Idle synchronization
+
+An idle page with a healthy figure WebSocket does not poll for figures and
+does not run the state consumers on every tick (issue 411).
+`mat_viewer/app/state_sync.py` and `frontend/assets/state_sync.js` own this.
+
+- `state-sync-clock` is a 500 ms browser clock. Its clientside gate does
+  not send a request by itself.
+- The Dash HTTP figure fallback (`deliver_http_fallback`) is woken through
+  `state-sync-figure` only while the `mattervis.js` journal fallback is
+  active. That flag is the figure-socket health signal: it is set before
+  the socket has delivered a real view envelope and again after a close or
+  failed upgrade, and the first real view envelope clears it. An open
+  socket that has only sent a plain snapshot is not healthy. With
+  `MATTERVIS_WS_FIGURE` disabled, or after a failed upgrade, both fallback
+  paths keep running at their previous cadence, so HTTP-only pages still
+  receive frames. After a reconnect the first real view envelope stops
+  both; no second loop is left running.
+- The scene controls (`sync_agent_state`), the source-frame panel and the
+  extension focus poll are woken by `state_sync_probe`. That one request
+  reads the selected scene's control stamp against its live clocks, the
+  pending snapshot queue for that scene, the frame panel values, and
+  whether this page's extension target has an event. It consumes nothing.
+  It writes a wake only for the consumer with work: `agent-state-poll`
+  for the controls, `state-sync-frames`, or `state-sync-extension`.
+- With a healthy figure socket the probe is sent at most once per second.
+  A socket message with a new server `version` (the existing state
+  snapshot) sends it at once, at most once per 250 ms. Extension focus and
+  frame-only changes rely on the one-second probe. Without a healthy socket
+  the probe follows every clock tick.
+- `agent-state-poll` keeps its id, so `sync_agent_state`, the poll fence
+  in `poll_fence.js` and the status bar still treat its requests as polls.
+  Its own timer is a 30 s reconciliation. Disabling it pauses the gate, and
+  with it the probe and the Dash figure fallback, as it paused the four
+  polls before. The clock latches that pause. A WebSocket `version` that
+  arrives while polling is paused is remembered and does not call
+  `set_props`; the next tick after polling resumes sends that probe. The
+  `mattervis.js` journal fallback has its own timer.
+- Requests whose changed props all start with `state-sync-` are background
+  polls for the status bar, the poll fence, and the request audit log.
+- `client_http_frame` compares the browser's per-scene cursor with that
+  scene's journal rows under the journal lock
+  (`latest_figure_broadcast_after`). When no row is newer it returns before
+  copying an envelope or reading scene state. Otherwise the newest current
+  row is returned as before.
+
 ## Root causes
 
 | Symptom | Cause |
@@ -344,7 +406,53 @@ must not change scene B, and a stale revision must not replace a newer one.
 | Delayed view callback rebuilds the wrong scene | `update_view` kept one previous snapshot. A callback for scene A that arrived after scene B was classified as a scene change. The first look at a scene stays a complete frame; only later callbacks use that scene's own snapshot. |
 | Selected tab and the live canvas diverge after another browser visited the scene | The per-scene snapshot is process-wide. A camera or display delta skipped the frame without reading the requesting browser's mounted `current_figure`. |
 | In-flight build discarded after a complete-frame edit that never scheduled | Recovery requeued only a camera revision. A newer geometry identity was cancelled. Display and overlay clocks still do not requeue. |
+| Camera POSTs during a drag or wheel zoom | Every accepted relayout sample wrote `camera-capture-store`, so each one started `capture_camera`. The 250 ms gate ran on the server after dispatch, and whole-camera payloads bypassed it. The browser now sends one final pose per gesture or wheel burst, one request at a time (#411). |
 | Projection radio and a delayed store | The server already ignores a store for a different scene. The failure to observe that callback was harness timing, not this publication path. |
+| Scene switches multiply journal fetches (#411) | Each of the three selection paths started its own `since=0` retry chain with no shared owner, cancellation, or dedup. A burst of switches left several chains retrying every 250 ms for old scenes. Fences rejected their frames but did not stop the network work. One owner now aborts and supersedes. |
+
+## Scene resync owner
+
+A scene switch asks the journal for that scene's newest complete frame with
+`GET /api/v2/view-updates?since=0&scene_id=<scene>`. `since=0` stays: the
+canvas being switched to can need a frame this page already received and
+rejected against the previous scene, and a per-scene cursor would hide it.
+
+- `frontend/assets/scene_resync.js` (`MatterVisSceneResync`) is the one
+  owner per page. Tab pointer intent, the observed DOM selection, and
+  programmatic selection (`MatterVisSelectScene`) all call `start`. The
+  owner holds one chain: target scene, generation, `AbortController`, one
+  retry timer, and a deadline timer.
+- A different scene supersedes the live chain. Its fetch is aborted and its
+  timers are cleared. A response that still arrives because the abort lost
+  the race is ignored by the generation check and is not delivered. The
+  abort does not undo anything the server already did for that request.
+- The same scene while its chain is live joins that chain. A switch back to
+  a scene whose chain already finished starts a new chain.
+- The chain ends when its response carries the scene's complete frame, on a
+  terminal response, when the catalog closes the scene, at 40 attempts (120
+  while the server reports the frame pending), or at the 60 s deadline. The
+  deadline aborts a fetch that never answers. Retries are 250 ms apart.
+- A frame painted by Dash or the WebSocket does not end the chain early.
+  The journal frame the chain delivers goes through
+  `__mvHandleFigurePayload`, the same scene/sequence fence and render gate
+  as a WebSocket frame, and that is also the frame parked for replay when
+  Dash repaints the previous scene's figure.
+- `window.__mvCensus.resyncLive` is 0 or 1. `resyncStarted`,
+  `resyncAborted`, and `resyncStale` count chains, aborted fetches, and
+  ignored late responses. `MatterVisSceneResync.snapshot()` returns the
+  live chain and the outcome counters.
+
+Scene-keyed records follow the scene catalog. A scene listed by the
+previous catalog and absent from the new one is closed: its parked frame and
+retry timer, sequence cursor, expected render/camera/generation clocks,
+deferred figure push, selection keys and selection clock are dropped, and
+its resync chain stops. When the camera commit queue is loaded, that
+scene's pending pose and its dotted-commit spacing record are dropped too
+(`__mvCameraCommitQueue.forget`). A capture already in flight is not
+aborted; its later acknowledgement does not recreate the spacing record.
+A scene no catalog has listed yet, such as an upload whose frame is parked
+before its tab exists, is kept. Reopening the same id starts from its next
+published frame.
 
 ## Local repeat evidence
 

@@ -151,13 +151,38 @@ class _JournalBackendMixin:
     def latest_figure_broadcast(
         self, scene_id: Optional[str] = None
     ) -> Optional[dict[str, Any]]:
+        return self._latest_figure_after(scene_id, None)
+
+    def latest_figure_broadcast_after(
+        self, scene_id: str, after_seq: Any
+    ) -> Optional[dict[str, Any]]:
+        """Return ``latest_figure_broadcast(scene_id)`` only if newer than ``after_seq``.
+
+        Rows at or below the cursor are filtered under the journal lock. When
+        none is left this returns ``None`` before any envelope is copied or
+        any scene state is read. Otherwise the newest current row wins, as in
+        ``latest_figure_broadcast``: a newer row that is no longer current
+        is skipped, and so is everything at or below the cursor.
+        """
+        try:
+            floor = int(after_seq or 0)
+        except (TypeError, ValueError):
+            floor = 0
+        return self._latest_figure_after(scene_id, floor)
+
+    def _latest_figure_after(
+        self, scene_id: Optional[str], floor: Optional[int]
+    ) -> Optional[dict[str, Any]]:
         with self._figure_broadcast_lock:
             refs = [
                 payload
                 for payload in reversed(self._figure_broadcasts)
                 if payload.get("type") == "figure"
                 and (scene_id is None or payload.get("scene_id") == scene_id)
+                and (floor is None or int(payload.get("figure_seq", 0) or 0) > floor)
             ]
+        if not refs:
+            return None
         current = self._copy_current(refs)
         return current[0] if current else None
 

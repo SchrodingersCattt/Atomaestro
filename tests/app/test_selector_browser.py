@@ -24,6 +24,7 @@ pytestmark = [
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = Path(__file__).resolve().parent / "selector_browser.js"
+RACE_RUNNER = Path(__file__).resolve().parent / "selector_reload_race.js"
 
 
 def _write_fixture(directory: Path) -> str:
@@ -91,3 +92,46 @@ def test_element_and_endpoint_selectors_round_trip_in_the_browser(tmp_path: Path
         tail = (result.stderr or result.stdout or "selector browser failed")[-4000:]
         pytest.fail(f"{tail}\nfull browser logs: {artifacts}")
     assert "selector controls ok" in result.stdout
+
+
+@pytest.mark.timeout(120)
+def test_reloaded_bond_dropdown_waits_for_selected_values(tmp_path: Path):
+    """A late dropdown still has to show C and O for that group id.
+
+    The first read of the row container happens while the dropdown is held
+    out of the document. That read must not be treated as the result. The
+    group-id check waits until the opened menu has C and O selected.
+    """
+    node = shutil.which("node")
+    chrome = _chrome()
+    playwright = _playwright_module(node) if node else None
+    if not node or not chrome or not playwright:
+        _unavailable("selector browser test needs node, Chrome, and Playwright")
+    os.environ["MATTERVIS_PREWARM"] = "0"
+    running = start_mattervis(str(tmp_path), [_write_fixture(tmp_path)])
+    artifacts = ROOT / "browser-artifacts" / "selector-reload-race"
+    if artifacts.exists():
+        shutil.rmtree(artifacts)
+    artifacts.mkdir(parents=True)
+    try:
+        result = subprocess.run(
+            [node, str(RACE_RUNNER), playwright, chrome, running.url],
+            capture_output=True,
+            text=True,
+            timeout=90,
+            check=False,
+            cwd=str(ROOT),
+            env={
+                **os.environ,
+                "NODE_PATH": str(ROOT / "node_modules"),
+                "MATTERVIS_BROWSER_ARTIFACTS": str(artifacts),
+            },
+        )
+    finally:
+        running.stop()
+    (artifacts / "node-stdout.txt").write_text(result.stdout or "", encoding="utf-8")
+    (artifacts / "node-stderr.txt").write_text(result.stderr or "", encoding="utf-8")
+    if result.returncode != 0:
+        tail = (result.stderr or result.stdout or "selector reload race failed")[-4000:]
+        pytest.fail(f"{tail}\nfull browser logs: {artifacts}")
+    assert "selector reload race ok" in result.stdout

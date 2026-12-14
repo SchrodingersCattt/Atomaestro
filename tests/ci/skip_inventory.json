@@ -40,6 +40,11 @@
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
+    "file": "tests/app/test_camera_commit_queue_js.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
     "file": "tests/app/test_camera_frame_order_js.py",
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
@@ -141,6 +146,11 @@
   },
   {
     "file": "tests/app/test_frontend_scene_tab_routing.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
+    "file": "tests/app/test_idle_state_sync.py",
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
@@ -295,6 +305,11 @@
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
+    "file": "tests/app/test_scene_resync_lifecycle_js.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
     "file": "tests/app/test_scene_return_camera_clock_js.py",
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
@@ -326,6 +341,11 @@
   },
   {
     "file": "tests/app/test_selection_dock_js.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
+    "file": "tests/app/test_selector_dropdown_contract_js.py",
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },

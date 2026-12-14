@@ -32,7 +32,9 @@ def _install_callback_audit(app) -> None:
         except Exception:
             changed = []
         # Sample polls 1/100 so the log stays useful; always log everything else.
-        if changed == ["agent-state-poll.n_intervals"]:
+        if changed and all(
+            str(prop).startswith(("agent-state-poll.", "state-sync-")) for prop in changed
+        ):
             counter = getattr(flask.g, "_mv_poll_n", 0) + 1
             try:
                 flask.g._mv_poll_n = counter

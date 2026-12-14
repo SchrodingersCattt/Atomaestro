@@ -678,9 +678,14 @@ disorder (unless `--disorder none`), and the minor-disorder fade when either
 endpoint is minor. An atom-group opacity on either endpoint can lower it
 further. The fade then multiplies that opacity from 1 at the core side to
 `--periodic-bond-opacity` at the outer tip. The flag always uses the general
-renderer; `--renderer batch --fade-periodic-bonds` is rejected. The CPU
+renderer; `--renderer batch --fade-periodic-bonds` is rejected. The extension's periodic image is the same display image the drawn bonds
+use (`source_image_identity` and `display_bond_records`). A stored-site
+shift is not added to a wrapped-site `_image_shift`. Colour, radius, and
+opacity are resolved once and shared by the CPU and Plotly backends. The CPU
 backend draws a continuous ramp, Plotly a stepped one; `--backend gpu` and
-`--backend matplotlib` omit the extensions with a plan warning.
+`--backend matplotlib` omit the extensions with a plan warning. SVG and PDF
+paint only the camera-facing wall of each fading cylinder, so the fill
+opacity is the ramp value rather than a front-and-back composite.
 
 `--include-boundary-replicas` and `--no-boundary-replicas` apply to
 `--view unit_cell`. When neither flag is set, periodic input includes the

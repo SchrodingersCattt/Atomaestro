@@ -262,13 +262,13 @@ class RenderSpec:
         if self.disorder not in {None, "opacity", "none"}:
             raise ValueError("disorder must be opacity or none")
         object.__setattr__(self, "fade_periodic_bonds", bool(self.fade_periodic_bonds))
-        try:
-            fade = float(self.periodic_bond_opacity)
-        except (TypeError, ValueError) as exc:
-            raise ValueError("periodic_bond_opacity must be a float in [0, 1]") from exc
-        if not np.isfinite(fade) or fade < 0.0 or fade > 1.0:
-            raise ValueError("periodic_bond_opacity must lie in [0, 1]")
-        object.__setattr__(self, "periodic_bond_opacity", fade)
+        from .periodic_fade_style import _validate_periodic_bond_opacity
+
+        object.__setattr__(
+            self,
+            "periodic_bond_opacity",
+            _validate_periodic_bond_opacity(self.periodic_bond_opacity),
+        )
         if self.shading not in {"smooth", "flat"}:
             raise ValueError("unknown shading")
         if self.ortep_mode not in {"solid", "axes", "hatch"}:

@@ -816,9 +816,12 @@ def periodic_fade_render_fields(args: argparse.Namespace) -> dict[str, object]:
     Shared by the ``mat-vis render`` RenderSpec path and the legacy style
     overrides so both receive the same validated values.
     """
-    value = float(getattr(args, "periodic_bond_opacity", 0.0))
-    if not math.isfinite(value) or not 0.0 <= value <= 1.0:
-        raise ValueError("--periodic-bond-opacity must be finite and in [0, 1]")
+    from .periodic_fade_style import _validate_periodic_bond_opacity
+
+    value = _validate_periodic_bond_opacity(
+        getattr(args, "periodic_bond_opacity", 0.0),
+        name="--periodic-bond-opacity",
+    )
     return {
         "fade_periodic_bonds": bool(getattr(args, "fade_periodic_bonds", False)),
         "periodic_bond_opacity": value,

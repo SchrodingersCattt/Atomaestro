@@ -16,6 +16,13 @@ assembly from MolCrysKit's canonical bond graph), so discrete molecules or
 ions (rank 0) next to a chain or framework never extend. Cluster /
 asymmetric_unit views and non-periodic axes produce no stubs.
 
+Image identity is the scene kernel's, not a third PBC map. Drawn atoms use
+``source_image_identity`` (the integer offset from the wrapped bond origin).
+Canonical records are converted with ``display_bond_records`` before that
+offset is added. ``_image_shift`` is not an input: boundary copies store it
+relative to MolCrysKit's unwrapped display home, which is a different origin
+from the stored-site ``BondRecord`` shift.
+
 A stub is a bond between two atoms, so it follows the ordinary two-endpoint
 bond policy: it is dropped when either endpoint is hidden (``show_hydrogen``,
 ``_render_visible``), its base opacity is ``bond_effective_opacity`` over both
@@ -31,6 +38,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+
+from .periodic_fade_style import (  # noqa: F401
+    _fade_cylinder,
+    _ramped_stub_cylinders,
+    resolve_stub_style,
+    stub_base_opacity,
+    stub_endpoints,
+    stub_is_minor,
+)
 
 if TYPE_CHECKING:
     from .contracts import Primitive, RenderSpec
@@ -68,14 +84,10 @@ def periodic_fade_enabled(style: Mapping[str, Any] | None) -> bool:
 
 def periodic_fade_outer_opacity(style: Mapping[str, Any] | None) -> float:
     """Opacity at the outer tip of every outward stub (default 0.0)."""
+    from .periodic_fade_style import _validate_periodic_bond_opacity
+
     raw = (style or {}).get("periodic_bond_opacity", 0.0)
-    try:
-        value = float(raw)
-    except (TypeError, ValueError):
-        return 0.0
-    if not np.isfinite(value):
-        return 0.0
-    return max(0.0, min(1.0, value))
+    return _validate_periodic_bond_opacity(raw)
 
 
 def ramp_alpha(base_alpha: float, tip_opacity: float, t: float) -> float:
@@ -205,17 +217,44 @@ def _scene_atoms(
     return scene.get("draw_atoms") or scene.get("atoms") or []
 
 
-def _atom_topology(
+def _display_image_identity(
     atom: Mapping[str, Any],
+    sources: Sequence[Mapping[str, Any]],
+    index: int,
 ) -> tuple[int, tuple[int, int, int]] | None:
-    """``(source_site, display_image)`` of a drawn atom, or ``None``."""
-    source = atom.get("_source_index")
-    if source is None:
+    """``(source_site, display_image)`` in the bond-record reference.
+
+    This is ``source_image_identity``. ``_image_shift`` is deliberately not
+    read: it can be the unwrapped display-home offset rather than the image
+    shared with ``display_bond_records``.
+    """
+    if not sources:
         return None
+    from ..scene.periodic import source_image_identity
+
     try:
-        return int(source), _integer_triplet(atom.get("_image_shift") or (0, 0, 0))
+        return source_image_identity(atom, list(sources), index)
     except (TypeError, ValueError):
         return None
+
+
+def _records_in_display_frame(
+    scene: Mapping[str, Any],
+    sources: Sequence[Mapping[str, Any]],
+    records: Sequence[Mapping[str, Any]],
+) -> list[Mapping[str, Any]]:
+    """Canonical records expressed in the ``source_image_identity`` frame."""
+    if not sources or not records:
+        return list(records)
+    from ..scene.periodic import display_bond_records
+
+    # Match scene assembly: a stored-site origin rewrites the shift, and a
+    # strict unit cell does too when that stamp is absent.
+    replicas = scene.get("unit_cell_boundary_replicas", True)
+    strict_cell = (
+        str(scene.get("display_mode") or "") == "unit_cell" and not bool(replicas)
+    )
+    return display_bond_records(list(sources), list(records), strict_cell=strict_cell)
 
 
 def outward_periodic_stubs(
@@ -234,8 +273,9 @@ def outward_periodic_stubs(
     (``style`` carries ``show_hydrogen`` / ``show_minor`` /
     ``show_minor_only``), and no drawn bond may already cover that segment.
     ``visible_atom_indices`` replaces the start filter (RenderPlan atom
-    set). Dedup uses topological identity
-    ``(source, source_image, partner, partner_image)``.
+    set). Dedup uses the display-frame identity
+    ``(source, source_image, partner, partner_image)`` from
+    ``source_image_identity`` and ``display_bond_records``.
     """
     if not _fade_contract_allows(scene):
         return []
@@ -250,6 +290,12 @@ def outward_periodic_stubs(
         return []
     pbc = _scene_pbc(scene)
     style = dict(style or {})
+    sources = list(scene.get("_canonical_source_atoms") or [])
+    records = _records_in_display_frame(scene, sources, records)
+    identities = [
+        _display_image_identity(atom, sources, index)
+        for index, atom in enumerate(atoms)
+    ]
     # A scene assembled without hydrogens also hides them as stub partners.
     style.setdefault("show_hydrogen", scene.get("show_hydrogen", True))
     if visible_atom_indices is not None:
@@ -259,7 +305,6 @@ def outward_periodic_stubs(
     if not allowed:
         return []
     component_ranks = _source_component_ranks(scene, atoms)
-    sources = scene.get("_canonical_source_atoms") or []
     minor_only = bool(style.get("show_minor_only", False))
 
     # "Already drawn" suppression is topological: each drawn bond contributes
@@ -278,8 +323,8 @@ def outward_periodic_stubs(
         if "start" not in bond or "end" not in bond:
             continue
         if 0 <= i < len(atoms) and 0 <= j < len(atoms):
-            key_i = _atom_topology(atoms[i])
-            key_j = _atom_topology(atoms[j])
+            key_i = identities[i]
+            key_j = identities[j]
             if key_i is not None and key_j is not None:
                 drawn_topology.add((*key_i, *key_j))
                 drawn_topology.add((*key_j, *key_i))
@@ -290,10 +335,9 @@ def outward_periodic_stubs(
         unkeyed_drawn_by_atom.setdefault(j, []).append(start)
 
     drawn_by_source: dict[int, list[int]] = {}
-    for index, atom in enumerate(atoms):
-        topology = _atom_topology(atom)
-        if topology is not None:
-            drawn_by_source.setdefault(topology[0], []).append(index)
+    for index, identity in enumerate(identities):
+        if identity is not None:
+            drawn_by_source.setdefault(identity[0], []).append(index)
     replicas = {
         source: [index for index in indices if index in allowed]
         for source, indices in drawn_by_source.items()
@@ -313,9 +357,10 @@ def outward_periodic_stubs(
         # never extends, whatever the scene-wide maximum rank is.
         if min(component_ranks.get(left, 0), component_ranks.get(right, 0)) < 1:
             continue
-        delta = _integer_triplet(
-            record.get("source_right_image_shift", record.get("right_image_shift"))
-        )
+        # ``display_bond_records`` has already rewritten ``right_image_shift``
+        # into the wrapped-home frame. ``source_right_image_shift`` is the
+        # stored MolCrysKit shift and must not be added to a display image.
+        delta = _integer_triplet(record.get("right_image_shift"))
         neighbours.append((left, right, delta, vector))
         if not (left == right and np.allclose(vector, 0.0)):
             neighbours.append(
@@ -346,7 +391,10 @@ def outward_periodic_stubs(
                 for axis, periodic in enumerate(pbc)
             ):
                 continue
-            start_image = _integer_triplet(atom.get("_image_shift") or (0, 0, 0))
+            identity = identities[drawn_index]
+            if identity is None:
+                continue
+            start_image = identity[1]
             partner_image = tuple(
                 start_image[axis] + delta[axis] for axis in range(3)
             )
@@ -361,7 +409,12 @@ def outward_periodic_stubs(
             if key in seen:
                 continue
             partner_index, stand_ins = _partner_endpoint(
-                atoms, drawn_by_source, sources, partner, partner_image
+                atoms,
+                drawn_by_source,
+                identities,
+                sources,
+                partner,
+                partner_image,
             )
             # Ordinary-bond endpoint policy: no stub toward a hidden atom.
             if not stand_ins or not all(
@@ -391,21 +444,24 @@ def outward_periodic_stubs(
 def _partner_endpoint(
     atoms: Sequence[Mapping[str, Any]],
     drawn_by_source: Mapping[int, list[int]],
+    identities: Sequence[tuple[int, tuple[int, int, int]] | None],
     sources: Sequence[Mapping[str, Any]],
     partner: int,
     partner_image: tuple[int, ...],
 ) -> tuple[int | None, list[Mapping[str, Any]]]:
     """``(drawn_index, stand_in_records)`` for a stub's partner endpoint.
 
-    The drawn replica at ``partner_image`` is the endpoint when it exists.
-    Otherwise every drawn replica of the partner site stands in (the stub is
-    hidden if any of them is hidden), then the canonical source atom. The
-    first stand-in supplies occupancy / disorder / minor state.
+    The drawn replica whose display image equals ``partner_image`` is the
+    endpoint when it exists. Otherwise every drawn replica of the partner
+    site stands in (the stub is hidden if any of them is hidden), then the
+    canonical source atom. The first stand-in supplies occupancy / disorder /
+    minor state. The image compared here is ``source_image_identity``, the
+    same key the stub was built with.
     """
     drawn = drawn_by_source.get(partner, [])
     for index in drawn:
-        image = _integer_triplet(atoms[index].get("_image_shift") or (0, 0, 0))
-        if image == tuple(partner_image):
+        identity = identities[index] if 0 <= index < len(identities) else None
+        if identity is not None and identity[1] == tuple(partner_image):
             return index, [atoms[index]]
     if drawn:
         return drawn[0], [atoms[index] for index in drawn]
@@ -486,165 +542,6 @@ def cylinder_fade_scale(
     return alpha_ramp_grid(ramp, bounds, along_axis)
 
 
-def _partner_color(
-    scene: Mapping[str, Any],
-    stub: OutwardStub,
-    atom_colors: Mapping[int, Any] | None = None,
-    atoms: Sequence[Mapping[str, Any]] | None = None,
-) -> Any:
-    """Colour of the stub's outer half from the partner's drawn replica.
-
-    Prefers the drawn replica whose display image equals ``partner_image``;
-    otherwise any drawn replica of the partner source; finally the partner
-    source atom's own colour / element colour.
-    """
-    from ..config import element_color
-
-    atoms = _scene_atoms(scene, atoms)
-    sources = scene.get("_canonical_source_atoms") or []
-    fallback = None
-    for index, other in enumerate(atoms):
-        try:
-            if int(other.get("_source_index", -1)) != stub.partner_source_index:
-                continue
-        except (TypeError, ValueError):
-            continue
-        if atom_colors is not None and index in atom_colors:
-            color = atom_colors[index]
-        else:
-            color = (
-                other.get("_render_color")
-                or other.get("_property_color")
-                or other.get("color")
-            )
-        if color is None:
-            continue
-        if _integer_triplet(other.get("_image_shift") or (0, 0, 0)) == tuple(
-            stub.partner_image
-        ):
-            return color
-        if fallback is None:
-            fallback = color
-    if fallback is not None:
-        return fallback
-    if 0 <= stub.partner_source_index < len(sources):
-        source = sources[stub.partner_source_index]
-        return source.get("color") or element_color(str(source.get("elem", "C")))
-    return element_color("C")
-
-
-def _resolve_stub_style(
-    scene: Mapping[str, Any],
-    stub: OutwardStub,
-    render_spec: RenderSpec,
-    atom_colors: Mapping[int, Any] | None,
-    atoms: Sequence[Mapping[str, Any]] | None = None,
-) -> tuple[Any, Any, float, float]:
-    """Return ``(start_color, end_color, base_alpha, radius)`` for one stub.
-
-    Colours come from the start atom and the partner's drawn replica; base
-    alpha is :func:`stub_base_opacity` over both endpoints with the same
-    disorder style ``prepare_render`` gives ordinary bonds; radius uses the
-    start atom's atom-group scale. ``bond_groups`` overrides are not applied
-    to display-only stubs: a stub is not a drawn bond record, so no bond-group
-    rule is matched against it.
-    """
-    from ..config import element_color
-
-    atom, partner = stub_endpoints(scene, stub, atoms)
-    if atom_colors is not None and stub.start_atom_index in atom_colors:
-        start_color = atom_colors[stub.start_atom_index]
-    else:
-        start_color = (
-            atom.get("_render_color")
-            or atom.get("_property_color")
-            or atom.get("color")
-            or element_color(str(atom.get("elem", "C")))
-        )
-    end_color = _partner_color(scene, stub, atom_colors, atoms)
-    disorder_style = render_spec.disorder or (scene.get("style") or {}).get(
-        "disorder", "opacity"
-    )
-    base_alpha = stub_base_opacity(atom, partner, {"disorder": disorder_style})
-    radius = float(render_spec.bond_radius) * float(
-        atom.get("_render_radius_scale", 1.0) or 1.0
-    )
-    return start_color, end_color, base_alpha, radius
-
-
-def stub_endpoints(
-    scene: Mapping[str, Any],
-    stub: OutwardStub,
-    atoms: Sequence[Mapping[str, Any]] | None = None,
-) -> tuple[Mapping[str, Any], Mapping[str, Any]]:
-    """``(start_atom, partner_record)`` of a stub (see ``_partner_endpoint``)."""
-    atoms = _scene_atoms(scene, atoms)
-    partner_index = stub.partner_atom_index
-    if partner_index is not None and 0 <= partner_index < len(atoms):
-        return atoms[stub.start_atom_index], atoms[partner_index]
-    sources = scene.get("_canonical_source_atoms") or []
-    if 0 <= stub.partner_source_index < len(sources):
-        return atoms[stub.start_atom_index], sources[stub.partner_source_index]
-    return atoms[stub.start_atom_index], {}
-
-
-def _explicit_atom_opacity(atom: Mapping[str, Any]) -> float | None:
-    """Atom-group opacity override on an endpoint, if one was applied."""
-    try:
-        value = max(0.0, min(1.0, float(atom.get("_render_opacity_scale", 1.0))))
-    except (TypeError, ValueError):
-        return None
-    if value < 0.999 or atom.get("_render_opacity_group_id") is not None:
-        return value
-    return None
-
-
-def _occupancy(atom: Mapping[str, Any]) -> float:
-    try:
-        return float(atom.get("occ", atom.get("occupancy", 1.0)))
-    except (TypeError, ValueError):
-        return 1.0
-
-
-def stub_base_opacity(
-    start: Mapping[str, Any],
-    partner: Mapping[str, Any],
-    style: Mapping[str, Any],
-) -> float:
-    """Core-side stub opacity: the ordinary two-endpoint bond policy.
-
-    The synthetic bond record carries the fields scene assembly copies onto a
-    drawn bond (minor if either endpoint is minor, disordered if either is,
-    the lower endpoint occupancy), so ``bond_effective_opacity`` resolves it
-    exactly as it resolves a drawn bond between the same two atoms. An
-    atom-group opacity on either endpoint can only lower the result. The
-    along-bond fade multiplies this value; it is not a separate policy.
-    """
-    from ..style.disorder import atom_is_disordered, bond_effective_opacity
-
-    bond = {
-        "is_minor": _public_atom_minor(start) or _public_atom_minor(partner),
-        "is_disordered": atom_is_disordered(start) or atom_is_disordered(partner),
-        "occ": min(_occupancy(start), _occupancy(partner)),
-    }
-    alpha = float(bond_effective_opacity(bond, style, atom_i=start, atom_j=partner))
-    for endpoint in (start, partner):
-        explicit = _explicit_atom_opacity(endpoint)
-        if explicit is not None:
-            alpha = min(alpha, explicit)
-    return alpha
-
-
-def stub_is_minor(
-    scene: Mapping[str, Any],
-    stub: OutwardStub,
-    atoms: Sequence[Mapping[str, Any]] | None = None,
-) -> bool:
-    """A stub is minor when either endpoint is minor (as ordinary bonds)."""
-    start, partner = stub_endpoints(scene, stub, atoms)
-    return _public_atom_minor(start) or _public_atom_minor(partner)
-
-
 def _draw_mode(render_spec: RenderSpec, stroke: str) -> str:
     backend = str(render_spec.backend)
     if backend in {"gpu", "matplotlib"}:
@@ -678,44 +575,38 @@ def plotly_periodic_fade_traces(
     if not stubs:
         return []
     outer = periodic_fade_outer_opacity(style)
-    forced = style.get("force_bond_color")
-    from ..config import element_color
-
+    bond_radius = max(0.04, float(style.get("bond_radius", 0.15)))
     atoms = scene.get("draw_atoms") or scene.get("atoms") or []
-    # Group key carries the bond minor flag (either endpoint minor) so each
-    # trace can be tagged mv_role="bond" + mv_minor and hidden together with
-    # major bonds by the runtime show_minor_only restyle
-    # (style/core._style_trace_dicts).
-    groups: dict[tuple[str, str, bool], list[tuple[np.ndarray, np.ndarray]]] = {}
+    # Group key carries colour, opacity, radius, and the bond minor flag so
+    # each trace matches the shared stub style and can be hidden with major
+    # bonds by the runtime show_minor_only restyle.
+    groups: dict[tuple[str, str, str, bool], list[tuple[np.ndarray, np.ndarray]]] = {}
     for stub in stubs:
         if stub.start_atom_index < 0 or stub.start_atom_index >= len(atoms):
             continue
-        atom, partner = stub_endpoints(scene, stub)
-        start_color = (
-            forced
-            or atom.get("_render_color")
-            or atom.get("_property_color")
-            or atom.get("color")
-            or element_color(str(atom.get("elem", "C")))
+        resolved = resolve_stub_style(
+            scene, stub, bond_radius=bond_radius, style=style, atoms=atoms
         )
-        end_color = forced or _partner_color(scene, stub)
-        is_minor = _public_atom_minor(atom) or _public_atom_minor(partner)
-        base_alpha = stub_base_opacity(atom, partner, style)
         for start, end, color, opacity in gradient_pieces(
             stub,
             outer,
-            base_alpha=base_alpha,
-            start_color=str(start_color),
-            end_color=str(end_color),
+            base_alpha=resolved.base_alpha,
+            start_color=str(resolved.start_color),
+            end_color=str(resolved.end_color),
         ):
             if opacity <= 1.0e-3:
                 continue
-            key = (str(color), f"{opacity:.2f}", is_minor)
+            key = (
+                str(color),
+                f"{opacity:.2f}",
+                f"{resolved.radius:.4f}",
+                resolved.is_minor,
+            )
             groups.setdefault(key, []).append((start, end))
     traces: list[dict[str, Any]] = []
-    base_radius = max(0.04, float(style.get("bond_radius", 0.15)))
     if lines:
-        for (color, opacity_bin, is_minor), segments in groups.items():
+        for (color, opacity_bin, radius_bin, is_minor), segments in groups.items():
+            radius = float(radius_bin)
             xs: list[float | None] = []
             ys: list[float | None] = []
             zs: list[float | None] = []
@@ -732,7 +623,7 @@ def plotly_periodic_fade_traces(
                     "mode": "lines",
                     "line": {
                         "color": color,
-                        "width": max(1.5, 2.0 * base_radius * 20.0),
+                        "width": max(1.5, 2.0 * radius * 20.0),
                     },
                     "opacity": float(opacity_bin),
                     "hoverinfo": "skip",
@@ -743,8 +634,12 @@ def plotly_periodic_fade_traces(
         return traces
     from .meshes import _cylinder_mesh_batch
 
-    for (color, opacity_bin, is_minor), segments in groups.items():
-        vertices, triangles = _cylinder_mesh_batch(segments, base_radius, sides=6)
+    for (color, opacity_bin, radius_bin, is_minor), segments in groups.items():
+        # Side count is mesh tessellation. Colour and radius come from
+        # ``ResolvedStubStyle``; Plotly has no RenderSpec cylinder setting.
+        vertices, triangles = _cylinder_mesh_batch(
+            segments, float(radius_bin), sides=6
+        )
         if len(vertices) == 0:
             continue
         n_verts = len(vertices)
@@ -778,7 +673,7 @@ def periodic_fade_primitives(
     atoms: Sequence[Mapping[str, Any]] | None = None,
 ) -> tuple[list[Primitive], list[str]]:
     """Build render-only outward stubs; return ``(primitives, warnings)``."""
-    from .geometry import bond_line_primitives, cylinder_primitive
+    from .geometry import bond_line_primitives
     from .representations import bond_stroke_for
 
     warnings: list[str] = []
@@ -815,51 +710,45 @@ def periodic_fade_primitives(
         if mode == "omit":
             omitted = True
             continue
-        start_color, end_color, base_alpha, radius = _resolve_stub_style(
-            scene, stub, render_spec, atom_colors, atoms
+        disorder = render_spec.disorder or (scene.get("style") or {}).get(
+            "disorder", "opacity"
         )
-        if base_alpha <= 1.0e-12:
+        resolved = resolve_stub_style(
+            scene,
+            stub,
+            bond_radius=render_spec.bond_radius,
+            style={"disorder": disorder},
+            atom_colors=atom_colors,
+            atoms=atoms,
+        )
+        if resolved.base_alpha <= 1.0e-12:
             continue
-        start = np.asarray(stub.start, dtype=float)
-        end = np.asarray(stub.end, dtype=float)
         source_id = f"periodic_fade:{stub_index}"
         stub_meta = {
             "kind": "periodic_fade_stub",
             "mv_role": "bond",
-            "mv_minor": stub_is_minor(scene, stub, atoms),
+            "mv_minor": resolved.is_minor,
             "atom_indices": [stub.start_atom_index],
             PERIODIC_FADE_SOURCE: source_id,
         }
         if mode == "ramped_cylinder":
-            # One continuous cylinder along the full stub axis: monotonic
-            # alpha ramp, no mid-joint compositing bump. Colour uses the
-            # resolved core-side style (partner colour is secondary for a
-            # fade tip).
-            result.append(
-                cylinder_primitive(
+            result.extend(
+                _ramped_stub_cylinders(
                     source_id,
-                    start,
-                    end,
-                    radius,
-                    start_color,
+                    stub,
+                    resolved,
+                    outer,
                     sides=render_spec.cylinder_sides,
-                    alpha=1.0,
-                    metadata={
-                        **stub_meta,
-                        PERIODIC_FADE_RAMP: (
-                            float(base_alpha),
-                            float(ramp_alpha(base_alpha, outer, 1.0)),
-                        ),
-                    },
+                    metadata=stub_meta,
                 )
             )
             continue
         pieces = gradient_pieces(
             stub,
             outer,
-            base_alpha=base_alpha,
-            start_color=str(start_color),
-            end_color=str(end_color),
+            base_alpha=resolved.base_alpha,
+            start_color=str(resolved.start_color),
+            end_color=str(resolved.end_color),
         )
         for piece_index, (a, b, color, opacity) in enumerate(pieces):
             if opacity <= 1.0e-3:
@@ -871,7 +760,7 @@ def periodic_fade_primitives(
                         piece_id,
                         a,
                         b,
-                        max(1.0, radius * 8.0),
+                        max(1.0, resolved.radius * 8.0),
                         color,
                         alpha=opacity,
                         metadata=dict(stub_meta),
@@ -879,14 +768,14 @@ def periodic_fade_primitives(
                 )
             else:
                 result.append(
-                    cylinder_primitive(
+                    _fade_cylinder(
                         piece_id,
                         a,
                         b,
-                        radius,
+                        resolved.radius,
                         color,
-                        sides=max(6, render_spec.cylinder_sides // 2),
                         alpha=opacity,
+                        sides=max(6, render_spec.cylinder_sides // 2),
                         metadata=dict(stub_meta),
                     )
                 )

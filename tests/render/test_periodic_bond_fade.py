@@ -311,13 +311,19 @@ def test_hetero_stub_alpha_monotonic_no_mid_bump():
         key = ":".join(str(primitive.semantic_id).split(":")[:2])
         by_source.setdefault(key, []).append(primitive)
     for group in by_source.values():
-        if len(group) == 1 and PERIODIC_FADE_RAMP in group[0].metadata:
-            start_a, end_a = group[0].metadata[PERIODIC_FADE_RAMP]
-            samples = [start_a + (end_a - start_a) * t for t in (0.0, 0.25, 0.5, 0.75, 1.0)]
+        ramped = [p for p in group if PERIODIC_FADE_RAMP in (p.metadata or {})]
+        if ramped:
+            ramped = sorted(ramped, key=lambda p: str(p.semantic_id))
+            samples: list[float] = []
+            for primitive in ramped:
+                start_a, end_a = primitive.metadata[PERIODIC_FADE_RAMP]
+                samples.extend(
+                    start_a + (end_a - start_a) * t for t in (0.0, 0.5, 1.0)
+                )
             assert samples == sorted(samples, reverse=True)
-            # Midpoint must not exceed either endpoint (no compositing bump).
-            assert samples[2] <= samples[0] + 1e-9
-            assert samples[2] >= samples[-1] - 1e-9
+            # The join of two coloured halves must not exceed either end.
+            assert samples[len(samples) // 2] <= samples[0] + 1e-9
+            assert samples[len(samples) // 2] >= samples[-1] - 1e-9
         else:
             ordered = sorted(
                 group,
@@ -510,7 +516,14 @@ def test_drawn_suppression_prefers_topology_over_cartesian():
     topo = copy.deepcopy(scene)
     partner = copy.deepcopy(topo["draw_atoms"][2])
     partner["_source_index"] = stub.partner_source_index
-    partner["_image_shift"] = tuple(stub.partner_image)
+    source = topo["_canonical_source_atoms"][stub.partner_source_index]
+    origin = np.asarray(
+        source.get("_bond_image_origin", source.get("frac")),
+        dtype=float,
+    )
+    partner["frac"] = (origin + np.asarray(stub.partner_image, dtype=float)).tolist()
+    partner.pop("_wrapped_frac", None)
+    partner["_image_shift"] = (0, 0, 0)
     partner["_render_visible"] = False
     topo["draw_atoms"].append(partner)
     topo["bonds"].append(
@@ -660,11 +673,20 @@ def test_tip_opacity_ramp_and_stepped(tip):
         render={"backend": "cpu", "shading": "smooth", "fade_periodic_bonds": True,
                 "periodic_bond_opacity": tip},
     )
-    ramps = [p.metadata[PERIODIC_FADE_RAMP] for p in _stub_primitives(smooth)]
-    assert ramps
-    for start_a, end_a in ramps:
-        assert start_a == pytest.approx(1.0)
-        assert end_a == pytest.approx(tip)
+    primitives = _stub_primitives(smooth)
+    assert primitives
+    by_stub: dict[str, list] = {}
+    for primitive in primitives:
+        key = ":".join(str(primitive.semantic_id).split(":")[:2])
+        by_stub.setdefault(key, []).append(primitive)
+    for group in by_stub.values():
+        group = sorted(group, key=lambda p: str(p.semantic_id))
+        assert group[0].metadata[PERIODIC_FADE_RAMP][0] == pytest.approx(1.0)
+        assert group[-1].metadata[PERIODIC_FADE_RAMP][1] == pytest.approx(tip)
+        for earlier, later in zip(group, group[1:]):
+            assert earlier.metadata[PERIODIC_FADE_RAMP][1] == pytest.approx(
+                later.metadata[PERIODIC_FADE_RAMP][0]
+            )
     stepped = prepare_render(
         scene,
         camera=_camera_for(scene),
@@ -761,11 +783,16 @@ def test_atom_group_opacity_scales_stub_ramp():
         render={"fade_periodic_bonds": True, "periodic_bond_opacity": 0.2},
         atom_groups=_pb_group(opacity=0.5),
     )
-    ramps = [p.metadata[PERIODIC_FADE_RAMP] for p in _stub_primitives(plan)]
-    assert ramps
-    for start_a, end_a in ramps:
-        assert start_a == pytest.approx(0.5)
-        assert end_a == pytest.approx(0.1)
+    primitives = _stub_primitives(plan)
+    assert primitives
+    by_stub: dict[str, list] = {}
+    for primitive in primitives:
+        key = ":".join(str(primitive.semantic_id).split(":")[:2])
+        by_stub.setdefault(key, []).append(primitive)
+    for group in by_stub.values():
+        group = sorted(group, key=lambda item: str(item.semantic_id))
+        assert group[0].metadata[PERIODIC_FADE_RAMP][0] == pytest.approx(0.5)
+        assert group[-1].metadata[PERIODIC_FADE_RAMP][1] == pytest.approx(0.1)
 
 
 def test_atom_group_radius_scale_scales_stub_radius():

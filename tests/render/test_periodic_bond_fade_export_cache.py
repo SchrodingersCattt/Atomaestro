@@ -153,9 +153,14 @@ def test_svg_stub_fill_opacity_fades_along_stub_like_raster(tip, group_opacity):
     stubs, others = _split_primitives(plan)
     assert stubs and all(PERIODIC_FADE_RAMP in p.metadata for p in stubs)
     base = 1.0 if group_opacity is None else group_opacity
+    grouped: dict[str, list] = {}
     for stub in stubs:
-        assert stub.metadata[PERIODIC_FADE_RAMP][0] == pytest.approx(base)
-        assert stub.metadata[PERIODIC_FADE_RAMP][1] == pytest.approx(base * tip)
+        key = ":".join(str(stub.semantic_id).split(":")[:2])
+        grouped.setdefault(key, []).append(stub)
+    for pieces in grouped.values():
+        pieces = sorted(pieces, key=lambda p: str(p.semantic_id))
+        assert pieces[0].metadata[PERIODIC_FADE_RAMP][0] == pytest.approx(base)
+        assert pieces[-1].metadata[PERIODIC_FADE_RAMP][1] == pytest.approx(base * tip)
     other_alphas = {float(p.rgba[3]) for p in others if float(p.rgba[3]) < 1.0}
 
     svg = render_vector(plan, format="svg", dpi=VECTOR_DPI).data.decode("utf-8")
@@ -231,10 +236,85 @@ def test_pdf_stub_fill_alphas_match_raster_ramp(tip, group_opacity):
     assert stub_alphas, "stub bands were written fully opaque"
     assert all(_matches_any(value, expected) for value in stub_alphas), stub_alphas
     assert all(_matches_any(value, stub_alphas) for value in expected)
-    outer_centre = (VECTOR_RAMP_BANDS - 0.5) / VECTOR_RAMP_BANDS
-    outer_alpha = group_opacity * (1.0 - (1.0 - tip) * outer_centre)
-    assert min(stub_alphas) == pytest.approx(outer_alpha, abs=OPACITY_TOLERANCE)
+    assert min(stub_alphas) == pytest.approx(min(expected), abs=OPACITY_TOLERANCE)
     assert max(stub_alphas) < group_opacity
+
+
+def test_isolated_fade_cylinder_composites_one_visible_wall():
+    """SVG/PDF must not stack the near and far walls of a fade cylinder.
+
+    An isolated cylinder with constant opacity 0.30 is composited from the
+    painter polygons that cover one front-wall sample. Two walls would give
+    ``1-(1-0.30)**2 = 0.51``. The kept wall is the nearer one.
+    """
+    from matplotlib.path import Path
+
+    from mat_viewer.render.contracts import CameraSpec, ViewportPlan
+    from mat_viewer.render.cpu.vector import vector_scene
+    from mat_viewer.render.periodic_fade_style import _fade_cylinder
+
+    primitive = _fade_cylinder(
+        "periodic_fade:isolated",
+        (0.0, 0.0, 0.0),
+        (4.0, 0.0, 0.0),
+        0.45,
+        "#336699",
+        alpha=1.0,
+        sides=8,
+        metadata={"kind": "periodic_fade_stub"},
+        ramp=(0.30, 0.30),
+    )
+    assert primitive.double_sided is False
+    camera = CameraSpec(
+        position=(2.0, 8.0, 0.0),
+        target=(2.0, 0.0, 0.0),
+        up=(0.0, 0.0, 1.0),
+        projection="orthographic",
+        ortho_scale=3.0,
+        near=0.1,
+        far=40.0,
+    )
+    viewport = ViewportPlan(
+        semantic_id="main",
+        camera=camera,
+        primitives=(primitive,),
+    )
+    polygons, _lines = vector_scene(viewport, 240, 180, lighting="unlit")
+    transform = CameraTransform(camera, 240, 180)
+    axis_depth = float(transform.project_world(np.array([[2.0, 0.0, 0.0]])).depth[0])
+    mid_xy = transform.project_world(np.array([[2.0, 0.0, 0.0]])).xy[0]
+
+    def _contains(xy: np.ndarray, point: np.ndarray) -> bool:
+        if len(xy) < 3:
+            return False
+        return bool(Path(np.asarray(xy, dtype=float)).contains_point(point, radius=1e-6))
+
+    near = []
+    for projected in polygons:
+        centroid = np.mean(projected.xy, axis=0)
+        if float(np.linalg.norm(centroid - mid_xy)) > 40.0:
+            continue
+        depth = float(np.mean(projected.depths))
+        if depth < axis_depth:
+            near.append((depth, centroid, projected))
+    assert near, "no camera-facing fade polygon was painted"
+    _depth, sample, front = min(near, key=lambda item: item[0])
+    covering = [
+        projected
+        for projected in polygons
+        if _contains(projected.xy, sample)
+    ]
+    assert covering
+    composited = 0.0
+    for projected in covering:
+        alpha = float(projected.polygon.rgba[3])
+        composited = alpha + composited * (1.0 - alpha)
+    front_alpha = float(front.polygon.rgba[3])
+    doubled = 1.0 - (1.0 - front_alpha) ** 2
+    assert composited == pytest.approx(front_alpha, abs=0.02)
+    assert composited == pytest.approx(0.30, abs=0.02)
+    assert abs(composited - doubled) > 0.1
+    assert float(np.mean(front.depths)) < axis_depth
 
 
 # ── P1-2: cached Plotly stub traces follow every fade input ─────────

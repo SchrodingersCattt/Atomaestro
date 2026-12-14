@@ -40,6 +40,11 @@
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
+    "file": "tests/app/test_camera_commit_queue_js.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
     "file": "tests/app/test_camera_frame_order_js.py",
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"

@@ -161,6 +161,22 @@ must not change scene B, and a stale revision must not replace a newer one.
   fence rejects is not stored, and the response still carries the
   camera that won. Every writer of
   `camera-state-store` uses `allow_duplicate`.
+- The classifier above does not write `camera-capture-store` itself. It
+  hands each accepted pose, with its scene, generation and revision
+  stamps, to `frontend/assets/camera_commit.js`. That queue keeps one
+  capture request in flight per page and one pending pose per scene
+  (latest wins). Poses taken with the button down wait for pointer-up, a
+  wheel burst sends one trailing pose, and the pointer's own mouseup
+  commit goes out at once. A pending pose is flushed to its own scene on
+  any pointerdown (including a tab click), never to the mounted scene. It
+  is dropped when `camera-state-store` reports a newer camera revision or
+  another generation for that scene. The server-side revision fence is
+  unchanged. Each sent pose also carries `commit_seq` and `commit_page`.
+  The sequence is remembered per page load, scene and scene generation.
+  A lower sequence from that same page does not replace a pose it already
+  sent, including when the in-flight slot is released after 15 s without
+  aborting the original POST. A refresh mints a new page id.
+  See `docs/agents/dash_service.md` for the full contract.
 - One per-graph FIFO task owns a complete frame and the camera writes that
   belong to it. The projection follow-up, a fitted-range restore, and the
   acknowledged camera from `camera-state-store` run inside that task, in
@@ -390,6 +406,7 @@ does not run the state consumers on every tick (issue 411).
 | Delayed view callback rebuilds the wrong scene | `update_view` kept one previous snapshot. A callback for scene A that arrived after scene B was classified as a scene change. The first look at a scene stays a complete frame; only later callbacks use that scene's own snapshot. |
 | Selected tab and the live canvas diverge after another browser visited the scene | The per-scene snapshot is process-wide. A camera or display delta skipped the frame without reading the requesting browser's mounted `current_figure`. |
 | In-flight build discarded after a complete-frame edit that never scheduled | Recovery requeued only a camera revision. A newer geometry identity was cancelled. Display and overlay clocks still do not requeue. |
+| Camera POSTs during a drag or wheel zoom | Every accepted relayout sample wrote `camera-capture-store`, so each one started `capture_camera`. The 250 ms gate ran on the server after dispatch, and whole-camera payloads bypassed it. The browser now sends one final pose per gesture or wheel burst, one request at a time (#411). |
 | Projection radio and a delayed store | The server already ignores a store for a different scene. The failure to observe that callback was harness timing, not this publication path. |
 
 ## Local repeat evidence

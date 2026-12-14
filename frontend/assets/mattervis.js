@@ -3728,6 +3728,8 @@
        * journal poll alive until a real view envelope arrives; camera and
        * display updates must not wait for the socket's eventual close. */
       if (!p || typeof p !== "object") return;
+      // A new server version wakes the state-sync probe (state_sync.js).
+      if (window.MatterVisStateSync) window.MatterVisStateSync.noteServerVersion(p.version);
       if (p.type === "scene_catalog") {
         reconcileSceneCatalog(p);
         return;

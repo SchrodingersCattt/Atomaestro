@@ -80,7 +80,7 @@ flowchart LR
     rcc["apply_rightclick_color"] -. "allow_duplicate" .-> store
     rest["REST handlers"] --> pending["backend.pending_state"]
     ws["WebSocket handlers"] --> pending
-    pending -. "next agent-state-poll tick" .-> sync
+    pending -. "state-sync probe wakes agent-state-poll" .-> sync
 ```
 
 Any one of those writers can observe a stale snapshot, compute a new dict, and

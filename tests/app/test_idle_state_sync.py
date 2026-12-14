@@ -506,6 +506,20 @@ assert.deepEqual(JSON.parse(JSON.stringify(run(10, true))), {probe: 0, figure: 0
 """)
 
 
+def test_paused_poll_holds_a_version_wake_until_polling_resumes():
+    _run_gate(r"""
+win.__mattervisFigureFallbackActive = false;
+api.tick(null, null, true);
+assert.equal(api.noteServerVersion(11), true);
+assert.equal(setProps.length, 0, 'a paused poll sent a probe for a new server version');
+const resumed = api.tick(null, null, false);
+assert.notEqual(resumed[0], '__nu__', 'the version noted while paused was dropped');
+assert.equal(resumed[1], '__nu__');
+assert.equal(api.noteServerVersion(11), false);
+assert.equal(setProps.length, 0);
+""")
+
+
 def test_server_version_change_probes_at_once_and_is_coalesced():
     _run_gate(r"""
 win.__mattervisFigureFallbackActive = false;

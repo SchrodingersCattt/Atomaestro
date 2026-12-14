@@ -368,7 +368,10 @@ does not run the state consumers on every tick (issue 411).
   in `poll_fence.js` and the status bar still treat its requests as polls.
   Its own timer is a 30 s reconciliation. Disabling it pauses the gate, and
   with it the probe and the Dash figure fallback, as it paused the four
-  polls before. The `mattervis.js` journal fallback has its own timer.
+  polls before. The clock latches that pause. A WebSocket `version` that
+  arrives while polling is paused is remembered and does not call
+  `set_props`; the next tick after polling resumes sends that probe. The
+  `mattervis.js` journal fallback has its own timer.
 - Requests whose changed props all start with `state-sync-` are background
   polls for the status bar, the poll fence, and the request audit log.
 - `client_http_frame` compares the browser's per-scene cursor with that

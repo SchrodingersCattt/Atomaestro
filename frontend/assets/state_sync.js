@@ -21,7 +21,10 @@ server request. Each tick decides two things:
   which is the cadence the old interval had.
 
 A disabled ``agent-state-poll`` still pauses this gate: callers and tests
-that pause polling keep pausing every background state request.
+that pause polling keep pausing every background state request. The clock
+latches that flag. A WebSocket ``version`` that arrives while it is paused
+is remembered and does not write ``state-sync-probe``; the next tick after
+polling resumes sends that probe.
 */
 (function (root) {
   "use strict";
@@ -35,6 +38,7 @@ that pause polling keep pausing every background state request.
     seen: 0,
     version: null,
     seq: 0,
+    paused: false,
   };
 
   function clock() {
@@ -59,6 +63,7 @@ that pause polling keep pausing every background state request.
   }
 
   function tick(probe, figure, paused) {
+    gate.paused = !!paused;
     var clientside = root.dash_clientside || {};
     var skip = clientside.no_update;
     var now = clock();
@@ -89,6 +94,7 @@ that pause polling keep pausing every background state request.
     if (gate.version === version) return false;
     gate.version = version;
     gate.notified += 1;
+    if (gate.paused) return true;
     var now = clock();
     if (now - gate.lastProbe < NOTIFY_MIN_MS) return true;
     var clientside = root.dash_clientside;

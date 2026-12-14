@@ -325,9 +325,13 @@ Notes for callers:
   pointer-up; or a wheel burst has been quiet for 250 ms (one trailing
   commit per burst).   At most one capture request is in flight per page. A request that does
   not settle within 15 s frees that slot and is not aborted. Each pose the
-  queue sends carries `commit_seq`, a per-page counter. The server keeps
-  the highest sequence accepted for that scene, so the late POST cannot
-  replace a pose that was sent later. Ordinary drags still do not advance
+  queue sends carries `commit_seq` and `commit_page`. The sequence counts
+  sends for one page load. `commit_page` is `window.__mvClientId`, minted
+  once per load. The server keeps the highest sequence for that page,
+  scene and scene generation, and drops those records when the scene
+  closes. A refresh or a second browser therefore starts at 1 and is not
+  rejected. A lower sequence from the same page still cannot replace a
+  pose that page already sent. Ordinary drags still do not advance
   `camera_revision`.
   Each scene keeps at most one pending pose, and a newer pose for that
   scene replaces it (dotted relayouts with the same scene, generation and

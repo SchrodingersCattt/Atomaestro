@@ -206,12 +206,15 @@ def test_commit_seq_increases_and_a_closed_scene_drops_spacing():
         const queue = makeQueue();
         const first = queue.offer(pose('a', 1), 'now');
         assert.equal(first.commit_seq, 1);
+        assert.equal(typeof first.commit_page, 'string');
+        assert.ok(first.commit_page.length > 0);
         ack(queue);
         assert.equal(queue.offer(dotted('a', 2), 'now'), null, 'spacing did not hold the next dotted commit');
         queue.forget('a');
         const resumed = queue.offer(dotted('a', 3), 'now');
         assert.ok(resumed, 'forget left the spacing record in place');
         assert.equal(resumed.commit_seq, 2);
+        assert.equal(resumed.commit_page, first.commit_page);
         assert.equal(eyeX(resumed), 3);
 
         // A wheel pose for a scene that then closes is not sent.

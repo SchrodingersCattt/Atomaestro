@@ -458,6 +458,8 @@ class _SceneBackendMixin:
         self._render_revisions.pop(str(scene_id), None)
         self._scene_generations.pop(str(scene_id), None)
         self._camera_revisions.pop(str(scene_id), None)
+        from .camera_helpers import _drop_camera_commit_seq
+        _drop_camera_commit_seq(self, scene_id)
         pending_map = getattr(self, "_pending_by_scene", None)
         if isinstance(pending_map, dict):
             pending_map.pop(str(scene_id), None)
@@ -496,6 +498,8 @@ class _SceneBackendMixin:
             self._render_revisions.pop(str(scene_id), None)
             self._scene_generations.pop(str(scene_id), None)
             self._camera_revisions.pop(str(scene_id), None)
+            from .camera_helpers import _drop_camera_commit_seq
+            _drop_camera_commit_seq(self, scene_id)
             pending_map = getattr(self, "_pending_by_scene", None)
             if isinstance(pending_map, dict):
                 pending_map.pop(str(scene_id), None)

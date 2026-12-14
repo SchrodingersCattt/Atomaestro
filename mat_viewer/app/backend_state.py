@@ -413,6 +413,7 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         expected_scene_generation: Any = None,
         _camera_fence: bool = False,
         commit_seq: Any = None,
+        commit_page: Any = None,
     ) -> dict[str, Any]:
         # ``broadcast`` controls whether ``pending_state`` is armed for
         # the next ``sync_agent_state`` poll. REST/WS callers want this
@@ -457,9 +458,16 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
                         "camera write lost the scene generation or camera revision race"
                     )
             if commit_seq is not None:
-                # Same lock as the camera write. A lower send sequence must
-                # not land after one this scene already accepted.
-                _claim_camera_commit_seq(self, target_scene_id, commit_seq)
+                # Same lock as the camera write. The sequence is per page
+                # load and scene generation, so a refresh or another browser
+                # is not rejected for restarting at 1.
+                _claim_camera_commit_seq(
+                    self,
+                    target_scene_id,
+                    commit_seq,
+                    page_id=commit_page,
+                    scene_generation=expected_scene_generation,
+                )
             working_state = self.normalize_state(patch, scene_id=target_scene_id)
             change_kind = classify_change(state_before, working_state)
             projection_changed = state_before.get("projection") != working_state.get("projection")

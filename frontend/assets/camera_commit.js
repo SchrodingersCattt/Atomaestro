@@ -41,10 +41,12 @@
  * been read, if no such request starts within REQUEST_START_TIMEOUT_MS, or
  * if a started request does not settle within REQUEST_SETTLE_TIMEOUT_MS.
  * Freeing the slot does not abort the POST. Each pose this queue sends
- * carries ``commit_seq``, a per-page counter. The server keeps the highest
- * sequence accepted for that scene, so the late POST cannot replace a pose
- * that was sent later. Ordinary drags still do not advance
- * ``camera_revision``.
+ * carries ``commit_seq`` and ``commit_page``. The sequence counts sends
+ * for this page load. ``commit_page`` is ``window.__mvClientId``, minted
+ * once per load and shared with the poll fence, so a refresh or another
+ * browser starts again at 1. The server remembers the highest sequence
+ * for that page, scene and scene generation. Ordinary drags still do not
+ * advance ``camera_revision``.
  *
  * ``forget(sceneId)`` drops that scene's pending pose and the spacing
  * record used to separate dotted commits. Scene eviction calls it when the
@@ -234,9 +236,17 @@
       pump(false);
     }
 
+    function pageId() {
+      if (!root.__mvClientId) {
+        root.__mvClientId = "mv-" + Math.random().toString(36).slice(2, 12);
+      }
+      return root.__mvClientId;
+    }
+
     function dispatch(capture, inline) {
       commitSeq += 1;
       capture.commit_seq = commitSeq;
+      capture.commit_page = pageId();
       var id = String(capture.scene_id);
       var token = {scene_id: id, seen: false, timer: null};
       token.timer = later(function () {

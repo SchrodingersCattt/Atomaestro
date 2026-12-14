@@ -325,7 +325,7 @@ def test_older_commit_seq_does_not_replace_the_final_pose(tmp_path: Path):
                 "projection": {"type": "orthographic"},
             }
 
-        def persist(camera: dict, commit_seq: int, *, now: float) -> dict:
+        def persist(camera: dict, commit_seq: int, *, now: float, page: str = "page-a") -> dict:
             state = backend.get_state(scene_id)
             return _persist_relayout_camera(
                 backend,
@@ -334,6 +334,7 @@ def test_older_commit_seq_does_not_replace_the_final_pose(tmp_path: Path):
                     "scene_generation": state["scene_generation"],
                     "camera_revision": state["camera_revision"],
                     "commit_seq": commit_seq,
+                    "commit_page": page,
                     "relayout": {"scene.camera": camera},
                 },
                 _camera_store_payload(scene_id, state.get("camera")),
@@ -361,6 +362,90 @@ def test_older_commit_seq_does_not_replace_the_final_pose(tmp_path: Path):
         assert replay is not None
         assert replay["repaint"] is True
         assert backend.get_state(scene_id)["camera"]["center"]["x"] == 0.5
+        missing_page = _persist_relayout_camera(
+            backend,
+            {
+                "scene_id": scene_id,
+                "scene_generation": backend.get_state(scene_id)["scene_generation"],
+                "camera_revision": backend.get_state(scene_id)["camera_revision"],
+                "commit_seq": 4,
+                "relayout": {"scene.camera": camera_at(0.55)},
+            },
+            _camera_store_payload(scene_id, backend.get_state(scene_id).get("camera")),
+            now=60.0,
+            last_commit=0.0,
+            min_interval_s=0.25,
+        )
+        assert missing_page is None
+        assert backend.get_state(scene_id)["camera"]["center"]["x"] == 0.5
+    finally:
+        backend.close()
+
+
+def test_commit_seq_restarts_for_a_new_page_and_a_new_generation(tmp_path: Path):
+    """A refresh and a second browser do not inherit another page's counter.
+
+    The sequence is scoped to ``(commit_page, scene, generation)``. Closing
+    the scene drops those records.
+    """
+    backend = _backend(tmp_path)
+    try:
+        scene_id = backend.active_scene_id()
+        backend.set_projection("orthographic", scene_id=scene_id, broadcast=False)
+        state = backend.get_state(scene_id)
+        eye = state["camera"]["eye"]
+        up = state["camera"]["up"]
+
+        def camera_at(center_x: float) -> dict:
+            return {
+                "eye": eye,
+                "center": {"x": center_x, "y": 0.0, "z": 0.0},
+                "up": up,
+                "projection": {"type": "orthographic"},
+            }
+
+        def persist(camera: dict, commit_seq: int, page: str) -> dict:
+            current = backend.get_state(scene_id)
+            return _persist_relayout_camera(
+                backend,
+                {
+                    "scene_id": scene_id,
+                    "scene_generation": current["scene_generation"],
+                    "camera_revision": current["camera_revision"],
+                    "commit_seq": commit_seq,
+                    "commit_page": page,
+                    "relayout": {"scene.camera": camera},
+                },
+                _camera_store_payload(scene_id, current.get("camera")),
+                now=10.0,
+                last_commit=0.0,
+                min_interval_s=0.25,
+            )
+
+        first = persist(camera_at(0.4), 5, "page-a")
+        assert first is not None and first.get("repaint") is not True
+        other = persist(camera_at(0.6), 1, "page-b")
+        assert other is not None and other.get("repaint") is not True
+        assert backend.get_state(scene_id)["camera"]["center"]["x"] == 0.6
+        stale = persist(camera_at(0.2), 1, "page-a")
+        assert stale is not None and stale["repaint"] is True
+        assert backend.get_state(scene_id)["camera"]["center"]["x"] == 0.6
+
+        backend._scene_generation_counter += 1
+        backend._scene_generations[str(scene_id)] = backend._scene_generation_counter
+        refreshed = persist(camera_at(0.5), 1, "page-a")
+        assert refreshed is not None and refreshed.get("repaint") is not True
+        assert backend.get_state(scene_id)["camera"]["center"]["x"] == 0.5
+
+        kept = backend.create_scene(structure=backend.get_state()["structure"], label="Keep")
+        from mat_viewer.app.camera_helpers import _drop_camera_commit_seq
+
+        table = backend._camera_commit_seq
+        assert any(isinstance(key, tuple) and key[1] == str(scene_id) for key in table)
+        backend.delete_scene(scene_id)
+        assert not any(isinstance(key, tuple) and key[1] == str(scene_id) for key in table)
+        assert kept["id"] in backend.scene_store.scenes
+        _drop_camera_commit_seq(backend, kept["id"])
     finally:
         backend.close()
 

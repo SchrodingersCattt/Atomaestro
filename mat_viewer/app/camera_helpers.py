@@ -31,14 +31,38 @@ def _coerce_commit_seq(capture: dict[str, Any]) -> Any:
         return _INVALID_COMMIT_SEQ
 
 
-def _claim_camera_commit_seq(backend: Any, scene_id: Any, commit_seq: int) -> None:
-    """Record ``commit_seq`` for one scene. The caller holds ``backend._lock``.
+def _coerce_commit_page(capture: dict[str, Any], commit_seq: Any) -> Any:
+    """Page id that owns ``commit_seq``, or ``None`` when there is no sequence.
 
-    Ordinary drags do not advance ``camera_revision``, so two capture
-    requests can both match that revision. The browser's send counter is
-    the order that decides which pose stays. A request that outlives the
-    in-flight slot must not replace a pose sent after it.
+    A sequence without a page id is invalid. The counter is per page load,
+    so storing it under the scene alone would reject the next page's first
+    drag, and two browsers on one scene would share one counter.
     """
+    if commit_seq is None:
+        return None
+    raw = capture.get("commit_page")
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    return _INVALID_COMMIT_SEQ
+
+
+def _claim_camera_commit_seq(
+    backend: Any,
+    scene_id: Any,
+    commit_seq: int,
+    *,
+    page_id: Any,
+    scene_generation: Any,
+) -> None:
+    """Record one page's send sequence. The caller holds ``backend._lock``.
+
+    The key is ``(page, scene, generation)``. A refresh mints a new page id
+    from ``window.__mvClientId``, and a restored scene has a new generation,
+    so neither reuses the previous counter. A lower sequence from the same
+    page still cannot replace a pose that page already sent.
+    """
+    if not isinstance(page_id, str) or not page_id:
+        raise StaleCameraWrite("camera commit_seq requires a page id")
     try:
         seq = int(commit_seq)
     except (TypeError, ValueError) as exc:
@@ -47,13 +71,34 @@ def _claim_camera_commit_seq(backend: Any, scene_id: Any, commit_seq: int) -> No
     if not isinstance(table, dict):
         table = {}
         backend._camera_commit_seq = table
-    key = str(scene_id or "")
+    scene = str(scene_id or "")
+    generation = str(scene_generation)
+    for key in list(table):
+        if (
+            isinstance(key, tuple)
+            and len(key) == 3
+            and key[1] == scene
+            and key[2] != generation
+        ):
+            table.pop(key, None)
+    key = (str(page_id), scene, generation)
     previous = table.get(key)
     if previous is not None and seq <= int(previous):
         raise StaleCameraWrite(
-            f"camera commit_seq {seq} is not newer than {previous}"
+            f"camera commit_seq {seq} is not newer than {previous} for page {page_id}"
         )
     table[key] = seq
+
+
+def _drop_camera_commit_seq(backend: Any, scene_id: Any) -> None:
+    """Forget send sequences when a scene leaves the catalog."""
+    table = getattr(backend, "_camera_commit_seq", None)
+    if not isinstance(table, dict):
+        return
+    scene = str(scene_id)
+    for key in list(table):
+        if isinstance(key, tuple) and len(key) == 3 and key[1] == scene:
+            table.pop(key, None)
 
 
 # Sentinel for ``patch_state``: callers that omit the fence do not opt in.
@@ -533,10 +578,12 @@ def _persist_relayout_camera(
     ``apply_intent`` persists ``set_camera`` with ``broadcast=False`` so
     the poll does not echo this camera back into the figure.
 
-    ``capture["commit_seq"]``, when present, is the browser's per-page
-    send order. The locked write keeps the highest sequence accepted for
-    the scene and refuses a lower one. Captures without the key keep the
-    previous last-write behaviour.
+    ``capture["commit_seq"]``, when present, is that page's send order.
+    ``capture["commit_page"]`` is the page load (``window.__mvClientId``).
+    The locked write keeps the highest sequence for that page, scene and
+    scene generation, and refuses a lower one from the same page. A
+    sequence without a page id is not stored. Captures without a sequence
+    keep the previous last-write behaviour.
     """
     if not isinstance(capture, dict):
         return None
@@ -582,7 +629,8 @@ def _persist_relayout_camera(
     current_camera = state_before.get("camera") or _camera_from_store(camera_state, scene_id)
     camera = _camera_from_relayout_data(relayout, current_camera)
     commit_seq = _coerce_commit_seq(capture)
-    if commit_seq is _INVALID_COMMIT_SEQ:
+    commit_page = _coerce_commit_page(capture, commit_seq)
+    if commit_seq is _INVALID_COMMIT_SEQ or commit_page is _INVALID_COMMIT_SEQ:
         return None
     if not camera:
         return None
@@ -617,7 +665,13 @@ def _persist_relayout_camera(
             fresh = backend.get_state(scene_id).get("camera")
             if fresh == camera:
                 try:
-                    _claim_camera_commit_seq(backend, scene_id, commit_seq)
+                    _claim_camera_commit_seq(
+                        backend,
+                        scene_id,
+                        commit_seq,
+                        page_id=commit_page,
+                        scene_generation=captured_generation,
+                    )
                 except StaleCameraWrite:
                     return _repaint_accepted_camera(backend.get_state(scene_id))
                 return None
@@ -630,6 +684,7 @@ def _persist_relayout_camera(
     }
     if commit_seq is not None:
         intent["commit_seq"] = commit_seq
+        intent["commit_page"] = commit_page
     committed = backend.apply_intent(intent)
     if committed.get("stale_camera"):
         return _repaint_accepted_camera(backend.get_state(scene_id))

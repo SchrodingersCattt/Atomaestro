@@ -19,6 +19,7 @@ from .display_controls import (
 )
 from .scene_controls import (
     _STATE_VERSION_KEYS,
+    _POLL_CLIENT_CONTROL_INDEX,
     _acknowledged_versions_cover,
     _parse_controls_stamp,
     _preferred_sync_trigger,
@@ -103,7 +104,7 @@ def register_state_callbacks(app, backend):
         State("scene-tabs", "value"),
         State("display-mode-selector", "value"),
         State("display-options", "value"),
-        State("crystal-graph", "figure"),
+        State("mounted-figure-info", "data"),
         prevent_initial_call=True,
     )
     def click_to_select_fragment(
@@ -560,7 +561,17 @@ def register_state_callbacks(app, backend):
             # bypass the cache owner's live camera/uirevision refresh here.
             seq = getattr(sync_agent_state, "_switch_seq", 0) + 1
             sync_agent_state._switch_seq = seq
-            return (*scene_control_outputs(state), {"seq": seq, "scene_id": scene_id})
+            outputs = list(scene_control_outputs(state))
+            if fence_supplied:
+                # A tab switch already supplies the complete state and stamp.
+                # Echoing identical widget values also triggers their Dash
+                # descendants, including expensive display/edit callbacks.
+                # Always send option lists and their associated selections
+                # together, since options can change across structures.
+                for index, value in zip(_POLL_CLIENT_CONTROL_INDEX, client_controls):
+                    if index not in (11, 14, 18) and value == outputs[index]:
+                        outputs[index] = no_update
+            return (*outputs, {"seq": seq, "scene_id": scene_id})
         selected_state = (
             backend.get_state(scene_id) if scene_id in backend.scene_store.scenes else None
         )

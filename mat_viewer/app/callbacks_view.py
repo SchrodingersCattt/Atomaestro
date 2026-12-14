@@ -82,6 +82,25 @@ def register_view_callbacks(app, backend):
         return update.to_dict()
 
     if hasattr(app, "clientside_callback"):
+        # Neither the tab switch nor fragment clicks need traces or embedded
+        # PNGs. Snapshot just the fields consumed by the two server callbacks.
+        app.clientside_callback(
+            """
+            function(figure) {
+                const layout = (figure && figure.layout) || {};
+                const scene = layout.scene || {};
+                const meta = layout.meta;
+                return {layout: {
+                    meta: typeof meta === "string" ? meta : {
+                        mattervis_render: meta && meta.mattervis_render
+                    },
+                    scene: {camera: scene.camera, uirevision: scene.uirevision}
+                }};
+            }
+            """,
+            Output("mounted-figure-info", "data"),
+            Input("crystal-graph", "figure"),
+        )
         app.clientside_callback(
             """
             function(update) {
@@ -749,7 +768,7 @@ def register_view_callbacks(app, backend):
         Output("topology-results", "children"),
         Output("structure-summary", "children"),
         Input("agent-state-store", "data"),
-        State("crystal-graph", "figure"),
+        State("mounted-figure-info", "data"),
         State("camera-state-store", "data"),
     )
     def update_view(agent_state, *args):

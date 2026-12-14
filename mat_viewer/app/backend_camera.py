@@ -483,7 +483,7 @@ class _CameraBackendMixin:
             if norm > 1e-8:
                 render_scene["view_direction"] = view_direction / norm
                 render_scene["up"] = up
-        mpl_fig = render_ortep_flat(render_scene, style)
+        mpl_fig = render_ortep_flat(render_scene, {**style, "_batch_preview": True})
         buf = io.BytesIO()
         mpl_fig.savefig(buf, format="png", dpi=150, bbox_inches="tight")
         plt.close(mpl_fig)

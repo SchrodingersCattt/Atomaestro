@@ -911,3 +911,21 @@ assert.equal(click.client_id, "browser-a");
         text=True,
     )
     assert completed.returncode == 0, completed.stderr + completed.stdout
+
+
+def test_switch_only_echoes_changed_sidebar_values(tmp_path, monkeypatch):
+    backend, sync = _sync(tmp_path, monkeypatch)
+    try:
+        current = backend.get_state()
+        sidebar = _sidebar(current)
+        target = backend.create_scene(structure=current["structure"], label="Other")["id"]
+        backend.patch_state({"axis_scale": 0.2}, scene_id=target, broadcast=False)
+        _trigger(monkeypatch, "scene-tabs.value")
+        result = sync(None, None, None, target, None, None, *sidebar, 1, "switch-diff")
+        assert result[3] is no_update
+        assert result[10] == 0.2
+        assert result[14] is not no_update
+        assert result[-3]["scene_id"] == target
+        assert result[-1]["scene_id"] == target
+    finally:
+        backend.close()

@@ -23,7 +23,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Ellipse
 from matplotlib.lines import Line2D
-from matplotlib.collections import LineCollection
+from matplotlib.collections import LineCollection, PatchCollection
 
 from .core import (
     _as_u_matrix,
@@ -243,6 +243,13 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
     ax.axis("off")
 
     # ── Layer 1: Bonds (bottom) ─────────────────────────────────────────
+    # In the viewer only the raster is consumed. Batch by painter layer
+    # to avoid thousands of per-artist transforms and data-limit updates.
+    # Keep individually editable artists for publication figures.
+    batch = bool(style.get("_batch_preview"))
+    segments, bond_colors = [], []
+    fills, outlines = [], []
+    hatches, hatch_colors = [], []
     for bond in bonds:
         i = int(bond.get("i", -1))
         j = int(bond.get("j", -1))
@@ -263,6 +270,10 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
             (start_2d[0], start_2d[1], midpoint, midpoint_y, ai),
             (midpoint, midpoint_y, end_2d[0], end_2d[1], aj),
         ):
+            if batch:
+                segments.append(((x0, y0), (x1, y1)))
+                bond_colors.append(_render_atom_color(atom, style))
+                continue
             ax.add_line(Line2D(
                 [x0, x1], [y0, y1], linewidth=bond_lw,
                 color=_render_atom_color(atom, style),
@@ -286,7 +297,10 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
             (cx, cy), w, h, angle=angle,
             facecolor=atom_color, edgecolor="none", alpha=0.72, zorder=2,
         )
-        ax.add_patch(patch)
+        if batch:
+            fills.append(patch)
+        else:
+            ax.add_patch(patch)
 
     # ── Layer 3: Hatching (ordered non-H atoms only) ────────────────────
     for atom in draw_atoms:
@@ -311,6 +325,10 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
             contour_3d=contour_3d,
         )
         if hatch_segs:
+            if batch:
+                hatches.extend(hatch_segs)
+                hatch_colors.extend([_render_atom_color(atom, style)] * len(hatch_segs))
+                continue
             lc = LineCollection(
                 hatch_segs,
                 linewidths=0.7,
@@ -336,7 +354,24 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
             facecolor="none", edgecolor=atom_color,
             linewidth=linewidth, linestyle=linestyle, zorder=4,
         )
-        ax.add_patch(patch)
+        if batch:
+            outlines.append(patch)
+        else:
+            ax.add_patch(patch)
+
+    if batch:
+        if segments:
+            ax.add_collection(LineCollection(
+                segments, colors=bond_colors, linewidths=bond_lw, capstyle="round", zorder=1,
+            ))
+        if fills:
+            ax.add_collection(PatchCollection(fills, match_original=True, zorder=2))
+        if hatches:
+            ax.add_collection(LineCollection(
+                hatches, colors=hatch_colors, linewidths=0.7, zorder=3,
+            ))
+        if outlines:
+            ax.add_collection(PatchCollection(outlines, match_original=True, zorder=4))
 
     # ── Layer 5: Labels ─────────────────────────────────────────────────
     if show_labels:

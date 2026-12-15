@@ -62,6 +62,8 @@ STORED_STATE_KEYS = frozenset(
         "atom_scale",
         "bond_radius",
         "minor_opacity",
+        "fade_periodic_bonds",
+        "periodic_bond_opacity",
         "axis_scale",
         "material",
         "style",
@@ -362,6 +364,8 @@ def geometry_state_fields(state: Mapping[str, Any] | None) -> dict[str, Any]:
             # the browser with the previous figure indefinitely.
             "atom_scale",
             "bond_radius",
+            "fade_periodic_bonds",
+            "periodic_bond_opacity",
             "material",
             "style",
             "ortep_mode",
@@ -405,6 +409,8 @@ def viewport_signature(
             # selected structure is unchanged.
             "atom_scale": state.get("atom_scale", 1.0),
             "bond_radius": state.get("bond_radius", 0.1),
+            "fade_periodic_bonds": bool(state.get("fade_periodic_bonds", False)),
+            "periodic_bond_opacity": float(state.get("periodic_bond_opacity") or 0.0),
             # Topology overlays and vector geometry can extend the viewport.
             # Include the complete geometry inputs rather than only the
             # enabled bit, otherwise changing a selected polyhedron would

@@ -93,13 +93,15 @@ def test_ortep_control_hydration_preserves_the_figure_revision(scene_sync, monke
     capture = callbacks["capture_state"]
     before = backend.get_state(scene_id)
     assert before["ortep_adp_mode"] is None
-    assert controls[-2] == "visual_clamped"
+    # Poll-control order, not a fixed tail: fade controls follow this selector.
+    ortep_adp = _POLL_CLIENT_CONTROL_INDEX.index(25)
+    assert controls[ortep_adp] == "visual_clamped"
     _trigger(monkeypatch, "ortep-adp-selector.value")
     hydrated, _, _ = capture(scene_id, *controls, stamp)
     assert hydrated is no_update
     assert backend.get_state(scene_id)["render_revision"] == before["render_revision"]
 
-    controls[-2] = "crystallographic"
+    controls[ortep_adp] = "crystallographic"
     selected, _, _ = capture(scene_id, *controls, stamp)
     assert selected["ortep_adp_mode"] == "crystallographic"
     assert selected["render_revision"] == before["render_revision"] + 1

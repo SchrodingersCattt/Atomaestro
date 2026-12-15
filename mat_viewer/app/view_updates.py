@@ -116,6 +116,8 @@ _COMPLETE_FRAME_FIELDS = (
     "element_colors",
     "element_colors_light",
     "bond_radius",
+    "fade_periodic_bonds",
+    "periodic_bond_opacity",
     "material",
     "style",
     "ortep_mode",

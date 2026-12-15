@@ -74,6 +74,12 @@ def validate_style_schema(style: dict) -> dict:
     # explicit opacity must never retain an old wireframe overlay from a
     # persisted state or caller style dict.
     normalized["minor_wireframe"] = disorder == "outline_rings"
+    if "periodic_bond_opacity" in normalized:
+        from ..periodic_fade_style import _validate_periodic_bond_opacity
+
+        normalized["periodic_bond_opacity"] = _validate_periodic_bond_opacity(
+            normalized["periodic_bond_opacity"]
+        )
 
     # Classic 2D ORTEP publication mode: flat + ortep activates the
     # open-ellipsoid pipeline (silhouette, camera-facing principal sections,

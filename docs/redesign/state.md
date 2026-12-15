@@ -18,6 +18,7 @@ round trips.
 | `display_mode` | display reducer | `formula_unit`, `unit_cell`, `asymmetric_unit`, `cluster`. |
 | `display_options` | display reducer | Checkbox tokens; should eventually become typed booleans. |
 | `atom_scale`, `bond_radius`, `minor_opacity`, `axis_scale` | style reducer | Numeric render controls. |
+| `fade_periodic_bonds`, `periodic_bond_opacity` | style reducer | Display-only outward periodic bond fade and its tip opacity. Workbench controls `fade-periodic-bonds` and `periodic-bond-opacity`. |
 | `material`, `style`, `disorder`, `ortep_mode`, `label_mode` | style reducer | Independent style axes. |
 | `projection` | camera reducer | Camera projection intent independent of eye vector. |
 | `cutoff` | topology reducer | Candidate shell search radius. |

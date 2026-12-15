@@ -890,6 +890,16 @@
     "reason": "scipy.spatial"
   },
   {
+    "file": "tests/render/test_periodic_bond_fade.py",
+    "kind": "importorskip",
+    "reason": "ase.io"
+  },
+  {
+    "file": "tests/render/test_periodic_bond_fade.py",
+    "kind": "importorskip",
+    "reason": "plotly"
+  },
+  {
     "file": "tests/render/test_plotly_plan_adapter.py",
     "kind": "importorskip",
     "reason": "plotly"

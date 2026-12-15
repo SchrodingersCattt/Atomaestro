@@ -243,8 +243,16 @@ def cylinder_mesh(
     *,
     sides: int = 12,
     capped: bool = True,
+    outward_wall: bool = False,
+    cap_start: bool | None = None,
+    cap_end: bool | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Return a closed cylinder with deterministic radial orientation."""
+    """Return a closed cylinder with deterministic radial orientation.
+
+    Wall triangles wind inward unless ``outward_wall`` is set. Caps already
+    wind outward. ``cap_start`` and ``cap_end`` default to ``capped``; passing
+    both explicitly can leave the joint of two abutting halves uncapped.
+    """
     first = _point(start, name="start")
     second = _point(end, name="end")
     radius = _positive(radius, name="radius")
@@ -272,13 +280,23 @@ def cylinder_mesh(
     triangles: list[list[int]] = []
     for index in range(sides):
         following = (index + 1) % sides
-        triangles.extend(
-            (
-                [index, sides + index, following],
-                [following, sides + index, sides + following],
+        if outward_wall:
+            triangles.extend(
+                (
+                    [index, following, sides + index],
+                    [following, sides + following, sides + index],
+                )
             )
-        )
-    if capped:
+        else:
+            triangles.extend(
+                (
+                    [index, sides + index, following],
+                    [following, sides + index, sides + following],
+                )
+            )
+    start_cap = capped if cap_start is None else bool(cap_start)
+    end_cap = capped if cap_end is None else bool(cap_end)
+    if start_cap and end_cap:
         first_center = len(vertices)
         second_center = first_center + 1
         vertices = np.vstack((vertices, first, second))
@@ -291,6 +309,20 @@ def cylinder_mesh(
                     [second_center, sides + index, sides + following],
                 )
             )
+    elif start_cap or end_cap:
+        center = len(vertices)
+        if start_cap:
+            vertices = np.vstack((vertices, first))
+            normals = np.vstack((normals, -direction))
+        else:
+            vertices = np.vstack((vertices, second))
+            normals = np.vstack((normals, direction))
+        for index in range(sides):
+            following = (index + 1) % sides
+            if start_cap:
+                triangles.append([center, following, index])
+            else:
+                triangles.append([center, sides + index, sides + following])
     return vertices, np.asarray(triangles, dtype=np.int64), normals
 
 
@@ -304,12 +336,22 @@ def cylinder_primitive(
     sides: int = 12,
     alpha: float | None = None,
     metadata: dict[str, Any] | None = None,
+    double_sided: bool = True,
+    outward_wall: bool = False,
+    cap_start: bool | None = None,
+    cap_end: bool | None = None,
 ) -> TriangleMeshPrimitive:
     first = _point(start, name="start")
     second = _point(end, name="end")
     radius_value = _positive(radius, name="radius")
     vertices, triangles, normals = cylinder_mesh(
-        first, second, radius_value, sides=sides
+        first,
+        second,
+        radius_value,
+        sides=sides,
+        outward_wall=outward_wall,
+        cap_start=cap_start,
+        cap_end=cap_end,
     )
     raster_metadata = dict(metadata or {})
     raster_metadata.update(
@@ -326,6 +368,7 @@ def cylinder_primitive(
         triangles=triangles,
         vertex_normals=normals,
         rgba=color_to_rgba(color, alpha=alpha),
+        double_sided=double_sided,
         metadata=raster_metadata,
     )
 

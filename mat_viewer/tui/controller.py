@@ -78,8 +78,6 @@ class TerminalViewController(DepthControls):
         "fit",
         "pan",
         "zoom",
-        "set_scale",
-        "toggle_scale",
         "set_display",
         "set_selection_mode",
         "select_atom",
@@ -290,7 +288,10 @@ class TerminalViewController(DepthControls):
             title=title,
             frame=frame,
             scope=build_observation_scope(self.crystal, state.display),
-            capabilities=self.CAPABILITIES,
+            # Preserve existing auto-fit episode payloads for deterministic replay.
+            capabilities=self.CAPABILITIES + (
+                ("set_scale", "toggle_scale") if self._columns is not None else ()
+            ),
             warnings=chemistry_warnings(self.crystal),
         )
 

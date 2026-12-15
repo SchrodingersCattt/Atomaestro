@@ -388,6 +388,10 @@ def _build_tui_parser(
         help="Hide partial-occupancy atoms (occ < 1). Shown by default.",
     )
     p.add_argument(
+        "--columns-per-angstrom", type=float, metavar="N",
+        help="Lock orthographic scale at N columns per angstrom before zoom (0.25 to 32).",
+    )
+    p.add_argument(
         "--zoom",
         type=float,
         default=1.0,
@@ -442,6 +446,13 @@ def _tui_main(args: argparse.Namespace) -> None:
     from .tui.cli import prepare_tui_renderer
     from .tui.loader_adapter import load_for_tui
 
+    columns = getattr(args, "columns_per_angstrom", None)
+    if columns is not None:
+        if not 0.25 <= columns <= 32 or args.projection != "orthographic" or args.format == "structured":
+            print("Error: --columns-per-angstrom requires 0.25 to 32 and an orthographic picture.", file=sys.stderr)
+            sys.exit(2)
+        if args.level == "auto":
+            args.level = "atom"
     if args.zoom <= 0:
         print("Error: --zoom must be greater than zero.", file=sys.stderr)
         sys.exit(2)

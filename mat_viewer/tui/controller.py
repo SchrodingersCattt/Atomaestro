@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 
 from ..math.camera import Camera, ProjectionMode, project_points
+from .annotations import axes_scene_height
 from .chemistry_inspector import chemistry_warnings, format_atom_inspector
 from .compositor import (
     resolve_display_level,
@@ -43,6 +44,7 @@ from .projection import (
     Viewport,
     _compute_viewport,
     build_atom_hit_map,
+    physical_viewport,
     viewport_from_bounds,
 )
 from .state import (
@@ -76,6 +78,8 @@ class TerminalViewController(DepthControls):
         "fit",
         "pan",
         "zoom",
+        "set_scale",
+        "toggle_scale",
         "set_display",
         "set_selection_mode",
         "select_atom",
@@ -102,6 +106,7 @@ class TerminalViewController(DepthControls):
         crystal,
         *,
         camera: Camera | None = None,
+        columns_per_angstrom: float | None = None,
         width: int = 80,
         height: int = 24,
         mono: bool = False,
@@ -133,6 +138,8 @@ class TerminalViewController(DepthControls):
         self._show_minor = bool(show_minor)
         self._show_hydrogen = bool(show_hydrogen)
         self._show_boundary = bool(show_boundary)
+        if columns_per_angstrom is not None and display_level == "auto":
+            display_level = "atom"
         self._display_level = resolve_display_level(
             display_level, atom_count=len(crystal.atoms),
             molecule_count=sum(map(len, crystal.species_map.values())),
@@ -146,6 +153,8 @@ class TerminalViewController(DepthControls):
         if default_camera:
             self.camera = replace(self.camera, target=self._all_view_center())
         self._initial_camera = copy_camera(self.camera)
+        self._initial_columns = self._columns = columns_per_angstrom
+        self._local_view = None
         self._focus = TerminalFocusState()
         self._selection = TerminalSelectionState()
         self._snapshots: dict[
@@ -161,6 +170,39 @@ class TerminalViewController(DepthControls):
         self._revision = 0
         self._snapshot_ghosts: dict[str, Camera | None] = {}
         self._fit_viewport = self._fit_all_viewport()
+
+    @property
+    def columns_per_angstrom(self) -> float | None:
+        """Base horizontal sampling density before zoom, or None for auto-fit."""
+        return self._columns
+
+    def toggle_scale(self) -> TerminalObservation:
+        """Toggle whole-scene fit, remembering the last local center and zoom."""
+        if self.camera.projection != ProjectionMode.ORTHOGRAPHIC:
+            raise ValueError("physical scale requires orthographic projection")
+        if self._columns is not None:
+            self._local_view = (self._columns, copy_camera(self.camera), self._focus)
+            return self.set_scale(None)
+        if self._local_view is None:
+            return self.set_scale(6.0)
+        self._columns, local, self._focus = self._local_view
+        self.camera = copy_camera(local)
+        self._ghost_camera = None
+        self._fit_viewport = self._fit_all_viewport()
+        return self._changed()
+
+    def set_scale(self, columns_per_angstrom: float | None) -> TerminalObservation:
+        """Enter a target-centered physical view or reset to the whole scene."""
+        if columns_per_angstrom is not None:
+            physical_viewport(self.camera, self.width, self.height, columns_per_angstrom)
+        self._columns = columns_per_angstrom
+        self._ghost_camera = None
+        self.camera = replace(self.camera, viewport_zoom=1.0, pan_x=0.0, pan_y=0.0)
+        if columns_per_angstrom is None:
+            self._focus = TerminalFocusState()
+            return self.fit()
+        self._fit_viewport = self._fit_all_viewport()
+        return self._changed()
 
     @classmethod
     def from_file(
@@ -293,6 +335,8 @@ class TerminalViewController(DepthControls):
             if target_array.shape != (3,) or not np.all(np.isfinite(target_array)):
                 raise ValueError("target must be a finite three-dimensional vector")
             candidate = replace(candidate, target=target_array)
+        if self._columns is not None and candidate.projection != ProjectionMode.ORTHOGRAPHIC:
+            raise ValueError("disable physical scale before switching to perspective")
         self.camera = candidate
         self._ghost_camera = None
         if target_changed or (any(value is not None for value in (azimuth, elevation, roll, projection)) and self._focus.kind is None):
@@ -565,7 +609,7 @@ class TerminalViewController(DepthControls):
         self._show_boundary = candidate_show_boundary
         self._mono = candidate_mono
         self._show_axes = self._show_axes if show_axes is None else bool(show_axes)
-        if fit_changed and self._focus.kind is None:
+        if fit_changed and self._focus.kind is None and self._columns is None:
             self.camera = replace(
                 self.camera,
                 target=self._all_view_center(),
@@ -578,6 +622,10 @@ class TerminalViewController(DepthControls):
     def fit(self, *, target: str = "all") -> TerminalObservation:
         """Explicitly fit either all visible structure or the current focus."""
         if target == "all":
+            if self._columns is not None:
+                self._columns = None
+                self._focus = TerminalFocusState()
+                self.camera = replace(self.camera, viewport_zoom=1.0)
             self.camera = replace(self.camera, target=self._all_view_center())
             self._fit_viewport = self._fit_all_viewport()
         elif target == "focus":
@@ -655,6 +703,8 @@ class TerminalViewController(DepthControls):
     def clear_focus(self) -> TerminalObservation:
         """Clear active focus and refit all current visible structure."""
         self._focus = TerminalFocusState()
+        if self._columns is not None:
+            self.camera = replace(self.camera, target=self._initial_camera.target)
         self._fit_viewport = self._fit_all_viewport()
         self.camera = replace(self.camera, pan_x=0.0, pan_y=0.0)
         return self._changed()
@@ -698,7 +748,9 @@ class TerminalViewController(DepthControls):
         self._ghost_camera = copy_camera(ghost) if ghost is not None else None
         self._focus = focus
         self._selection = selection
-        self._fit_viewport = copy_viewport(viewport)
+        self._local_view = None
+        self._columns = viewport.columns_per_angstrom
+        self._fit_viewport = self._fit_all_viewport() if self._columns is not None else copy_viewport(viewport)
         return self._changed()
 
     def list_views(self) -> tuple[TerminalViewSnapshot, ...]:
@@ -721,7 +773,7 @@ class TerminalViewController(DepthControls):
                 display=display,
                 focus=focus,
                 selection=selection,
-                viewport=self._viewport_state_for(camera, viewport),
+                viewport=self._viewport_state_for(camera, viewport, display.show_axes),
             )
             snapshots.append(TerminalViewSnapshot(name=name, state=state))
         return tuple(snapshots)
@@ -800,6 +852,9 @@ class TerminalViewController(DepthControls):
     def resize_viewport(self, width: int, height: int) -> TerminalObservation:
         """Resize the existing stable frame without changing its fitted bounds."""
         self._width, self._height = validate_dimensions(width, height)
+        if self._columns is not None:
+            self._fit_viewport = self._fit_all_viewport()
+            return self._changed()
         self._fit_viewport = viewport_from_bounds(
             self._fit_viewport.x_min,
             self._fit_viewport.x_max,
@@ -812,12 +867,16 @@ class TerminalViewController(DepthControls):
 
     def reset_view(self) -> TerminalObservation:
         """Restore the supplied startup camera and all-view framing only."""
+        self._local_view = None
+        self._columns = self._initial_columns
         self.camera = copy_camera(self._initial_camera)
         self._focus = TerminalFocusState()
         self._fit_viewport = self._fit_all_viewport()
         return self._changed()
 
     def _fit_all_viewport(self) -> Viewport:
+        if self._columns is not None:
+            return physical_viewport(self.camera, self.width, self.height, self._columns)
         coords = self._all_view_coords()
         if len(coords) == 0:
             return _compute_viewport(np.empty((0, 2)), [], self._width, self._height)
@@ -827,6 +886,12 @@ class TerminalViewController(DepthControls):
 
     def _effective_viewport(self) -> Viewport:
         """Return the same zoomed/panned viewport passed to the compositor."""
+        if self._columns is not None:
+            height = axes_scene_height(self.height, show_axes=self._show_axes,
+                                       has_lattice=self.crystal.lattice is not None)
+            return physical_viewport(self.camera, self.width, height, self._columns,
+                                     zoom=self.camera.viewport_zoom, pan_x=self.camera.pan_x,
+                                     pan_y=self.camera.pan_y)
         return viewport_from_bounds(
             self._fit_viewport.x_min,
             self._fit_viewport.x_max,
@@ -839,24 +904,25 @@ class TerminalViewController(DepthControls):
             pan_y=self.camera.pan_y,
         )
 
-    @staticmethod
     def _viewport_state_for(
-        camera: Camera, viewport: Viewport
+        self, camera: Camera, viewport: Viewport, show_axes: bool
     ) -> TerminalViewportState:
-        effective = viewport_from_bounds(
-            viewport.x_min,
-            viewport.x_max,
-            viewport.y_min,
-            viewport.y_max,
-            viewport.width,
-            viewport.height,
-            zoom=camera.viewport_zoom,
-            pan_x=camera.pan_x,
-            pan_y=camera.pan_y,
-        )
+        if viewport.columns_per_angstrom is not None:
+            height = axes_scene_height(viewport.height, show_axes=show_axes,
+                                       has_lattice=self.crystal.lattice is not None)
+            effective = physical_viewport(
+                camera, viewport.width, height, viewport.columns_per_angstrom,
+                zoom=camera.viewport_zoom, pan_x=camera.pan_x, pan_y=camera.pan_y,
+            )
+        else:
+            effective = viewport_from_bounds(
+                viewport.x_min, viewport.x_max, viewport.y_min, viewport.y_max,
+                viewport.width, viewport.height, zoom=camera.viewport_zoom,
+                pan_x=camera.pan_x, pan_y=camera.pan_y,
+            )
         return TerminalViewportState(
-            width=effective.width,
-            height=effective.height,
+            width=viewport.width,
+            height=viewport.height,
             scale=float(effective.scale),
             x_min=float(effective.x_min),
             x_max=float(effective.x_max),
@@ -887,6 +953,9 @@ class TerminalViewController(DepthControls):
         coords = np.asarray(
             [self.crystal.atoms[index].cart for index in indices], dtype=float
         )
+        if self._columns is not None:
+            self.camera = replace(self.camera, target=coords.mean(axis=0))
+            return self._fit_all_viewport()
         points, _ = project_points(self.camera, coords)
         return _compute_viewport(points, [], self._width, self._height)
 

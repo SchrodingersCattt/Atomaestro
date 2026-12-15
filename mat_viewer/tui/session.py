@@ -92,6 +92,8 @@ class TerminalSession:
         "align",
         "pan",
         "zoom",
+        "set_scale",
+        "toggle_scale",
         "fit",
         "set_display",
         "select",
@@ -228,6 +230,8 @@ class TerminalSession:
             "align": (self.controller.align, {"axis"}),
             "pan": (self.controller.pan, {"dx", "dy"}),
             "zoom": (self.controller.zoom, {"factor"}),
+            "set_scale": (self.controller.set_scale, {"columns_per_angstrom"}),
+            "toggle_scale": (self.controller.toggle_scale, set()),
             "fit": (self.controller.fit, {"target"}),
             "set_display": (
                 self.controller.set_display,

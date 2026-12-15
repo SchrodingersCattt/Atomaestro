@@ -291,6 +291,8 @@ def test_cli_honors_projection_and_explicit_camera(capsys) -> None:
 @pytest.mark.parametrize(
     "args,error",
     [
+        (["--columns-per-angstrom", "nan"], "--columns-per-angstrom"),
+        (["--columns-per-angstrom", "6", "--projection", "perspective"], "--columns-per-angstrom"),
         (["--zoom", "0"], "--zoom must be greater than zero"),
         (["--width", "0"], "--width must be greater than zero"),
         (["--height", "0"], "--height must be greater than zero"),

@@ -77,7 +77,7 @@ selected = session.execute(
 ```
 
 Supported session actions are `observe`, `reset`, `orbit`, `align`, `pan`,
-`zoom`, `fit`, `set_display`, `select`, `focus`, `clear_selection`,
+`zoom`, `set_scale`, `toggle_scale`, `fit`, `set_display`, `select`, `focus`, `clear_selection`,
 `clear_focus`, `set_slice`, `step_slice`, `rotation_sequence`, and `close`. `select` and `focus` use exact stable `atom_id`
 values. `reset` reconstructs the initial controller, including camera,
 selection, focus, and display state.
@@ -162,7 +162,27 @@ an opaque source token that may be nonnumeric or namespaced, whereas
 | `focus_local(reference, bond_depth=1)` | Fit one exact displayed atom and its manifested bond neighborhood. |
 | `reset_view()` | Restore startup camera and all-view framing while preserving display settings. |
 
-The controller fits the visible projected atom bounds at construction, orbit,
+Pass `columns_per_angstrom=6` to `TerminalViewController`, `TerminalSession`
+or `CrystalTUI` for an orthographic view centered on the camera target.
+The supported base range is 0.25 to 32 columns/Å. At zoom Z the horizontal
+density is Z times this value and the row density is half that. Auto level
+selects atoms at startup in this mode. Focus centers the selected atoms
+without fitting their extent. Zoom, pan and orientation remain independent.
+The scale is fixed through resize, so larger terminals reveal more area.
+The native renderer uses the same projection for hits and glyphs.
+
+Use `set_scale(columns_per_angstrom=8)` to set a new base and reset zoom
+and pan. Pass `None` or call `fit(target="all")` to resume auto-fit.
+`toggle_scale()` switches between overview and the last local camera;
+the first switch from auto-fit uses 6 columns/Å. Reset restores the startup
+mode. Switch to auto-fit before selecting perspective. JSONL examples:
+
+```jsonl
+{"action":"set_scale","arguments":{"columns_per_angstrom":8}}
+{"action":"toggle_scale"}
+```
+
+By default the controller fits the visible projected atom bounds at construction, orbit,
 explicit `fit`, resize, and reset. It respects terminal cell aspect and centres
 the picture. Cell vertices do not enlarge that fit. Pan and zoom retain their
 user settings; style changes preserve fit bounds. Visibility and level changes

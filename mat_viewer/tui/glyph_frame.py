@@ -639,6 +639,8 @@ def _paint(
 
 def _clip_to_grid(row0, col0, row1, col1, height: int, width: int):
     """Cohen–Sutherland clip. Returns integer endpoints inside the grid."""
+    if height <= 0 or width <= 0:
+        return None
     left, right, bottom, top = 1, 2, 4, 8
 
     def code(row: float, col: float) -> int:
@@ -657,7 +659,10 @@ def _clip_to_grid(row0, col0, row1, col1, height: int, width: int):
     code0, code1 = code(r0, c0), code(r1, c1)
     for _ in range(12):
         if code0 == 0 and code1 == 0:
-            return round(r0), round(c0), round(r1), round(c1)
+            # A continuous point can be inside [0, width) while rounding to
+            # width; clamp the raster endpoints to valid character cells.
+            return (min(height - 1, max(0, round(r0))), min(width - 1, max(0, round(c0))),
+                    min(height - 1, max(0, round(r1))), min(width - 1, max(0, round(c1))))
         if code0 & code1:
             return None
         outside = code0 or code1

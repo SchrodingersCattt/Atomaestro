@@ -32,6 +32,8 @@ class Viewport:
     width: int
     height: int
 
+    columns_per_angstrom: float | None = None
+
     def to_grid(self, x: float, y: float) -> tuple[int, int]:
         """Map data coordinates to a top-origin ``(row, column)`` cell."""
         col = int((x - self.x_min) * self.scale + self._offset_x)
@@ -153,6 +155,25 @@ def _compute_viewport(
         pan_x=pan_x,
         pan_y=pan_y,
     )
+
+
+def physical_viewport(camera, width: int, height: int, columns: float, *,
+                      zoom: float = 1.0, pan_x: float = 0.0, pan_y: float = 0.0) -> Viewport:
+    """Keep the camera target centered at fixed orthographic sampling density.
+
+    project_points divides screen-plane displacements by camera.distance.
+    Construct the cell bounds directly to avoid the auto-fit minimum span.
+    """
+    if camera.projection.value != "orthographic":
+        raise ValueError("columns_per_angstrom requires orthographic projection")
+    if isinstance(columns, bool) or not isinstance(columns, (int, float)) or not 0.25 <= columns <= 32:
+        raise ValueError("columns_per_angstrom must be between 0.25 and 32")
+    scale = float(columns * camera.distance * zoom)
+    if not np.isfinite(scale) or scale <= 0:
+        raise ValueError("physical viewport scale must be finite and positive")
+    x = (width - 1) / (2 * scale)
+    y = (height - 1) * CHAR_ASPECT / (2 * scale)
+    return Viewport(pan_x - x, pan_x + x, pan_y - y, pan_y + y, scale, width, height, columns)
 
 
 def viewport_from_bounds(

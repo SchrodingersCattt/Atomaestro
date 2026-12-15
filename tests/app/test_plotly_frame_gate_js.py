@@ -504,3 +504,53 @@ assert.equal(sandbox.typedCalls,1,'new-generation same-id frame was dropped befo
     result = subprocess.run([node, "-e", program, str(source)], capture_output=True,
                             text=True, timeout=15)
     assert result.returncode == 0, result.stderr
+
+
+def test_first_mount_paints_a_behind_frame_and_requests_the_newest():
+    """A second browser must not stay blank when its layout frame is already behind.
+
+    Another client can advance the scene between this page's layout and
+    dcc.Graph's first Plotly call. Dropping that call leaves no Plotly graph,
+    dcc.Graph fails to bind its events and never plots again, and the typed
+    submitter cannot mount a graph either.
+    """
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is needed to execute the frontend regression")
+    source = Path(__file__).resolve().parents[2] / "frontend/assets/mattervis.js"
+    program = r"""
+const fs=require('node:fs'), vm=require('node:vm'), assert=require('node:assert/strict');
+const source=fs.readFileSync(process.argv[1],'utf8');
+const expected={scene_id:'a',render_revision:1,server_started_at:'epoch'};
+const layout=rev=>({scene:{},meta:{mattervis_render:{scene_id:'a',render_revision:rev,server_started_at:'epoch'}}});
+const gd={};
+const calls=[], resyncs=[];
+function react(target,data,lay) {
+  const l=Array.isArray(data)?lay:data.layout;
+  calls.push(l);
+  target.layout=l; target._fullLayout={scene:{}}; target.on=()=>{};
+  return Promise.resolve(target);
+}
+const sandbox={console,Promise,JSON,Number,Date,Object,Array,String,setTimeout,clearTimeout,
+  window:{Plotly:{react,newPlot:react},MatterVisSceneResync:{start:id=>resyncs.push(id)}},
+  document:{getElementById:id=>id==='fast-view-metadata'?{textContent:JSON.stringify(expected)}:
+    id==='crystal-graph'?{querySelector:()=>gd}:null}};
+vm.createContext(sandbox);
+const end=source.indexOf('  // ── Right-click menu');
+vm.runInContext(source.slice(0,end)+'})();',sandbox);
+(async()=>{
+  // The layout carried revision 0; this page already expects revision 1.
+  await sandbox.window.Plotly.react(gd,{data:[],layout:layout(0)});
+  assert.equal(calls.length,1,'first figure was dropped and the graph never mounted');
+  await new Promise(resolve=>setTimeout(resolve,10));
+  assert.ok(resyncs.includes('a'),'newest frame was not requested after the behind mount');
+  // Once mounted, the usual fence applies again.
+  await sandbox.window.Plotly.react(gd,{data:[],layout:layout(0)});
+  assert.equal(calls.length,1,'mounted graph accepted a stale frame');
+  await sandbox.window.Plotly.react(gd,{data:[],layout:layout(1)});
+  assert.equal(calls.length,2,'current frame did not replace the behind mount');
+})().catch(error=>{console.error(error);process.exitCode=1;});
+"""
+    result = subprocess.run([node, "-e", program, str(source)], capture_output=True,
+                            text=True, timeout=15)
+    assert result.returncode == 0, result.stderr

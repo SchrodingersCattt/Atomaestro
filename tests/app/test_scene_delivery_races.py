@@ -215,9 +215,9 @@ def _capture(capture, monkeypatch, backend, scene_id, client_id, axis_scale):
         ["show"],
         "visual_clamped",
         0.15,
-        None,
-        1,
-        client_id,
+        controls_scene_id=None,
+        interaction_epoch=1,
+        client_id=client_id,
     )
 
 

@@ -69,6 +69,12 @@ def test_native_workbench_tree_and_dependencies(tmp_path, monkeypatch, with_exte
             for node in walk_layout(root):
                 if isinstance(node, dcc.Loading):
                     assert "crystal-graph" not in layout_ids(node)
+            fade = by_id["fade-periodic-bonds"]
+            tip = by_id["periodic-bond-opacity"]
+            assert fade.value == []
+            assert tip.disabled is True
+            assert tip.min == 0 and tip.max == 1
+            assert tip.value == 0
             common = by_id["left-panel"].children[0]
             assert {"scene-tabs", "scene-cif-upload", "upload-status"} <= layout_ids(common)
             for tab in ("display", "analysis", "operation"):

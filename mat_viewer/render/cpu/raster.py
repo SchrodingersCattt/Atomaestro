@@ -21,10 +21,8 @@ from ..contracts import (
 )
 from ..isosurface_material import cpu_surface_from_metadata
 from ..lighting import STUDIO_SOFT_DIRECTION, lighting_id_for_cpu
-from ..surface_material import (
-    preserves_legacy_cylinder_shade,
-    shade_blinn_phong,
-)
+from ..periodic_fade import cylinder_fade_scale
+from ..surface_material import preserves_legacy_cylinder_shade, shade_blinn_phong
 from .fragments import (
     _DEPTH_EPSILON,
     _Fragment,
@@ -650,6 +648,9 @@ def _rasterize_cylinder(
     radial = np.sqrt(
         np.maximum(1.0 - distance_squared / (half_width * half_width), 0.0)
     )
+    fade_scale = cylinder_fade_scale(
+        primitive.metadata, camera, clipped, parameter, transform.spec.projection, projected.depth
+    )
     depth_values = depth_values - radius * radial
     inside &= (depth_values >= transform.spec.near - 1e-12) & (
         depth_values <= transform.spec.far + 1e-12
@@ -677,7 +678,7 @@ def _rasterize_cylinder(
             pixel_depths=depth_values[local_y, local_x],
             pixel_rgb=np.clip(diffuse[local_y, local_x], 0.0, 1.0),
             pixel_specular=np.maximum(specular[local_y, local_x], 0.0),
-            pixel_alpha=alpha_grid[local_y, local_x],
+            pixel_alpha=(alpha_grid if fade_scale is None else alpha_grid * fade_scale)[local_y, local_x],
             rgba=primitive.rgba,
             source=primitive.semantic_id,
             order=primitive_order * 1_000_000,
@@ -713,6 +714,7 @@ def _rasterize_cylinder(
         pixel_y=local_y + minimum_y,
         pixel_depths=depth_values[local_y, local_x],
         pixel_rgb=np.clip(rgb_values[local_y, local_x], 0.0, 1.0),
+        pixel_alpha=None if fade_scale is None else float(primitive.rgba[3]) * fade_scale[local_y, local_x],
         rgba=primitive.rgba,
         source=primitive.semantic_id,
         order=primitive_order * 1_000_000,

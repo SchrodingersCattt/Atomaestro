@@ -165,6 +165,11 @@
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
+    "file": "tests/app/test_ortep_orbit.py",
+    "kind": "skip",
+    "reason": "Node is required for the interaction regression"
+  },
+  {
     "file": "tests/app/test_plotly_frame_gate_js.py",
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
@@ -888,6 +893,16 @@
     "file": "tests/render/test_payload_size.py",
     "kind": "importorskip",
     "reason": "scipy.spatial"
+  },
+  {
+    "file": "tests/render/test_periodic_bond_fade.py",
+    "kind": "importorskip",
+    "reason": "ase.io"
+  },
+  {
+    "file": "tests/render/test_periodic_bond_fade.py",
+    "kind": "importorskip",
+    "reason": "plotly"
   },
   {
     "file": "tests/render/test_plotly_plan_adapter.py",

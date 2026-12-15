@@ -6,7 +6,7 @@ import threading
 import time
 from functools import wraps
 
-from dash import callback_context, dcc, html, no_update
+from dash import Input, Output, callback_context, dcc, html, no_update
 
 from .display_controls import visible_display_options
 from ..properties import web_colormap_options
@@ -34,6 +34,32 @@ def displayed_hydrogen_radius(state) -> float | None:
         return None
     radius = state.get("ortep_hydrogen_radius")
     return DEFAULT_FIXED_HYDROGEN_RADIUS if not radius else float(radius)
+
+
+def register_periodic_fade_controls(app) -> None:
+    """Disable the tip slider unless outward periodic fade is on."""
+
+    @app.callback(
+        Output("periodic-bond-opacity", "disabled"),
+        Input("fade-periodic-bonds", "value"),
+        prevent_initial_call=True,
+    )
+    def gate_periodic_bond_opacity(selected):
+        return "on" not in (selected or [])
+
+
+def fade_periodic_checklist(state) -> list[str]:
+    """Checklist value for the outward periodic-bond fade control."""
+    return ["on"] if state.get("fade_periodic_bonds") else []
+
+
+def displayed_periodic_bond_opacity(state) -> float:
+    """Tip opacity shown on the periodic-bond fade slider.
+
+    A missing value is the display default, fully transparent at the tip.
+    """
+    raw = state.get("periodic_bond_opacity")
+    return 0.0 if raw is None else float(raw)
 
 
 # Clocks that move when a server edit is committed. A poll may publish
@@ -74,6 +100,8 @@ _POLL_CLIENT_CONTROL_INDEX = (
     24,  # property-colorbar-toggle
     25,  # ortep-adp-selector
     26,  # ortep-radius-input
+    27,  # fade-periodic-bonds
+    28,  # periodic-bond-opacity
 )
 
 # Position of the display checklist inside the poll-control tuple.
@@ -124,6 +152,8 @@ def _scene_control_values(state, *, property_options=(), visible_range=None):
         ["show"] if property_payload.get("show_colorbar", True) else [],
         resolve_adp_mode(state.get("ortep_adp_mode"), state.get("ortep_hydrogen_radius")),
         displayed_hydrogen_radius(state),
+        fade_periodic_checklist(state),
+        displayed_periodic_bond_opacity(state),
     )
 
 

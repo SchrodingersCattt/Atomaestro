@@ -759,6 +759,8 @@ def _render_requirements(args: argparse.Namespace) -> tuple[str, ...]:
 
 
 def _render_check_payload(args: argparse.Namespace) -> dict:
+    from .render.cli_controls import periodic_fade_render_fields
+
     _validate_render_options(args)
     property_spec = _atom_property_spec(args)
     resolution = resolve_requirements(_render_requirements(args))
@@ -777,6 +779,7 @@ def _render_check_payload(args: argparse.Namespace) -> dict:
             "surface_material": args.surface_material,
             "sphere_detail": list(args.sphere_detail),
             "cylinder_sides": args.cylinder_sides,
+            **periodic_fade_render_fields(args),
         },
         "show_hydrogen": args.show_hydrogen,
         "source": {"path": str(Path(args.input).expanduser().resolve())},
@@ -930,7 +933,7 @@ def _agent_render_main(args: argparse.Namespace) -> None:
         _emit(fast_result, json_output=args.json_output)
         return
     from .agent import load_structure, render
-    from .render.cli_controls import isosurface_render_fields
+    from .render.cli_controls import isosurface_render_fields, periodic_fade_render_fields
     from .render.contracts import RenderSpec, ViewSpec
     try:
         context = (
@@ -1014,6 +1017,7 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                 lighting=args.lighting,
                 surface_material=args.surface_material,
                 **isosurface_render_fields(args),
+                **periodic_fade_render_fields(args),
             )
             atom_groups, bond_groups = _style_groups(args)
             from .render.fast_cli import asset_requested

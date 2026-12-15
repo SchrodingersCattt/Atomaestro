@@ -101,7 +101,6 @@ def test_bad_scale_is_atomic():
 
 
 def test_textual_toggle_and_resize():
-    pytest.importorskip("textual")
     from mat_viewer.tui.app import CrystalTUI
 
     async def exercise():

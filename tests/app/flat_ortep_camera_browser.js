@@ -282,6 +282,66 @@ async function applyProjection(page, projection) {
   await assertProjectionApplied(page, projection, startAttempts);
 }
 
+// Counts Dash callback requests from page load, so a slow sidebar capture
+// that started before a wait is still seen.
+function trackDashInflight(page) {
+  const pending = new Set();
+  const done = (request) => pending.delete(request);
+  page.on("request", (request) => {
+    if (String(request.url()).includes("/_dash-update-component")) pending.add(request);
+  });
+  page.on("requestfinished", done);
+  page.on("requestfailed", done);
+  return {
+    async quiet(deadline) {
+      while (Date.now() < deadline) {
+        if (pending.size === 0) {
+          // A response can schedule the next callback of its chain.
+          await nextFrame(page);
+          await page.waitForTimeout(150);
+          if (pending.size === 0) return true;
+        }
+        await page.waitForTimeout(50);
+      }
+      return false;
+    },
+  };
+}
+
+// Settled means no Dash callback in flight and the radio, the server state
+// and the Plotly camera all agree. ``projection`` null accepts whichever
+// projection the server holds.
+async function waitProjectionSettled(page, dash, projection, label, timeout) {
+  const deadline = Date.now() + timeout;
+  let last = null;
+  while (Date.now() < deadline) {
+    if (!await dash.quiet(deadline)) break;
+    last = await page.evaluate(async () => {
+      const gd = document.querySelector("#crystal-graph .js-plotly-plot");
+      const scene = gd && gd._fullLayout && gd._fullLayout.scene && gd._fullLayout.scene._scene;
+      const meta = gd && gd.layout && gd.layout.meta && gd.layout.meta.mattervis_render;
+      const radio = document.querySelector("#view-projection input:checked");
+      const id = meta && meta.scene_id ? String(meta.scene_id) : "";
+      let server = null;
+      if (id) {
+        const response = await fetch("/api/v2/state?scene_id=" + encodeURIComponent(id), { cache: "no-store" });
+        server = response.ok ? (await response.json()).projection : null;
+      }
+      return {
+        radio: radio ? radio.value : null,
+        server,
+        ortho: scene && scene.camera ? !!scene.camera._ortho : null,
+      };
+    });
+    const wanted = projection || last.server;
+    if (wanted && last.radio === wanted && last.server === wanted && last.ortho === (wanted === "orthographic")) {
+      return wanted;
+    }
+    await page.waitForTimeout(100);
+  }
+  fail(label + " projection did not settle on " + String(projection) + " " + JSON.stringify(last));
+}
+
 async function drag(page) {
   const box = await page.locator("#crystal-graph .js-plotly-plot").boundingBox();
   if (!box) fail("graph has no box");
@@ -300,6 +360,7 @@ async function main() {
     args: ["--use-gl=angle", "--use-angle=swiftshader"],
   });
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const dash = trackDashInflight(page);
   try {
     await page.goto(base, { waitUntil: "domcontentloaded" });
     await graphReady(page);
@@ -359,23 +420,20 @@ async function main() {
     }, null, { timeout: 90000 });
     assertHealthy(await readCamera(page), "mesh ball-stick");
 
+    // The 3D Mesh capture already drops the image, so the wait above can
+    // pass while the Ball-stick capture, its control refresh and the redraw
+    // are still in flight. A radio click inside that burst races them, so
+    // start from a drained, agreeing state. A loading flag on the dropdown
+    // button does not cover the store callbacks that follow the capture.
+    await waitProjectionSettled(page, dash, null, "mesh ball-stick", 90000);
     await page.locator("#view-projection input[value='orthographic']").click();
-    await page.waitForFunction(() => {
-      const radio = document.querySelector("#view-projection input:checked");
-      return radio && radio.value === "orthographic";
-    }, null, { timeout: 20000 });
+    // The radio reads orthographic at once; the commit is the server state
+    // and the Plotly camera. Clicking again before it lands overlaps it.
+    await waitProjectionSettled(page, dash, "orthographic", "orthographic mesh", 30000);
     assertHealthy(await readCamera(page), "orthographic mesh");
-    // A sidebar callback still in flight marks the controls loading and a
-    // state refresh puts the radio back. Click once that refresh has landed.
-    await page.waitForFunction(() => {
-      const node = document.getElementById("material-selector");
-      return !!node && node.getAttribute("data-dash-is-loading") !== "true";
-    }, null, { timeout: 90000 });
     await page.locator("#view-projection input[value='perspective']").click();
-    await page.waitForFunction(() => {
-      const radio = document.querySelector("#view-projection input:checked");
-      return radio && radio.value === "perspective";
-    }, null, { timeout: 20000 });
+    // After settling, a refresh must not put orthographic back.
+    await waitProjectionSettled(page, dash, "perspective", "perspective mesh", 30000);
     assertHealthy(await readCamera(page), "perspective mesh");
     for (let frame = 0; frame < 3; frame += 1) {
       await nextFrame(page);

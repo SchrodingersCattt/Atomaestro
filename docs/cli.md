@@ -817,7 +817,7 @@ separate contract.
 |------|---------|-------------|
 | `--background` | `#FFFFFF` | Background hex colour |
 | `--ortep-adp-mode` | `visual_clamped` | Size policy: `visual_clamped` (display ceilings), `crystallographic` (measured ADPs), or `fixed_hydrogen_radius` (H/D display radius; other atoms stay capped). |
-| `--ortep-hydrogen-radius` | unset | H/D display radius in Å for `fixed_hydrogen_radius`. Not a measured ADP. The flag alone selects that mode. The mode without a number uses 0.15 Å. |
+| `--ortep-hydrogen-radius` | unset | H/D display radius in Å for `fixed_hydrogen_radius`. Not a measured ADP. The flag alone selects that mode. The mode without a number uses 0.15 Å. CPU fixed-radius H/D spheres omit hatch and axis marks. With visible ORTEP H/D and an implicit policy, check the output warning and confirm the refinement model before interpreting the figure. |
 | `--ortep-probability` | 0.5 | Ellipsoid probability (0.0–1.0) |
 | `--ortep-mode` | `ortep_axes` | ORTEP decoration: `ortep_solid`, `ortep_axes`, or `ortep_hatch` |
 | `--aromatic-rings` | `bonds` | `bonds`, `circle`, or `disk` |

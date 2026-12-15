@@ -153,6 +153,7 @@ def prepare_render(
         else np.asarray([1.0, 1.0, 0.8])
     )
 
+    warned_hydrogen = False
     for index, atom in enumerate(atoms):
         element = (
             str(_value(atom, "symbol", "elem", "element", default="C"))
@@ -255,6 +256,15 @@ def prepare_render(
 
         atom_primitive_start = len(primitives)
         if representation == "ortep":
+            hydrogen = element in {"H", "D"}
+            fixed_h = hydrogen and ortep_policy.mode == "fixed_hydrogen_radius"
+            if hydrogen and not warned_hydrogen and not fixed_h and render_spec.ortep_adp_mode is None:
+                warnings.append(
+                    "Confirm the H/D refinement model before interpreting ORTEP displacement symbols. "
+                    "For riding sites choose fixed_hydrogen_radius or hide hydrogen. "
+                    "For measured ADPs select crystallographic explicitly."
+                )
+                warned_hydrogen = True
             displacement = ortep_policy.displacement(_displacement_matrix(atom), element)
             if displacement is None:
                 if render_spec.missing_adp_policy == "error":
@@ -288,7 +298,7 @@ def prepare_render(
                     metadata=metadata,
                 )
             )
-            if render_spec.ortep_mode in {"axes", "hatch"}:
+            if not fixed_h and render_spec.ortep_mode in {"axes", "hatch"}:
                 primitives.append(
                     ellipsoid_axes_primitive(
                         f"{semantic_id}:axes",
@@ -297,7 +307,7 @@ def prepare_render(
                         probability=render_spec.ortep_probability,
                     )
                 )
-            if render_spec.ortep_mode == "hatch":
+            if not fixed_h and render_spec.ortep_mode == "hatch":
                 primitives.append(
                     ellipsoid_hatch_primitive(
                         f"{semantic_id}:hatch",

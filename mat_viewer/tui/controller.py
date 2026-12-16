@@ -149,6 +149,7 @@ class TerminalViewController(DepthControls, ViewportControls):
             self.camera = replace(self.camera, target=self._all_view_center())
         self._initial_camera = copy_camera(self.camera)
         self._initial_columns = self._columns = columns_per_angstrom
+        self._scale_used = columns_per_angstrom is not None
         self._local_view = None
         self._focus = TerminalFocusState()
         self._selection = TerminalSelectionState()
@@ -253,8 +254,9 @@ class TerminalViewController(DepthControls, ViewportControls):
             frame=frame,
             scope=build_observation_scope(self.crystal, state.display),
             # Preserve existing auto-fit episode payloads for deterministic replay.
+            # Once a fixed scale was used, keep advertising the way back to it.
             capabilities=self.CAPABILITIES + (
-                ("set_scale", "toggle_scale") if self._columns is not None else ()
+                ("set_scale", "toggle_scale") if self._scale_used else ()
             ),
             warnings=chemistry_warnings(self.crystal),
         )
@@ -588,6 +590,7 @@ class TerminalViewController(DepthControls, ViewportControls):
         """Explicitly fit either all visible structure or the current focus."""
         if target == "all":
             if self._columns is not None:
+                self._remember_local_view()
                 self._columns = None
                 self._focus = TerminalFocusState()
                 self.camera = replace(self.camera, viewport_zoom=1.0)

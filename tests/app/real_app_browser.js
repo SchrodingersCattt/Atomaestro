@@ -988,6 +988,28 @@ async function runDragReplot(page) {
     }
   }
   if (!dragged) fail("orbit did not move the live camera");
+  // The eye can still advance after mouse.move resolves: on a slow runner
+  // the last orbit step lands a frame later. The restore below puts back
+  // the eye the orbit actually reached, so read it only once the live eye
+  // has held still across consecutive animation frames.
+  await page.evaluate(() => { window.__mvTestOrbitSettle = null; });
+  try {
+    await page.waitForFunction(() => {
+      const scene = document.querySelector("#crystal-graph .js-plotly-plot")._fullLayout.scene._scene;
+      const live = scene && typeof scene.getCamera === "function" ? scene.getCamera() : scene && scene.camera;
+      const eye = live && live.eye;
+      const component = (value, index, key) => Number(value && value[index] !== undefined ? value[index] : value && value[key]);
+      if (!eye) return false;
+      const key = [component(eye, 0, "x"), component(eye, 1, "y"), component(eye, 2, "z")].map((value) => value.toFixed(6)).join(",");
+      const settle = window.__mvTestOrbitSettle || (window.__mvTestOrbitSettle = {key: "", frames: 0});
+      if (settle.key === key) settle.frames += 1;
+      else { settle.key = key; settle.frames = 0; }
+      return settle.frames >= 3;
+    }, null, {polling: "raf", timeout: 10000});
+  } catch (error) {
+    fail("orbit eye did not settle while the button was down " + JSON.stringify({before, dragged, now: await page.evaluate(readEye)}));
+  }
+  dragged = await page.evaluate(readEye);
   // A full Plotly.react is deferred until the press ends, so it cannot be
   // the in-drag snap. This relayout is the replot that finishes while the
   // button is down; its afterplot runs the same restore the frame uses.
@@ -995,16 +1017,20 @@ async function runDragReplot(page) {
     const gd = document.querySelector("#crystal-graph .js-plotly-plot");
     return window.Plotly.relayout(gd, {"scene.camera.eye": {x: original[0], y: original[1], z: original[2]}});
   }, before);
-  await page.waitForFunction((orbit) => {
-    const scene = document.querySelector("#crystal-graph .js-plotly-plot")._fullLayout.scene._scene;
-    const live = scene && typeof scene.getCamera === "function" ? scene.getCamera() : scene && scene.camera;
-    const eye = live && live.eye;
-    const component = (value, index, key) => Number(value && value[index] !== undefined ? value[index] : value && value[key]);
-    if (!eye) return false;
-    const next = [component(eye, 0, "x"), component(eye, 1, "y"), component(eye, 2, "z")];
-    const shift = Math.hypot(next[0] - orbit[0], next[1] - orbit[1], next[2] - orbit[2]);
-    return Number.isFinite(shift) && shift < 0.05;
-  }, dragged, {timeout: 20000});
+  try {
+    await page.waitForFunction((orbit) => {
+      const scene = document.querySelector("#crystal-graph .js-plotly-plot")._fullLayout.scene._scene;
+      const live = scene && typeof scene.getCamera === "function" ? scene.getCamera() : scene && scene.camera;
+      const eye = live && live.eye;
+      const component = (value, index, key) => Number(value && value[index] !== undefined ? value[index] : value && value[key]);
+      if (!eye) return false;
+      const next = [component(eye, 0, "x"), component(eye, 1, "y"), component(eye, 2, "z")];
+      const shift = Math.hypot(next[0] - orbit[0], next[1] - orbit[1], next[2] - orbit[2]);
+      return Number.isFinite(shift) && shift < 0.05;
+    }, dragged, {timeout: 20000});
+  } catch (error) {
+    fail("in-drag relayout did not restore the orbit " + JSON.stringify({before, dragged, now: await page.evaluate(readEye)}));
+  }
   // A new generation must not receive that orbit.
   const replaced = await page.evaluate((original) => {
     const gd = document.querySelector("#crystal-graph .js-plotly-plot");

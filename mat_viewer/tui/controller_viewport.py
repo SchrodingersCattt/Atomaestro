@@ -29,7 +29,6 @@ class ViewportControls:
         if self.camera.projection != ProjectionMode.ORTHOGRAPHIC:
             raise ValueError("physical scale requires orthographic projection")
         if self._columns is not None:
-            self._local_view = (self._columns, copy_camera(self.camera), self._focus)
             return self.set_scale(None)
         if self._local_view is None:
             return self.set_scale(6.0)
@@ -40,17 +39,26 @@ class ViewportControls:
         return self._changed()
 
     def set_scale(self, columns_per_angstrom: float | None) -> TerminalObservation:
-        """Enter a target-centered physical view or reset to the whole scene."""
+        """Enter a physical view centered on the focus or camera target, or reset to the whole scene."""
         if columns_per_angstrom is not None:
             physical_viewport(self.camera, self.width, self.height, columns_per_angstrom)
+        elif self._columns is not None:
+            self._remember_local_view()
         self._columns = columns_per_angstrom
         self._ghost_camera = None
         self.camera = replace(self.camera, viewport_zoom=1.0, pan_x=0.0, pan_y=0.0)
         if columns_per_angstrom is None:
             self._focus = TerminalFocusState()
             return self.fit()
-        self._fit_viewport = self._fit_all_viewport()
+        self._scale_used = True
+        # An auto-fit focus frames bounds without moving the target; center it here.
+        framed = self._focused_frame_indices() if self._focus.kind is not None else ()
+        self._fit_viewport = self._fit_indices_viewport(framed) if framed else self._fit_all_viewport()
         return self._changed()
+
+    def _remember_local_view(self) -> None:
+        """Keep the physical camera that toggle_scale returns to from the overview."""
+        self._local_view = (self._columns, copy_camera(self.camera), self._focus)
 
     def resize(self, width: int, height: int) -> TerminalObservation:
         """Set terminal dimensions and explicitly refit for the new aspect ratio."""

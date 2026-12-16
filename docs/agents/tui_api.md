@@ -167,15 +167,19 @@ or `CrystalTUI` for an orthographic view centered on the camera target.
 The supported base range is 0.25 to 32 columns/Å. At zoom Z the horizontal
 density is Z times this value and the row density is half that. Auto level
 selects atoms at startup in this mode. Focus centers the selected atoms
-without fitting their extent. Zoom, pan and orientation remain independent.
+without fitting their extent, including a focus set before the fixed scale
+was entered. Zoom, pan and orientation remain independent.
 The scale is fixed through resize, so larger terminals reveal more area.
 The native renderer uses the same projection for hits and glyphs.
 
 Use `set_scale(columns_per_angstrom=8)` to set a new base and reset zoom
 and pan. Pass `None` or call `fit(target="all")` to resume auto-fit.
-`toggle_scale()` switches between overview and the last local camera;
-the first switch from auto-fit uses 6 columns/Å. Reset restores the startup
-mode. Switch to auto-fit before selecting perspective. JSONL examples:
+`toggle_scale()` switches between overview and the last local camera, however
+the overview was entered; the first switch from auto-fit uses 6 columns/Å.
+Reset restores the startup mode. Switch to auto-fit before selecting
+perspective. Observation `capabilities` list `set_scale` and `toggle_scale`
+once the controller has used a fixed scale; auto-fit-only episodes keep their
+previous capability list. JSONL examples:
 
 ```jsonl
 {"action":"set_scale","arguments":{"columns_per_angstrom":8}}
@@ -316,6 +320,9 @@ site is ordered or major.
   neighbors, `Enter` pins, and `Esc` clears only the atom selection.
 - Clicking the canvas selects the nearest projected atom.
 - `u` zooms out; `o` zooms in. Existing `+/-` and `[/]` aliases remain.
+- `v`: toggle between the fitted overview and the fixed columns-per-Å view.
+  While the fixed scale is active, pans move four columns or two rows and `p`
+  is refused until `v` returns to the overview.
 - `p`, `c`, `b`, `t`, `m`, `n`, `h`, `Shift+B`, `Shift+A`, `Shift+L`, `r`:
   projection, cell, bonds, labels, monochrome, minor disorder, hydrogen,
   periodic boundary replicas, axes footer, display level, and reset. `a` stays

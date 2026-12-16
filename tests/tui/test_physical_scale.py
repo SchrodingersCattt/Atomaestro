@@ -100,6 +100,35 @@ def test_bad_scale_is_atomic():
     assert ctrl.state == before
 
 
+def flat_controller(**options):
+    camera = Camera(azimuth=0, elevation=0, distance=100, target=np.zeros(3))
+    return TerminalViewController(scene(100), camera=camera, width=81, height=25,
+                                  show_axes=False, show_bonds=False, show_cell=False,
+                                  show_depth=False, label_mode="element", mono=True, **options)
+
+
+def test_entering_scale_centers_an_auto_fit_focus():
+    ctrl = flat_controller()
+    assert "toggle_scale" not in ctrl.observe().capabilities
+    ctrl.focus_atom({"atom_id": "site:3"})
+    ctrl.toggle_scale()
+    assert ctrl.columns_per_angstrom == 6
+    hit = next(h for h in ctrl.atom_hit_map() if h.display_index == 3)
+    assert (hit.row, hit.col) == (pytest.approx(12, abs=1), pytest.approx(40, abs=1))
+
+
+@pytest.mark.parametrize("leave", ["fit", "set_scale"])
+def test_toggle_returns_to_the_view_left_by_fit_or_set_scale(leave):
+    ctrl = flat_controller(columns_per_angstrom=6)
+    ctrl.zoom(factor=2)
+    ctrl.pan(dx=0.01)
+    local = ctrl.observe().frame
+    ctrl.fit() if leave == "fit" else ctrl.set_scale(None)
+    assert ctrl.columns_per_angstrom is None
+    assert "toggle_scale" in ctrl.observe().capabilities
+    assert ctrl.toggle_scale().frame == local
+
+
 def test_textual_toggle_and_resize():
     from mat_viewer.tui.app import CrystalTUI
 

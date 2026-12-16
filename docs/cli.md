@@ -188,6 +188,22 @@ skill, write `Error: ...` to stderr and, with `--json`, a
 
 ## tui — terminal and online agent sessions
 
+To compare local geometry across different supercells, start at six columns
+per angstrom (three rows per angstrom in a 2:1 terminal font):
+
+```bash
+mat-vis tui structure.cif --repeat 3 3 1 --columns-per-angstrom 6 --label element
+```
+
+The optional `--columns-per-angstrom N` flag accepts 0.25 through 32 for
+orthographic pictures, including static and JSONL frames. It selects atom
+level when the level is auto. The camera target, or `--center` if supplied,
+stays in the middle until panned. Larger cells can extend off screen.
+Resize to see more or less area. Use `v` to toggle between the fitted overview
+and local camera, arrows to pan, and `o` / `u` to zoom. Zoom multiplies the
+base density. Use `f` for depth slicing when atoms overlap along the viewing
+direction. Return to the overview before switching to perspective.
+
 `mat-vis tui INPUT` opens the existing Textual terminal viewer. Large periodic
 cells start at a bounded overview. Discrete molecular crystals use one marker
 per manifested molecule and label the species. A large connected fragment, as
@@ -817,7 +833,7 @@ separate contract.
 |------|---------|-------------|
 | `--background` | `#FFFFFF` | Background hex colour |
 | `--ortep-adp-mode` | `visual_clamped` | Size policy: `visual_clamped` (display ceilings), `crystallographic` (measured ADPs), or `fixed_hydrogen_radius` (H/D display radius; other atoms stay capped). |
-| `--ortep-hydrogen-radius` | unset | H/D display radius in Å for `fixed_hydrogen_radius`. Not a measured ADP. The flag alone selects that mode. The mode without a number uses 0.15 Å. |
+| `--ortep-hydrogen-radius` | unset | H/D display radius in Å for `fixed_hydrogen_radius`. Not a measured ADP. The flag alone selects that mode. The mode without a number uses 0.15 Å. CPU fixed-radius H/D spheres omit hatch and axis marks. With visible ORTEP H/D and an implicit policy, check the output warning and confirm the refinement model before interpreting the figure. |
 | `--ortep-probability` | 0.5 | Ellipsoid probability (0.0–1.0) |
 | `--ortep-mode` | `ortep_axes` | ORTEP decoration: `ortep_solid`, `ortep_axes`, or `ortep_hatch` |
 | `--aromatic-rings` | `bonds` | `bonds`, `circle`, or `disk` |

@@ -36,16 +36,23 @@ def displayed_hydrogen_radius(state) -> float | None:
     return DEFAULT_FIXED_HYDROGEN_RADIUS if not radius else float(radius)
 
 
+# Runs in the browser: a tab switch refills the checklist and must not
+# spend a server request on this gate (issue 411).
+PERIODIC_OPACITY_GATE_JS = (
+    "function(selected) { return (selected || []).indexOf('on') < 0; }"
+)
+
+
 def register_periodic_fade_controls(app) -> None:
     """Disable the tip slider unless outward periodic fade is on."""
-
-    @app.callback(
+    if not hasattr(app, "clientside_callback"):
+        return
+    app.clientside_callback(
+        PERIODIC_OPACITY_GATE_JS,
         Output("periodic-bond-opacity", "disabled"),
         Input("fade-periodic-bonds", "value"),
         prevent_initial_call=True,
     )
-    def gate_periodic_bond_opacity(selected):
-        return "on" not in (selected or [])
 
 
 def fade_periodic_checklist(state) -> list[str]:

@@ -227,6 +227,43 @@ def _comparison_figures(panels):
     )
 
 
+def candidate_controls(job, scene_id, reference):
+    """Reference choices and tool visibility for the selected tab's job.
+
+    Reference implementation of ``CANDIDATE_CONTROLS_JS``, which runs in
+    the browser so a tab switch spends no request on it (issue 411).
+    """
+    current = job if job and job["scene_id"] == scene_id else {}
+    options = [
+        {"label": "Source revision", "value": "source"},
+        *current.get("options", []),
+    ]
+    value = reference if any(row["value"] == reference for row in options) else "source"
+    return (
+        options,
+        no_update if value == reference else value,
+        current.get("phase") != "ready",
+        current.get("phase") not in {"generating", "outlines", "ready"},
+    )
+
+
+CANDIDATE_CONTROLS_JS = """
+function(job, sceneId, reference) {
+  var current = (job && job.scene_id === sceneId) ? job : {};
+  var options = [{label: 'Source revision', value: 'source'}].concat(current.options || []);
+  var known = options.some(function (row) { return row.value === reference; });
+  var value = known ? reference : 'source';
+  var phase = current.phase;
+  return [
+    options,
+    value === reference ? window.dash_clientside.no_update : value,
+    phase !== 'ready',
+    ['generating', 'outlines', 'ready'].indexOf(phase) < 0
+  ];
+}
+"""
+
+
 def register_candidate_callbacks(app, backend):
     @app.callback(
         Output("disorder-job", "data"),
@@ -426,7 +463,8 @@ def register_candidate_callbacks(app, backend):
                 return None, True, no_update, no_update, str(exc), no_update
             return None, True, *_rows_state(scene_id, "failed"), str(exc), no_update
 
-    @app.callback(
+    app.clientside_callback(
+        CANDIDATE_CONTROLS_JS,
         Output("disorder-reference", "options"),
         Output("disorder-reference", "value"),
         Output("disorder-candidate-tools", "hidden"),
@@ -435,21 +473,6 @@ def register_candidate_callbacks(app, backend):
         Input("scene-tabs", "value"),
         State("disorder-reference", "value"),
     )
-    def candidate_controls(job, scene_id, reference):
-        current = job if job and job["scene_id"] == scene_id else {}
-        options = [
-            {"label": "Source revision", "value": "source"},
-            *current.get("options", []),
-        ]
-        value = (
-            reference if any(row["value"] == reference for row in options) else "source"
-        )
-        return (
-            options,
-            no_update if value == reference else value,
-            current.get("phase") != "ready",
-            current.get("phase") not in {"generating", "outlines", "ready"},
-        )
 
     @app.callback(
         Output("disorder-comparison-job", "data"),

@@ -350,6 +350,16 @@ def test_acknowledged_camera_stays_painted_after_a_tab_roundtrip(mattervis_url):
     _run(mattervis_url, "camera-roundtrip", timeout=220)
 
 
+@pytest.mark.timeout(150)
+def test_idle_page_with_a_healthy_socket_stays_cheap(mattervis_url):
+    """Issue 411: idle Dash traffic is one state probe per second, nothing more.
+
+    No collapsed server-log poll, no HTTP figure fallback beside a healthy
+    figure socket, and no more than the probe plus its occasional wakes.
+    """
+    _run(mattervis_url, "idle-census", timeout=130)
+
+
 @pytest.mark.timeout(180)
 def test_projection_radio_follows_scene_and_rejects_stale_store(mattervis_url):
     _run(mattervis_url, "projection-radio")

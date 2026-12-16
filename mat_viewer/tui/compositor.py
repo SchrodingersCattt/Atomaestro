@@ -19,6 +19,7 @@ from .braille import BrailleCanvas
 from .projection import (
     Viewport,
     _compute_viewport,
+    physical_viewport,
     viewport_from_bounds,
 )
 from ..utils.colors import element_ansi_color  # noqa: F401  # framework compatibility
@@ -319,6 +320,9 @@ def compose_frame(
         viewport = _compute_viewport(
             fit_pts, extra_pts, width, height, zoom, pan_x, pan_y
         )
+    elif viewport.columns_per_angstrom is not None:
+        viewport = physical_viewport(camera, width, height, viewport.columns_per_angstrom,
+                                     zoom=zoom, pan_x=pan_x, pan_y=pan_y)
     else:
         viewport = viewport_from_bounds(
             viewport.x_min,

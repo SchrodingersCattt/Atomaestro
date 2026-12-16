@@ -330,6 +330,11 @@
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
+    "file": "tests/app/test_scene_switch_requests.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the browser callbacks"
+  },
+  {
     "file": "tests/app/test_science_workbench_browser.py",
     "kind": "skip",
     "reason": ""

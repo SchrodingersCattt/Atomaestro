@@ -32,6 +32,7 @@ def interactive_depth_options(args: argparse.Namespace) -> dict:
     """Depth options accepted by both the Textual app and semantic controller."""
     binding = prepare_tui_renderer(args)
     return {
+        "columns_per_angstrom": getattr(args, "columns_per_angstrom", None),
         "show_depth": not getattr(args, "no_depth", False),
         "parallax": getattr(args, "parallax", False),
         "slice_axis": getattr(args, "slice_axis", "off"),
@@ -77,6 +78,7 @@ def run_session(
         slice_axis=getattr(args, "slice_axis", "off"),
         slice_index=getattr(args, "slice_index", 0),
         slice_width=getattr(args, "slice_width", 1.0),
+        columns_per_angstrom=getattr(args, "columns_per_angstrom", None),
         binding=resolved,
     )
     run_jsonl_session(session)
@@ -95,16 +97,21 @@ def compose_static_frame(
     binding=None,
 ) -> str:
     """Render static output with the same charset choices as agent sessions."""
-    from .render_backend import render_picture
+    from .projection import physical_viewport
+    from .render_backend import _resolve_frame_size, render_picture
 
     resolved = binding if binding is not None else prepare_tui_renderer(args)
+    columns = getattr(args, "columns_per_angstrom", None)
+    width, height = _resolve_frame_size(args.width, args.height)
+    viewport = physical_viewport(camera, width, height, columns) if columns is not None else None
     return render_picture(
         crystal,
         camera,
         points,
         depth,
-        width=args.width,
-        height=args.height,
+        width=width,
+        height=height,
+        viewport=viewport,
         mono=True if args.charset == "ascii7" else args.mono,
         charset=args.charset,
         label_mode=label_mode,

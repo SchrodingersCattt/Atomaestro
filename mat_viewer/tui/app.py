@@ -149,6 +149,7 @@ class CrystalTUI(App):
     BINDINGS = [
         # Movement keys handled via on_key() for reliability.
         # Only toggles and quit use the binding system.
+        Binding("v", "toggle_scale", "Scale", show=True),
         Binding("p", "toggle_proj", "Projection", show=True),
         Binding("c", "toggle_cell", "Cell", show=True),
         Binding("b", "toggle_bonds", "Bonds", show=True),
@@ -176,6 +177,7 @@ class CrystalTUI(App):
         *,
         mono: bool = False,
         initial_view: str = "auto",
+        columns_per_angstrom: float | None = None,
         camera: Camera | None = None,
         show_bonds: bool = True,
         show_cell: bool = True,
@@ -206,6 +208,7 @@ class CrystalTUI(App):
             self.controller = TerminalViewController(
                 crystal,
                 camera=camera or Camera.from_view_name(initial_view, crystal),
+                columns_per_angstrom=columns_per_angstrom,
                 mono=mono,
                 show_bonds=show_bonds,
                 show_cell=show_cell,
@@ -387,15 +390,19 @@ class CrystalTUI(App):
                 self._apply_observation(observation)
                 return
         handled = True
+        pan_step = PAN_STEP
+        if self.controller.columns_per_angstrom is not None:
+            # Four columns or two rows, independent of crystal extent and zoom.
+            pan_step = 4 / self.controller.state.viewport.scale
         observation: TerminalObservation | None = None
         if char == "j" or key in ("j", "left"):
-            observation = self.controller.pan(dx=PAN_STEP)
+            observation = self.controller.pan(dx=pan_step)
         elif char == "l" or key in ("l", "right"):
-            observation = self.controller.pan(dx=-PAN_STEP)
+            observation = self.controller.pan(dx=-pan_step)
         elif char == "i" or key in ("i", "up"):
-            observation = self.controller.pan(dy=-PAN_STEP)
+            observation = self.controller.pan(dy=-pan_step)
         elif char == "k" or key in ("k", "down"):
-            observation = self.controller.pan(dy=PAN_STEP)
+            observation = self.controller.pan(dy=pan_step)
         elif char == "w" or key == "w":
             observation = self.controller.orbit(pitch_deg=ROTATE_STEP)
         elif char == "z" or key == "z":
@@ -496,6 +503,9 @@ class CrystalTUI(App):
         canvas = self.query_one("#canvas", CrystalCanvas)
         canvas.frame_text = observation.frame
         self.sub_title = observation.title
+        if self.controller.columns_per_angstrom is not None:
+            density = self.controller.columns_per_angstrom * self.camera.viewport_zoom
+            self.sub_title = f"{density:g} cols/Å · {self.sub_title}"
         self._update_warning_bar(observation)
         self._update_inspector()
         self._queue_viewport_sync()
@@ -731,7 +741,17 @@ class CrystalTUI(App):
 
     # ── Actions (toggle bindings only; movement is in on_key) ─────────
 
+    def action_toggle_scale(self) -> None:
+        """Switch between a physical viewport and the whole scene."""
+        if self.camera.projection.value != "orthographic":
+            self.notify("Use P to switch to orthographic projection first.")
+            return
+        self._apply_observation(self.controller.toggle_scale())
+
     def action_toggle_proj(self) -> None:
+        if self.controller.columns_per_angstrom is not None:
+            self.notify("Use V to leave fixed scale before switching projection.")
+            return
         projection = (
             "perspective"
             if self.camera.projection.value == "orthographic"

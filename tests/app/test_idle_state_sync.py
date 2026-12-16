@@ -102,6 +102,18 @@ def test_layout_declares_a_browser_clock_and_a_slow_reconciliation(app):
         assert find_component(root, wake) is not None
 
 
+def test_collapsed_server_log_does_not_poll(app):
+    """The server log starts collapsed; it polls only while expanded."""
+    assert find_component(app.layout(), "perf-log-poll").disabled is True
+    spec = _server_callbacks(app)["toggle_perf_log"]
+    assert ("perf-log-poll", "disabled") in callback_outputs(spec)
+    toggle = spec["callback"].__wrapped__
+    expanded, expanded_disabled = toggle(1, "perf-log-panel perf-log-panel--collapsed")
+    assert "perf-log-panel--expanded" in expanded and expanded_disabled is False
+    collapsed, collapsed_disabled = toggle(2, expanded)
+    assert "perf-log-panel--collapsed" in collapsed and collapsed_disabled is True
+
+
 def test_gate_uses_the_figure_fallback_flag_not_socket_open():
     gate = (ASSETS / "state_sync.js").read_text(encoding="utf-8")
     assert "__mattervisFigureFallbackActive" in gate

@@ -66,6 +66,7 @@ The same routing as a quick table:
 | Keep optional workflow evidence independently of open Scenes | [`extensions_api.md#optional-structure-catalog`](extensions_api.md#optional-structure-catalog) |
 | Attach optional in-process panels to the existing Web or TUI viewer | [`extensions_api.md`](extensions_api.md) |
 | Use the Web sidebar's Display / Analysis / Operations tabs and optional right-side extension panel | [`extensions_api.md#web-tool-placement`](extensions_api.md#web-tool-placement) |
+| Keep columns per angstrom constant across supercells, rotation and resize | [`tui_api.md#perceptual-controls`](tui_api.md#perceptual-controls) |
 | Control a local terminal view, select stable atom IDs, or run a stateful Python/JSONL agent session | [`tui_api.md`](tui_api.md) |
 | Select an external terminal frame renderer without forking Atomaestro | [`tui_renderer_api.md`](tui_renderer_api.md) |
 | Read terminal pictures with element symbols, molecule silhouettes, text depth bands, crossing-bond gaps, layer slicing, and optional rotation parallax | [`tui_api.md`](tui_api.md) |

@@ -45,5 +45,37 @@ orbit.begin(gd,front,false);
 meta.mattervis_render.scene_id="B";
 orbit.reconcile(gd,true);
 assert.ok(!canvas.isConnected);
+
+// Wheel zoom carries onto the raster, survives later afterplots, and is
+// cleared when another scene reuses the same <image> node.
+const raster = {style:{}};
+gd.querySelector = () => raster;
+orbit.begin(gd,front,true);
+orbit.paint(gd,{eye:{x:0,y:0,z:0.5},up:{x:0,y:1,z:0}});
+orbit.finish(gd,{eye:{x:0,y:0,z:0.5},up:{x:0,y:1,z:0}});
+// A wheel-only gesture keeps the view direction: the raster comes back
+// at once, zoomed, without waiting for a new image.
+assert.ok(!canvas.isConnected);
+assert.equal(raster.style.scale,"2");
+gd.layout.images[0].source="third";
+orbit.reconcile(gd,false);
+assert.ok(!canvas.isConnected);
+assert.equal(raster.style.scale,"2");
+orbit.reconcile(gd,false);
+assert.equal(raster.style.scale,"2");
+gd.layout.images[0].source="fourth";
+orbit.reconcile(gd,false);
+assert.equal(raster.style.scale,"2");
+// The committed wheel pose is the layout camera: still zoomed.
+gd.layout.scene = {camera:{eye:{x:0,y:0,z:0.5},up:{x:0,y:1,z:0}}};
+orbit.reconcile(gd,false);
+assert.equal(raster.style.scale,"2");
+// Reset moves the camera from outside a gesture: the zoom is cleared.
+gd.layout.scene = {camera:{eye:{x:0,y:0,z:1},up:{x:0,y:1,z:0}}};
+orbit.reconcile(gd,false);
+assert.equal(raster.style.scale,"");
+meta.mattervis_render.scene_id="C";
+orbit.reconcile(gd,false);
+assert.equal(raster.style.scale,"");
 """
     subprocess.run([node, "-e", script, str(asset)], check=True)

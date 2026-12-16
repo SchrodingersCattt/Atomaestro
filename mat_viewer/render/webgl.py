@@ -23,13 +23,19 @@ def viewport_model(backend, scene_id):
     style["show_hydrogen"] = True
     ellipsoids = state["style"] == "ortep"
     if ellipsoids:
-        data = _orbit_payload(
-            atoms,
-            bonds,
-            style,
-            OrtepPolicy.from_style(style),
-            outline_projects_ellipsoid(style),
-        )
+        try:
+            data = _orbit_payload(
+                atoms,
+                bonds,
+                style,
+                OrtepPolicy.from_style(style),
+                outline_projects_ellipsoid(style),
+            )
+        except ValueError:
+            # A site without ADPs refuses ORTEP. Draw this scene as balls
+            # instead of failing the page that holds every open scene.
+            ellipsoids = False
+    if ellipsoids:
         links = data["links"]
     else:
         links = [

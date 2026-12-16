@@ -15,12 +15,27 @@ def test_fragment_is_self_contained_and_safe():
     assert "<!doctype" not in markup
     assert "drawElementsInstanced" in markup
     assert "<script src" not in markup
+    # A re-attached element must be able to schedule frames again.
+    assert "anim=raf=0" in markup
     assert (
         json.loads(markup.split('application/json">')[1].split("</script>")[0])[
             "scenes"
         ]
         == scenes
     )
+
+
+def test_ortep_scene_without_adps_falls_back_to_spheres():
+    atom = {"elem": "C", "label": "C1", "cart": [0.0, 0.0, 0.0]}
+    backend = SimpleNamespace(
+        get_state=lambda key: {"style": "ortep", "structure": "s", "display_options": []},
+        scene_for_state=lambda state: {"draw_atoms": [atom], "bonds": []},
+        style_for_state=lambda state, scene=None: {},
+        get_camera=lambda key: {"eye": {"x": 0, "y": 0, "z": 2}},
+    )
+    model = webgl.viewport_model(backend, "a")
+    assert model["ellipsoids"] is False
+    assert model["atoms"][0][6] is None
 
 
 def test_viewport_and_workbench_have_independent_routes(monkeypatch):

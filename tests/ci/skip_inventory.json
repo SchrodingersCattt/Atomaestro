@@ -210,6 +210,11 @@
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
+    "file": "tests/app/test_plotly_frame_gate_js.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
     "file": "tests/app/test_plotly_relayout_fence_js.py",
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"

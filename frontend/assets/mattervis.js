@@ -266,6 +266,13 @@
   function figurePushIsCurrent(p) {
     return !!(p && typeof p.isCurrent === "function" && p.isCurrent());
   }
+  /* Plotly has never drawn into this node: no layout, no full layout and no
+   * event emitter. Only dcc.Graph's own call can mount it; the typed
+   * submitter needs a mounted .js-plotly-plot and returns without one. */
+  function graphNeverMounted(gd) {
+    return !!(gd && typeof gd === "object" && !gd._fullLayout && !gd.layout &&
+      typeof gd.on !== "function");
+  }
   function sceneIdFromTabNode(node) {
     if (!node || !node.id) return null;
     // Compact scene chips use a JSON id on their select button, while
@@ -1613,7 +1620,15 @@
             args[1] = expanded;
           }
         }
-        if (render&&!figureMetadataIsCurrent(render,target)) {
+        /* Dropping dcc.Graph's first figure leaves a node without Plotly's
+         * emitter. dcc.Graph then fails binding its events ("c.on is not a
+         * function"), its plot queue stays rejected, and no later figure
+         * prop or journal frame can mount the graph: the page stays blank.
+         * Another client can advance the scene between this page's layout
+         * and its first paint, so the layout's frame may already be behind.
+         * Mount it anyway; the newest frame is requested once it is drawn. */
+        const firstMount = !!(fullFigure && render && graphNeverMounted(target));
+        if (render&&!firstMount&&!figureMetadataIsCurrent(render,target)) {
           if (fullFigure) noteFrameWitness(target, layout, incomingTracesForWitness(args, objectFigure), "stale-before-queue");
           return Promise.resolve(args[0]);
         }
@@ -1640,6 +1655,7 @@
             revision(layout),
           ]);
           let frameApplied=false;
+          let mountingStale=false;
             const deliver=function() {
             /* The frame waits out an in-progress pointer before drawing, but
              * it must not keep the FIFO closed while it waits. Camera
@@ -1661,7 +1677,9 @@
              * is rejected. Mark the request busy only after the frame gate
              * confirms that this Plotly call will actually run. */
             if (gd.__mvInFlightFrame===key) return gd;
-            if (!figureMetadataIsCurrent(render,gd)||alreadyShowing) {
+            const currentAtDelivery = figureMetadataIsCurrent(render,gd);
+            mountingStale = !currentAtDelivery && firstMount && graphNeverMounted(gd);
+            if (!mountingStale && (!currentAtDelivery||alreadyShowing)) {
               noteFrameWitness(gd, layout, incomingTracesForWitness(args, objectFigure), alreadyShowing ? "already-showing" : "stale-at-delivery");
               return gd;
             }
@@ -1934,6 +1952,7 @@
                * cannot still match. The delivery key stays unset until the
                * requested projection is the one on screen. */
               gd.__mvGraphGeneration=Number(gd.__mvGraphGeneration||0)+1;
+              if (mountingStale) scheduleStaleMountRecovery(render);
               if (!projectionSettled) return result;
               if (visible3dData(gd) && liveRendererEmpty(gd)) {
                 rendererDiag("empty-renderer", {scene: render && render.scene_id || null});
@@ -2409,6 +2428,23 @@
     } finally {
       flushQueuedSceneFigure._active = false;
     }
+  }
+  /* The first mount painted a frame older than this page expects. Newer
+   * frames that arrived before the mount could not be applied, and their
+   * sequence is already recorded for the scene; with this scene now on the
+   * canvas the duplicate fence would refuse them again. Forget that one
+   * scene's sequence and resync it. The revision fences still reject older
+   * frames. */
+  function scheduleStaleMountRecovery(render) {
+    const mounted = render && render.scene_id ? String(render.scene_id) : "";
+    setTimeout(function () {
+      const selected = currentSceneId();
+      const key = selected ? String(selected) : mounted;
+      if (!key) return;
+      delete latestFigureSeqByScene[key];
+      if (pendingFigureByScene[key]) flushQueuedSceneFigure(key, 0);
+      resyncScene(key);
+    }, 0);
   }
   // Dash applies ``scene-tabs.value`` and paints the selected tab in
   // separate turns.  A completed upload can therefore be queued by the

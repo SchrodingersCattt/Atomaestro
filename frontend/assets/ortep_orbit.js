@@ -81,7 +81,7 @@
     const state=views.get(gd);
     if (!state) return;
     state.gesture={start:performance.now(),frames:0,ms:0,wheel,
-                   distance:start.distance,zoom:state.zoom};
+                   distance:start.distance,zoom:state.zoom,axis:start.z};
   }
   function finish(gd,camera) {
     const state=views.get(gd);
@@ -90,6 +90,15 @@
     paint(gd,camera);
     const elapsed=performance.now()-g.start;
     state.gesture=null;
+    const view=basis(camera);
+    if (view) state.endDistance=view.distance;
+    // A wheel-only gesture keeps the view direction, so the server raster
+    // is still the right picture at the new zoom. Show it now instead of
+    // the hatch-less canvas, which would otherwise wait for a new image.
+    if (view && g.wheel && dot(view.z,g.axis)>0.999999) {
+      state.canvas.remove();
+      scaleRaster(gd,state.zoom);
+    }
     if (g.frames>1) console.debug("ORTEP orbit", g.frames, "frames in",
       Math.round(elapsed),"ms, mean draw", (g.ms/g.frames).toFixed(2),"ms");
   }
@@ -129,6 +138,17 @@
     if (!canvas.isConnected) gd.appendChild(canvas);
     canvas.dataset.frames=String(++state.frames);
   }
+  // Plotly reuses the same <image> node when the source changes, so the
+  // local zoom must be cleared explicitly or it carries over to the next
+  // scene or style. Keep it equal to state.zoom while the state lives.
+  function scaleRaster(gd, zoom) {
+    const raster=gd.querySelector(".imagelayer image");
+    if (!raster) return;
+    if (zoom===1) { raster.style.scale=""; return; }
+    raster.style.transformOrigin="center";
+    raster.style.transformBox="fill-box";
+    raster.style.scale=String(zoom);
+  }
   function reconcile(gd, active) {
     const state=views.get(gd);
     if (!state) return;
@@ -136,23 +156,27 @@
     if (!meta || !meta.ortep_orbit || state.id!==(meta.mattervis_render || {}).scene_id) {
       state.canvas.remove();
       views.delete(gd);
+      scaleRaster(gd,1);
       return;
     }
     if (active) return;
-    if (!state.canvas.isConnected) {
+    // Reset, Fit or a projection change moves the camera from outside a
+    // gesture. The raster is then the unzoomed view again.
+    const live=basis(gd.layout.scene && gd.layout.scene.camera);
+    if (live && state.endDistance && Math.abs(live.distance-state.endDistance)>1e-6*state.endDistance) {
       state.zoom=1;
-      return;
+      state.endDistance=live.distance;
     }
     const image=gd.layout.images && gd.layout.images[0]?.source;
-    if (image && image!==state.image) {
+    if (state.canvas.isConnected) {
+      // Keep the local picture until the replacement raster arrives.
+      if (!image || image===state.image) return;
       state.canvas.remove();
-      const raster=gd.querySelector(".imagelayer image");
-      if (raster && state.zoom!==1) {
-        raster.style.transformOrigin="center";
-        raster.style.transformBox="fill-box";
-        raster.style.scale=String(state.zoom);
-      }
     }
+    // Any later afterplot (compass, edits) re-applies the same zoom, so the
+    // raster and the next gesture's starting zoom never disagree.
+    state.image=image;
+    scaleRaster(gd,state.zoom);
   }
   root.MatterVisOrtepOrbit={begin,paint,finish,reconcile};
 })(window);

@@ -339,7 +339,9 @@ class CrystalGL extends HTMLElement {
   current=models.find(m=>m.s.id===data.active)||models[0];
   if(!current){el("output").textContent="Open a structure in the workbench.";return;}
   this.observer=new ResizeObserver(resize);this.observer.observe(canvas);
-  this.stop=()=>{current.spin=false;cancelAnimationFrame(anim);cancelAnimationFrame(raf);};
+  // Clear the ids: schedule() only requests a frame while raf is 0, so a
+  // stale id would leave a re-attached element blank after its resize.
+  this.stop=()=>{current.spin=false;cancelAnimationFrame(anim);cancelAnimationFrame(raf);anim=raf=0;};
   this.resume=()=>{this.observer.observe(canvas);resize();};
   refresh();resize();
  }

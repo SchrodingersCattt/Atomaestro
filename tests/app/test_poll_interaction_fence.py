@@ -924,7 +924,11 @@ def test_switch_only_echoes_changed_sidebar_values(tmp_path, monkeypatch):
         result = sync(None, None, None, target, None, None, *sidebar, 1, "switch-diff")
         assert result[3] is no_update
         assert result[10] == 0.2
-        assert result[14] is not no_update
+        # Every option list and its selection stay paired: fragment index
+        # (options filled by refresh_fragment_options), property field and
+        # colormap. An unchanged selection could be cleared by new options.
+        for index in (11, 13, 14, 17, 18):
+            assert result[index] is not no_update, index
         assert result[-3]["scene_id"] == target
         assert result[-1]["scene_id"] == target
     finally:

@@ -408,18 +408,21 @@ request per switch, and every control it fills can start more. Per-request
 Flask/Werkzeug overhead, not the callback bodies, was most of the server
 CPU of a switch (issue 411).
 
-- The atom-group, bond-group, polyhedron and transform editors share one
-  writer, `refresh_scene_editor_rows` (`mat_viewer/app/scene_editor_rows.py`).
-  Their edit callbacks read the tab as `State`.
 - Presentation gates run in the browser: the minor-opacity slider, the
-  fixed H/D radius field, the periodic-bond tip slider, the disorder
-  reference picker, and clearing BFDH results. The polyhedron editor's style
-  is fixed in the layout.
+  fixed H/D radius field, the periodic-bond tip slider and the disorder
+  reference picker. The polyhedron editor's style is fixed in the layout.
 - The disorder restore writes method, count and seed only when the shown
   value differs, so `persist_resolve_inputs` does not echo it back.
+- The atom-group, bond-group, polyhedron and transform editors and BFDH keep
+  `scene-tabs.value` as an Input. Dash drops an in-flight response when the
+  same callback is requested again, so the switch cancels an edit or an
+  analysis still running for the old tab. A separate row writer would let
+  that late response land on the new tab, and the next edit could write the
+  old scene's rows into it.
 - `tests/app/test_scene_switch_requests.py` lists the server callbacks a
-  switch may start. Adding one fails the test until the list is changed on
-  purpose; a Node test checks each browser gate against its Python rule.
+  switch may start. Adding or removing one fails the test until the list is
+  changed on purpose; a Node test checks each browser gate against its
+  Python rule.
 
 ## Root causes
 
@@ -433,7 +436,7 @@ CPU of a switch (issue 411).
 | In-flight build discarded after a complete-frame edit that never scheduled | Recovery requeued only a camera revision. A newer geometry identity was cancelled. Display and overlay clocks still do not requeue. |
 | Camera POSTs during a drag or wheel zoom | Every accepted relayout sample wrote `camera-capture-store`, so each one started `capture_camera`. The 250 ms gate ran on the server after dispatch, and whole-camera payloads bypassed it. The browser now sends one final pose per gesture or wheel burst, one request at a time (#411). |
 | Projection radio and a delayed store | The server already ignores a store for a different scene. The failure to observe that callback was harness timing, not this publication path. |
-| A tab switch sends about 28 Dash requests (#411) | Each sidebar editor rebuilt its own rows, presentation gates ran on the server, one gate always returned the same style, and the disorder restore echoed unchanged inputs back through a second callback. A switch now sends about 18. |
+| A tab switch sends about 28 Dash requests (#411) | Presentation gates ran on the server, one gate always returned the same style, and the disorder restore echoed unchanged inputs back through a second callback. |
 | Scene switches multiply journal fetches (#411) | Each of the three selection paths started its own `since=0` retry chain with no shared owner, cancellation, or dedup. A burst of switches left several chains retrying every 250 ms for old scenes. Fences rejected their frames but did not stop the network work. One owner now aborts and supersedes. |
 
 ## Scene resync owner

@@ -2,7 +2,13 @@
 
 Every server callback with ``scene-tabs.value`` as an Input costs one HTTP
 request per switch, and each control it fills can fire more. Presentation
-gates run in the browser and the four sidebar editors share one request.
+gates run in the browser.
+
+The editor and BFDH callbacks keep the tab as an Input on purpose. Dash
+drops an in-flight response when the same callback is requested again, so
+the switch cancels an edit or analysis still running for the old tab. A
+separate writer for their rows would let that late response land on the new
+tab, and a following edit could write the old scene's rows into it.
 """
 from __future__ import annotations
 
@@ -24,17 +30,21 @@ from mat_viewer.app.style_helpers import (
 )
 
 # Adding a name here adds one request to every tab switch. Prefer a
-# browser callback for presentation, or fold the work into an existing
-# writer for the same panel.
+# browser callback for presentation. Removing one of the ``manage_*`` or
+# ``run_bfdh_analysis`` entries loses the cancellation described above.
 TAB_SWITCH_SERVER_CALLBACKS = {
     "capture_state",
     "clear_disorder_rows_on_scene_change",
     "compare",
     "extension_scene_activated",
+    "manage_atom_groups",
+    "manage_bond_groups",
     "manage_candidates",
+    "manage_polyhedra",
+    "manage_transforms",
     "refresh_fragment_options",
-    "refresh_scene_editor_rows",
     "refresh_source_frame_panel",
+    "run_bfdh_analysis",
     "sync_agent_state",
     "sync_view_projection_from_state",
 }
@@ -72,22 +82,6 @@ def test_tab_switch_server_callbacks_are_budgeted(app):
     assert listening == TAB_SWITCH_SERVER_CALLBACKS
 
 
-def test_one_request_refreshes_every_editor_list(app):
-    containers = {
-        "atom-groups-rows-container",
-        "bond-groups-rows-container",
-        "polyhedra-rows-container",
-        "transforms-rows-container",
-    }
-    writers = [
-        spec for spec in app.callback_map.values()
-        if "callback" in spec and ("scene-tabs", "value") in _inputs(spec)
-        and {cid for cid, _ in _outputs(spec)} & containers
-    ]
-    assert [spec["callback"].__name__ for spec in writers] == ["refresh_scene_editor_rows"]
-    assert {cid for cid, _ in _outputs(writers[0])} == containers
-
-
 def test_presentation_gates_have_no_server_callback(app):
     gates = {
         ("minor-opacity-slider", "disabled"),
@@ -105,15 +99,34 @@ def test_presentation_gates_have_no_server_callback(app):
     assert not gates & server_outputs
 
 
-def test_editor_rows_follow_the_selected_scene(app):
-    from mat_viewer.app.scene_editor_rows import ROW_CONTAINERS, scene_editor_rows
+def test_disorder_restore_does_not_echo_unchanged_inputs(app):
+    from mat_viewer.app import callbacks_disorder
+
+    class _Registry:
+        def __init__(self):
+            self.callbacks = {}
+
+        def callback(self, *args, **kwargs):
+            def decorate(fn):
+                self.callbacks[fn.__name__] = fn
+                return fn
+            return decorate
+
+        def clientside_callback(self, *args, **kwargs):
+            return None
 
     backend = app.crystal_backend
     scene_id = backend.active_scene_id()
-    rows = scene_editor_rows(backend, scene_id)
-    assert len(rows) == len(ROW_CONTAINERS)
-    assert all(value is not no_update for value in rows)
-    assert scene_editor_rows(backend, "closed-tab") == (no_update,) * len(ROW_CONTAINERS)
+    backend.commit_patch(
+        {"disorder_resolve": {"method": "random", "count": 3, "seed": 7}},
+        scene_id=scene_id, broadcast=False,
+    )
+    registry = _Registry()
+    callbacks_disorder.register_disorder_callbacks(registry, backend)
+    restore = registry.callbacks["clear_disorder_rows_on_scene_change"]
+    other = {"scene_id": "elsewhere", "replicas": []}
+    assert restore(scene_id, other, "random", 3, 7)[2:] == (no_update,) * 3
+    assert restore(scene_id, other, "enumerate", 3, None)[2:] == ("random", no_update, 7)
 
 
 JOBS = [

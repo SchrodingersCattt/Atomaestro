@@ -169,7 +169,6 @@ def test_operation_callback_surfaces_invalid_json_and_keeps_rows(tmp_path: Path,
             value["callback"]
             for key, value in app.callback_map.items()
             if "transforms-rows-container" in key
-            and getattr(value.get("callback"), "__name__", "") == "manage_transforms"
         )
         manage_transforms = getattr(callback, "__wrapped__", callback)
         result = manage_transforms(
@@ -236,7 +235,6 @@ def test_dash_add_keeps_formula_unit_and_warns(tmp_path: Path, monkeypatch):
             value["callback"]
             for key, value in app.callback_map.items()
             if "transforms-rows-container" in key
-            and getattr(value.get("callback"), "__name__", "") == "manage_transforms"
         )
         manage_transforms = getattr(callback, "__wrapped__", callback)
         kwargs = {

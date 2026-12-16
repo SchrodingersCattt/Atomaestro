@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "generation": 125,
-  "active_id": "scene_196652d97584",
+  "generation": 186,
+  "active_id": "scene_c671a3705c5d",
   "order": [
     "scene_196652d97584",
     "scene_2829499370a3",
@@ -255,9 +255,9 @@
         "fast_rendering": false,
         "camera": {
           "eye": {
-            "x": 0.8831137601084889,
-            "y": 1.2121809463860764,
-            "z": 0.9953529222972136
+            "x": 1.1262333837193732,
+            "y": 0.7654560128468687,
+            "z": -1.1771471691307702
           },
           "center": {
             "x": 0,
@@ -275,8 +275,8 @@
         },
         "geometry_version": 1,
         "display_version": 1,
-        "camera_version": 9,
-        "camera_revision": 9,
+        "camera_version": 16,
+        "camera_revision": 16,
         "projection": "perspective",
         "cutoff": 10.0,
         "vector_overlays": [],
@@ -285,9 +285,9 @@
       },
       "camera": {
         "eye": {
-          "x": 0.8831137601084889,
-          "y": 1.2121809463860764,
-          "z": 0.9953529222972136
+          "x": 1.1262333837193732,
+          "y": 0.7654560128468687,
+          "z": -1.1771471691307702
         },
         "center": {
           "x": 0,
@@ -304,7 +304,7 @@
         }
       },
       "created_at": 1797400743.0549803,
-      "updated_at": 1797401690.3874419
+      "updated_at": 1797401796.7864907
     },
     {
       "id": "scene_2829499370a3",
@@ -361,19 +361,59 @@
         },
         "style_overrides": {},
         "fast_rendering": false,
-        "camera": null,
+        "camera": {
+          "eye": {
+            "x": -0.4275170375121006,
+            "y": 2.062347818300365,
+            "z": 0.43283232002787136
+          },
+          "center": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "up": {
+            "x": 0,
+            "y": 0,
+            "z": 1
+          },
+          "projection": {
+            "type": "perspective"
+          }
+        },
         "geometry_version": 1,
         "display_version": 1,
-        "camera_version": 0,
-        "camera_revision": 0,
+        "camera_version": 6,
+        "camera_revision": 6,
         "projection": "perspective",
         "cutoff": 10.0,
         "vector_overlays": [],
-        "target_revision": 1
+        "target_revision": 1,
+        "camera_aspect_scale": 1.0,
+        "fit_axis_ranges": null
       },
-      "camera": null,
+      "camera": {
+        "eye": {
+          "x": -0.4275170375121006,
+          "y": 2.062347818300365,
+          "z": 0.43283232002787136
+        },
+        "center": {
+          "x": 0,
+          "y": 0,
+          "z": 0
+        },
+        "up": {
+          "x": 0,
+          "y": 0,
+          "z": 1
+        },
+        "projection": {
+          "type": "perspective"
+        }
+      },
       "created_at": 1797401416.1422234,
-      "updated_at": 1797401565.3066254
+      "updated_at": 1797401786.829191
     },
     {
       "id": "scene_b407cd0c8f78",
@@ -905,19 +945,19 @@
         "fast_rendering": false,
         "camera": {
           "eye": {
-            "x": 1.5818068514854813,
-            "y": 0.7686219700530046,
-            "z": -0.3835457622571624
+            "x": 0.5909955606019068,
+            "y": 1.6916680760694287,
+            "z": 0.17024502270667616
           },
           "center": {
-            "x": 0.0,
-            "y": 0.0,
-            "z": 0.0
+            "x": 0,
+            "y": 0,
+            "z": 0
           },
           "up": {
-            "x": 0.1916530401403551,
-            "y": 0.09312688027681072,
-            "z": 0.9770345420581956
+            "x": 0.01607875250830909,
+            "y": -0.10567797644330768,
+            "z": 0.9942704053790521
           },
           "projection": {
             "type": "perspective"
@@ -925,8 +965,8 @@
         },
         "geometry_version": 1,
         "display_version": 1,
-        "camera_version": 1,
-        "camera_revision": 1,
+        "camera_version": 4,
+        "camera_revision": 4,
         "projection": "perspective",
         "cutoff": 10.0,
         "vector_overlays": [],
@@ -935,26 +975,26 @@
       },
       "camera": {
         "eye": {
-          "x": 1.5818068514854813,
-          "y": 0.7686219700530046,
-          "z": -0.3835457622571624
+          "x": 0.5909955606019068,
+          "y": 1.6916680760694287,
+          "z": 0.17024502270667616
         },
         "center": {
-          "x": 0.0,
-          "y": 0.0,
-          "z": 0.0
+          "x": 0,
+          "y": 0,
+          "z": 0
         },
         "up": {
-          "x": 0.1916530401403551,
-          "y": 0.09312688027681072,
-          "z": 0.9770345420581956
+          "x": 0.01607875250830909,
+          "y": -0.10567797644330768,
+          "z": 0.9942704053790521
         },
         "projection": {
           "type": "perspective"
         }
       },
       "created_at": 1797401416.6440833,
-      "updated_at": 1797401559.7435594
+      "updated_at": 1797401828.2319682
     }
   ]
 }

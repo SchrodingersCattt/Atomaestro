@@ -672,20 +672,13 @@ def register_view_callbacks(app, backend):
         state = backend.get_state((agent_state or {}).get("scene_id"))
         return _fast_view_metadata(backend, state, camera_state)
 
-    @app.callback(
-        Output("minor-opacity-slider", "disabled"),
-        Output("minor-opacity-control", "style"),
-        Input("disorder-selector", "value"),
-    )
-    def gate_minor_opacity(disorder):
-        return _minor_opacity_disabled(disorder), _minor_opacity_control_style(disorder)
-
-    @app.callback(
-        Output("polyhedra-controls", "style"),
-        Input("topology-toggle", "value"),
-    )
-    def gate_polyhedra_controls(topology_toggle):
-        return _polyhedra_controls_style("enabled" in (topology_toggle or []))
+    if hasattr(app, "clientside_callback"):
+        app.clientside_callback(
+            MINOR_OPACITY_GATE_JS,
+            Output("minor-opacity-slider", "disabled"),
+            Output("minor-opacity-control", "style"),
+            Input("disorder-selector", "value"),
+        )
 
     # ------------------------------------------------------------------
     # Perf-log panel
@@ -699,6 +692,7 @@ def register_view_callbacks(app, backend):
     # ------------------------------------------------------------------
     @app.callback(
         Output("perf-log-panel", "className"),
+        Output("perf-log-poll", "disabled"),  # the collapsed log does not poll (issue 411)
         Input("perf-log-toggle", "n_clicks"),
         State("perf-log-panel", "className"),
         prevent_initial_call=True,
@@ -706,8 +700,8 @@ def register_view_callbacks(app, backend):
     def toggle_perf_log(_, current_class):
         cls = current_class or "perf-log-panel perf-log-panel--collapsed"
         if "perf-log-panel--collapsed" in cls:
-            return "perf-log-panel perf-log-panel--expanded"
-        return "perf-log-panel perf-log-panel--collapsed"
+            return "perf-log-panel perf-log-panel--expanded", False
+        return "perf-log-panel perf-log-panel--collapsed", True
 
     @app.callback(
         Output("perf-log-cursor", "data", allow_duplicate=True),

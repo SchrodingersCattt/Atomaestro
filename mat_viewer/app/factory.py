@@ -1004,7 +1004,7 @@ def _create_app(
                                 )
                             ],
                         ),
-                        dcc.Interval(id="perf-log-poll", interval=1000, n_intervals=0),
+                        dcc.Interval(id="perf-log-poll", interval=1000, n_intervals=0, disabled=True),
                         dcc.Store(id="perf-log-cursor", data={"seq": 0, "events": []}),
                     ],
                     id="perf-log-panel",

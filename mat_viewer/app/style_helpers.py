@@ -171,12 +171,25 @@ def _minor_opacity_control_style(disorder: Optional[str]) -> dict[str, Any]:
     return style
 
 
+# Browser copy of the two helpers above. A tab switch refills the disorder
+# selector; gating the slider must not cost a server request (issue 411).
+MINOR_OPACITY_GATE_JS = """
+function(disorder) {
+  var off = disorder !== 'opacity';
+  var style = {transition: 'opacity 120ms ease'};
+  if (off) { style.opacity = 0.4; }
+  return [off, style];
+}
+"""
+
+
 def _polyhedra_controls_style(enabled: bool) -> dict[str, Any]:
     """Keep the polyhedron editor mounted when the overlay is off.
 
-    ``enabled`` is the overlay checkbox passed by the view callback.
-    Color, row visibility, and centre/ligand fields stay editable either
-    way; only drawing consults the overlay switch.
+    ``enabled`` is the overlay checkbox. Color, row visibility, and
+    centre/ligand fields stay editable either way; only drawing consults
+    the overlay switch, so the style is fixed in the layout and no callback
+    writes it.
     """
     del enabled
     return {}

@@ -388,6 +388,11 @@ does not run the state consumers on every tick (issue 411).
   arrives while polling is paused is remembered and does not call
   `set_props`; the next tick after polling resumes sends that probe. The
   `mattervis.js` journal fallback has its own timer.
+- The server log (`perf-log-poll`) polls once per second only while its
+  panel is expanded. It starts collapsed, so an idle page does not send it.
+  `test_idle_page_with_a_healthy_socket_stays_cheap` counts a real idle
+  page's Dash requests: no server-log poll, no HTTP figure fallback beside a
+  healthy socket, and about one probe per second.
 - Requests whose changed props all start with `state-sync-` are background
   polls for the status bar, the poll fence, and the request audit log.
 - `client_http_frame` compares the browser's per-scene cursor with that

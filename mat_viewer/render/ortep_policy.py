@@ -18,6 +18,12 @@ ADP_MODES = ("visual_clamped", "crystallographic", "fixed_hydrogen_radius")
 # Historical flat-publication H/D circle. A display radius, not a measured ADP
 # and not the 0.025 Å² visual eigenvalue ceiling.
 FLAT_DISPLAY_HYDROGEN_RADIUS_A = 0.15
+# Emitted once per plan when visible ORTEP H/D use an implicit ADP mode.
+IMPLICIT_HYDROGEN_ADP_WARNING = (
+    "Confirm the H/D refinement model before interpreting ORTEP displacement symbols. "
+    "For riding sites choose fixed_hydrogen_radius or hide hydrogen. "
+    "For measured ADPs select crystallographic explicitly."
+)
 OUTLINE_MARGINAL_2D = "marginal_2d"
 OUTLINE_ELLIPSOID_SILHOUETTE = "ellipsoid_silhouette"
 OUTLINE_CONTOURS = (OUTLINE_MARGINAL_2D, OUTLINE_ELLIPSOID_SILHOUETTE)

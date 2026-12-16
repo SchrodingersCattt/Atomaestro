@@ -46,6 +46,9 @@ TAB_SWITCH_SERVER_CALLBACKS = {
     "manage_transforms",
     "refresh_fragment_options",
     "refresh_source_frame_panel",
+    # The status bar and atom list follow the tab directly; waiting for
+    # agent-state-store would add a full graph round trip to the switch.
+    "refresh_workbench_status",
     "run_bfdh_analysis",
     "sync_agent_state",
     "sync_view_projection_from_state",

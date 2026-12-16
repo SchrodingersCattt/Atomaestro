@@ -35,7 +35,7 @@ from .geometry import (
 )
 from .overlay.cells import attach_cell_overlays, cell_overlay_primitives
 from .overlay.vectors import attach_vector_overlays, vector_primitives
-from .ortep_policy import OrtepPolicy, resolve_adp_mode
+from .ortep_policy import IMPLICIT_HYDROGEN_ADP_WARNING, OrtepPolicy, resolve_adp_mode
 from .mesh_overlays import isosurface_primitives as _isosurface_primitives
 from .mesh_overlays import polyhedron_primitives as _polyhedron_primitives
 from .periodic_fade import drop_unfadable_stub_primitives, periodic_fade_primitives, stamp_minor_latency_meta
@@ -259,11 +259,7 @@ def prepare_render(
             hydrogen = element in {"H", "D"}
             fixed_h = hydrogen and ortep_policy.mode == "fixed_hydrogen_radius"
             if hydrogen and not warned_hydrogen and not fixed_h and render_spec.ortep_adp_mode is None:
-                warnings.append(
-                    "Confirm the H/D refinement model before interpreting ORTEP displacement symbols. "
-                    "For riding sites choose fixed_hydrogen_radius or hide hydrogen. "
-                    "For measured ADPs select crystallographic explicitly."
-                )
+                warnings.append(IMPLICIT_HYDROGEN_ADP_WARNING)
                 warned_hydrogen = True
             displacement = ortep_policy.displacement(_displacement_matrix(atom), element)
             if displacement is None:
@@ -272,14 +268,12 @@ def prepare_render(
                         f"ORTEP requires Ucart/Uij or Uiso for atom {label}; "
                         "set missing_adp_policy='sphere' to request an explicit placeholder"
                     )
-                placeholder_radius = (
-                    _atom_radius(
-                        atom,
-                        representation="ball_stick",
-                        atom_scale=render_spec.atom_scale,
-                        bond_radius=render_spec.bond_radius,
-                        min_atom_radius=render_spec.min_atom_radius,
-                    )
+                placeholder_radius = _atom_radius(
+                    atom,
+                    representation="ball_stick",
+                    atom_scale=render_spec.atom_scale,
+                    bond_radius=render_spec.bond_radius,
+                    min_atom_radius=render_spec.min_atom_radius,
                 )
                 displacement = np.eye(3) * (placeholder_radius / 1.54) ** 2
                 warnings.append(
@@ -318,14 +312,12 @@ def prepare_render(
                     )
                 )
         elif representation not in {"stick", "wireframe"}:
-            radius = (
-                _atom_radius(
-                    atom,
-                    representation=representation,
-                    atom_scale=render_spec.atom_scale,
-                    bond_radius=render_spec.bond_radius,
-                    min_atom_radius=render_spec.min_atom_radius,
-                )
+            radius = _atom_radius(
+                atom,
+                representation=representation,
+                atom_scale=render_spec.atom_scale,
+                bond_radius=render_spec.bond_radius,
+                min_atom_radius=render_spec.min_atom_radius,
             )
             sphere_metadata = (
                 illustration_sphere_metadata(metadata)

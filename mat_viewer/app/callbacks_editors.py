@@ -23,6 +23,7 @@ from .editor_tables import (
     _bond_groups_table_rows,
     _bond_selector_kind,
 )
+from .scene_editor_rows import register_scene_editor_rows
 from .status_helpers import surface_callback_error
 
 
@@ -126,6 +127,7 @@ def _build_bond_groups(
 
 def register_editor_callbacks(app, backend):
     _surface_error = surface_editor_error
+    register_scene_editor_rows(app, backend)
 
     @app.callback(
         Output("atom-groups-rows-container", "children", allow_duplicate=True),
@@ -133,7 +135,6 @@ def register_editor_callbacks(app, backend):
         Input("atom-groups-add-btn", "n_clicks"),
         Input("atom-groups-preset-mono", "n_clicks"),
         Input("atom-groups-clear-btn", "n_clicks"),
-        Input("scene-tabs", "value"),
         Input({"type": "ag-row-visible", "group_id": ALL}, "value"),
         Input({"type": "ag-row-color", "group_id": ALL}, "value"),
         Input({"type": "ag-row-kind", "group_id": ALL}, "value"),
@@ -142,6 +143,8 @@ def register_editor_callbacks(app, backend):
         Input({"type": "ag-row-material", "group_id": ALL}, "value"),
         Input({"type": "ag-row-style", "group_id": ALL}, "value"),
         Input({"type": "ag-row-delete", "group_id": ALL}, "n_clicks"),
+        # The rows follow the tab through ``refresh_scene_editor_rows``.
+        State("scene-tabs", "value"),
         State({"type": "ag-row-color", "group_id": ALL}, "id"),
         prevent_initial_call=True,
     )
@@ -149,7 +152,6 @@ def register_editor_callbacks(app, backend):
         add_clicks,
         mono_clicks,
         clear_clicks,
-        active_scene_id,
         visibles,
         colors,
         kinds,
@@ -158,6 +160,7 @@ def register_editor_callbacks(app, backend):
         materials,
         styles,
         deletes,
+        active_scene_id,
         color_ids,
     ):
         cb_start = time.monotonic()
@@ -172,9 +175,6 @@ def register_editor_callbacks(app, backend):
             return _atom_groups_table_rows(
                 groups, backend.element_options(backend.get_state(scene_id))
             )
-
-        if triggered == "scene-tabs":
-            return _rebuild(), no_update
 
         if triggered == "atom-groups-add-btn":
             try:
@@ -243,7 +243,6 @@ def register_editor_callbacks(app, backend):
         Output("bond-groups-rows-container", "children", allow_duplicate=True),
         Output("agent-state-store", "data", allow_duplicate=True),
         Input("bond-groups-add-btn", "n_clicks"),
-        Input("scene-tabs", "value"),
         Input({"type": "bg-row-visible", "group_id": ALL}, "value"),
         Input({"type": "bg-row-color", "group_id": ALL}, "value"),
         Input({"type": "bg-row-kind", "group_id": ALL}, "value"),
@@ -252,12 +251,12 @@ def register_editor_callbacks(app, backend):
         Input({"type": "bg-row-opacity", "group_id": ALL}, "value"),
         Input({"type": "bg-row-radius", "group_id": ALL}, "value"),
         Input({"type": "bg-row-delete", "group_id": ALL}, "n_clicks"),
+        State("scene-tabs", "value"),
         State({"type": "bg-row-color", "group_id": ALL}, "id"),
         prevent_initial_call=True,
     )
     def manage_bond_groups(
         add_clicks,
-        active_scene_id,
         visibles,
         colors,
         kinds,
@@ -266,6 +265,7 @@ def register_editor_callbacks(app, backend):
         opacities,
         radius_scales,
         deletes,
+        active_scene_id,
         color_ids,
     ):
         cb_start = time.monotonic()
@@ -280,9 +280,6 @@ def register_editor_callbacks(app, backend):
             return _bond_groups_table_rows(
                 groups, backend.element_options(backend.get_state(scene_id))
             )
-
-        if triggered == "scene-tabs":
-            return _rebuild(), no_update
 
         if triggered == "bond-groups-add-btn":
             try:

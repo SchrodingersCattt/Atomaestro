@@ -93,13 +93,20 @@ def register_disorder_callbacks(app, backend):
         Output("disorder-resolve-seed", "value", allow_duplicate=True),
         Input("scene-tabs", "value"),
         State("disorder-replicas-store", "data"),
+        State("disorder-resolve-method", "value"),
+        State("disorder-resolve-count", "value"),
+        State("disorder-resolve-seed", "value"),
         prevent_initial_call=True,
     )
-    def clear_disorder_rows_on_scene_change(scene_id, store):
+    def clear_disorder_rows_on_scene_change(
+        scene_id, store, shown_method=None, shown_count=None, shown_seed=None
+    ):
         """Show the selected scene's resolve results, not the previous tab's.
 
         The list widget is global. Switching tabs used to blank it and
         leave the method/count/seed inputs on the scene that was left.
+        An input that already shows the scene's value is left alone, so
+        ``persist_resolve_inputs`` does not echo it back (issue 411).
         """
         if not scene_id or scene_id not in backend.scene_store.scenes:
             return (no_update,) * 5
@@ -123,9 +130,9 @@ def register_disorder_callbacks(app, backend):
                 "replicas": replicas,
             },
             _replica_rows(replicas, status=status),
-            method,
-            count,
-            seed,
+            no_update if method == shown_method else method,
+            no_update if count == shown_count else count,
+            no_update if seed == shown_seed else seed,
         )
 
 

@@ -108,7 +108,6 @@ def register_analysis_callbacks(app, backend):
         Output("polyhedra-rows-container", "children", allow_duplicate=True),
         Output("agent-state-store", "data", allow_duplicate=True),
         Input("polyhedra-add-btn", "n_clicks"),
-        Input("scene-tabs", "value"),
         Input({"type": "poly-row-color", "spec_id": ALL}, "value"),
         Input({"type": "poly-row-center", "spec_id": ALL}, "value"),
         Input({"type": "poly-row-ligand", "spec_id": ALL}, "value"),
@@ -120,12 +119,13 @@ def register_analysis_callbacks(app, backend):
         Input({"type": "poly-row-hard-cutoff", "spec_id": ALL}, "value"),
         Input({"type": "poly-row-fallback-max", "spec_id": ALL}, "value"),
         Input({"type": "poly-row-delete", "spec_id": ALL}, "n_clicks"),
+        # The rows follow the tab through ``refresh_scene_editor_rows``.
+        State("scene-tabs", "value"),
         State({"type": "poly-row-color", "spec_id": ALL}, "id"),
         prevent_initial_call=True,
     )
     def manage_polyhedra(
         add_clicks,
-        active_scene_id,
         colors,
         centers,
         ligands,
@@ -137,6 +137,7 @@ def register_analysis_callbacks(app, backend):
         hard_cutoffs,
         fallback_maxes,
         deletes,
+        active_scene_id,
         color_ids,
     ):
         cb_start = time.monotonic()
@@ -152,9 +153,6 @@ def register_analysis_callbacks(app, backend):
         def _rebuild():
             specs = backend.list_polyhedron_specs(scene_id=scene_id)
             return _polyhedra_table_rows(specs, species_options)
-
-        if triggered == "scene-tabs":
-            return _rebuild(), no_update
 
         if triggered == "polyhedra-add-btn":
             if not species_options:
@@ -225,18 +223,25 @@ def register_analysis_callbacks(app, backend):
 
         return no_update, no_update
 
+    if hasattr(app, "clientside_callback"):
+        # Results belong to the tab they were run on. Clearing them on a
+        # switch needs no server request (issue 411).
+        app.clientside_callback(
+            "function(sceneId) { return ''; }",
+            Output("bfdh-results-container", "children", allow_duplicate=True),
+            Input("scene-tabs", "value"),
+            prevent_initial_call=True,
+        )
+
     @app.callback(
         Output("bfdh-results-container", "children"),
         Input("bfdh-run-btn", "n_clicks"),
-        Input("scene-tabs", "value"),
+        State("scene-tabs", "value"),
         State("bfdh-max-index", "value"),
         State("bfdh-top-n", "value"),
         prevent_initial_call=True,
     )
     def run_bfdh_analysis(n_clicks, active_scene_id, max_index, top_n):
-        triggered = getattr(callback_context, "triggered_id", None)
-        if triggered == "scene-tabs":
-            return ""
         if not n_clicks:
             return no_update
 

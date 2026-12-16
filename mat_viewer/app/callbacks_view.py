@@ -672,20 +672,13 @@ def register_view_callbacks(app, backend):
         state = backend.get_state((agent_state or {}).get("scene_id"))
         return _fast_view_metadata(backend, state, camera_state)
 
-    @app.callback(
-        Output("minor-opacity-slider", "disabled"),
-        Output("minor-opacity-control", "style"),
-        Input("disorder-selector", "value"),
-    )
-    def gate_minor_opacity(disorder):
-        return _minor_opacity_disabled(disorder), _minor_opacity_control_style(disorder)
-
-    @app.callback(
-        Output("polyhedra-controls", "style"),
-        Input("topology-toggle", "value"),
-    )
-    def gate_polyhedra_controls(topology_toggle):
-        return _polyhedra_controls_style("enabled" in (topology_toggle or []))
+    if hasattr(app, "clientside_callback"):
+        app.clientside_callback(
+            MINOR_OPACITY_GATE_JS,
+            Output("minor-opacity-slider", "disabled"),
+            Output("minor-opacity-control", "style"),
+            Input("disorder-selector", "value"),
+        )
 
     # ------------------------------------------------------------------
     # Perf-log panel

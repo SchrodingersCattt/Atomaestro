@@ -256,7 +256,6 @@ def register_operations_callbacks(app, backend):
         Input("transforms-preset-3x", "n_clicks"),
         Input("transforms-clear-repeat", "n_clicks"),
         Input("transforms-clear-btn", "n_clicks"),
-        Input("scene-tabs", "value"),
         Input({"type": "trf-row-enabled", "scene_id": ALL, "transform_id": ALL}, "value"),
         Input({"type": "trf-row-delete", "scene_id": ALL, "transform_id": ALL}, "n_clicks"),
         Input({"type": "trf-row-up", "scene_id": ALL, "transform_id": ALL}, "n_clicks"),
@@ -275,6 +274,8 @@ def register_operations_callbacks(app, backend):
         Input({"type": "trf-param-miller-2", "scene_id": ALL, "transform_id": ALL}, "value"),
         Input({"type": "trf-param-layers", "scene_id": ALL, "transform_id": ALL}, "value"),
         Input({"type": "trf-param-vacuum", "scene_id": ALL, "transform_id": ALL}, "value"),
+        # The rows follow the tab through ``refresh_scene_editor_rows``.
+        State("scene-tabs", "value"),
         State("transforms-kind-select", "value"),
         State({"type": "trf-row-enabled", "scene_id": ALL, "transform_id": ALL}, "id"),
         prevent_initial_call=True,
@@ -285,7 +286,6 @@ def register_operations_callbacks(app, backend):
         preset_3x_clicks,
         clear_repeat_clicks,
         clear_all_clicks,
-        active_scene_id,
         enableds,
         deletes,
         ups,
@@ -304,6 +304,7 @@ def register_operations_callbacks(app, backend):
         param_miller2,
         param_layers,
         param_vacuum,
+        active_scene_id,
         kind_select,
         enabled_ids,
     ):
@@ -339,12 +340,6 @@ def register_operations_callbacks(app, backend):
                 pass
             return backend.get_state()
 
-        triggered_props = [
-            str(item.get("prop_id") or "").split(".")[0]
-            for item in (getattr(callback_context, "triggered", None) or [])
-        ]
-        if triggered == "scene-tabs" or "scene-tabs" in triggered_props:
-            return _rebuild(), no_update
         if isinstance(triggered, dict):
             row_scene = triggered.get("scene_id")
             if row_scene is not None and str(row_scene) != str(scene_id):

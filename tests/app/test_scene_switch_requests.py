@@ -19,6 +19,7 @@ import subprocess
 import pytest
 from dash import no_update
 
+from _layout_helpers import find_component
 from mat_viewer.app import create_app
 from mat_viewer.app.callbacks_candidates import CANDIDATE_CONTROLS_JS, candidate_controls
 from mat_viewer.app.ortep_control_sync import FIXED_RADIUS_GATE_JS
@@ -28,6 +29,7 @@ from mat_viewer.app.style_helpers import (
     _minor_opacity_control_style,
     _minor_opacity_disabled,
 )
+from mat_viewer.render.ortep_policy import ADP_MODES
 
 # Adding a name here adds one request to every tab switch. Prefer a
 # browser callback for presentation. Removing one of the ``manage_*`` or
@@ -138,9 +140,8 @@ JOBS = [
     ({"scene_id": "a", "phase": "outlines", "options": []}, "a", None),
     ({"scene_id": "a", "phase": "committed", "output_scene_id": "b"}, "a", "source"),
 ]
-DISORDER = [None, "opacity", "outline_rings", "major_only"]
-ADP_MODES = [None, "fixed_hydrogen_radius", "crystallographic", "hide_hydrogen"]
-FADE = [None, [], ["on"], ["other"], ["other", "on"]]
+def _option_values(layout, component_id):
+    return [row["value"] for row in find_component(layout, component_id).options]
 
 
 def _run_js(cases):
@@ -174,15 +175,24 @@ def _plain(value):
     return value
 
 
-def test_browser_gates_match_the_python_rules():
+def test_browser_gates_match_the_python_rules(app):
+    # Cases come from the mounted controls, so renaming an option the
+    # browser gates compare against fails here instead of silently.
+    layout = app.layout()
+    disorder_modes = _option_values(layout, "disorder-selector")
+    adp_modes = _option_values(layout, "ortep-adp-selector")
+    fade_values = _option_values(layout, "fade-periodic-bonds")
+    assert "opacity" in disorder_modes
+    assert set(adp_modes) == set(ADP_MODES)
+    assert fade_values == ["on"]
     cases, expected = [], []
-    for disorder in DISORDER:
+    for disorder in [None, *disorder_modes]:
         cases.append([MINOR_OPACITY_GATE_JS, [disorder]])
         expected.append([_minor_opacity_disabled(disorder), _minor_opacity_control_style(disorder)])
-    for mode in ADP_MODES:
+    for mode in [None, *adp_modes]:
         cases.append([FIXED_RADIUS_GATE_JS, [mode]])
         expected.append(mode != "fixed_hydrogen_radius")
-    for selected in FADE:
+    for selected in [None, [], fade_values]:
         cases.append([PERIODIC_OPACITY_GATE_JS, [selected]])
         expected.append("on" not in (selected or []))
     for job, scene_id, reference in JOBS:

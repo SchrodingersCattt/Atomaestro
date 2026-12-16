@@ -149,6 +149,14 @@ outrank scalar colours. Endpoint atom-group opacity also propagates to an
 ordinary bond. The smaller endpoint scale caps the bond opacity, preserving a
 lower disorder occupancy. An explicit bond-group opacity overrides both. Atom-specific `vdw` styling is independent of its opacity.
 
+For ASE input, pass per-site `occupancy` and `disorder_group` arrays.
+Use `assembly` to distinguish independent sets of alternatives. The loader
+marks partial sites in competing groups of an assembly as unresolved and
+preserves their occupancy for the opacity style. A nonzero group without
+an assembly also carries explicit disorder information. A lone group-zero
+partial site remains ordered. This display policy does not select a major
+conformer or change the source occupancies.
+
 ## Display-only geometry primitives
 
 Building a plan leaves the input scene's `bond_annotations` unchanged, so

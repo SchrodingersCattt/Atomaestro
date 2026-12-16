@@ -381,3 +381,6 @@ def test_fixed_hydrogen_spheres_omit_principal_lines_and_implicit_mode_warns_onc
     assert not any("Confirm the H/D" in w for w in fixed.warnings)
     assert sum(p.semantic_id.endswith(":hatch") for p in fixed.primitives) == 1
     assert sum(p.semantic_id.endswith(":axes") for p in fixed.primitives) == 1
+    for mode in ("visual_clamped", "crystallographic", "fixed_hydrogen_radius"):
+        chosen = prepare_render(scene, render={**spec, "ortep_adp_mode": mode})
+        assert not any("Confirm the H/D" in w for w in chosen.warnings), mode

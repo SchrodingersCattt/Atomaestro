@@ -113,6 +113,30 @@ def test_tampering_with_a_retained_transform_is_rejected():
         session.commit_candidate(preview.candidate_id, expected_revision=1)
 
 
+def test_revalidation_does_not_change_process_warning_filters(monkeypatch):
+    import warnings
+
+    import mat_viewer.effects.session as session_module
+
+    session, ref = _source()
+    preview = session.preview_outcome(
+        ref, "transform", Outcome(session.checkout(ref), lineage=_edges(session, ref)),
+        parameters={},
+    )
+    original = session_module.snapshot_from_crystal
+    before = list(warnings.filters)
+    calls = []
+
+    def snapshot(*args, **kwargs):
+        calls.append(list(warnings.filters))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(session_module, "snapshot_from_crystal", snapshot)
+    session.commit_candidate(preview.candidate_id, expected_revision=1)
+    assert calls and all(filters == before for filters in calls)
+    assert warnings.filters == before
+
+
 def test_delete_periodic_copy_inherits_from_original_revision():
     session, ref = _source({"charges": [.2, -.4]})
     source_ids = [site.site_id for site in session.snapshot(ref).sites]

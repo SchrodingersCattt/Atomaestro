@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 CI = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 RELEASE = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
@@ -39,10 +41,11 @@ def test_constraints_pin_every_package_and_the_molcrys_release() -> None:
     assert "pytest==9.2.0" in lines
     assert "numpy==2.2.6" in lines
     molcrys = [line for line in lines if line.startswith("molcrys-kit")]
-    assert molcrys == [f"molcrys-kit=={MOLCRYSKIT_MINIMUM}"]
+    assert molcrys == ["molcrys-kit==0.10.0"]
     required = Requirement(MOLCRYSKIT_REQUIREMENT)
     assert required.url is None and required.extras == {"desktop"}
     assert required.specifier.contains(MOLCRYSKIT_MINIMUM)
+    assert required.specifier.contains("0.10.0")
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert f'"{MOLCRYSKIT_REQUIREMENT}"' in pyproject
 
@@ -227,6 +230,7 @@ def test_attempt_record_marks_a_rerun(tmp_path: Path, monkeypatch) -> None:
     assert environment["chrome"] == launch["version"]
 
 
+@pytest.mark.skipif(os.name == "nt", reason="uses a POSIX executable test fixture")
 def test_chrome_record_uses_the_test_executable(tmp_path: Path) -> None:
     binary = tmp_path / "google-chrome"
     binary.write_text("#!/bin/sh\necho 'Google Chrome 156.0.test'\n", encoding="utf-8")

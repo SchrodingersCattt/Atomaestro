@@ -201,11 +201,15 @@ def register_workbench_status(app, backend) -> None:
         Output("mv-status-counts", "children"),
         Output("atom-list", "children"),
         Input("agent-state-store", "data"),
-        Input("structure-summary", "children"),
+        # update_view builds the summary from this same state. Waiting
+        # for that downstream callback adds a full graph round trip.
+        Input("scene-tabs", "value"),
         Input("scene-event-store", "data"),
     )
-    def refresh_workbench_status(agent_state, _summary, _scene_event=None):
+    def refresh_workbench_status(agent_state, selected_scene, _scene_event=None):
         scene_id = agent_state.get("scene_id") if isinstance(agent_state, dict) else None
+        if selected_scene and selected_scene in backend.scene_store.scenes:
+            scene_id = selected_scene
         try:
             state = backend.get_state(scene_id)
             scene = backend.scene_for_state(state)

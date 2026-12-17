@@ -2,6 +2,7 @@ from __future__ import annotations
 # ruff: noqa: F401,F403,F405
 
 from collections import OrderedDict
+from concurrent.futures import Future
 
 from .shared import *
 from .normalizers import *
@@ -144,18 +145,24 @@ class _TopologyBackendMixin:
         return None
 
     def _topology_cache(self, bundle) -> OrderedDict:
-        cache = getattr(bundle, "_topology_state_cache", None)
-        if not isinstance(cache, OrderedDict):
-            cache = OrderedDict(cache or {})
-            bundle._topology_state_cache = cache
-        if not hasattr(bundle, "_topology_state_cache_lock"):
-            bundle._topology_state_cache_lock = threading.Lock()
-        return cache
+        # First use can race between the render worker and a direct request.
+        with self._topology_init_lock:
+            cache = getattr(bundle, "_topology_state_cache", None)
+            if not isinstance(cache, OrderedDict):
+                cache = OrderedDict(cache or {})
+                bundle._topology_state_cache = cache
+            if not hasattr(bundle, "_topology_state_cache_lock"):
+                bundle._topology_state_cache_lock = threading.Lock()
+            if not hasattr(bundle, "_topology_pending"):
+                bundle._topology_pending = {}
+            return cache
 
     def _store_topology_geometry(self, structure: str, cache_key: tuple, geometry: Optional[dict[str, Any]]) -> None:
         if geometry is None:
             return
-        bundle = self.get_bundle(structure)
+        self._cache_bundle_geometry(self.get_bundle(structure), cache_key, geometry)
+
+    def _cache_bundle_geometry(self, bundle, cache_key, geometry):
         cache = self._topology_cache(bundle)
         with bundle._topology_state_cache_lock:
             cache[cache_key] = geometry
@@ -322,21 +329,7 @@ class _TopologyBackendMixin:
         )
         if context is None:
             return None
-        bundle = context["bundle"]
-        cache = self._topology_cache(bundle)
-        with bundle._topology_state_cache_lock:
-            cached_geometry = cache.get(context["cache_key"])
-            if cached_geometry is not None:
-                cache.move_to_end(context["cache_key"])
-        if cached_geometry is None:
-            cached_geometry = self._compute_topology_geometry(
-                bundle=context["bundle"],
-                scene=context["scene"],
-                effective_specs=context["effective_specs"],
-                site_index=context["site_index"],
-                cutoff=context["cutoff"],
-            )
-            self._store_topology_geometry(context["structure"], context["cache_key"], cached_geometry)
+        cached_geometry = self._shared_topology_geometry(context)
         if cached_geometry is None:
             if strict:
                 raise TopologyUnavailable("topology analysis produced no geometry for the requested fragment")
@@ -346,6 +339,43 @@ class _TopologyBackendMixin:
             context["effective_specs"],
             analysis_spec_id=context["analysis_spec_id"],
         )
+
+    def _shared_topology_geometry(self, context):
+        """Compute each cold geometry once per bundle, outside the cache lock."""
+        bundle = context["bundle"]
+        key = context["cache_key"]
+        cache = self._topology_cache(bundle)
+        with bundle._topology_state_cache_lock:
+            cached = cache.get(key)
+            if cached is not None:
+                cache.move_to_end(key)
+                return cached
+            pending = bundle._topology_pending.get(key)
+            owner = pending is None
+            if owner:
+                pending = bundle._topology_pending[key] = Future()
+        if not owner:
+            return pending.result()
+
+        try:
+            geometry = self._compute_topology_geometry(
+                bundle=bundle,
+                scene=context["scene"],
+                effective_specs=context["effective_specs"],
+                site_index=context["site_index"],
+                cutoff=context["cutoff"],
+            )
+            if geometry is not None:
+                # A reload may have replaced this structure while we computed.
+                self._cache_bundle_geometry(bundle, key, geometry)
+            pending.set_result(geometry)
+            return geometry
+        except BaseException as exc:
+            pending.set_exception(exc)
+            raise
+        finally:
+            with bundle._topology_state_cache_lock:
+                del bundle._topology_pending[key]
 
     def _compute_topology_geometry(
         self,

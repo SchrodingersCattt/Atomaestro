@@ -24,7 +24,7 @@ from .projection_controls import (
 from .backend import ViewerBackend
 from .preset_display import preset_label
 from .status_helpers import SCHEDULE_STATUS_DISMISS
-from .http_frames import client_http_frame  # re-exported for callers and tests
+from .http_frames import client_http_frame, register_mounted_figure_info  # re-exported for callers and tests
 
 
 def register_view_callbacks(app, backend):
@@ -82,6 +82,7 @@ def register_view_callbacks(app, backend):
         return update.to_dict()
 
     if hasattr(app, "clientside_callback"):
+        register_mounted_figure_info(app)
         app.clientside_callback(
             """
             function(update) {
@@ -743,7 +744,7 @@ def register_view_callbacks(app, backend):
         Output("topology-results", "children"),
         Output("structure-summary", "children"),
         Input("agent-state-store", "data"),
-        State("crystal-graph", "figure"),
+        State("mounted-figure-info", "data"),
         State("camera-state-store", "data"),
     )
     def update_view(agent_state, *args):

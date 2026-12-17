@@ -165,6 +165,11 @@
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
+    "file": "tests/app/test_ortep_orbit.py",
+    "kind": "skip",
+    "reason": "Node is required for the interaction regression"
+  },
+  {
     "file": "tests/app/test_plotly_frame_gate_js.py",
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"

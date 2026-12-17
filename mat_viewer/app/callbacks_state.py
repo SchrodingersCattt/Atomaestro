@@ -20,6 +20,7 @@ from .display_controls import (
 from .scene_controls import (
     register_periodic_fade_controls,
     _STATE_VERSION_KEYS,
+    omit_unchanged_switch_controls,
     _acknowledged_versions_cover,
     _parse_controls_stamp,
     _preferred_sync_trigger,
@@ -105,7 +106,7 @@ def register_state_callbacks(app, backend):
         State("scene-tabs", "value"),
         State("display-mode-selector", "value"),
         State("display-options", "value"),
-        State("crystal-graph", "figure"),
+        State("mounted-figure-info", "data"),
         prevent_initial_call=True,
     )
     def click_to_select_fragment(
@@ -566,7 +567,10 @@ def register_state_callbacks(app, backend):
             # bypass the cache owner's live camera/uirevision refresh here.
             seq = getattr(sync_agent_state, "_switch_seq", 0) + 1
             sync_agent_state._switch_seq = seq
-            return (*scene_control_outputs(state), {"seq": seq, "scene_id": scene_id})
+            outputs = list(scene_control_outputs(state))
+            if fence_supplied:
+                omit_unchanged_switch_controls(outputs, client_controls)
+            return (*outputs, {"seq": seq, "scene_id": scene_id})
         selected_state = (
             backend.get_state(scene_id) if scene_id in backend.scene_store.scenes else None
         )

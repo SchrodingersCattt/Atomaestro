@@ -31,3 +31,28 @@ def client_http_frame(backend, cursor, scene_id):
         return None, stored
     stored[key] = seq
     return event, stored
+
+
+def register_mounted_figure_info(app):
+    """Keep the browser's figure stamp available without uploading traces."""
+    from dash import Input, Output
+
+    # Neither the tab switch nor fragment clicks need traces or embedded
+    # PNGs. Snapshot just the fields consumed by the two server callbacks.
+    app.clientside_callback(
+        """
+        function(figure) {
+            const layout = (figure && figure.layout) || {};
+            const scene = layout.scene || {};
+            const meta = layout.meta;
+            return {layout: {
+                meta: typeof meta === "string" ? meta : {
+                    mattervis_render: meta && meta.mattervis_render
+                },
+                scene: {camera: scene.camera, uirevision: scene.uirevision}
+            }};
+        }
+        """,
+        Output("mounted-figure-info", "data"),
+        Input("crystal-graph", "figure"),
+    )

@@ -111,6 +111,15 @@ _POLL_CLIENT_CONTROL_INDEX = (
     28,  # periodic-bond-opacity
 )
 
+# Selections whose option lists can change between structures. A tab switch
+# always sends them, even when the browser shows an equal value, so the value
+# never arrives without options that contain it.
+_SWITCH_ALWAYS_SENT_SELECTIONS = (
+    11,  # topology-site-index value (options from refresh_fragment_options)
+    14,  # property-field-selector value (options at 13)
+    18,  # property-colormap-input value (options at 17)
+)
+
 # Position of the display checklist inside the poll-control tuple.
 _DISPLAY_OPTIONS_CONTROL = _POLL_CLIENT_CONTROL_INDEX.index(2)
 
@@ -665,3 +674,11 @@ def _preserve_inflight_controls(outputs, client_controls, stamp, state) -> None:
             outputs[index] = no_update
 
 
+def omit_unchanged_switch_controls(outputs, client_controls):
+    """Avoid cascading updates for values the switching browser already has."""
+    # A tab switch already supplies the complete state and stamp.
+    # Echoing identical widget values also triggers their Dash
+    # descendants, including expensive display/edit callbacks.
+    for index, value in zip(_POLL_CLIENT_CONTROL_INDEX, client_controls):
+        if index not in _SWITCH_ALWAYS_SENT_SELECTIONS and value == outputs[index]:
+            outputs[index] = no_update

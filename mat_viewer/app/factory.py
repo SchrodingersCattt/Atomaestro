@@ -236,6 +236,7 @@ def _create_app(
                     ),
                     dcc.Store(id="camera-capture-store", data=None),
                     dcc.Store(id="view-update-store", data=None),
+                    dcc.Store(id="mounted-figure-info", data=None),
                     dcc.Store(id="view-http-cursor", data={}),
                     html.Div(id="view-update-ack", style={"display": "none"}),
                     dcc.Store(id="fast-ui-event-store", data=None),
@@ -318,6 +319,7 @@ def _create_app(
                 ),
                 dcc.Store(id="camera-capture-store", data=None),
                 dcc.Store(id="view-update-store", data=None),
+                dcc.Store(id="mounted-figure-info", data=None),
                 dcc.Store(id="view-http-cursor", data={}),
                 html.Div(id="view-update-ack", style={"display": "none"}),
                 dcc.Store(id="fast-ui-event-store", data=None),
@@ -1032,6 +1034,9 @@ def _create_app(
     register_science_panel(app)
     register_view_callbacks(app, backend)
     register_api(app, backend)
+    if os.environ.get("MATTERVIS_VIEWPORT") == "webgl":
+        from ..render.webgl import install_viewport
+        install_viewport(app, backend)
     for extension in extension_host.extensions:
         extension.register_web(app, extension_host.context)
     if str(os.environ.get("MATTERVIS_PREWARM", "1")).lower() not in {

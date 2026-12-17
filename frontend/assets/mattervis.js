@@ -5104,6 +5104,7 @@
     const key = dragCameraKey(camera);
     if (key && key !== dragPollLastKey) {
       dragPollLastKey = key;
+      if (window.MatterVisOrtepOrbit) window.MatterVisOrtepOrbit.paint(gd, camera);
       if (window.__mv_compass_diag) window.__mv_compass_diag.drag_poll_redraws += 1;
       redrawCompass(gd, camera, true);
     }
@@ -5111,9 +5112,10 @@
       ? window.requestAnimationFrame(function () { dragPollTick(gd); })
       : window.setTimeout(function () { dragPollTick(gd); }, 16);
   }
-  function startDragPoll(gd) {
+  function startDragPoll(gd, wheel) {
     if (dragPollActive) return;
     dragPollActive = true;
+    if (window.MatterVisOrtepOrbit) window.MatterVisOrtepOrbit.begin(gd, liveSceneCamera(gd), wheel);
     dragPollLastKey = null;
     if (window.__mv_compass_diag) window.__mv_compass_diag.drag_poll_starts += 1;
     dragPollTick(gd);
@@ -5160,11 +5162,12 @@
        the pre-gesture orientation. */
     if (!wasPolling && !armed) return;
     const finalCamera = displayedSceneCamera(gd) || liveSceneCamera(gd);
+    if (wasPolling && window.MatterVisOrtepOrbit) window.MatterVisOrtepOrbit.finish(gd, finalCamera);
     redrawCompass(gd, finalCamera, true);
   }
   let wheelStopTimer = null;
   function pulseDragPollOnWheel(gd) {
-    startDragPoll(gd);
+    startDragPoll(gd, true);
     if (wheelStopTimer !== null) clearTimeout(wheelStopTimer);
     wheelStopTimer = setTimeout(function () {
       wheelStopTimer = null;
@@ -5311,7 +5314,10 @@
        drag updates. Both go to scheduleRedraw which coalesces. */
     onPlotly("plotly_relayout", function (eventData) { scheduleRedraw(gd, cameraFromRelayout(eventData)); });
     onPlotly("plotly_relayouting", function (eventData) { scheduleRedraw(gd, cameraFromRelayout(eventData)); });
-    onPlotly("plotly_afterplot", function () { redrawCompass(gd, null, true); });
+    onPlotly("plotly_afterplot", function () {
+      if (window.MatterVisOrtepOrbit) window.MatterVisOrtepOrbit.reconcile(gd, dragPollActive);
+      redrawCompass(gd, null, true);
+    });
 
     /* DOM-level drag arming. Window-level mouseup so we still
        disarm if the user releases outside the graph div. */

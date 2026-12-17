@@ -1090,6 +1090,11 @@
     "reason": "creating symlinks requires a Windows privilege or Developer Mode"
   },
   {
+    "file": "tests/test_ci_environment_contract.py",
+    "kind": "skipif",
+    "reason": "uses a POSIX executable test fixture"
+  },
+  {
     "file": "tests/test_cli_animation_time.py",
     "kind": "importorskip",
     "reason": "PIL.Image"

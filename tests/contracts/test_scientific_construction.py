@@ -111,7 +111,12 @@ def test_nanocluster_keeps_each_boundary_molecule_and_images(workbench):
             center_frac=params["center_frac"],
             vacuum=3.0,
         )
-    np.testing.assert_allclose(crystal.to_ase().positions, direct.to_ase().positions)
+    # Compare site coordinates directly; the direct MCK object can retain
+    # finite-chemistry IDs that its independent ASE encoder rejects.
+    np.testing.assert_allclose(
+        [site.cartesian_position_A for site in crystal.get_site_records()],
+        [site.cartesian_position_A for site in direct.get_site_records()],
+    )
     np.testing.assert_allclose(crystal.lattice, direct.lattice)
     assert not any(crystal.pbc)
     assert result["data"]["members"][0]["evidence"]["complete_source_molecules"]

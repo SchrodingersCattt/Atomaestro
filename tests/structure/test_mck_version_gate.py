@@ -241,6 +241,7 @@ def test_out_of_range_release_does_not_rewrite_caller_bond_records(monkeypatch):
     assert inputs.snapshot.bonds == ["caller-bond"]
 
 
+@pytest.mark.filterwarnings("ignore:reorient_crystal omits attached chemistry:UserWarning")
 def test_reorient_adapter_rotates_records_and_keeps_caller_vectors():
     from molcrys_kit.operations import reorient_crystal
 

@@ -713,12 +713,23 @@ class EffectSession:
         return f"{structure_id}\n{frame_ref}\n{request_id}"
 
     def _revalidate_candidate(self, candidate: Candidate) -> None:
-        probe = snapshot_from_crystal(
-            candidate.crystal,
-            ref=candidate.input_ref,
-            properties=candidate.properties,
-            provenance=candidate.provenance,
-        )
+        import warnings
+
+        try:
+            with warnings.catch_warnings():
+                warnings.filterwarnings(
+                    "error", message=r"Bond record .* does not match the current coordinates",
+                    category=UserWarning,
+                )
+                probe = snapshot_from_crystal(
+                    candidate.crystal,
+                    ref=candidate.input_ref,
+                    properties=candidate.properties,
+                    provenance=candidate.provenance,
+                )
+        except (ValueError, UserWarning) as exc:
+            self.counters.rejected_commits += 1
+            raise OperationRejected("candidate content no longer matches its sealed fingerprint and site mappings") from exc
         tokens = tuple(_mapping_token(item) for item in candidate.mappings)
         if (probe.fingerprint != candidate.fingerprint or tokens != candidate.sealed_mappings
                 or candidate.lineage != candidate.sealed_lineage):

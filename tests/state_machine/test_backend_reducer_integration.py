@@ -11,6 +11,7 @@ from mat_viewer.app.reducer import (
     reduce_state,
 )
 from mat_viewer.presets import default_preset_path
+from mat_viewer.scenes import SceneStore
 
 
 def _backend(tmp_path: Path) -> ViewerBackend:
@@ -61,7 +62,15 @@ def test_legacy_style_transition_persists_full_payload_and_facts(tmp_path: Path)
         backend.close()
 
 
-def test_typed_and_legacy_style_paths_report_the_same_invalidation(tmp_path: Path):
+def test_typed_and_legacy_style_paths_report_the_same_invalidation(
+    tmp_path: Path, monkeypatch
+):
+    # These are independent clients under test, not writers to one scene store.
+    # The autouse fixture otherwise gives both the same persistence file.
+    monkeypatch.setattr(
+        SceneStore, "default_path",
+        classmethod(lambda cls, root_dir: str(Path(root_dir) / "isolated-scenes.json")),
+    )
     legacy_backend = _backend(tmp_path / "legacy")
     typed_backend = _backend(tmp_path / "typed")
     try:

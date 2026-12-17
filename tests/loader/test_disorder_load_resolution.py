@@ -295,7 +295,7 @@ def test_unverified_in_range_release_tags_disorder_and_warns(monkeypatch):
 def test_unsupported_molcryskit_is_a_load_failure(monkeypatch):
     monkeypatch.setattr(
         "mat_viewer.mck_compat.registry.installed_molcryskit_version",
-        lambda: "0.10.0",
+        lambda: "0.11.0",
     )
     raw = _equal_assembly()
     crystal = SimpleNamespace(lattice=None)

@@ -23,8 +23,8 @@ DIST_NAME = "atomaestro"
 ATOMAESTRO_PUBLISHED_MINIMUM = "0.0.7"
 GPU_INSTALL = 'python -m pip install "atomaestro[gpu]"'
 MOLCRYSKIT_MINIMUM = "0.9.0"
-MOLCRYSKIT_UPPER = "0.10.0"
-# The runtime gate accepts this range, including verified 0.9.1.
+MOLCRYSKIT_UPPER = "0.11.0"
+# The runtime gate accepts this range, including verified 0.9.1 and 0.10.0.
 # Exact pins live only in requirements/ci-constraints.txt. Do not narrow
 # this requirement to ==0.9.0.
 MOLCRYSKIT_REQUIREMENT = (

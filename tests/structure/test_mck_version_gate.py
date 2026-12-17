@@ -1,4 +1,4 @@
-"""The bond adapter runs inside the declared MolCrysKit 0.9 range."""
+"""The bond adapter runs inside the declared MolCrysKit support range."""
 
 from __future__ import annotations
 
@@ -34,6 +34,9 @@ FIXTURE = ROOT / "tests" / "fixtures" / "scientific_construction.cif"
     [
         ("0.9.0", "verified"),
         ("0.9.1", "verified"),
+        ("0.10.0", "verified"),
+        ("0.10.0+local.7", "verified"),
+        ("0.10.1", "warning"),
         ("0.9", "verified"),
         ("0.9.1+local.7", "verified"),
         ("0.9.2", "warning"),
@@ -47,10 +50,10 @@ FIXTURE = ROOT / "tests" / "fixtures" / "scientific_construction.cif"
         ("0.8.0", "refuse"),
         ("0.9.0rc1", "refuse"),
         ("0.9.0.dev4", "refuse"),
-        ("0.10.0", "refuse"),
-        ("0.10.0.dev0", "refuse"),
-        ("0.10.0rc1", "refuse"),
-        ("0.10.0+local", "refuse"),
+        ("0.11.0", "refuse"),
+        ("0.11.0.dev0", "refuse"),
+        ("0.11.0rc1", "refuse"),
+        ("0.11.0+local", "refuse"),
         ("1!0.9.1", "refuse"),
     ],
 )
@@ -176,7 +179,7 @@ def test_realization_generator_refuses_before_molcryskit_runs(monkeypatch):
     calls = []
     monkeypatch.setattr(
         "mat_viewer.mck_compat.registry.installed_molcryskit_version",
-        lambda: "0.10.0",
+        lambda: "0.11.0",
     )
     monkeypatch.setattr(
         disorder_ensemble,
@@ -208,7 +211,7 @@ def test_disorder_candidate_preview_refuses_an_unsupported_release(monkeypatch):
     calls = []
     monkeypatch.setattr(
         "mat_viewer.mck_compat.registry.installed_molcryskit_version",
-        lambda: "0.10.0",
+        lambda: "0.11.0",
     )
     monkeypatch.setattr(
         disorder_ensemble,
@@ -224,7 +227,7 @@ def test_disorder_candidate_preview_refuses_an_unsupported_release(monkeypatch):
 def test_out_of_range_release_does_not_rewrite_caller_bond_records(monkeypatch):
     monkeypatch.setattr(
         "mat_viewer.mck_compat.registry.installed_molcryskit_version",
-        lambda: "0.10.0",
+        lambda: "0.11.0",
     )
     molecule = SimpleNamespace(info={"bond_records": ["caller-owned"]})
     crystal = SimpleNamespace(molecules=[molecule])

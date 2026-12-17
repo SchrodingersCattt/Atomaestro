@@ -381,7 +381,7 @@ and the removal condition. No numbered upstream issue is recorded in this
 repository. Do not copy these helpers back into workbench adapters.
 
 `require_supported_molcryskit()` refuses a release outside the declared
-range `>=0.9.0,<0.10.0`. `DECLARED_RANGE` is built from
+range `>=0.9.0,<0.11.0`. `DECLARED_RANGE` is built from
 `MOLCRYSKIT_MINIMUM` and `MOLCRYSKIT_UPPER` in `mat_viewer/capabilities.py`,
 and `tests/structure/test_mck_version_gate.py` asserts that it matches the
 molcrys-kit requirement in `pyproject.toml`. The version is parsed with PEP

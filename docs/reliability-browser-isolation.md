@@ -124,50 +124,95 @@ stay put.
 
 ## Windows hardware run for #411
 
-Use a **disposable fresh checkout** with its own virtual environment. The
-default Dash server persists edits in the checkout. Do not target a personal
-session. From the checkout root in PowerShell, with Python, Node and Chrome
-installed, run the following in terminal A.
+Use disposable directories. The default Dash server persists edits. Never
+target a personal session. Run PowerShell from the original repository in
+both terminals. Install Python 3.12, Node and Chrome first. In terminal A
+prepare two fresh servers and one shared browser driver.
 
 ```powershell
-python -m pip install -c requirements/ci-constraints.txt -e ".[all,test]"
+git fetch origin refs/pull/426/head
+if ($LASTEXITCODE) { throw "Fetch failed" }
+$head = git rev-parse FETCH_HEAD
+$base = "6aec961045efff716dce5007e53123cc400b1ec7"
+git worktree add --detach ../411-base $base
+if ($LASTEXITCODE) { throw "Use fresh directories" }
+git worktree add --detach ../411-head $head
+if ($LASTEXITCODE) { throw "Use fresh directories" }
+foreach ($label in "base","head") {
+  Push-Location "../411-$label"
+  try {
+    py -3.12 -m venv .venv
+    if ($LASTEXITCODE) { throw "venv failed" }
+    & .\.venv\Scripts\python.exe -m pip install -c requirements/ci-constraints.txt -e ".[all,test]"
+    if ($LASTEXITCODE) { throw "Install failed" }
+    git rev-parse HEAD | Out-File environment.txt
+    & .\.venv\Scripts\python.exe -VV | Out-File -Append environment.txt
+    & .\.venv\Scripts\python.exe -m pip freeze | Out-File -Append environment.txt
+  } finally { Pop-Location }
+}
+Push-Location ../411-head
 npm install --no-save playwright-core@1.64.1
-mat-vis serve --port 50114 --cif benchmarks/structures/ionic_nacl.cif --cif benchmarks/structures/molecular_water.cif --cif benchmarks/structures/coordination_zinc.cif
+node -v | Out-File -Append environment.txt
+Pop-Location
 ```
 
-If the catalog also opened DAP-4, close that tab in the app, then close
-the browser window. Leave only the three named scenes on the server.
-In terminal B, keep Chrome in the foreground throughout the run. Record
-the GPU, driver, display refresh rate, scaling, power mode and hardware
-acceleration status. Adjust the executable path for per-user installs.
+Compare package versions in the two environment files. Use the same
+Chrome binary, refresh rate, scaling, power and acceleration settings
+throughout. Record those settings, GPU and driver alongside the logs.
+Start the base server in A. After the first measurement stop it with
+Ctrl+C and repeat this block with `$label = "head"`.
 
 ```powershell
-$env:MATTERVIS_HEADED = "1"
-$env:MATTERVIS_BROWSER_ARTIFACTS = "browser-artifacts/soak"
-$server = (Get-NetTCPConnection -LocalPort 50114 -State Listen).OwningProcess
-git rev-parse HEAD | Out-File environment.txt
-python -VV | Out-File -Append environment.txt
-python -m pip freeze | Out-File -Append environment.txt
-node -v | Out-File -Append environment.txt
-node tests/app/real_app_browser.js playwright-core "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" http://127.0.0.1:50114 soak | Tee-Object soak.log | ForEach-Object {
-  $p = Get-Process -Id $server
-  [pscustomobject]@{utc=[DateTime]::UtcNow.ToString("o"); cpuSeconds=$p.CPU; rssBytes=$p.WorkingSet64}
-} | Export-Csv -NoTypeInformation backend.csv
-if ($LASTEXITCODE) { throw "Soak failed" }
+$label = "base"
+Push-Location "../411-$label"
+try {
+  & .\.venv\Scripts\mat-vis.exe serve --port 50114 --cif benchmarks/structures/ionic_nacl.cif --cif benchmarks/structures/molecular_water.cif --cif benchmarks/structures/coordination_zinc.cif
+} finally { Pop-Location }
 ```
 
-Use `soak-smoke` for the same idle and drag windows, three switches, two
-duplicate/close pairs, one recovery and one short mixed round with four wheel
-events. The full run measures
-60 seconds idle, a 30-second drag, 100 switches, 50 duplicate/close pairs,
-10 socket recoveries and at least ten minutes of mixed use on one page.
-The final row compares held-drag rAF intervals in the first and last thirds
-of mixed use. Compare physical P95 against 33 ms and the late/early ratio
-against 1.2. rAF measures scheduling, not GPU presentation or input latency.
-Headless SwiftShader numbers are proxies. Compare raw checkpoints after GC,
-including live bindings, listeners, sockets, DOM nodes, heap, requests and
-long tasks. CPU seconds are cumulative. Compare deltas over equal windows.
-Keep the log, CSV, environment and failure screenshots. For a Playwright failure trace set
-`$env:MATTERVIS_SOAK_TRACE = "1"` on a separate smoke run only. For a DevTools
-Performance trace repeat a suspect segment separately to limit observer cost.
-Use the same setup and workload before and after any change.
+If DAP-4 opened, close its scene tab in the app. Leave only the three
+named scenes and close the browser window. In B run this block once per
+server, matching the label in A. Both runs use the **head** harness.
+Keep the test window visible and in front. Only set the physical flag on
+a local physical Windows machine. Adjust Chrome's path if needed.
+
+```powershell
+$label = "base"
+$env:MATTERVIS_HEADED = "1"
+$env:MATTERVIS_PHYSICAL_WINDOWS = "1"
+$env:MATTERVIS_SERVER_PID = (Get-NetTCPConnection -LocalPort 50114 -State Listen).OwningProcess
+$env:MATTERVIS_BROWSER_ARTIFACTS = "browser-artifacts/soak-$label"
+Push-Location ../411-head
+try {
+  node tests/app/real_app_browser.js playwright-core "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" http://127.0.0.1:50114 soak | Tee-Object "soak-$label.jsonl"
+  if ($LASTEXITCODE) { throw "No pass for $label. Keep logs and inspect verdict." }
+} finally { Pop-Location }
+```
+
+Keep both logs even if base fails. Full runs cover 60 s idle, 30 s held
+orbit, 100 switches, 50 duplicate/close pairs, 10 socket recoveries and
+at least ten minutes of mixed use. Only a final JSON `verdict` of `pass`
+with exit zero qualifies. Missing verdicts, `fail` and `unverified` do
+not pass. The hardware check needs a visible headed physical run, server
+working set samples and a WebGL renderer without a known software
+signature. Verify the recorded renderer and browser manually. The flag is
+a user declaration. rAF intervals measure scheduling during held gestures.
+They cannot establish GPU presentation time or input-to-display latency.
+
+* The 30 s drag and complete held orbits in the first and last 200 s of
+  mixed use each need at least 100 frame intervals and nearest-rank P95
+  ≤ 33 ms. Late/early P95 must be ≤ 1.2.
+* Compare post-GC checkpoints separately for closed copies and mixed
+  rounds. Each needs at least six rows. For each resource, split the rows
+  chronologically into thirds (extra rows in the middle). Strictly rising
+  medians across all three groups or invalid values fail the screen.
+  This conservative flag needs investigation and can reflect warm-up or
+  noise. Inspect server RSS, JS heap, DOM nodes, listeners, live bindings,
+  contexts, sockets and pending requests. CPU seconds and capture counts
+  are cumulative. Request counts and long tasks reset per checkpoint.
+* Correctness assertions and protocol errors also fail the run. Use
+  `soak-smoke` only for a short diagnostic with the same idle and orbit,
+  three switches, two duplicate/close pairs, one recovery and one mixed
+  round with four wheel events. `smoke_pass` never qualifies. Headless
+  results are proxies. Set `$env:MATTERVIS_SOAK_TRACE = "1"` only for a
+  separate diagnostic replay to avoid trace overhead during measurement.

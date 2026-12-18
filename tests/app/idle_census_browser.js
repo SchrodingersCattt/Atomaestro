@@ -70,6 +70,6 @@ module.exports = async function runIdleCensus(page, settledView, seconds = IDLE_
   if (count("state-sync-figure.")) fail("a healthy figure socket ran the HTTP figure fallback " + report);
   if (count("state-sync-probe.") > seconds + 2) fail("the state-sync probe ran faster than once per second " + report);
   if (total > seconds * 1.5 + 4) fail("the idle page sent too many Dash requests " + report);
-  console.log("idle census " + report);
+  console.log(seconds === IDLE_SECONDS ? "idle census " + report : JSON.stringify({phase: "idle", ...JSON.parse(report)}));
   return {journalReads};
 };

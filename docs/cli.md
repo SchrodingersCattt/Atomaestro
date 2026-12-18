@@ -1056,20 +1056,26 @@ as `:select C12`, `:inspect`, `:stereo`, `:name`, and `:why`.
 ```bash
 mat-vis render mol.cif -o fig.png \
   --view formula_unit \
-  --no-hydrogen --show-cell \
+  --show-cell \
   --atom-scale 0.9 --bond-radius 0.14 \
   --background "#FFFFFF" \
   --width 1200 --height 900 --scale 3
 ```
+
+Hydrogen atoms present in the input are drawn. To hide them add
+`--no-hydrogen`.
 
 ### Full unit cell overview
 
 ```bash
 mat-vis render crystal.cif -o cell.png \
   --backend cpu --view unit_cell \
-  --no-hydrogen --show-cell \
+  --show-cell \
   --atom-scale 0.7 --bond-radius 0.12
 ```
+
+Hydrogen atoms are drawn here too. For a dense cell where they hide the
+framework, hide them explicitly with `--no-hydrogen`.
 
 ### ORTEP for crystallographic papers
 

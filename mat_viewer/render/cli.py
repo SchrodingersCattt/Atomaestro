@@ -46,11 +46,13 @@ def _build_render_parser(
         epilog=(
             "Examples:\n"
             "  %(prog)s structure.cif -o fig.png\n"
-            "  %(prog)s structure.cif -o fig.pdf --view unit_cell --no-hydrogen\n"
+            "  %(prog)s structure.cif -o fig.pdf --view unit_cell\n"
             "  %(prog)s structure.cif -o fig.png --style ortep --ortep-mode ortep_hatch --monochrome\n"
             "  %(prog)s structure.cif -o fig.html --orthogonal --atom-scale 1.2\n"
             "  %(prog)s POSCAR -o fig.png --view unit_cell\n"
             "  %(prog)s run.dump --type-map Si O -o run.gif --stride 10\n"
+            "\n"
+            "Hydrogen atoms in the input are drawn by default; add --no-hydrogen to hide them.\n"
         ),
     )
 

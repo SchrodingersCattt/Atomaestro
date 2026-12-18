@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from mat_viewer.agent import load_structure
-from mat_viewer.molecule_focus import ContextFade, focus_plan
+from mat_viewer.display.molecule_focus import ContextFade, focus_plan
 from mat_viewer.render import LinePrimitive
 
 SOURCE = Path(__file__).parents[1] / "fixtures/synthetic_scope_disorder.cif"
@@ -129,7 +129,7 @@ def test_paired_cli(tmp_path):
 
 
 def test_pair_rejects_stale_incomplete_and_ambiguous_inputs(tmp_path):
-    from mat_viewer.molecule_focus import paired_focus_plan
+    from mat_viewer.display.molecule_focus import paired_focus_plan
 
     _, bundles, revs, pairs = comparison(tmp_path)
     a, b = pairs
@@ -146,7 +146,7 @@ def test_pair_rejects_stale_incomplete_and_ambiguous_inputs(tmp_path):
 
 
 def test_repeated_panel_plan_is_stable_and_detached_from_mapping(tmp_path):
-    from mat_viewer.molecule_focus import paired_focus_plan
+    from mat_viewer.display.molecule_focus import paired_focus_plan
 
     _, bundles, revs, pairs = comparison(tmp_path)
     first, info = paired_focus_plan(

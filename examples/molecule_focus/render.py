@@ -9,12 +9,12 @@ from pathlib import Path
 
 import mat_viewer.render as rendering
 from mat_viewer.agent import load_structure
-from mat_viewer.molecule_focus import (
+from mat_viewer.display.molecule_focus import (
     DEFAULT_DIRECTION,
     DEFAULT_OPACITY,
     ContextFade,
 )
-from mat_viewer.molecule_focus import focus_plan as build_focus_plan
+from mat_viewer.display.molecule_focus import focus_plan as build_focus_plan
 from mat_viewer.render.cpu import render_png
 
 

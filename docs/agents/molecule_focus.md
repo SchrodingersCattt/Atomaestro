@@ -2,7 +2,7 @@
 
 ```python
 from mat_viewer.agent import load_structure
-from mat_viewer.molecule_focus import ContextFade, focus_plan
+from mat_viewer.display.molecule_focus import ContextFade, focus_plan
 from mat_viewer.render.cpu import render_png
 
 bundle = load_structure("tests/fixtures/synthetic_scope_disorder.cif", frame=0).frames[0].bundle
@@ -44,7 +44,7 @@ using the same synthetic file on both sides, after generating
 ```python
 import json
 from pathlib import Path
-from mat_viewer.molecule_focus import paired_focus_plan
+from mat_viewer.display.molecule_focus import paired_focus_plan
 
 revision = json.loads(Path("focus.anchors.json").read_text())["structure_fingerprint"]
 mapping = {

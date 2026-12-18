@@ -49,7 +49,7 @@ def _selector(scene, molecule_indices):
         or a.get("_source_molecule_index") is None
         for a in atoms
     ):
-        raise ValueError("this example requires finite molecules with known rank zero")
+        raise ValueError("molecular focus requires finite molecules with known rank zero")
     focus = set(selected)
     missing = focus - {a["_source_molecule_index"] for a in atoms}
     if missing:
@@ -212,7 +212,7 @@ def paired_focus_plan(left, right, *, revisions, pairs, **options):
     Width and height in options are per panel. Both inputs use the same world
     axes. No alignment, chemistry inference or source transform is performed.
     """
-    from .render.publication_assets import fit_camera_to_primitives
+    from mat_viewer.render.publication_assets import fit_camera_to_primitives
 
     if (
         not isinstance(pairs, (list, tuple))

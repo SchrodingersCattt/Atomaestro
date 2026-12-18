@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from mat_viewer.agent import load_structure
-from mat_viewer.molecule_focus import ContextFade, paired_focus_plan
+from mat_viewer.display.molecule_focus import ContextFade, paired_focus_plan
 from mat_viewer.render.cpu import render_png
 
 

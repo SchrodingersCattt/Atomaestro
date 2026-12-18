@@ -214,6 +214,15 @@ They cannot establish GPU presentation time or input-to-display latency.
   Start-to-first and last-to-stop gaps count for stalls only. Tab changes,
   server waits after release and time between gestures are excluded. The
   verdict includes middle and window-crossing gestures in `workload`.
+* If a held orbit reports a react, inspect its JSON `renderAudit` before
+  interpreting the count. `pre` keeps four prior events. During the hold,
+  `events` keeps the first 24 observations with caller stack for react,
+  incoming and mounted clocks (scene, generation, render, camera), queue
+  status, Plotly events and visibility. `at` is Unix time in ms. Compare
+  `t` with `stalls[].start` on the document performance clock. Check the
+  last frame decisions in `witness` and `postRelease` and up to 16 recent
+  non-probe requests. A parked or rejected call still fails the gate.
+  Plotly events alone cannot identify which operation produced a frame.
 * Compare post-GC checkpoints separately for closed copies and mixed
   rounds. Each needs at least six rows. For each resource, split the rows
   chronologically into thirds (extra rows in the middle). Strictly rising

@@ -51,3 +51,42 @@ test("all held segments count, with a full run required for eligibility", () => 
   assert.equal(run({workload: {...workload, maxMs: 999}}).status, "pass");
   assert.deepEqual(run({workload: {...workload, maxMs: 1000, severe: 1}}).reasons, ["held.stall"]);
 });
+
+test("render audit counts gated calls separately, preserving Plotly and releasing listeners", () => {
+  const vm = require("node:vm");
+  const {EventEmitter} = require("node:events");
+  const install = require("./soak_render_audit");
+  const gd = new EventEmitter();
+  gd.layout = {meta: {mattervis_render: {scene_id: "A", camera_revision: 2}}};
+  gd.__mvRenderQueueState = {running: true, parked: true};
+  const result = Promise.resolve(gd);
+  const react = Object.assign(function (node) {
+    assert.equal(this, window.Plotly);
+    assert.equal(node, gd);
+    return result;
+  }, {__mattervisRenderGate: true});
+  const window = {Plotly: {react}, soak: {reacts: 0}};
+  const document = {querySelector: () => gd, addEventListener() {}};
+  vm.runInNewContext("(" + install + ")()", {window, document, performance, location: {origin: "http://localhost"}});
+  assert.equal(window.Plotly.react.__mattervisRenderGate, true);
+  for (let i = 0; i < 8; i++) window.Plotly.react(gd, [], gd.layout);
+  window.framesHeld = {};
+  window.beginRenderAudit();
+  assert.equal(window.Plotly.react(gd, {layout: gd.layout, data: []}), result);
+  const audit = window.framesHeld.finish();
+  assert.equal(window.soak.reacts, 9);
+  assert.equal(audit.events[0].parked, true);
+  assert.equal(audit.events[0].incoming[3], 2);
+  assert.ok(audit.events[0].stack.length);
+  assert.equal(audit.pre.length, 4);
+  assert.equal(audit.beforeplots, 0);
+  window.framesHeld = {};
+  window.beginRenderAudit();
+  for (let i = 0; i < 40; i++) gd.emit("plotly_afterplot");
+  const second = window.framesHeld.finish();
+  assert.equal(second.afterplots, 40);
+  assert.equal(second.events.length, 24);
+  assert.equal(second.dropped, 16);
+  assert.equal(gd.listenerCount("plotly_afterplot"), 0);
+  assert.equal(gd.listenerCount("plotly_beforeplot"), 0);
+});

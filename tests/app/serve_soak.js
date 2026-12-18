@@ -41,13 +41,23 @@ module.exports = async function soak(page, {
   await page.waitForFunction(() => document.querySelectorAll("#scene-tabs .scene-tab-text").length >= 3);
   assert.deepEqual((await tabs.allTextContents()).map(s => s.trim()).sort(), [...names].sort());
   const pending = new Set();
+  const requests = [];
+  function remember(request) {
+    if (requests.length === 16) requests.shift();
+    requests.push({at: Date.now(), ...request});
+  }
   let counts = {}, peak = 0, commits = 0;
   page.on("request", req => {
     let key = new URL(req.url()).pathname;
     if (key === "/_dash-update-component") {
       const {changedPropIds = [], output} = req.postDataJSON();
       if (changedPropIds.includes("camera-capture-store.data")) commits++;
+      if (changedPropIds.some(id => id !== "state-sync-probe.data")) remember({changedPropIds});
       key = changedPropIds.join(",") + " -> " + output;
+    } else if (key === "/api/v2/camera/action") {
+      remember({action: req.postDataJSON()?.action});
+    } else if (key === "/api/v2/view-updates") {
+      remember({path: key});
     }
     counts[key] = (counts[key] || 0) + 1;
     pending.add(req);
@@ -65,12 +75,8 @@ module.exports = async function soak(page, {
       }
     }).observe({type: "longtask"});
     document.addEventListener("webglcontextlost", () => window.soak.losses++, true);
-    const react = Plotly.react;
-    Plotly.react = function (...args) {
-      window.soak.reacts++;
-      return react.apply(this, args);
-    };
   });
+  await page.evaluate(require("./soak_render_audit"));
   async function checkpoint(phase, data = {}) {
     await settledView(page);
     await cdp.send("HeapProfiler.collectGarbage");
@@ -129,6 +135,7 @@ module.exports = async function soak(page, {
       held.observer = new PerformanceObserver(list => held.record(list.getEntries()));
       held.observer.observe({type: "longtask"});
       window.startReacts = window.soak.reacts;
+      window.beginRenderAudit();
       function frame(t) {
         held.ticks.push(t);
         window.frameHandle = requestAnimationFrame(frame);
@@ -146,6 +153,7 @@ module.exports = async function soak(page, {
     const held = await page.evaluate(severeMs => {
       cancelAnimationFrame(window.frameHandle);
       const end = performance.now(), held = window.framesHeld;
+      const renderAudit = held.finish();
       delete window.framesHeld;
       held.record(held.observer.takeRecords());
       held.observer.disconnect();
@@ -153,11 +161,15 @@ module.exports = async function soak(page, {
       // first frame and from the last frame to the end of this gesture.
       const ticks = [held.start, ...held.ticks, end];
       const gaps = ticks.slice(1).map((t, i) => Math.max(0, t - ticks[i]));
+      const stalls = [];
       let withLongTask = 0;
       gaps.forEach((gap, i) => {
-        if (gap >= severeMs && held.tasks.some(([a, b]) => a < ticks[i + 1] && b > ticks[i])) withLongTask++;
+        if (gap < severeMs) return;
+        const longTask = held.tasks.some(([a, b]) => a < ticks[i + 1] && b > ticks[i]);
+        if (longTask) withLongTask++;
+        if (stalls.length < 16) stalls.push({start: ticks[i], gap, longTask});
       });
-      return {frames: gaps.slice(1, -1), maxMs: gaps.reduce((a, b) => Math.max(a, b), 0),
+      return {renderAudit, stalls, frames: gaps.slice(1, -1), maxMs: gaps.reduce((a, b) => Math.max(a, b), 0),
         severe: gaps.filter(ms => ms >= severeMs).length, withLongTask,
         reacts: window.soak.reacts - window.startReacts};
     }, limits.severeMs);
@@ -167,11 +179,19 @@ module.exports = async function soak(page, {
     workload.maxMs = Math.max(workload.maxMs, held.maxMs);
     workload.severe += held.severe;
     workload.withLongTask += held.withLongTask;
+    held.renderAudit.recentRequests = requests.slice();
     const during = commits - startCommits;
     const sent = waitForDashChange(page, "camera-capture-store");
     await page.mouse.up();
     await sent;
     const stored = await serverCamera(page, before.sceneId);
+    held.renderAudit.postRelease = await page.evaluate(() => {
+      const gd = document.querySelector("#crystal-graph .js-plotly-plot");
+      return {events: window.postRenderAudit(),
+        witness: (gd?.__mvFrameWitness || []).slice(-4).map(r => ({
+          at: r.at, decision: r.decision, scene: r.scene_id, render: r.render_revision, camera: r.camera_revision,
+        }))};
+    });
     const after = await readView(page);
     output({phase: "orbit", heldMs, frameMs: stats(held.frames), moves: i + 8, during, sent: commits - startCommits, stored, before, after, ...held});
     assert.equal(during, 0);

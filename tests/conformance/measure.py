@@ -161,7 +161,8 @@ def measure_raster(
     rel_tolerance: float = 0.0,
     tolerance_reason: str = "",
     bond_mask: str = "structural",
-    cell_mask: str | None = "magenta",
+    cell_mask: str | tuple[str, ...] | None = "magenta",
+    atom_masks: tuple[str, str] = ("red", "blue"),
     background=(1.0, 1.0, 1.0),
     notes: tuple[str, ...] = (),
 ) -> Measurement:
@@ -171,8 +172,8 @@ def measure_raster(
     export scale); every length is divided by it.
     """
     masks = classify(image, background)
-    first = blob_box(masks["red"])
-    second = blob_box(masks["blue"])
+    first = blob_box(masks[atom_masks[0]])
+    second = blob_box(masks[atom_masks[1]])
     separation = math.hypot(second[0] - first[0], second[1] - first[1])
     mid_x = 0.5 * (first[0] + second[0])
     mid_y = 0.5 * (first[1] + second[1])
@@ -184,7 +185,9 @@ def measure_raster(
     ]
     cell_edge = None
     if cell_mask is not None:
-        rows = horizontal_stroke_rows(masks[cell_mask])
+        names = (cell_mask,) if isinstance(cell_mask, str) else cell_mask
+        cell = np.logical_or.reduce([masks[name] for name in names])
+        rows = horizontal_stroke_rows(cell)
         if len(rows) >= 2:
             cell_edge = rows[-1] - rows[0]
     return Measurement(

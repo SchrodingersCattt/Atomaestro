@@ -53,6 +53,10 @@ FAST_MARKERS = (
     "floor); client-side zoom does not resize them"
 )
 TERMINAL_GLYPH = "terminal atoms are single glyphs, one cell wide at every scale"
+WEBGL_RADII = (
+    "the viewer model has no radius field: crystal_gl.js hard-codes radii "
+    "(H 0.21, Cl 0.47, others 0.36 A; bonds 0.087 A), so 0.4/0.1 A cannot be requested"
+)
 LINKED_PANELS = (
     "uniform_camera shares ortho_scale (world half-height), not px/A: linked "
     "panels of different pixel height show different scales"
@@ -82,6 +86,9 @@ LEDGER: tuple[LedgerEntry, ...] = (
         "with an error: a reported limit, as the contract allows, but not the scale",
         _cases("extreme_400"),
     ),
+    # Standalone/embedded WebGL viewer.
+    LedgerEntry("webgl", "atom_diameter", WEBGL_RADII),
+    LedgerEntry("webgl", "bond_width", WEBGL_RADII),
     # Linked panels through the public RenderPlan API.
     LedgerEntry("cpu_raster", "cross_panel", LINKED_PANELS,
                 _cases("linked_different_size", "linked_zoom_different_size")),

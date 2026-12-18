@@ -24,6 +24,8 @@ def applicable(backend_id: str, case: ScaleCase, check: str) -> bool:
     backend = BACKENDS_BY_ID[backend_id]
     if backend.adapter is None and backend.module is None:
         return case.case_id == UNADAPTED_CASE
+    if backend.cases is not None and case.case_id not in backend.cases:
+        return False
     if case.projection == "perspective" and not backend.perspective:
         return False
     if case.export_scale != 1 and not backend.export_scale:

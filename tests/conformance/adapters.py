@@ -228,7 +228,8 @@ def cpu_batch(case: ScaleCase) -> Measurement:
 
 _SVG = "{http://www.w3.org/2000/svg}"
 _NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?:e-?\d+)?")
-_PT_TO_LOGICAL_PX = 96.0 / 72.0
+# render_vector's default dpi: one logical pixel is 72/96 pt.
+VECTOR_REFERENCE_DPI = 96
 
 
 def _style_value(style: str, key: str) -> str | None:
@@ -293,10 +294,12 @@ def cpu_vector_svg(case: ScaleCase) -> Measurement:
     from mat_viewer.render.cpu.vector import render_vector
 
     plan = build_plan(case)
-    # export scale 2 is a 2x dpi; lengths are converted back to logical px.
-    data = render_vector(plan, format="svg", dpi=96 * case.export_scale).data
+    # Export scale 2 is a 2x dpi. SVG user units are pt, and one plan pixel
+    # is 72/dpi pt, so lengths convert back to logical px by dpi/72.
+    dpi = VECTOR_REFERENCE_DPI * case.export_scale
+    data = render_vector(plan, format="svg", dpi=dpi).data
     groups = svg_geometry(data)
-    scale = _PT_TO_LOGICAL_PX
+    scale = dpi / 72.0
     first = _box(groups["red-fill"])
     second = _box(groups["blue-fill"])
     bond = _box(groups["green-fill"])

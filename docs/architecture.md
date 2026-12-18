@@ -78,6 +78,13 @@ splits intersecting polygons with a BSP, and splits strokes at projected
 occlusion boundaries before writing vector paths. An embedded full-page PNG
 is not a vector backend.
 
+Structural sizes follow the physical-scale contract in
+[rendering-contract.md](architecture/rendering-contract.md): radii, bond
+radii and cell edges are in Å and scale with the camera, and sampling
+(DPR, export scale) never changes px/Å. The conformance suite in
+`tests/conformance/` measures every backend against it. Its ledger lists
+the backends that do not meet the contract yet.
+
 ## Embedded previews
 
 `POST /api/v2/preview` prepares the same `RenderPlan` as a static render

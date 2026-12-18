@@ -33,6 +33,15 @@ def test_camera_job_requires_the_kaleido_capability_and_its_execution():
     assert "--require-file tests/render/test_kaleido_capability.py" in gate
 
 
+def test_browser_job_runs_the_webgl_scale_conformance():
+    camera = _job("camera-webgl")
+    browser = _step(camera, "Run orthographic, perspective, and reset browser regression")
+    # The WebGL viewer is the one backend of the physical-scale suite that
+    # only a real browser can measure; the fast and full jobs skip it.
+    assert "tests/conformance/test_scale_webgl_browser.py" in browser
+    assert 'MATTERVIS_REQUIRE_BROWSER: "1"' in browser
+
+
 def test_js_contract_list_failure_or_empty_list_fails_the_step():
     step = _step(_job("js-contracts"), "Run JS contract tests")
     # Process substitution drops the generator's exit status.

@@ -817,3 +817,14 @@ ITEM: ATOMS id type element x y z
 
     assert atom_count(expanded) == 8
     assert atom_count(strict) == 1
+
+@pytest.mark.parametrize("key", ["vasp", "dump", "data", "traj", "extxyz"])
+def test_portable_preview_uses_canonical_loader(structure_files, key):
+    from mat_viewer.render.structure_preview import structure_preview
+
+    frame = 1 if key in {"dump", "traj", "extxyz"} else 0
+    mapping = ["Si", "O"] if key in {"dump", "data"} else None
+    info = structure_preview(structure_files[key], frame=frame, type_map=mapping)["structure"]
+    assert info["frame"] == frame
+    assert {s["element"] for s in info["sites"]} == {"Si", "O"}
+    assert {s["source"] for s in info["sites"]} == {0, 1, 2}

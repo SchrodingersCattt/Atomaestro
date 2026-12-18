@@ -23,7 +23,7 @@ def preset_view(name: str, preset: Optional[Dict[str, Any]], *, source: str):
     """Preset ``(direction, up)`` for ``name``, or ``None``.
 
     Catalog entries match the name exactly and default ``up`` to ``+y``.
-    Other sources also match the name stem (``SY_3`` uses ``SY``) and
+    Other sources also match the name stem (``name_3`` uses ``name``) and
     default ``up`` to ``+z``. Both rules are unchanged from before the
     shared recommendation.
     """

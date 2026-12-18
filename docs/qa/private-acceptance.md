@@ -59,7 +59,7 @@ coordinates, raw diagnostics, identifiers and filenames.
 
 ## Second physical GPU (#321)
 
-[Physical Intel Iris Xe evidence for the published 0.0.8 build](https://github.com/SchrodingersCattt/Atomaestro/issues/321#issuecomment-7830378709)
+[Physical Intel Iris Xe evidence for the 0.0.8 release and the issue pin](https://github.com/SchrodingersCattt/Atomaestro/issues/321#issuecomment-7830378709)
 is recorded separately. The following is a blank reproduction template.
 
 Run on a verified physical GPU other than NVIDIA A800-SXM4-80GB. Make
@@ -90,5 +90,5 @@ The main run supplements the pinned check.
 
 | SHA | Date / OS | Physical device and verification | Vulkan / Metal / D3D12 | Driver / wgpu | Both exits | Probe / render checks | PNG SHA256 | Private receipts | Reviewer |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Issue pin | | | | | | pending | | | |
-| Current main | | | | | | pending | | | |
+| Issue pin | | | | | | | | | |
+| Current main | | | | | | | | | |

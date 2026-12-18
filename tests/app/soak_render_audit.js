@@ -9,9 +9,13 @@ module.exports = function installRenderAudit() {
     return r && [r.scene_id, r.scene_generation, r.render_revision, r.camera_revision];
   };
   const graph = () => document.querySelector("#crystal-graph .js-plotly-plot");
+  let lastTransition = null;
   function snapshot(gd) {
     const q = gd?.__mvRenderQueueState;
     return {at: Date.now(), t: performance.now(), hidden: document.hidden,
+      visibility: document.visibilityState, focused: document.hasFocus(),
+      frameStartedAt: gd?.__mvFrameReactStartedAt ?? null,
+      frameDepth: Number(gd?.__mvInsideFrameReact || 0),
       mounted: clocks(gd?.layout), inFlight: !!gd?.__mvInFlightFrame,
       running: !!q?.running, parked: !!q?.parked, gesture: window.__mvGestureSerial};
   }
@@ -25,7 +29,13 @@ module.exports = function installRenderAudit() {
       pre.push(event);
     }
   }
-  document.addEventListener("visibilitychange", () => record({kind: "visibility", ...snapshot(graph())}));
+  for (const kind of ["visibilitychange", "freeze", "resume", "blur", "focus"]) {
+    const target = kind === "blur" || kind === "focus" ? window : document;
+    target.addEventListener(kind, () => {
+      lastTransition = {kind, ...snapshot(graph())};
+      record(lastTransition);
+    });
+  }
   document.addEventListener("pointerdown", () => record({kind: "down", ...snapshot(graph())}), true);
   document.addEventListener("pointerup", () => record({kind: "up", ...snapshot(graph())}), true);
   const react = window.Plotly.react;
@@ -53,7 +63,13 @@ module.exports = function installRenderAudit() {
     tracking = true;
     const gd = graph();
     const audit = {pre: pre.splice(0), start: snapshot(gd), events: [], dropped: 0, beforeplots: 0, afterplots: 0};
-    const before = () => { audit.beforeplots++; record({kind: "beforeplot", ...snapshot(gd)}); };
+    audit.lastTransition = lastTransition;
+    audit.beforeplotsInFrame = 0;
+    const before = () => {
+      audit.beforeplots++;
+      if (gd.__mvInsideFrameReact) audit.beforeplotsInFrame++;
+      record({kind: "beforeplot", ...snapshot(gd)});
+    };
     const after = () => { audit.afterplots++; record({kind: "afterplot", ...snapshot(gd)}); };
     gd.on("plotly_beforeplot", before);
     gd.on("plotly_afterplot", after);
@@ -62,6 +78,11 @@ module.exports = function installRenderAudit() {
       gd.removeListener("plotly_beforeplot", before);
       gd.removeListener("plotly_afterplot", after);
       audit.end = snapshot(gd);
+      // The existing gate stamps the mounted graph immediately before
+      // calling Plotly. It covers typed full figures (react or newPlot),
+      // not every graph on the page. No rewrite of the render gate.
+      audit.sameGraph = graph() === gd;
+      audit.frameAdmissionObserved = audit.end.frameStartedAt !== audit.start.frameStartedAt;
       audit.witness = (gd.__mvFrameWitness || []).slice(-4).map(r => ({
         at: r.at, decision: r.decision, scene: r.scene_id, render: r.render_revision, camera: r.camera_revision,
       }));

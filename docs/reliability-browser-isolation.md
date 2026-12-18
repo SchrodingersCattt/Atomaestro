@@ -239,3 +239,22 @@ They cannot establish GPU presentation time or input-to-display latency.
   round with four wheel events. `smoke_pass` never qualifies. Headless
   results are proxies. Set `$env:MATTERVIS_SOAK_TRACE = "1"` only for a
   separate diagnostic replay to avoid trace overhead during measurement.
+
+### Interpreting the orbit audit
+
+Keep the orbit JSON even on failure. `reacts` counts all outer calls,
+including requests rejected before drawing. Compare `renderAudit.start`
+and `.end`, the frame witness decisions and `postRelease`. A changed
+`frameStartedAt` (`frameAdmissionObserved`) means a typed full figure
+entered Plotly on that graph. It covers newPlot and react, not other
+graphs or untyped calls. `beforeplotsInFrame` counts beforeplot events
+inside that work. Neither is a count of GPU presentations. An unchanged
+stamp alone cannot rule out an untyped draw or a same-millisecond replay.
+
+For a near-1 Hz sequence check the recorded Chrome background flags,
+window state before and after, visibility, focus, freeze/resume events
+and long-task overlaps. Windows can obscure the window without marking
+the document hidden. Playwright may emulate focus. These signals cannot
+prove or exclude native occlusion. Keep Chrome fully exposed on the
+active desktop, avoid overlapping windows or a locked session, and record
+when that changes. Do not drop samples or change the severe-gap threshold.

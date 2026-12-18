@@ -26,6 +26,14 @@ module.exports = async function soak(page, {
   const cdp = await page.context().newCDPSession(page);
   const output = data => console.log(JSON.stringify({time: new Date(), ...data}));
   const browser = page.context().browser();
+  async function windowState() {
+    const info = await cdp.send("Browser.getWindowForTarget").catch(() => null);
+    return info?.bounds?.windowState ?? "unknown";
+  }
+  // Never record the command line or the user's profile path.
+  const flags = await cdp.send("Browser.getBrowserCommandLine").catch(() => null);
+  const backgroundFlags = flags?.arguments?.filter(flag =>
+    /^--disable-(background-timer-throttling|backgrounding-occluded-windows|renderer-backgrounding)$/.test(flag)) ?? null;
   const gpu = await page.evaluate(() => {
     const gd = document.querySelector("#crystal-graph .js-plotly-plot");
     const gl = gd._fullLayout.scene._scene.glplot?.gl;
@@ -34,7 +42,7 @@ module.exports = async function soak(page, {
       renderer: gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)} : {renderer: null};
   });
   const environment = {smoke, headed, browser: browser.version(), platform: process.platform,
-    physical: process.env.MATTERVIS_PHYSICAL_WINDOWS === "1", ...gpu};
+    backgroundFlags, physical: process.env.MATTERVIS_PHYSICAL_WINDOWS === "1", ...gpu};
   output({phase: "environment", ...environment});
   const closed = [], mixed = [];
   const errors = [];
@@ -125,6 +133,7 @@ module.exports = async function soak(page, {
     const box = await canvas();
     const x = box.x + box.width * .62, y = box.y + box.height * .48;
     await page.mouse.move(x, y);
+    const windowBefore = await windowState();
     const startCommits = commits;
     await page.mouse.down();
     await page.evaluate(() => {
@@ -184,6 +193,8 @@ module.exports = async function soak(page, {
     const sent = waitForDashChange(page, "camera-capture-store");
     await page.mouse.up();
     await sent;
+    held.renderAudit.windowBefore = windowBefore;
+    held.renderAudit.windowAfter = await windowState();
     const stored = await serverCamera(page, before.sceneId);
     held.renderAudit.postRelease = await page.evaluate(() => {
       const gd = document.querySelector("#crystal-graph .js-plotly-plot");

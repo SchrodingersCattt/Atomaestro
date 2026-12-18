@@ -65,8 +65,11 @@ test("render audit counts gated calls separately, preserving Plotly and releasin
     assert.equal(node, gd);
     return result;
   }, {__mattervisRenderGate: true});
-  const window = {Plotly: {react}, soak: {reacts: 0}};
-  const document = {querySelector: () => gd, addEventListener() {}};
+  const listeners = {};
+  const window = {Plotly: {react}, soak: {reacts: 0},
+    addEventListener(kind, fn) { listeners[kind] = fn; }};
+  const document = {querySelector: () => gd, addEventListener() {},
+    visibilityState: "visible", hasFocus: () => false};
   vm.runInNewContext("(" + install + ")()", {window, document, performance, location: {origin: "http://localhost"}});
   assert.equal(window.Plotly.react.__mattervisRenderGate, true);
   for (let i = 0; i < 8; i++) window.Plotly.react(gd, [], gd.layout);
@@ -80,6 +83,22 @@ test("render audit counts gated calls separately, preserving Plotly and releasin
   assert.ok(audit.events[0].stack.length);
   assert.equal(audit.pre.length, 4);
   assert.equal(audit.beforeplots, 0);
+  assert.equal(audit.frameAdmissionObserved, false);
+  window.framesHeld = {};
+  window.beginRenderAudit();
+  listeners.blur();
+  gd.__mvFrameReactStartedAt = Date.now();
+  gd.__mvInsideFrameReact = 1;
+  gd.emit("plotly_beforeplot");
+  gd.__mvInsideFrameReact = 0;
+  gd.emit("plotly_beforeplot");
+  const admitted = window.framesHeld.finish();
+  assert.equal(admitted.events[0].kind, "blur");
+  assert.equal(admitted.events[0].focused, false);
+  assert.equal(admitted.events[0].visibility, "visible");
+  assert.equal(admitted.frameAdmissionObserved, true);
+  assert.equal(admitted.beforeplots, 2);
+  assert.equal(admitted.beforeplotsInFrame, 1);
   window.framesHeld = {};
   window.beginRenderAudit();
   for (let i = 0; i < 40; i++) gd.emit("plotly_afterplot");

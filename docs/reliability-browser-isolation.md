@@ -133,7 +133,7 @@ prepare two fresh servers and one shared browser driver.
 git fetch origin refs/pull/426/head
 if ($LASTEXITCODE) { throw "Fetch failed" }
 $head = git rev-parse FETCH_HEAD
-$base = "6aec961045efff716dce5007e53123cc400b1ec7"
+$base = "25b1f4cb0cad96cf28fbec12620d940543d80381"
 git worktree add --detach ../411-base $base
 if ($LASTEXITCODE) { throw "Use fresh directories" }
 git worktree add --detach ../411-head $head
@@ -159,6 +159,8 @@ Pop-Location
 Compare package versions in the two environment files. Use the same
 Chrome binary, refresh rate, scaling, power and acceleration settings
 throughout. Record those settings, GPU and driver alongside the logs.
+Use the corrected water CIF from the head checkout for both servers.
+This keeps the geometry identical without copying application code.
 Start the base server in A. After the first measurement stop it with
 Ctrl+C and repeat this block with `$label = "head"`.
 
@@ -166,7 +168,7 @@ Ctrl+C and repeat this block with `$label = "head"`.
 $label = "base"
 Push-Location "../411-$label"
 try {
-  & .\.venv\Scripts\mat-vis.exe serve --port 50114 --cif benchmarks/structures/ionic_nacl.cif --cif benchmarks/structures/molecular_water.cif --cif benchmarks/structures/coordination_zinc.cif
+  & .\.venv\Scripts\mat-vis.exe serve --port 50114 --cif benchmarks/structures/ionic_nacl.cif --cif ../411-head/benchmarks/structures/molecular_water.cif --cif benchmarks/structures/coordination_zinc.cif
 } finally { Pop-Location }
 ```
 

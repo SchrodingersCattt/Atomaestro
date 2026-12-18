@@ -235,7 +235,7 @@ def test_vdw_orthographic_fit_contains_the_spheres() -> None:
     urea = root / "docs/qa/urea-default.cif"
     petn = root / "docs/images/showcase_petn_molecule.xyz"
     cases = (
-        (water, False, 0.56),
+        (water, False, 0.770784),
         (urea, False, 1.92192),
         (petn, False, 3.90563),
         (water, None, 4.48),

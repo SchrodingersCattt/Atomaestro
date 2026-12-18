@@ -305,7 +305,9 @@ def test_fast_atom_scale_default_is_compact_and_cache_sensitive(scene_template):
     larger_sizes = marker_sizes(larger_fig)
     assert default_sizes
     projected_scale = flat_projected_pixel_scale(scene, style)
-    assert max(default_sizes) == pytest.approx(2.0 * 0.17 * projected_scale * 0.45 * 1.12)
+    # The minor O stores a reference radius of 0.17 Å; ball-and-stick draws
+    # max(bond 0.1, 0.20 x 0.17) = 0.1 Å (was 0.17 drawn as stored).
+    assert max(default_sizes) == pytest.approx(2.0 * 0.1 * projected_scale * 0.45 * 1.12)
     assert min(default_sizes) < max(default_sizes)
     assert max(larger_sizes) > max(default_sizes)
 

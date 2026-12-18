@@ -147,12 +147,14 @@ def _scale_length(target):
     if not isfinite(target) or target <= 0:
         raise ValueError("scale bar target must be finite and positive")
     exponent = floor(log10(target))
-    # log10 can round up at a decade boundary. Include the previous 5 as well.
-    for n, power in ((5, exponent), (2, exponent), (1, exponent), (5, exponent - 1)):
-        length = float(f"{n}e{power}")
-        if 0 < length <= target:
-            return length
-    raise ValueError("scale bar length is not representable")
+    # At decade boundaries the rounded budget and log10 may disagree in either
+    # direction. Compare the neighboring decimal ticks as floats as well.
+    ticks = (
+        float(f"{n}e{power}")
+        for power in (exponent - 1, exponent, exponent + 1)
+        for n in (1, 2, 5)
+    )
+    return max(tick for tick in ticks if 0 < tick <= target)
 
 
 def _scale_bar(view, width, height):

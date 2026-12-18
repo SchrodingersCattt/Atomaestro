@@ -265,7 +265,7 @@ def test_publication_size_detail_scale_and_pixels(tmp_path):
 
 
 def test_scale_length_at_decade_boundaries():
-    for decade in (0.01, 100.0):
+    for decade in (1e-323, 0.01, 100.0):
         assert _scale_length(nextafter(decade, 0)) == decade / 2
         assert _scale_length(decade) == decade
 

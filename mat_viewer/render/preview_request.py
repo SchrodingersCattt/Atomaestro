@@ -571,12 +571,13 @@ def synthetic_ch_pair_grid(
     nz: int = 1,
     spacing: float = 3.0,
     hydrogen_offset: float = 1.09,
-    carbon_radius: float = 0.35,
-    hydrogen_radius: float = 0.20,
+    carbon_radius: float | None = None,
+    hydrogen_radius: float | None = None,
 ) -> dict[str, Any]:
     """Artificial C-H pairs on a cubic grid.
 
-    Coordinates, radii, and bonds are explicit. This is a preview fixture.
+    Coordinates and bonds are explicit. Radii are reference radii that
+    replace the element table only when given. This is a preview fixture.
     It does not perceive bonds or represent a researched composition.
     """
 
@@ -598,20 +599,14 @@ def synthetic_ch_pair_grid(
                     carbon[1],
                     carbon[2],
                 )
-                atoms.append(
-                    {
-                        "elem": "C",
-                        "cart": [carbon[0], carbon[1], carbon[2]],
-                        "atom_radius": carbon_radius,
-                    }
-                )
-                atoms.append(
-                    {
-                        "elem": "H",
-                        "cart": [hydrogen[0], hydrogen[1], hydrogen[2]],
-                        "atom_radius": hydrogen_radius,
-                    }
-                )
+                for element, cart, radius in (
+                    ("C", carbon, carbon_radius),
+                    ("H", hydrogen, hydrogen_radius),
+                ):
+                    atom = {"elem": element, "cart": [cart[0], cart[1], cart[2]]}
+                    if radius is not None:
+                        atom["atom_radius"] = float(radius)
+                    atoms.append(atom)
                 bonds.append({"i": index, "j": index + 1})
                 index += 2
     return {

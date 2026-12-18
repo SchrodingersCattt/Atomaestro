@@ -34,6 +34,10 @@ WebGL and excludes compositor latency.
 
 The viewer draws ball-and-stick models, optional displacement ellipsoids
 with the loaded display policy, cell edges and cached coordination hull
-edges. Missing cold topology is not calculated on a page request.
+edges. Atom and bond sizes come from the server: each entry of a model's
+`atoms` list ends with that atom's drawn radius in Å, and the model carries
+`bond_radius`, both from the same
+[atom radius policy](agents/scene_api.md#atom-radius-policy) as every
+Python renderer. The viewer no longer uses fixed radii of its own. Missing cold topology is not calculated on a page request.
 Use the workbench for scientific analysis, editing and publication export.
 The viewer requires WebGL 2 and keeps uploaded buffers for all open scenes.

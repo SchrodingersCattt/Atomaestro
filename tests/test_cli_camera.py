@@ -218,7 +218,6 @@ def _screen_overflow(structure, camera, style: str) -> float:
             representation=style,
             atom_scale=1.0,
             bond_radius=0.15,
-            coordination=bool(atom.get("_coordination_site")),
         )
         worst = max(
             worst,
@@ -234,10 +233,13 @@ def test_vdw_orthographic_fit_contains_the_spheres() -> None:
     water = root / "benchmarks/structures/molecular_water.cif"
     urea = root / "docs/qa/urea-default.cif"
     petn = root / "docs/images/showcase_petn_molecule.xyz"
+    # Fitted half-heights with van der Waals ball-and-stick radii (H 0.24,
+    # O 0.304 Å; were H 0.225, O 0.16): urea 1.92192 -> 1.93536,
+    # PETN 3.90563 -> 4.05571; water is unchanged.
     cases = (
         (water, False, 0.56),
-        (urea, False, 1.92192),
-        (petn, False, 3.90563),
+        (urea, False, 1.93536),
+        (petn, False, 4.05571),
         (water, None, 4.48),
     )
     for path, show_cell, stick_scale in cases:
@@ -260,10 +262,11 @@ def test_vdw_orthographic_fit_contains_the_spheres() -> None:
             "projection": "orthographic",
         },
         "draw_atoms": [
-            {"elem": "C", "cart": [0.0, 0.0, 0.0], "atom_radius": 0.18},
+            {"elem": "C", "cart": [0.0, 0.0, 0.0]},
         ],
     }
-    centres = [[-0.18, 0.18], [-0.18, 0.18], [-0.18, 0.18]]
+    # Ball-and-stick C is 0.34 Å and fits inside; vdw C is 1.70 Å.
+    centres = [[-0.4, 0.4], [-0.4, 0.4], [-0.4, 0.4]]
     style = {
         "style": "vdw",
         "projection": "orthographic",

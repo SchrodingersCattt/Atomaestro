@@ -5,7 +5,8 @@ from dataclasses import replace
 import numpy as np
 
 from ..agent import prepare_render
-from ..config import atom_radius, element_color
+from ..config import element_color
+from ..render.radius import rendered_atom_radius
 from ..effects.errors import ValidationError
 from ..render import RenderSpec, ViewSpec
 from ..render.camera import CameraTransform
@@ -78,7 +79,7 @@ def _network(crystal, data, contact):
         endpoints.append({"role": label + " centre", "label": shell["species_id"], "image": image,
                           "site_ids": [str(s.site_id) for s in members], "position_A": pos.tolist()})
         elem = str(members[0].symbol) if len(members) == 1 else None
-        primitives.append(sphere_primitive(label, pos, atom_radius(elem) if elem else 0.46,
+        primitives.append(sphere_primitive(label, pos, rendered_atom_radius(element=elem, representation="ball_stick") if elem else 0.46,
                                            element_color(elem) if elem else "#536882"))
     left = contact["left"]
     shell = shells[left["molecule_index"], left["realization_index"]]
@@ -88,7 +89,7 @@ def _network(crystal, data, contact):
         pos = vertex["position_A"]
         members = sites[ref["molecule_index"]]
         elem = str(members[0].symbol) if len(members) == 1 else None
-        primitives.append(sphere_primitive(f"vertex-{i}", pos, atom_radius(elem) if elem else 0.39,
+        primitives.append(sphere_primitive(f"vertex-{i}", pos, rendered_atom_radius(element=elem, representation="ball_stick") if elem else 0.39,
                                            element_color(elem) if elem else "#778696"))
         shared.append({"role": "shared vertex", "label": vertex["species_id"], "image": ref["image_shift"],
                        "site_ids": [str(s.site_id) for s in members], "position_A": pos})

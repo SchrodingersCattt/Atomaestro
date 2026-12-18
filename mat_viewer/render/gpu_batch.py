@@ -151,6 +151,7 @@ def lowered_from_frame(
 
     colors, radii = element_style_tables(
         atom_scale,
+        representation="ball_stick" if bonded else "ball",
         bond_radius=bond_radius,
         min_atom_radius=min_atom_radius,
     )

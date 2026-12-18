@@ -89,7 +89,7 @@ def _flat_highlight_center(atom: dict, scene: dict, style: dict) -> np.ndarray:
     norm = float(np.linalg.norm(light_dir))
     if norm < 1e-8:
         return np.asarray(atom["cart"], dtype=float)
-    radius = float(atom["atom_radius"]) * float(style["atom_scale"])
+    radius = display_sphere_radius(atom, style)
     return np.asarray(atom["cart"], dtype=float) + light_dir / norm * (0.42 * radius)
 
 

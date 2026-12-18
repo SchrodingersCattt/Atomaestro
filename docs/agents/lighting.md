@@ -113,8 +113,8 @@ lighting, shadows, and ambient occlusion are not part of this slice.
 ## Agreed visual presets
 
 Only the lighting column is defined here. `flat_illustration` and `vdw` are
-not representations in this slice, and `space_filling` is not a van der Waals
-alias. Test lighting on `ball_stick`.
+not representations in this slice; `space_filling` draws the full van der
+Waals sphere. Test lighting on `ball_stick`.
 
 | preset | lighting |
 |---|---|

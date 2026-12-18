@@ -367,7 +367,6 @@ from mat_viewer.loader import build_bundle_scene
 scene = build_bundle_scene(
     bundle,
     display_mode="formula_unit",
-    show_hydrogen=False,
     preset=preset,
     transforms=[
         {"id": "t1", "kind": "repeat",

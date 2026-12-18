@@ -41,20 +41,38 @@ The viewer's **ORTEP displacement sizes** selector, the CLI option
 | Mode | Displayed dimensions |
 | --- | --- |
 | `crystallographic` | Uses the measured tensor at the requested three-dimensional probability. Both the eigenvalue ceiling and hydrogen size floor are disabled. This is a scientific probability scale, not a visual cap. |
-| `visual_clamped` (default for mesh and CPU) | Scales tensors exceeding the largest-eigenvalue ceiling of 0.025 Å² for H/D or 0.08 Å² for other elements. Those ceilings are visual caps, not measured ADPs. The hydrogen display floor then applies; that floor is also a visual size. Heavy atoms use the 0.08 Å² ceiling. |
-| `fixed_hydrogen_radius` | Draws H/D at `ortep_hydrogen_radius` in Å, including sites without a measured ADP. The number is a display radius, not a measured ADP. Other elements still use the 0.08 Å² visual ceiling. Omitting the number uses 0.15 Å, the same default as the GUI. |
+| `visual_clamped` | Scales tensors exceeding the largest-eigenvalue ceiling of 0.025 Å² for H/D or 0.08 Å² for other elements. Those ceilings are visual caps, not measured ADPs. The hydrogen display floor then applies; that floor is also a visual size. Heavy atoms use the 0.08 Å² ceiling. |
+| `fixed_hydrogen_radius` (default when no mode is set) | Draws H/D as plain spheres at `ortep_hydrogen_radius` in Å, without axis, section, octant, or hatch marks, including sites without a measured ADP. The number is a display radius, not a measured ADP. Other elements still use the 0.08 Å² visual ceiling. Omitting the number uses 0.15 Å, the same default as the GUI. |
 
-A radius without a mode selects the fixed-H/D policy for existing scripts and
-presets. A non-fixed mode ignores a stored radius. All three modes preserve
-stored ADPs. At 50% probability, H with Uiso = 0.200 Å² has a physical radius
-of 0.688 Å. The visual ceiling gives 0.243 Å before any display floor.
-Choose `crystallographic` for a figure whose axes report measured displacement.
+When neither `ortep_adp_mode` nor `ortep_hydrogen_radius` is set, every ORTEP
+path (CPU/RenderPlan, the Plotly adapter, legacy Plotly mesh traces, flat
+publication figures and their orbit payload, the standalone WebGL viewport,
+and the GUI) resolves the size policy to `fixed_hydrogen_radius` at 0.15 Å.
+Most H/D sites in X-ray structures ride on their parent atom, so their
+displacement parameters are not measured; a plain sphere does not suggest
+otherwise. Heavy atoms are drawn exactly as under `visual_clamped`. The one
+resolution is `mat_viewer.render.ortep_policy.resolve_adp_mode`. A radius
+without a mode also selects the fixed-H/D policy. An explicit mode is kept as
+given, so saved presets and states that name `visual_clamped` or
+`crystallographic` keep their meaning. A non-fixed mode ignores a stored
+radius. All three modes preserve stored ADPs. At 50% probability, H with
+Uiso = 0.200 Å² has a physical radius of 0.688 Å. The visual ceiling gives
+0.243 Å before any display floor. Choose `crystallographic` for a figure whose
+axes report measured displacement.
 
-Flat publication figures (`material="flat"`, `style="ortep"`) that set
-neither mode nor radius keep the historical H/D circle of 0.15 Å, including
-sites that have no ADP. That default is a display radius. It is not the
-visual ceiling and it is not applied when the caller selects
-`visual_clamped` or `crystallographic`.
+With the unset default, a plan whose visible H/D sites declare an anisotropic
+tensor in the input (`atom["U"]` from `_atom_site_aniso_U_*`; an isotropic Uiso
+does not count) adds one entry to `RenderPlan.warnings` (the CLI `--json`
+`warnings` list):
+
+> The input declares anisotropic displacement parameters for H/D sites. By
+> default ORTEP draws H/D as fixed-radius spheres. To draw the measured H/D
+> ellipsoids select --ortep-adp-mode crystallographic
+> (ortep_adp_mode='crystallographic').
+
+The notice is not emitted for riding (isotropic) H/D or when any mode or
+radius is chosen explicitly. Earlier releases instead warned on every implicit
+H/D ORTEP figure ("Confirm the H/D refinement model ...").
 
 Flat and billboard outlines default to `ortep_outline_contour="marginal_2d"`,
 the two-dimensional confidence contour `k_2D`. Set

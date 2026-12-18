@@ -1,0 +1,34 @@
+# Whole molecular focus
+
+```python
+from mat_viewer.agent import load_structure
+from mat_viewer.molecule_focus import ContextFade, focus_plan
+from mat_viewer.render.cpu import render_png
+
+bundle = load_structure("tests/fixtures/synthetic_scope_disorder.cif", frame=0).frames[0].bundle
+plan, info = focus_plan(bundle, ["atom:source:0|disorder:0"], scope="molecule",
+                        fade=ContextFade(1, 11, 0.8, 0.1))
+render_png(plan, "focus.png")
+```
+
+Use `scope="molecule_indices"` with integer source molecule indices to
+discover the `info["anchors"]` keys. With `scope="molecule"`, pass unique
+displayed instance IDs from that revision. Both expand to all manifested
+copies of each source molecule. Labels and trace order play no role.
+The unit-cell view includes boundary copies and minor sites. It requires
+rank-zero molecules and rejects isolated context sites. The existing group
+rules set wireframe first, then ball-and-stick on focus molecules and their
+internal bonds. No changes are made to the source or persistent selection.
+
+Each displayed endpoint uses its shortest Euclidean distance in Å to any
+displayed focus centre, without minimum-image wrapping or screen-edge effects.
+The multiplier follows clamped cubic smoothstep between near and far alpha.
+Both coloured halves of a wire bond use the mean of its endpoint multipliers
+times resolved disorder alpha. Focus keeps its occupancy weight. With no
+fade, `context_opacity` supplies a constant multiplier (default 0.45).
+Zero alpha retains graph, framing and anchors. Centres can be occluded.
+
+Only the CPU PNG workflow is supported here. Translucent intersections
+follow CPU compositing and do not indicate depth or measured occupancy.
+No interactive, GPU or vector parity is claimed. See the
+[CLI example](../../examples/molecule_focus/README.md).

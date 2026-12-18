@@ -1,0 +1,186 @@
+"""Draw whole source molecules against their unit-cell environment with the CPU renderer."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, replace
+from math import dist, isfinite
+
+import mat_viewer.render as rendering
+from mat_viewer.effects.refs import StructureRef
+from mat_viewer.effects.snapshot import snapshot_from_crystal
+from mat_viewer.loader import build_bundle_scene
+from mat_viewer.render.camera import CameraTransform
+from mat_viewer.render.picking import atom_instance_id, disorder_part_label
+from mat_viewer.scene.periodic import source_image_identity
+
+DEFAULT_DIRECTION = (0, 8, 3)
+DEFAULT_OPACITY = 0.45
+
+
+@dataclass(frozen=True)
+class ContextFade:
+    """Smoothstep between endpoint multipliers at two distances in Å."""
+
+    near_A: float
+    far_A: float
+    near_alpha: float
+    far_alpha: float
+
+    def __post_init__(self):
+        if not 0 <= self.near_A < self.far_A or not isfinite(self.far_A):
+            raise ValueError("require finite 0 <= near_A < far_A")
+        if not 0 <= self.far_alpha <= self.near_alpha <= 1:
+            raise ValueError("require 0 <= far_alpha <= near_alpha <= 1")
+
+    def alpha(self, distance):
+        t = min(1, max(0, (distance - self.near_A) / (self.far_A - self.near_A)))
+        return self.near_alpha + (self.far_alpha - self.near_alpha) * t * t * (
+            3 - 2 * t
+        )
+
+
+def _selector(scene, molecule_indices):
+    selected = tuple(molecule_indices)
+    if not selected or any(type(i) is not int or i < 0 for i in selected):
+        raise ValueError("select one or more nonnegative integer molecule indices")
+    atoms = scene["draw_atoms"]
+    if any(
+        a.get("_periodic_component_rank") != 0
+        or a.get("_source_molecule_index") is None
+        for a in atoms
+    ):
+        raise ValueError("this example requires finite molecules with known rank zero")
+    focus = set(selected)
+    missing = focus - {a["_source_molecule_index"] for a in atoms}
+    if missing:
+        raise ValueError(f"unknown source molecule indices {sorted(missing)}")
+    endpoints = {b[key] for b in scene["bonds"] for key in ("i", "j")}
+    for i, atom in enumerate(atoms):
+        if i not in endpoints and atom["_source_molecule_index"] not in focus:
+            raise ValueError("wireframe would omit an isolated context atom")
+    return {"molecule_indices": sorted(focus)}
+
+
+def _anchors(scene, plan):
+    atoms = scene["draw_atoms"]
+    camera = CameraTransform(plan.camera, plan.width, plan.height)
+    projected = camera.project_world([a["cart"] for a in atoms])
+    anchors = {}
+    for i, atom in enumerate(atoms):
+        instance = atom_instance_id(atom)
+        identity = source_image_identity(atom, scene["_canonical_source_atoms"], i)
+        if identity is None or instance in anchors:
+            raise ValueError("missing or ambiguous periodic site identity")
+        anchors[instance] = {
+            "element": atom["elem"],
+            "site_id": atom["_mck_atom_id"],
+            "molecule_index": atom["_source_molecule_index"],
+            "image": identity[1],
+            "assembly": atom.get("da"),
+            "part": disorder_part_label(atom),
+            "occupancy": atom["occ"],
+            "world_A": atom["cart"].tolist(),
+            "xy_px": projected.xy[i].tolist(),
+        }
+    return anchors
+
+
+def focus_plan(
+    bundle,
+    targets,
+    *,
+    scope,
+    fade: ContextFade | None = None,
+    context_opacity=DEFAULT_OPACITY,
+    width=720,
+    height=720,
+    direction=DEFAULT_DIRECTION,
+):
+    """Return a single-view plan and a source-to-pixel map for a loaded molecular crystal."""
+    if not 0 <= context_opacity <= 1:
+        raise ValueError("context_opacity must be in [0, 1]")
+    scene = build_bundle_scene(
+        bundle,
+        display_mode="unit_cell",
+        include_boundary_replicas=True,
+        include_minor=True,
+    )
+    atoms = scene["draw_atoms"]
+    if scope == "molecule":
+        by_id = {atom_instance_id(a): a for a in atoms}
+        ids = tuple(targets)
+        if (
+            len(by_id) != len(atoms)
+            or not ids
+            or len(set(ids)) != len(ids)
+            or any(i not in by_id for i in ids)
+        ):
+            raise ValueError("missing, stale or ambiguous focus instance IDs")
+        targets = [by_id[i]["_source_molecule_index"] for i in ids]
+    elif scope != "molecule_indices":
+        raise ValueError("scope must be molecule or molecule_indices")
+    focus = _selector(scene, targets)
+    plan = rendering.prepare_render(
+        scene,
+        render=rendering.RenderSpec(
+            width=width,
+            height=height,
+            show_cell=False,
+            disorder="opacity",
+            atom_scale=3.4,
+            bond_radius=0.09,
+        ),
+        atom_groups=[
+            {"selector": {"all": True}, "style": "wireframe"},
+            {"selector": focus, "style": "ball_stick"},
+        ],
+        bond_groups=[
+            {"selector": {"all": True}, "style": "wireframe", "radius_scale": 5.0},
+            {"selector": focus, "style": "stick", "radius_scale": 1.0},
+        ],
+    )
+    # Group opacity replaces the disorder weight. Multiplying the resolved
+    # wireframe alpha keeps both endpoint colours and every occupancy factor.
+    selected = set(focus["molecule_indices"])
+    points = [a["cart"] for a in atoms if a["_source_molecule_index"] in selected]
+    weights = [
+        fade.alpha(min(dist(a["cart"], point) for point in points))
+        if fade
+        else context_opacity
+        for a in atoms
+    ]
+
+    def multiplier(p):
+        i, j = p.metadata["atom_indices"]
+        return (weights[i] + weights[j]) / 2
+
+    primitives = tuple(
+        replace(p, rgba=(*p.rgba[:3], p.rgba[3] * multiplier(p)))
+        if isinstance(p, rendering.LinePrimitive) and p.metadata.get("kind") == "bond"
+        else p
+        for p in plan.primitives
+    )
+    # Structure-only plans use a bounding sphere that holds for any direction.
+    fitted = plan.camera
+    view = rendering.CameraSpec.looking_along(
+        direction,
+        target=fitted.target,
+        distance=dist(fitted.position, fitted.target),
+        near=fitted.near,
+        far=fitted.far,
+        ortho_scale=fitted.ortho_scale,
+    )
+    viewport = replace(plan.viewports[0], primitives=primitives, camera=view)
+    plan = replace(plan, viewports=(viewport,))
+    snapshot = snapshot_from_crystal(bundle.crystal, ref=StructureRef("source", 1))
+    return plan, {
+        "structure_fingerprint": snapshot.fingerprint,
+        "focus": focus,
+        "scope": scope,
+        "context_opacity": None if fade else context_opacity,
+        "fade": asdict(fade) if fade else None,
+        "image_size_px": [width, height],
+        "camera": asdict(plan.camera),
+        "px_per_angstrom": height / (2 * plan.camera.ortho_scale),
+        "anchors": _anchors(scene, plan),
+    }

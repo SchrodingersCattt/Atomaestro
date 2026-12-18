@@ -51,8 +51,8 @@ context remains in the graph, frame and coordinate export.
 
 This example requires finite rank-zero molecular components. It rejects
 unknown selections, ambiguous instance IDs and isolated context atoms that
-a wireframe would hide. It uses uniform context opacity. Cross-state matching,
-distance fades, detail panels and other rendering backends are outside its scope.
+a wireframe would hide. Uniform opacity is the default. Cross-state matching,
+detail panels and other rendering backends are outside its scope.
 
 ## Structure source
 
@@ -61,3 +61,14 @@ public-domain data from the Crystallography Open Database. The included
 [CIF](urea_1008775.cif) preserves the original metadata and attribution to
 Guth, Heger, Klein, Treutmann and Scheringer, *Zeitschrift für Kristallographie*
 **153**, 237–254 (1980).
+
+## Distance fade
+
+From the checkout, use an exact anchor key from the same structure revision.
+
+```sh
+python -m examples.molecule_focus.render tests/fixtures/synthetic_scope_disorder.cif \
+  focus.png --instance 'atom:source:0|disorder:0' --fade 1 11 0.8 0.1
+```
+
+See the [Display API](../../docs/agents/molecule_focus.md) for scope and alpha rules.

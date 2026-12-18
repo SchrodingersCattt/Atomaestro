@@ -319,7 +319,10 @@ def _build_render_parser(
         "--atom-scale",
         type=float,
         default=1.0,
-        help="Atom radius scale factor (default: 1.0).",
+        help=(
+            "Multiplier on each atom's drawn radius (a representation scale times "
+            "the van der Waals radius), applied before the floor (default: 1.0)."
+        ),
     )
     p.add_argument(
         "--bond-radius",
@@ -334,8 +337,8 @@ def _build_render_parser(
         default=None,
         metavar="ANGSTROM",
         help=(
-            "Minimum rendered atom radius in Å; hydrogen defaults to 1.5 × "
-            "bond radius when omitted."
+            "Minimum drawn atom radius in Å for every element; replaces the "
+            "default floor, which is the bond radius."
         ),
     )
     add_isosurface_arguments(p)

@@ -68,8 +68,9 @@ BUILTIN_STYLE: dict[str, Any] = {
     "display_mode": "formula_unit",
     "atom_scale": 1.0,
     "bond_radius": 0.15,
-    # H/D atoms use 1.5 * bond_radius when this is None.  Callers can set
-    # an explicit Angstrom floor for publication or per-backend styling.
+    # Element-agnostic sphere floor in Å. None means the bond radius: no atom
+    # is drawn thinner than its bonds. A number replaces that floor for every
+    # element (see mat_viewer.render.radius).
     "min_atom_radius": None,
     "material": "mesh",
     "style": "ball_stick",

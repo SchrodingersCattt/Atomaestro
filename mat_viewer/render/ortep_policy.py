@@ -8,7 +8,7 @@ import warnings
 
 import numpy as np
 
-from .radius import clamp_displacement_radius, hydrogen_radius_floor
+from .radius import atom_radius_floor, clamp_displacement_radius
 
 # Display defaults in Å². A ceiling conveys no judgment about ADP quality.
 # These are visual caps, not measured ADPs.
@@ -183,7 +183,7 @@ class OrtepPolicy:
     mode: str
     probability: float
     hydrogen_radius: float | None
-    hydrogen_floor: float
+    radius_floor: float
 
     def __post_init__(self):
         mode, radius = normalize_adp_selection(
@@ -199,7 +199,7 @@ class OrtepPolicy:
             style.get("ortep_adp_mode"),
             float(style.get("ortep_probability", 0.5)),
             radius,
-            hydrogen_radius_floor(style),
+            atom_radius_floor(style),
         )
 
     def plain_sphere(self, element: str) -> bool:
@@ -214,7 +214,6 @@ class OrtepPolicy:
         )
 
     def displacement(self, matrix, element: str) -> np.ndarray | None:
-        hydrogen = _element_symbol(element) in HYDROGEN_ELEMENTS
         if self.plain_sphere(element):
             from .geometry import fixed_isotropic_displacement
 
@@ -224,8 +223,9 @@ class OrtepPolicy:
         if self.mode == "crystallographic":
             return np.asarray(matrix, dtype=float)
         matrix = cap_visual_displacement(matrix, element)
-        if hydrogen:
-            matrix = clamp_displacement_radius(matrix, self.hydrogen_floor, probability=self.probability)
+        if self.mode == "visual_clamped":
+            # The element-agnostic sphere floor: no ellipsoid thinner than a bond.
+            matrix = clamp_displacement_radius(matrix, self.radius_floor, probability=self.probability)
         return matrix
 
     def metadata(self) -> dict:
@@ -248,6 +248,6 @@ class OrtepPolicy:
             )
             record["heavy_atoms"] = "visual eigenvalue ceiling"
         elif self.mode == "visual_clamped":
-            record["minimum_hydrogen_radius_A"] = self.hydrogen_floor
-            record["minimum_hydrogen_radius_kind"] = "visual floor"
+            record["minimum_radius_A"] = self.radius_floor
+            record["minimum_radius_kind"] = "visual floor: bond radius unless min_atom_radius is set"
         return record

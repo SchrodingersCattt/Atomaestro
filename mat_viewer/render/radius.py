@@ -1,94 +1,122 @@
-"""Shared visual-radius policies for atom and bond renderers.
+"""Shared visual-radius policy for atom and bond renderers.
 
-Chemistry supplies the element radius.  This module only applies a display
-floor for hydrogen so a thin N-H/O-H bond cannot hide the atom marker.  The
-floor follows the bond radius by default and can be overridden by the public
-``min_atom_radius`` style/config field.
+One element table and one rule. The reference radius of an element is
+MolCrysKit's van der Waals radius (``mat_viewer.config.atom_radius``; a
+user-config ``colors.atom_radius`` entry or a per-atom ``radius`` override
+replaces it for the elements or atoms it names). Each sphere representation
+draws a fixed multiple of that reference radius, multiplied by
+``atom_scale``. The only floor is element-agnostic: no atom is drawn thinner
+than the bond cylinder (``bond_radius``), unless ``min_atom_radius`` sets an
+explicit floor in Å instead. ``stick`` draws every atom at the bond radius.
+The drawn radius is therefore monotone in the reference radius within a
+representation, for every element, hydrogen included.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from functools import lru_cache
+from types import MappingProxyType
 from typing import Any
 
 import numpy as np
 
-HYDROGEN_RADIUS_BOND_FACTOR = 1.5
-# Coordination ball-and-stick uses the same cylinders as a covalent stick.
-# The compact 0.46 ball-stick scale sits on the display radius and leaves
-# the sphere no larger than the cylinder. A coordination endpoint stays at
-# least this many bond-radii across so the contact reads as ball-and-stick.
-COORDINATION_RADIUS_BOND_FACTOR = 2.0
+# Multiples of the reference (van der Waals) radius, one per representation.
+# Ball-and-stick: 20 % of the van der Waals radius, the long-standing
+# molecular-graphics convention (Jmol's default ``spacefill 20%``). Hydrogen
+# (1.20 Å) is then 0.24 Å, still 1.6 times the default 0.15 Å bond.
+BALL_STICK_REFERENCE_SCALE = 0.20
+# Ball (spheres without sticks): the largest round fraction at which bonded
+# spheres of common covalent bonds do not intersect (O-H 0.97 Å:
+# 0.35 x (1.52 + 1.20) = 0.95 Å; C-H 1.09 Å: 1.02 Å; C-C 1.54 Å: 1.19 Å).
+BALL_REFERENCE_SCALE = 0.35
+# Space filling and ``vdw``: the full van der Waals sphere.
+SPACE_FILLING_REFERENCE_SCALE = 1.0
+REFERENCE_RADIUS_SCALES = MappingProxyType(
+    {
+        "ball_stick": BALL_STICK_REFERENCE_SCALE,
+        "flat_illustration": BALL_STICK_REFERENCE_SCALE,
+        # The ORTEP missing-ADP placeholder is the ball-and-stick sphere.
+        "ortep": BALL_STICK_REFERENCE_SCALE,
+        "ball": BALL_REFERENCE_SCALE,
+        "space_filling": SPACE_FILLING_REFERENCE_SCALE,
+        "vdw": SPACE_FILLING_REFERENCE_SCALE,
+    }
+)
+# Representations whose atoms are drawn at the bond radius.
+BOND_RADIUS_REPRESENTATIONS = frozenset({"stick", "wireframe"})
+DEFAULT_BOND_RADIUS_A = 0.15
 
 
-def hydrogen_radius_floor(
+def _mode(representation: str | None) -> str:
+    return str(representation or "ball_stick").lower().replace("-", "_")
+
+
+def reference_radius(element: str) -> float:
+    """The element's reference radius in Å (user override or MolCrysKit vdW)."""
+    from ..config import atom_radius
+
+    return float(atom_radius(element))
+
+
+def atom_radius_floor(
     style: Mapping[str, Any] | None = None,
     *,
     bond_radius: float | None = None,
     min_atom_radius: float | None = None,
 ) -> float:
-    """Return the effective H/D radius floor in Angstroms.
+    """Return the element-agnostic radius floor in Å.
 
-    ``min_atom_radius`` is an explicit caller override.  When omitted, the
-    floor is ``1.5 * bond_radius``; this keeps the policy stable as the bond
-    slider changes while retaining a small, easy-to-configure public knob.
+    ``min_atom_radius`` is an explicit floor that replaces the default.
+    Otherwise the floor is the bond radius, so no atom is thinner than the
+    cylinders attached to it.
     """
     values = style or {}
     if min_atom_radius is None:
         min_atom_radius = values.get("min_atom_radius")
     if min_atom_radius is not None:
         value = float(min_atom_radius)
-        if value < 0.0:
+        if value < 0.0 or not np.isfinite(value):
             raise ValueError("min_atom_radius must be non-negative")
         return value
     if bond_radius is None:
-        bond_radius = values.get("bond_radius", 0.15)
-    value = float(bond_radius)
-    if value <= 0.0:
+        bond_radius = values.get("bond_radius", DEFAULT_BOND_RADIUS_A)
+    value = float(DEFAULT_BOND_RADIUS_A if bond_radius is None else bond_radius)
+    if value <= 0.0 or not np.isfinite(value):
         raise ValueError("bond_radius must be positive")
-    return HYDROGEN_RADIUS_BOND_FACTOR * value
+    return value
 
 
 def rendered_atom_radius(
     *,
     element: str,
-    stored_radius: float,
     representation: str,
+    stored_radius: float | None = None,
     atom_scale: float = 1.0,
     bond_radius: float | None = None,
     min_atom_radius: float | None = None,
-    coordination: bool = False,
 ) -> float:
-    """Return the sphere radius for one representation.
+    """Return the drawn sphere radius of one atom.
 
-    ``vdw`` uses MolCrysKit's van der Waals table and ignores
-    ``stored_radius``. ``ball`` and ``space_filling`` keep the compact
-    display radius, with the existing 0.2 Å floor. Other styles keep the
-    0.46 ball-and-stick scale and the 0.16 Å floor.
+    ``stored_radius`` is the atom's reference radius (the scene stamps
+    ``atom["atom_radius"]`` from :func:`reference_radius`); when omitted the
+    element table is read. ``stick`` and ``wireframe`` return the bond
+    radius. Every other representation returns
+    ``max(floor, scale x reference x atom_scale)`` with the scale from
+    ``REFERENCE_RADIUS_SCALES`` and the floor from :func:`atom_radius_floor`.
     """
-    mode = str(representation).lower().replace("-", "_")
-    if mode == "vdw":
-        from ..config import vdw_radius
-
-        value = float(vdw_radius(element))
-        coordination = False
-    else:
-        value = float(stored_radius)
-    rendered = atom_visual_radius(
-        value,
-        element=element,
-        representation=representation,
-        atom_scale=atom_scale,
-        bond_radius=bond_radius,
-        min_atom_radius=min_atom_radius,
-        coordination=coordination and mode == "ball_stick",
-    )
-    if mode == "vdw":
-        return rendered
-    if mode in {"space_filling", "ball"}:
-        return max(rendered, 0.2)
-    return max(rendered, 0.16)
+    mode = _mode(representation)
+    bond = float(DEFAULT_BOND_RADIUS_A if bond_radius is None else bond_radius)
+    if mode in BOND_RADIUS_REPRESENTATIONS:
+        return bond
+    if mode not in REFERENCE_RADIUS_SCALES:
+        raise ValueError(f"unsupported representation for an atom radius: {representation!r}")
+    reference = reference_radius(element) if stored_radius is None else float(stored_radius)
+    scale = float(atom_scale)
+    if reference < 0.0 or scale <= 0.0 or not np.isfinite(reference * scale):
+        raise ValueError("atom_radius and atom_scale must be positive")
+    floor = atom_radius_floor(bond_radius=bond, min_atom_radius=min_atom_radius)
+    return max(floor, REFERENCE_RADIUS_SCALES[mode] * reference * scale)
 
 
 def atom_visual_radius(
@@ -100,49 +128,21 @@ def atom_visual_radius(
     style: Mapping[str, Any] | None = None,
     bond_radius: float | None = None,
     min_atom_radius: float | None = None,
-    coordination: bool = False,
 ) -> float:
-    """Return one backend-neutral rendered atom radius.
-
-    Non-hydrogen caller radii are preserved.  H/D receives the display floor
-    after the representation's compact ball-stick scale is applied.
-    ``coordination`` is set by the caller for an endpoint of a MolCrysKit
-    coordination edge when the active style strokes sticks. The sphere is
-    then at least ``COORDINATION_RADIUS_BOND_FACTOR`` times the bond
-    cylinder, so the compact ball-stick scale cannot swallow the atom.
-    Ball and space-filling callers leave the flag false.
-
-    ``vdw`` is not that compact scale. The caller passes one tabulated van
-    der Waals radius from MolCrysKit. This function multiplies it by
-    ``atom_scale`` only: no 0.46 factor, no hydrogen display floor, and no
-    substitution of the compact display table.
-    """
-    value = float(atom_radius)
-    scale = float(atom_scale)
-    if value < 0.0 or scale <= 0.0:
-        raise ValueError("atom_radius and atom_scale must be positive")
-    mode = str(representation).lower().replace("-", "_")
-    if mode == "vdw":
-        return value * scale
-    base = value if mode in {"ball", "space_filling"} else value * 0.46
-    rendered = base * scale
-    if str(element).strip().capitalize() in {"H", "D"}:
-        rendered = max(
-            rendered,
-            hydrogen_radius_floor(
-                style,
-                bond_radius=bond_radius,
-                min_atom_radius=min_atom_radius,
-            ),
-        )
-    if coordination:
-        if bond_radius is None and style is not None:
-            bond_radius = style.get("bond_radius", 0.15)
-        cylinder = float(0.15 if bond_radius is None else bond_radius)
-        if cylinder <= 0.0 or not np.isfinite(cylinder):
-            raise ValueError("bond_radius must be positive")
-        rendered = max(rendered, COORDINATION_RADIUS_BOND_FACTOR * cylinder)
-    return rendered
+    """:func:`rendered_atom_radius` for a stored reference radius and a style."""
+    values = style or {}
+    if bond_radius is None:
+        bond_radius = values.get("bond_radius")
+    if min_atom_radius is None:
+        min_atom_radius = values.get("min_atom_radius")
+    return rendered_atom_radius(
+        element=element,
+        representation=representation,
+        stored_radius=atom_radius,
+        atom_scale=atom_scale,
+        bond_radius=None if bond_radius is None else float(bond_radius),
+        min_atom_radius=None if min_atom_radius is None else float(min_atom_radius),
+    )
 
 
 def clamp_displacement_radius(
@@ -187,57 +187,49 @@ def _clamped_displacement_bytes(raw: bytes, minimum: float, probability: float) 
     return np.ascontiguousarray(matrix, dtype=np.float64).tobytes()
 
 
+def atom_element(atom: Mapping[str, Any]) -> str:
+    return str(atom.get("elem") or atom.get("symbol") or atom.get("element") or "C")
+
+
+def stored_reference_radius(atom: Mapping[str, Any]) -> float:
+    """The atom's stored reference radius, or its element's table value."""
+    stored = atom.get("atom_radius", atom.get("radius"))
+    if stored is None:
+        return reference_radius(atom_element(atom))
+    return float(stored)
+
+
 def display_sphere_radius(
     atom: Mapping[str, Any],
     style: Mapping[str, Any] | None = None,
     *,
     minimum_stored_radius: float | None = None,
 ) -> float:
-    """Radius of the sphere drawn for ``style``.
+    """Radius of the sphere drawn for ``atom`` under ``style``.
 
-    ``vdw`` reads MolCrysKit once inside :func:`rendered_atom_radius` and
-    multiplies that tabulated value by ``atom_scale`` only. Other styles
-    pass the stored display radius as representation ``ball``, so a
-    ball-and-stick 0.46 factor already stored on the atom is not applied
-    again. A ball-and-stick coordination endpoint still clears the bond
-    cylinder.
+    The representation is the atom's own ``_render_style`` when an atom group
+    set one, else ``style["style"]``. The same function sizes RenderPlan
+    spheres, so both paths read the stored radius one way.
     """
     values = style or {}
-    representation = str(values.get("style", "ball")).lower().replace("-", "_")
-    element = str(
-        atom.get("elem") or atom.get("symbol") or atom.get("element") or "C"
-    )
-    atom_scale = float(values.get("atom_scale", 1.0))
-    bond_radius = values.get("bond_radius")
-    min_atom_radius = values.get("min_atom_radius")
-    if representation == "vdw":
-        return rendered_atom_radius(
-            element=element,
-            stored_radius=0.0,
-            representation="vdw",
-            atom_scale=atom_scale,
-            bond_radius=None if bond_radius is None else float(bond_radius),
-            min_atom_radius=(
-                None if min_atom_radius is None else float(min_atom_radius)
-            ),
-            coordination=False,
-        )
-    stored = atom.get("atom_radius", atom.get("radius", 0.18))
-    value = float(stored)
+    representation = atom.get("_render_style") or values.get("style", "ball_stick")
+    value = stored_reference_radius(atom)
     if minimum_stored_radius is not None:
         value = max(value, float(minimum_stored_radius))
     return atom_visual_radius(
         value,
-        element=element,
-        representation="ball",
-        atom_scale=atom_scale,
+        element=atom_element(atom),
+        representation=_drawable(representation),
+        atom_scale=float(values.get("atom_scale", 1.0)),
         style=values,
-        bond_radius=bond_radius,
-        min_atom_radius=min_atom_radius,
-        coordination=(
-            representation == "ball_stick" and bool(atom.get("_coordination_site"))
-        ),
     )
+
+
+def _drawable(representation) -> str:
+    mode = _mode(representation)
+    if mode in REFERENCE_RADIUS_SCALES or mode in BOND_RADIUS_REPRESENTATIONS:
+        return mode
+    return "ball_stick"
 
 
 def display_atom_radii(
@@ -267,15 +259,10 @@ def union_representation_bounds(
     *,
     representation: str = "ball_stick",
     atom_scale: float = 1.0,
-    bond_radius: float = 0.15,
+    bond_radius: float = DEFAULT_BOND_RADIUS_A,
     min_atom_radius: float | None = None,
 ):
-    """Grow an axis-aligned box so each drawn sphere lies inside it.
-
-    Bounds built for the viewer already contain the compact display radius.
-    ``ball`` and ``ball_stick`` therefore stay put. ``vdw`` extends the box
-    to the tabulated van der Waals sphere.
-    """
+    """Grow an axis-aligned box so each drawn sphere lies inside it."""
     low = np.asarray(mins, dtype=float).copy()
     high = np.asarray(maxs, dtype=float).copy()
     if low.shape != (3,) or high.shape != (3,):
@@ -288,24 +275,19 @@ def union_representation_bounds(
             continue
         try:
             cart = np.asarray(cart_value, dtype=float)
-            stored = float(atom.get("atom_radius", atom.get("radius", 0.18)))
+            stored = stored_reference_radius(atom)
         except (TypeError, ValueError):
             continue
         if cart.shape != (3,) or not np.all(np.isfinite(cart)):
             continue
-        element = str(atom.get("elem") or atom.get("symbol") or atom.get("element") or "C")
-        chosen = str(atom.get("_render_style") or representation or "ball_stick")
+        chosen = _drawable(atom.get("_render_style") or representation)
         radius = rendered_atom_radius(
-            element=element,
+            element=atom_element(atom),
             stored_radius=stored,
             representation=chosen,
             atom_scale=float(atom_scale),
             bond_radius=float(bond_radius),
             min_atom_radius=min_atom_radius,
-            coordination=(
-                chosen.lower().replace("-", "_") == "ball_stick"
-                and bool(atom.get("_coordination_site"))
-            ),
         )
         low = np.minimum(low, cart - radius)
         high = np.maximum(high, cart + radius)
@@ -337,14 +319,21 @@ def cover_axis_ranges(
 
 
 __all__ = [
-    "COORDINATION_RADIUS_BOND_FACTOR",
-    "HYDROGEN_RADIUS_BOND_FACTOR",
+    "BALL_REFERENCE_SCALE",
+    "BALL_STICK_REFERENCE_SCALE",
+    "BOND_RADIUS_REPRESENTATIONS",
+    "DEFAULT_BOND_RADIUS_A",
+    "REFERENCE_RADIUS_SCALES",
+    "SPACE_FILLING_REFERENCE_SCALE",
+    "atom_element",
+    "atom_radius_floor",
     "atom_visual_radius",
     "clamp_displacement_radius",
     "cover_axis_ranges",
     "display_atom_radii",
     "display_sphere_radius",
-    "hydrogen_radius_floor",
+    "reference_radius",
     "rendered_atom_radius",
+    "stored_reference_radius",
     "union_representation_bounds",
 ]

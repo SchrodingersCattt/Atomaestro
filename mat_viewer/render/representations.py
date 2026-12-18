@@ -23,9 +23,6 @@ REPRESENTATIONS = frozenset(
     }
 )
 
-# Compact display radii (``colors.ATOM_RADIUS``), not van der Waals radii.
-COMPACT_DISPLAY_REPRESENTATIONS = frozenset({"ball", "space_filling"})
-
 # Sphere-only drawings. They do not stroke bonds and do not add the
 # cross-boundary bond-endpoint images that stick styles keep.
 SPHERE_ONLY_REPRESENTATIONS = frozenset({"ball", "space_filling", "vdw"})
@@ -77,7 +74,6 @@ def illustration_sphere_metadata(metadata: dict) -> dict:
 
 __all__ = [
     "BOND_CAPABLE_REPRESENTATIONS",
-    "COMPACT_DISPLAY_REPRESENTATIONS",
     "REPRESENTATIONS",
     "SPHERE_ONLY_REPRESENTATIONS",
     "bond_stroke_for",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 # ruff: noqa: F401,F403,F405
 
+from .radius import display_sphere_radius
 from .retention import ensure_budgeted_cache
 from .common import *
 from .meshes import *
@@ -59,7 +60,7 @@ def _minor_outline_traces(scene: dict, style: dict):
             continue
         if style.get("show_minor_only", False) and not atom["is_minor"]:
             continue
-        radius = float(atom["atom_radius"]) * float(style["atom_scale"]) * ring_scale
+        radius = display_sphere_radius(atom, style) * ring_scale
         color = _atom_render_color(atom, style, light=True)
         cylinder_radius = base_cylinder_radius * (1.0 + 2.0 * (1.0 - occ))
         radius_bin = int(round(cylinder_radius * 1000))
@@ -169,8 +170,9 @@ def _highlight_traces(scene: dict, style: dict):
     for atom in scene["draw_atoms"]:
         if atom["is_minor"] or atom["elem"] == "H":
             continue
-        size = max(5.0, 55.0 * atom["atom_radius"] * float(style["atom_scale"]))
-        center = np.array(atom["cart"], dtype=float) + light_dir * (atom["atom_radius"] * float(style["atom_scale"]) * 0.25)
+        drawn = display_sphere_radius(atom, style)
+        size = max(5.0, 55.0 * drawn)
+        center = np.array(atom["cart"], dtype=float) + light_dir * (drawn * 0.25)
         key = atom["color_light"]
         groups.setdefault(key, {"x": [], "y": [], "z": [], "size": []})
         groups[key]["x"].append(float(center[0]))

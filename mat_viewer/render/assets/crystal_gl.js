@@ -127,7 +127,7 @@ function prepare(gl,shapes,s){
     const balls=[],ell=[],sticks=[];
     s.atoms.forEach((a,i)=>{
       if(h(i)!==hydrogen)return;
-      const r=h(i)?.21:a[4]==="Cl"?.47:.36;
+      const r=a[7];
       const sphere=[r,0,0,0,r,0,0,0,r];
       balls.push(...a.slice(0,3),...sphere,...colors[i]);
       if(s.ellipsoids)ell.push(...a.slice(0,3),...(a[6]||sphere),...colors[i]);
@@ -136,7 +136,7 @@ function prepare(gl,shapes,s){
       const i=b[6],j=b[7];
       if((h(i)||h(j))!==hydrogen)continue;
       const a=b.slice(0,3),c=b.slice(3,6),mid=mul(add(a,c),.5);
-      line(sticks,a,mid,.087,colors[i]);line(sticks,mid,c,.087,colors[j]);
+      line(sticks,a,mid,s.bond_radius,colors[i]);line(sticks,mid,c,s.bond_radius,colors[j]);
     }
     return {balls:batch(gl,shapes[0],balls),ell:batch(gl,shapes[0],ell),sticks:batch(gl,shapes[1],sticks)};
   });

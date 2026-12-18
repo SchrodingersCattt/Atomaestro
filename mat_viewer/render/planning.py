@@ -8,7 +8,7 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 
-from ..config import atom_radius as configured_atom_radius
+from ..config import atom_radius as reference_atom_radius
 from ..config import element_color as configured_element_color
 from .bond_annotations import bond_annotation_primitives
 from .compass_overlay import attach_lattice_compass_metadata
@@ -43,7 +43,7 @@ from .property_planning import prepare_render_property, property_color_for_atom,
 from ..style.disorder import bond_effective_opacity
 from .lighting import note_plan_lighting
 from .radius import (
-    hydrogen_radius_floor,
+    atom_radius_floor,
     rendered_atom_radius,
 )
 from .representations import (
@@ -145,7 +145,7 @@ def prepare_render(
         resolve_adp_mode(render_spec.ortep_adp_mode, render_spec.ortep_hydrogen_radius),
         render_spec.ortep_probability,
         render_spec.ortep_hydrogen_radius,
-        hydrogen_radius_floor(bond_radius=render_spec.bond_radius, min_atom_radius=render_spec.min_atom_radius),
+        atom_radius_floor(bond_radius=render_spec.bond_radius, min_atom_radius=render_spec.min_atom_radius),
     )
     ortep_view_direction = (
         np.asarray(camera_spec.position) - np.asarray(camera_spec.target)
@@ -922,7 +922,7 @@ def _site_mapping(
         "is_disordered": bool(_value(site, "is_disordered", default=False)),
         "label": str(_value(site, "label", default="")),
         "cartesian_position_A": np.asarray(position, dtype=float),
-        "atom_radius": configured_atom_radius(symbol),
+        "atom_radius": reference_atom_radius(symbol),
         "occupancy": float(_value(site, "occupancy", default=1.0)),
         "disorder_group": _value(site, "disorder_group", default=None),
         "disorder_assembly": _value(site, "disorder_assembly", default=None),
@@ -1306,12 +1306,11 @@ def _atom_radius(
 ) -> float:
     return rendered_atom_radius(
         element=str(_value(atom, "symbol", "elem", "element", default="C")),
-        stored_radius=float(_value(atom, "atom_radius", "radius", default=0.5)),
+        stored_radius=_value(atom, "atom_radius", "radius", default=None),
         representation=representation,
         atom_scale=atom_scale,
         bond_radius=bond_radius,
         min_atom_radius=min_atom_radius,
-        coordination=bool(_value(atom, "_coordination_site", default=False)),
     )
 
 def _displacement_matrix(atom: Any, *, isotropic: bool = True) -> np.ndarray | None:

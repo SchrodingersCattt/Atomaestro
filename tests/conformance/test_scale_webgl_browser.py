@@ -27,7 +27,7 @@ import pytest
 from tests.app.test_camera_browser_regression import _chrome, _playwright_module, _unavailable
 from tests.conformance import adapters
 from tests.conformance.fixtures import CANONICAL, CASES_BY_ID
-from tests.conformance.harness import matrix_params, record, run_check
+from tests.conformance.harness import matrix_params, record, recorder, run_check
 from tests.conformance.measure import measure_raster
 
 pytestmark = [
@@ -129,15 +129,15 @@ def webgl_measurements(tmp_path_factory):
 
 
 @pytest.mark.parametrize(("case_id", "check"), matrix_params(BACKEND))
-def test_physical_scale(case_id, check, record_property, webgl_measurements):
+def test_physical_scale(case_id, check, request, webgl_measurements):
     measurements = webgl_measurements["cases"]
     if check in ("atom_diameter", "bond_width"):
         # The model has no radius field: the requested 0.4 A atom and
         # 0.1 A bond cannot be passed to the viewer at all.
         measurement = measurements[case_id]
         value = measurement.atom_diameter_px[0] if check == "atom_diameter" else measurement.bond_width_px
-        record(record_property, BACKEND, case_id, check, {
+        record(recorder(request), BACKEND, case_id, check, {
             "ok": False, "measured": value, "not_measurable": "viewer model has no radius field",
         })
         pytest.fail(f"webgl {case_id} {check}: the requested radius cannot be passed; drew {value:.2f} px")
-    run_check(BACKEND, case_id, check, record_property, measurer=lambda _backend, case: measurements[case])
+    run_check(BACKEND, case_id, check, recorder(request), measurer=lambda _backend, case: measurements[case])

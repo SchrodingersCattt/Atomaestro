@@ -35,7 +35,8 @@ os.environ.pop("MATTERVIS_CONFIG", None)
 
 # Loaded after tests/ is on sys.path. The guard has to be a plugin so its
 # hooks run on the xdist controller, not only inside worker conftest files.
-pytest_plugins = ["_pytest_worker_guard"]
+# The physical-scale conformance report is a plugin for the same reason.
+pytest_plugins = ["_pytest_worker_guard", "_scale_conformance_report"]
 
 _INTEGRATION_DIRECTORIES = {"app", "scenes", "tui"}
 _INTEGRATION_RENDER_FILES = {

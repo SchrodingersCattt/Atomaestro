@@ -15,7 +15,7 @@ from _optional_capability import require_capability
 
 require_capability("plotly")
 
-from tests.conformance.harness import matrix_params, run_check  # noqa: E402
+from tests.conformance.harness import matrix_params, recorder, run_check  # noqa: E402
 
 BACKENDS = ("plotly_plan", "plotly_legacy_mesh", "plotly_legacy_flat", "plotly_legacy_fast")
 
@@ -28,5 +28,5 @@ BACKENDS = ("plotly_plan", "plotly_legacy_mesh", "plotly_legacy_flat", "plotly_l
         for param in matrix_params(backend)
     ],
 )
-def test_physical_scale(backend, case_id, check, record_property):
-    run_check(backend, case_id, check, record_property)
+def test_physical_scale(backend, case_id, check, request):
+    run_check(backend, case_id, check, recorder(request))

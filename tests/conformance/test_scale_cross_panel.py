@@ -17,7 +17,7 @@ import pytest
 
 from tests.conformance import adapters
 from tests.conformance.fixtures import PANEL_LARGE, PANEL_SMALL
-from tests.conformance.harness import record
+from tests.conformance.harness import record, recorder
 from tests.conformance.ledger import marks_for
 from tests.conformance.measure import measure_raster
 
@@ -95,7 +95,7 @@ def linked_measurements(renderer: str, case_id: str):
         for case_id in PANEL_CASES
     ],
 )
-def test_linked_panels_share_one_scale(renderer, case_id, record_property):
+def test_linked_panels_share_one_scale(renderer, case_id, request):
     small, large = linked_measurements(renderer, case_id)
     scale_small = small.separation_px / PANEL_SMALL.separation
     scale_large = large.separation_px / PANEL_LARGE.separation
@@ -103,7 +103,7 @@ def test_linked_panels_share_one_scale(renderer, case_id, record_property):
     # is within twice that, expressed here per angstrom.
     tolerance = 2.0 * adapters.RASTER_TOLERANCE_PX / PANEL_SMALL.separation
     record(
-        record_property, renderer, case_id, CHECK,
+        recorder(request), renderer, case_id, CHECK,
         {
             "ok": abs(scale_small - scale_large) <= tolerance,
             "measured": scale_large,

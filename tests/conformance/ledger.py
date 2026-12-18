@@ -18,6 +18,7 @@ from dataclasses import dataclass
 import pytest
 
 ANY_CHECK = "*"
+EXPECTED_FAILURES = (AssertionError, pytest.fail.Exception)
 NO_ADAPTER = "no adapter yet"
 
 
@@ -121,4 +122,7 @@ def marks_for(backend: str, case_id: str, check: str) -> list:
     entry = entry_for(backend, case_id, check)
     if entry is None:
         return []
-    return [pytest.mark.xfail(strict=True, reason=f"ledger: {entry.reason}")]
+    # ``raises`` keeps the ledger honest: only a failed check (an assertion
+    # or the suite's explicit pytest.fail) counts as the expected failure. A
+    # harness error such as a TypeError still fails the test.
+    return [pytest.mark.xfail(strict=True, raises=EXPECTED_FAILURES, reason=f"ledger: {entry.reason}")]

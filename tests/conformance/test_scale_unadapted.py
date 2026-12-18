@@ -11,7 +11,7 @@ from __future__ import annotations
 import pytest
 
 from tests.conformance.backends import BACKENDS
-from tests.conformance.harness import matrix_params, run_check
+from tests.conformance.harness import matrix_params, recorder, run_check
 
 UNADAPTED = tuple(
     backend.backend_id for backend in BACKENDS if backend.adapter is None and backend.module is None
@@ -26,5 +26,5 @@ UNADAPTED = tuple(
         for param in matrix_params(backend)
     ],
 )
-def test_physical_scale(backend, case_id, check, record_property):
-    run_check(backend, case_id, check, record_property)
+def test_physical_scale(backend, case_id, check, request):
+    run_check(backend, case_id, check, recorder(request))

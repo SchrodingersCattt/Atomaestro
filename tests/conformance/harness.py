@@ -85,6 +85,16 @@ def measure(backend_id: str, case_id: str) -> Measurement:
     return adapter(CASES_BY_ID[case_id])
 
 
+def recorder(request):
+    """Append report properties to the test item.
+
+    Same effect as the ``record_property`` fixture, which warns (an error
+    under this suite's warning filter) when ``--junitxml`` uses xunit2, as
+    the CI browser job does.
+    """
+    return lambda name, value: request.node.user_properties.append((name, value))
+
+
 def record(record_property, backend_id: str, case_id: str, check: str, payload: dict) -> None:
     record_property(
         REPORT_PROPERTY,

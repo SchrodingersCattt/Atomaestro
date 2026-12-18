@@ -1,8 +1,10 @@
-"""Collect per-backend measurements and print them at the end of the run.
+"""Collect physical-scale conformance measurements and print them at the end.
 
-Tests record one JSON property per check (``harness.REPORT_PROPERTY``).
-Properties travel with the test report, so this also works under xdist,
-where the hooks below run on the controller. The JSON report is written
+The tests in ``tests/conformance`` record one JSON property per check
+(``harness.REPORT_PROPERTY``). Properties travel with the test report.
+This module is a plugin listed in ``tests/conftest.py`` rather than a
+``tests/conformance/conftest.py``: under xdist the controller does not
+collect, so only a plugin's hooks run where the reports arrive. The JSON report is written
 to ``$MATTERVIS_CONFORMANCE_REPORT`` when set, otherwise to
 ``scale-conformance.json`` in pytest's base temporary directory.
 """

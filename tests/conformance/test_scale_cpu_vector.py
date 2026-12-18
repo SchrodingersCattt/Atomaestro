@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import pytest
 
-from tests.conformance.harness import matrix_params, run_check
+from tests.conformance.harness import matrix_params, recorder, run_check
 
 BACKEND = "cpu_vector_svg"
 
 
 @pytest.mark.parametrize(("case_id", "check"), matrix_params(BACKEND))
-def test_physical_scale(case_id, check, record_property):
-    run_check(BACKEND, case_id, check, record_property)
+def test_physical_scale(case_id, check, request):
+    run_check(BACKEND, case_id, check, recorder(request))

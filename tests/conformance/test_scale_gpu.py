@@ -10,12 +10,12 @@ from __future__ import annotations
 
 import pytest
 
-from tests.conformance.harness import matrix_params, run_check
+from tests.conformance.harness import matrix_params, recorder, run_check
 
 
 @pytest.mark.parametrize(("case_id", "check"), matrix_params("gpu_packets"))
-def test_packets_physical_scale(case_id, check, record_property):
-    run_check("gpu_packets", case_id, check, record_property)
+def test_packets_physical_scale(case_id, check, request):
+    run_check("gpu_packets", case_id, check, recorder(request))
 
 
 @pytest.fixture(scope="module")
@@ -29,5 +29,5 @@ def gpu_adapter():
 
 
 @pytest.mark.parametrize(("case_id", "check"), matrix_params("gpu_raster"))
-def test_raster_physical_scale(case_id, check, record_property, gpu_adapter):
-    run_check("gpu_raster", case_id, check, record_property)
+def test_raster_physical_scale(case_id, check, request, gpu_adapter):
+    run_check("gpu_raster", case_id, check, recorder(request))

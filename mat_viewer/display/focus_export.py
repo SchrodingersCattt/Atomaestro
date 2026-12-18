@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 from dataclasses import replace
 from importlib.resources import files
 from itertools import combinations
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
@@ -112,6 +115,29 @@ def _key(plan, panel, path):
     render_png(key, path)
 
 
+def _publish(stage, outputs):
+    """Replace completed files in order and roll back ordinary rename failures."""
+    backup = stage / "previous"
+    backup.mkdir()
+    for path in outputs:
+        if path.exists():
+            shutil.copy2(path, backup / path.name)
+            shutil.copymode(path, stage / path.name)
+    published = []
+    try:
+        for path in outputs:
+            (stage / path.name).replace(path)
+            published.append(path)
+    except OSError:
+        for path in reversed(published):
+            old = backup / path.name
+            if old.exists():
+                old.replace(path)
+            else:
+                path.unlink()
+        raise
+
+
 def export_focus(
     inputs, spec, output, *, interactive=False, keys=False, spec_path=None
 ):
@@ -136,28 +162,42 @@ def export_focus(
         if keys
         else []
     )
-    outputs = [output, sidecar, *key_paths]
+    outputs = [output, *key_paths]
     if interactive:
         outputs.append(html)
+    outputs.append(sidecar)
     if spec_path is not None:
         paths.append(Path(spec_path))
     for a, b in [*combinations(outputs, 2), *((a, b) for a in outputs for b in paths)]:
         if a.resolve() == b.resolve() or (a.exists() and b.exists() and a.samefile(b)):
             raise ValueError("output paths must be distinct from each other and inputs")
+    for path in outputs:
+        if path.is_symlink() or (
+            path.exists()
+            and (
+                not path.is_file()
+                or not path.stat().st_mode & 0o222
+                or not os.access(path, os.W_OK)
+            )
+        ):
+            raise ValueError(f"expected a writable regular output file: {path}")
+    output.parent.mkdir(parents=True, exist_ok=True)
     document = _html(plan) if interactive else None
     details.update(spec=spec, image_size_px=[plan.width, plan.height], backend="cpu")
     if document:
         details["interactive"] = {"backend": "plotly", "limitation": _PREVIEW_NOTE}
-    json.dumps(details, allow_nan=False)
-    result = render_png(plan, output)
-    details["output_sha256"] = result.output_sha256
-    if document:
-        html.write_text(document, encoding="utf-8")
-    for panel, path in zip(details["panels"], key_paths):
-        _key(plan, panel, path)
-    sidecar.write_text(
-        json.dumps(details, indent=2, allow_nan=False) + "\n", encoding="utf-8"
-    )
+    with TemporaryDirectory(dir=output.parent, prefix=".focus-") as directory:
+        stage = Path(directory)
+        result = render_png(plan, stage / output.name)
+        details["output_sha256"] = result.output_sha256
+        if document:
+            (stage / html.name).write_text(document, encoding="utf-8")
+        for panel, path in zip(details["panels"], key_paths):
+            _key(plan, panel, stage / path.name)
+        (stage / sidecar.name).write_text(
+            json.dumps(details, indent=2, allow_nan=False) + "\n", encoding="utf-8"
+        )
+        _publish(stage, outputs)
     return details
 
 

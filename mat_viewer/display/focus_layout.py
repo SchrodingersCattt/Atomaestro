@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import asdict, replace
-from math import floor, log10
+from math import floor, isfinite, log10
 
 import numpy as np
 
@@ -142,14 +142,25 @@ def _required(info, extra):
     }
 
 
+def _scale_length(target):
+    """Choose the longest 1/2/5 bar that fits the physical budget."""
+    if not isfinite(target) or target <= 0:
+        raise ValueError("scale bar target must be finite and positive")
+    exponent = floor(log10(target))
+    # log10 can round up at a decade boundary. Include the previous 5 as well.
+    for n, power in ((5, exponent), (2, exponent), (1, exponent), (5, exponent - 1)):
+        length = float(f"{n}e{power}")
+        if 0 < length <= target:
+            return length
+    raise ValueError("scale bar length is not representable")
+
+
 def _scale_bar(view, width, height):
     if min(width, height) < _MIN_BAR_PANEL:
         raise ValueError("scale bars require at least 128 px on each panel axis")
     transform = CameraTransform(view.camera, width, height)
     unit = 2 * view.camera.ortho_scale / height
-    target = width * unit / 4
-    decade = 10 ** floor(log10(target))
-    length = max(n * decade for n in (1, 2, 5) if n * decade <= target)
+    length = _scale_length(width * unit / 4)
     origin = np.array(view.camera.target) + unit * (
         (16 - width / 2) * transform.right + (16 - height / 2) * transform.up
     )

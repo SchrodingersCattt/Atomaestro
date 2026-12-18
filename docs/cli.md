@@ -1183,3 +1183,8 @@ correspondence and ordered fingerprints. Output is CPU PNG and a JSON sidecar.
 `--html` adds an offline Plotly preview and `--keys` adds transparent lattice
 direction keys. Read the [specification and limitations](agents/molecule_focus.md)
 before interpreting pixel measurements.
+
+Use distinct paths for inputs and outputs. Existing outputs must be writable
+regular files. The command rejects symbolic links, stages all requested files
+beside the PNG, then replaces each file individually with the sidecar last.
+Use a separate output name for concurrent exports.

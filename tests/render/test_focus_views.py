@@ -2,7 +2,8 @@
 
 import json
 from hashlib import sha256
-from math import dist
+from math import dist, nextafter
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -10,6 +11,7 @@ from PIL import Image
 
 from mat_viewer.cli import main
 from mat_viewer.display.focus_export import export_focus, interactive_figure
+from mat_viewer.display.focus_layout import _scale_length
 from mat_viewer.display.molecule_focus import ContextFade, focus_plan, focus_views
 from mat_viewer.render.cpu import render_png
 from tests.render.test_molecule_focus import SOURCE, comparison, load
@@ -260,3 +262,71 @@ def test_publication_size_detail_scale_and_pixels(tmp_path):
                 if a["molecule_index"] == 0:
                     x, y = np.array(a["xy_px"]).astype(int)
                     assert rgb[y, x].min() < 180
+
+
+def test_scale_length_at_decade_boundaries():
+    for decade in (0.01, 100.0):
+        assert _scale_length(nextafter(decade, 0)) == decade / 2
+        assert _scale_length(decade) == decade
+
+
+def test_focus_cli_preserves_previous_bundle_on_invalid_destination(tmp_path):
+    image = tmp_path / "foo.png"
+    receipt = image.with_suffix(".anchors.json")
+    html = image.with_suffix(".html")
+    args = ["focus", str(SOURCE), "-o", str(image), "--focus"]
+    main([*args, "0"])
+    before = image.read_bytes(), receipt.read_bytes()
+    assert json.loads(before[1])["output_sha256"] == sha256(before[0]).hexdigest()
+
+    def rejected():
+        with pytest.raises(SystemExit) as error:
+            main([*args, "4", "--html"])
+        assert error.value.code == 2
+        assert (image.read_bytes(), receipt.read_bytes()) == before
+
+    html.mkdir()
+    rejected()
+    html.rmdir()
+    html.hardlink_to(receipt)
+    rejected()
+    html.unlink()
+    html.write_bytes(b"previous")
+    html.chmod(0o444)
+    try:
+        rejected()
+        assert html.read_bytes() == b"previous"
+    finally:
+        html.chmod(0o644)
+
+
+@pytest.mark.parametrize("failure", ["key", "publish"])
+def test_focus_cli_preserves_bundle_on_late_failure(tmp_path, monkeypatch, failure):
+    image = tmp_path / "foo.png"
+    receipt = image.with_suffix(".anchors.json")
+    image.write_bytes(b"previous image")
+    receipt.write_bytes(b"previous receipt")
+    before = set(tmp_path.iterdir())
+    original = Path.replace
+    calls = []
+
+    def fail_key(*args):
+        calls.append("key")
+        raise OSError("key failed")
+
+    def replace(path, destination):
+        if destination == receipt:
+            calls.append("publish")
+            raise OSError("receipt failed")
+        return original(path, destination)
+
+    if failure == "key":
+        monkeypatch.setattr("mat_viewer.display.focus_export._key", fail_key)
+    else:
+        monkeypatch.setattr(Path, "replace", replace)
+    with pytest.raises(SystemExit) as error:
+        main(["focus", str(SOURCE), "--focus", "4", "-o", str(image), "--keys"])
+    assert error.value.code == 2 and calls == [failure]
+    assert image.read_bytes() == b"previous image"
+    assert receipt.read_bytes() == b"previous receipt"
+    assert set(tmp_path.iterdir()) == before

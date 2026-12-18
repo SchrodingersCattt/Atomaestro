@@ -121,3 +121,53 @@ capture cannot pass the server fence as a drag that started on the newly
 shown scene. The real-app check is a right-drag on one structure while
 the tab changes to another: the destination center and its stored camera
 stay put.
+
+## Windows hardware run for #411
+
+Use a **disposable fresh checkout** with its own virtual environment. The
+default Dash server persists edits in the checkout. Do not target a personal
+session. From the checkout root in PowerShell, with Python, Node and Chrome
+installed, run the following in terminal A.
+
+```powershell
+python -m pip install -c requirements/ci-constraints.txt -e ".[all,test]"
+npm install --no-save playwright-core@1.64.1
+mat-vis serve --port 50114 --cif benchmarks/structures/ionic_nacl.cif --cif benchmarks/structures/molecular_water.cif --cif benchmarks/structures/coordination_zinc.cif
+```
+
+If the catalog also opened DAP-4, close that tab in the app, then close
+the browser window. Leave only the three named scenes on the server.
+In terminal B, keep Chrome in the foreground throughout the run. Record
+the GPU, driver, display refresh rate, scaling, power mode and hardware
+acceleration status. Adjust the executable path for per-user installs.
+
+```powershell
+$env:MATTERVIS_HEADED = "1"
+$env:MATTERVIS_BROWSER_ARTIFACTS = "browser-artifacts/soak"
+$server = (Get-NetTCPConnection -LocalPort 50114 -State Listen).OwningProcess
+git rev-parse HEAD | Out-File environment.txt
+python -VV | Out-File -Append environment.txt
+python -m pip freeze | Out-File -Append environment.txt
+node -v | Out-File -Append environment.txt
+node tests/app/real_app_browser.js playwright-core "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" http://127.0.0.1:50114 soak | Tee-Object soak.log | ForEach-Object {
+  $p = Get-Process -Id $server
+  [pscustomobject]@{utc=[DateTime]::UtcNow.ToString("o"); cpuSeconds=$p.CPU; rssBytes=$p.WorkingSet64}
+} | Export-Csv -NoTypeInformation backend.csv
+if ($LASTEXITCODE) { throw "Soak failed" }
+```
+
+Use `soak-smoke` for the same idle and drag windows, three switches, two
+duplicate/close pairs, one recovery and one short mixed round with four wheel
+events. The full run measures
+60 seconds idle, a 30-second drag, 100 switches, 50 duplicate/close pairs,
+10 socket recoveries and at least ten minutes of mixed use on one page.
+The final row compares held-drag rAF intervals in the first and last thirds
+of mixed use. Compare physical P95 against 33 ms and the late/early ratio
+against 1.2. rAF measures scheduling, not GPU presentation or input latency.
+Headless SwiftShader numbers are proxies. Compare raw checkpoints after GC,
+including live bindings, listeners, sockets, DOM nodes, heap, requests and
+long tasks. CPU seconds are cumulative. Compare deltas over equal windows.
+Keep the log, CSV, environment and failure screenshots. For a Playwright failure trace set
+`$env:MATTERVIS_SOAK_TRACE = "1"` on a separate smoke run only. For a DevTools
+Performance trace repeat a suspect segment separately to limit observer cost.
+Use the same setup and workload before and after any change.

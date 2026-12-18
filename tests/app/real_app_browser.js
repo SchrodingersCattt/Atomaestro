@@ -2541,17 +2541,19 @@ const consoleEvents = [];
 const networkEvents = [];
 (async () => {
   log("launch " + mode);
+  const soak = mode === "soak" || mode === "soak-smoke";
+  const headed = soak && process.env.MATTERVIS_HEADED === "1";
   const browser = await chromium.launch({
-    headless: true,
+    headless: !headed,
     executablePath: chrome,
-    args: ["--no-sandbox", "--disable-dev-shm-usage", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--enable-webgl"],
+    args: headed ? [] : ["--no-sandbox", "--disable-dev-shm-usage", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--enable-webgl"],
   });
   activeBrowser = browser;
   const context = await browser.newContext({viewport: {width: 1400, height: 900}});
   activeContext = context;
   const artifactDir = process.env.MATTERVIS_BROWSER_ARTIFACTS || "";
   let tracing = false;
-  if (artifactDir) {
+  if (artifactDir && (!soak || process.env.MATTERVIS_SOAK_TRACE === "1")) {
     fs.mkdirSync(artifactDir, {recursive: true});
     try {
       // Screenshot traces and DOM snapshots together make each WebGL
@@ -2621,6 +2623,10 @@ const networkEvents = [];
   else if (mode === "formula-unit-transforms") await require("./transform_formula_unit_browser")(page, clickTab, waitForServerState);
   else if (mode === "camera-roundtrip") await require("./camera_roundtrip_browser")(page, clickTab, waitForServerState);
   else if (mode === "idle-census") await require("./idle_census_browser")(page, settledView);
+  else if (soak) await require("./serve_soak")(page, {
+    clickTab, settledView, readView, serverCamera, waitForDashChange, rightDrag,
+    smoke: mode === "soak-smoke", headed,
+  });
   else fail("unknown mode " + mode);
   if (problems.length) fail(problems.slice(0, 8).join("\n"));
   if (tracing) await context.tracing.stop();

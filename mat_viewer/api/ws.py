@@ -1,7 +1,29 @@
 from __future__ import annotations
 # ruff: noqa: F401,F403,F405
 
+from socket import SHUT_WR
+
 from .shared import *
+
+
+def _finish_werkzeug_close(ws) -> None:
+    """Keep Werkzeug's final HTTP 200 off an already upgraded connection.
+
+    On peer close simple-websocket wakes receive() before its reader sends
+    the close reply. Let that reply drain before half-closing the shared
+    socket. Werkzeug still owns the read side and final descriptor cleanup.
+    """
+    transport = request.environ.get("werkzeug.socket")
+    if transport is None or getattr(ws, "mode", None) != "werkzeug" or ws.connected:
+        return
+    reader = getattr(ws, "thread", None)
+    if reader is not None:
+        # Bound teardown if the peer stopped reading the close reply.
+        reader.join(timeout=1)
+    try:
+        transport.shutdown(SHUT_WR)
+    except OSError:
+        pass  # Peer or reader already closed the transport.
 
 
 def register_ws_routes(server, backend) -> None:
@@ -12,6 +34,12 @@ def register_ws_routes(server, backend) -> None:
 
     @sock.route("/api/v2/ws")
     def ws_state(socket):
+        try:
+            return stream_state(socket)
+        finally:
+            _finish_werkzeug_close(socket)
+
+    def stream_state(socket):
         from ..app.web_boundary import (
             SESSION_COOKIE,
             TOKEN_HEADER,

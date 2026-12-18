@@ -51,7 +51,7 @@ context remains in the graph, frame and coordinate export.
 
 This example requires finite rank-zero molecular components. It rejects
 unknown selections, ambiguous instance IDs and isolated context atoms that
-a wireframe would hide. Uniform opacity is the default. Cross-state matching,
+a wireframe would hide. Uniform opacity is the default. See the [paired command](../../docs/agents/molecule_focus.md#paired-states) for caller-mapped comparisons. Automatic matching,
 detail panels and other rendering backends are outside its scope.
 
 ## Structure source

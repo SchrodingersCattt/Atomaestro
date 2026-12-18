@@ -54,3 +54,107 @@ def test_smooth_bounds():
     for args in [(1, 1, 1, 0), (0, float("inf"), 1, 0), (0, 1, 0, 1)]:
         with pytest.raises(ValueError):
             ContextFade(*args)
+
+
+def comparison(tmp_path):
+    # Translate C and turn the C-O vector from lattice a to b.
+    right = tmp_path / "turned.cif"
+    right.write_text(
+        SOURCE.read_text()
+        .replace("0.42 0.40 0.35", "0.33 0.54 0.35")
+        .replace("0.30 0.40 0.35", "0.33 0.42 0.35")
+    )
+    bundles = (load(), load(right))
+    revisions = [
+        focus_plan(b, [0], scope="molecule_indices")[1]["structure_fingerprint"]
+        for b in bundles
+    ]
+    assert revisions[0] != revisions[1]
+    pairs = [
+        ["atom:source:0|disorder:0", "atom:source:0|disorder:0"],
+        ["atom:source:4|disorder:0", "atom:source:4|disorder:0"],
+    ]
+    return right, bundles, revisions, pairs
+
+
+@pytest.mark.integration
+def test_paired_cli(tmp_path):
+    import json
+    from hashlib import sha256
+
+    import numpy as np
+    from PIL import Image
+
+    from examples.molecule_focus.compare import main
+
+    right, _, revisions, pairs = comparison(tmp_path)
+    mapping = tmp_path / "pairs.json"
+    mapping.write_text(json.dumps({"revisions": revisions, "pairs": pairs}))
+    png = tmp_path / "states.png"
+    main(
+        [
+            str(SOURCE),
+            str(right),
+            str(mapping),
+            str(png),
+            "--fade",
+            "1",
+            "11",
+            "0.8",
+            "0.1",
+        ]
+    )
+    info = json.loads(png.with_suffix(".anchors.json").read_text())
+    assert info["output_sha256"] == sha256(png.read_bytes()).hexdigest()
+    with Image.open(png) as im:
+        assert im.size == (1440, 720)
+        rgb = np.asarray(im)[:, :, :3]
+    left, right = info["panels"]
+    assert left["projection"]["camera"] == right["projection"]["camera"]
+    for side, panel in enumerate((left, right)):
+        p = panel["projection"]
+        assert panel["structure_fingerprint"] == revisions[side]
+        assert p["plan_sha256"] == info["plan_sha256"]
+        assert p["viewport_offset_px"] == [side * 720, 0]
+        assert p["angstrom_per_pixel"] == pytest.approx(
+            2 * p["camera"]["ortho_scale"] / 720
+        )
+        for key, a in panel["anchors"].items():
+            v = np.array(p["world_to_pixel"]) @ [*a["world_A"], 1]
+            np.testing.assert_allclose(v[:2] / v[3], a["xy_px"])
+            x, y = map(int, a["xy_px"])
+            assert side * 720 <= x < (side + 1) * 720 and 0 <= y < 720
+            if key in {row[side] for row in pairs}:
+                assert rgb[y, x].min() < 200
+
+
+def test_pair_rejects_stale_incomplete_and_ambiguous_inputs(tmp_path):
+    from mat_viewer.molecule_focus import paired_focus_plan
+
+    _, bundles, revs, pairs = comparison(tmp_path)
+    a, b = pairs
+    for revisions, rows, reason in [
+        (revs[::-1], pairs, "stale"),
+        (revs, [], "nonempty"),
+        (revs, [a], "incomplete"),
+        (revs, [a, [b[0], a[1]]], "ambiguous"),
+        (revs, [a, [b[0], "unknown"]], "stale"),
+        (revs, [[a[0], b[1]], [b[0], a[1]]], "incompatible"),
+    ]:
+        with pytest.raises(ValueError, match=reason):
+            paired_focus_plan(*bundles, revisions=revisions, pairs=rows)
+
+
+def test_repeated_panel_plan_is_stable_and_detached_from_mapping(tmp_path):
+    from mat_viewer.molecule_focus import paired_focus_plan
+
+    _, bundles, revs, pairs = comparison(tmp_path)
+    first, info = paired_focus_plan(
+        *bundles, revisions=revs, pairs=pairs, width=480, height=720
+    )
+    second, _ = paired_focus_plan(
+        *bundles, revisions=revs, pairs=pairs, width=480, height=720
+    )
+    pairs[0][0] = "replaced"
+    assert info["plan_sha256"] == first.fingerprint() == second.fingerprint()
+    assert first.width == 960

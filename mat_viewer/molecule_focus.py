@@ -184,3 +184,100 @@ def focus_plan(
         "px_per_angstrom": height / (2 * plan.camera.ortho_scale),
         "anchors": _anchors(scene, plan),
     }
+
+
+def _validate_pairs(details, pairs):
+    maps = {"molecule_index": ({}, {}), "site_id": ({}, {})}
+    for side, info in enumerate(details):
+        selected = info["focus"]["molecule_indices"]
+        required = {
+            key for key, a in info["anchors"].items() if a["molecule_index"] in selected
+        }
+        if {pair[side] for pair in pairs} != required:
+            raise ValueError("incomplete correspondence for expanded focus")
+    for a, b in pairs:
+        left, right = details[0]["anchors"][a], details[1]["anchors"][b]
+        if any(left[key] != right[key] for key in ("element", "assembly", "part")):
+            raise ValueError("incompatible element or disorder identity")
+        for key, (forward, reverse) in maps.items():
+            i, j = left[key], right[key]
+            if forward.setdefault(i, j) != j or reverse.setdefault(j, i) != i:
+                raise ValueError(f"ambiguous {key} correspondence")
+
+
+def paired_focus_plan(left, right, *, revisions, pairs, **options):
+    """Fit two whole-cell views together using caller-supplied instance pairs.
+
+    revisions is the ordered pair of structure fingerprints from focus_plan.
+    Width and height in options are per panel. Both inputs use the same world
+    axes. No alignment, chemistry inference or source transform is performed.
+    """
+    from .render.publication_assets import fit_camera_to_primitives
+
+    if (
+        not isinstance(pairs, (list, tuple))
+        or not pairs
+        or any(
+            not isinstance(row, (list, tuple))
+            or len(row) != 2
+            or not all(isinstance(key, str) and key for key in row)
+            for row in pairs
+        )
+    ):
+        raise ValueError("expected nonempty pairs of instance IDs")
+    if not isinstance(revisions, (list, tuple)) or len(revisions) != 2:
+        raise ValueError("expected two structure revisions")
+    pairs = tuple(tuple(row) for row in pairs)
+    plans, details = [], []
+    for side, bundle in enumerate((left, right)):
+        plan, info = focus_plan(
+            bundle, [row[side] for row in pairs], scope="molecule", **options
+        )
+        if revisions[side] != info["structure_fingerprint"]:
+            raise ValueError("stale structure revision")
+        plans.append(plan)
+        details.append(info)
+    _validate_pairs(details, pairs)
+    first, second = plans
+    camera = fit_camera_to_primitives(
+        first.camera,
+        first.primitives + second.primitives,
+        width=first.width,
+        height=first.height,
+    )
+    panels = tuple(
+        replace(
+            p.viewports[0], semantic_id=name, camera=camera, rect=(i / 2, 0, 0.5, 1)
+        )
+        for i, (name, p) in enumerate(zip(("left", "right"), plans))
+    )
+    shared = {
+        k: v
+        for k, v in first.metadata.items()
+        if k in ("scale", "shading", "requested_backend", "lighting", "representation")
+    }
+    shared.update(
+        panels=[dict(p.metadata) for p in plans], revisions=list(revisions), pairs=pairs
+    )
+    plan = replace(
+        first,
+        width=first.width * 2,
+        viewports=panels,
+        metadata=shared,
+        warnings=first.warnings + second.warnings,
+    )
+    digest = plan.fingerprint()
+    for panel, info in zip(panels, details):
+        projection = rendering.projection_payload(replace(plan, viewports=(panel,)))
+        projection["plan_sha256"] = digest
+        anchors = info["anchors"]
+        transform = CameraTransform(camera, *projection["viewport_size_px"])
+        pixels = transform.project_world([a["world_A"] for a in anchors.values()])
+        if not pixels.visible.all():
+            raise ValueError("paired bounds exclude an atom centre")
+        for anchor, xy in zip(anchors.values(), pixels.xy):
+            anchor["xy_px"] = (xy + projection["viewport_offset_px"]).tolist()
+        for key in ("camera", "px_per_angstrom", "image_size_px"):
+            del info[key]
+        info["projection"] = projection
+    return plan, {"plan_sha256": digest, "pairs": pairs, "panels": details}

@@ -13,10 +13,13 @@ render_png(plan, "focus.png")
 
 Use `scope="molecule_indices"` with integer source molecule indices to
 discover the `info["anchors"]` keys. With `scope="molecule"`, pass unique
-displayed instance IDs from that revision. Both expand to all manifested
+displayed instance IDs from that revision. With `scope="source_site"`,
+pass unique anchor `site_id` values. All three expand to **all manifested**
 copies of each source molecule. Labels and trace order play no role.
 The unit-cell view includes boundary copies and minor sites. It requires
-rank-zero molecules and rejects isolated context sites. The existing group
+known finite rank-zero molecules throughout. Mixed molecular/framework
+scenes and isolated context sites that wireframe would hide are rejected.
+The existing group
 rules set wireframe first, then ball-and-stick on focus molecules and their
 internal bonds. No changes are made to the source or persistent selection.
 
@@ -36,7 +39,7 @@ No interactive, GPU or vector parity is claimed. See the
 ## Paired states
 
 Run the single-view command on both inputs. Supply two
-`structure_fingerprint` values in left-to-right order and a list of
+`structure_fingerprint` values in left-to-right order and, for instance scope, a list of
 [**left instance ID**, **right instance ID**] rows. For a smoke test
 using the same synthetic file on both sides, after generating
 `focus.anchors.json` in the [example](../../examples/molecule_focus/README.md):
@@ -49,6 +52,7 @@ from mat_viewer.display.molecule_focus import paired_focus_plan
 revision = json.loads(Path("focus.anchors.json").read_text())["structure_fingerprint"]
 mapping = {
     "revisions": [revision, revision],
+    "pair_scope": "instance",
     "pairs": [
         ["atom:source:0|disorder:0", "atom:source:0|disorder:0"],
         ["atom:source:4|disorder:0", "atom:source:4|disorder:0"],
@@ -64,7 +68,21 @@ python -m examples.molecule_focus.compare "$cell" "$cell" pairs.json states.png 
 ```
 
 For distinct states provide your own verified mapping in the same format.
-Include every displayed instance of each highlighted molecule exactly once.
+
+- `pair_scope="instance"` (default) uses the keys of `anchors`. Include every
+  displayed instance of each highlighted molecule exactly once. A whole
+  molecule copy on one side must map to a single whole copy on the other.
+  Copy identity within a panel is (`molecule_index`, `copy_shift`). The
+  shift is relative to the unwrapped molecular home. The per-site `image`
+  can differ within a molecule crossing a cell face. Copies may exchange
+  places as a unit. Splitting a copy across images or reusing a target fails.
+- `pair_scope="source"` uses the anchors' `site_id` values instead. Supply
+  each selected source site once per side. For example, if a boundary C–O
+  pair moves inside the cell and has two copies on the left and one on
+  the right, supply two rows, one for C and one for O. Both panels retain
+  all copies. The sidecar records only source correspondence in this mode.
+  No displayed copies are paired, duplicated or dropped.
+
 Molecules and source sites must correspond one-to-one. Element, assembly
 and PART must agree. Occupancies may change. A valid mapping expresses the
 caller's choice, with no chemical matching or alignment. Prepare both

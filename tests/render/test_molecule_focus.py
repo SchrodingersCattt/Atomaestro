@@ -158,3 +158,69 @@ def test_repeated_panel_plan_is_stable_and_detached_from_mapping(tmp_path):
     pairs[0][0] = "replaced"
     assert info["plan_sha256"] == first.fingerprint() == second.fingerprint()
     assert first.width == 960
+
+
+def test_paired_boundary_copies_stay_together():
+    from mat_viewer.display.molecule_focus import paired_focus_plan
+
+    bundle = load()
+    _, info = focus_plan(bundle, [4], scope="molecule_indices")
+    revisions = [info["structure_fingerprint"]] * 2
+    c, o = "atom:source:8|disorder:1", "atom:source:12|disorder:1"
+    c1, o1 = (key.replace("|disorder", "|image:1,0,0|disorder") for key in (c, o))
+    assert info["anchors"][c]["image"] != info["anchors"][o]["image"]
+    # A whole-copy exchange across the face is a valid caller choice.
+    rows = [(c, c1), (o, o1), (c1, c), (o1, o)]
+    paired_focus_plan(bundle, bundle, revisions=revisions, pairs=rows)
+    # Exchange only the carbons. Every instance and site still maps bijectively.
+    rows = [(c, c1), (o, o), (c1, c), (o1, o1)]
+    with pytest.raises(ValueError, match="molecule copy"):
+        paired_focus_plan(bundle, bundle, revisions=revisions, pairs=rows)
+
+
+def test_unequal_copy_counts_require_source_site_pairs(tmp_path):
+    import json
+
+    from examples.molecule_focus.compare import main
+    from mat_viewer.display.molecule_focus import paired_focus_plan
+
+    # Move the split C-O pair off the boundary. Its two copies become one.
+    inside = tmp_path / "inside.cif"
+    inside.write_text(
+        SOURCE.read_text()
+        .replace("0.06 0.20", "0.56 0.20")
+        .replace("0.94 0.20", "0.44 0.20")
+    )
+    bundles = load(), load(inside)
+    revisions = [
+        focus_plan(b, [4], scope="molecule_indices")[1]["structure_fingerprint"]
+        for b in bundles
+    ]
+    home = ["atom:source:8|disorder:1", "atom:source:12|disorder:1"]
+    with pytest.raises(ValueError, match="incomplete instance"):
+        paired_focus_plan(*bundles, revisions=revisions, pairs=[[k, k] for k in home])
+    pairs = [["atom~m4:a0", "atom~m4:a0"], ["atom~m4:a1", "atom~m4:a1"]]
+    for scope, rows, error in [
+        ("unknown", pairs, "pair_scope"),
+        ("source", pairs[:1], "incomplete source"),
+        ("source", pairs * 2, "ambiguous"),
+        ("source", [pairs[0], ["missing", pairs[1][1]]], "stale"),
+        ("instance", pairs, "stale"),
+    ]:
+        with pytest.raises(ValueError, match=error):
+            paired_focus_plan(
+                *bundles, revisions=revisions, pairs=rows, pair_scope=scope
+            )
+    mapping = tmp_path / "source.json"
+    mapping.write_text(
+        json.dumps({"revisions": revisions, "pairs": pairs, "pair_scope": "source"})
+    )
+    output = tmp_path / "source.png"
+    main([str(SOURCE), str(inside), str(mapping), str(output)])
+    info = json.loads(output.with_suffix(".anchors.json").read_text())
+    assert info["pair_scope"] == "source"
+    assert info["pairs"] == pairs
+    for panel, count in zip(info["panels"], [2, 1], strict=True):
+        focus = [a for a in panel["anchors"].values() if a["molecule_index"] == 4]
+        assert len(focus) == 2 * count
+        assert len({tuple(a["copy_shift"]) for a in focus}) == count

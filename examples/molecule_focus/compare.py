@@ -29,6 +29,7 @@ def main(argv=None):
         *(load_structure(p, frame=0).frames[0].bundle for p in inputs[:2]),
         revisions=mapping["revisions"],
         pairs=mapping["pairs"],
+        pair_scope=mapping.get("pair_scope", "instance"),
         fade=ContextFade(*args.fade) if args.fade else None,
     )
     result = render_png(plan, args.output)

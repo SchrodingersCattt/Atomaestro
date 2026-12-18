@@ -11,6 +11,7 @@ from mat_viewer.effects.snapshot import snapshot_from_crystal
 from mat_viewer.loader import build_bundle_scene
 from mat_viewer.render.camera import CameraTransform
 from mat_viewer.render.picking import atom_instance_id, disorder_part_label
+from mat_viewer.scene.drawing_identity import drawing_identity
 from mat_viewer.scene.periodic import source_image_identity
 
 DEFAULT_DIRECTION = (0, 8, 3)
@@ -49,7 +50,9 @@ def _selector(scene, molecule_indices):
         or a.get("_source_molecule_index") is None
         for a in atoms
     ):
-        raise ValueError("molecular focus requires finite molecules with known rank zero")
+        raise ValueError(
+            "molecular focus requires finite molecules with known rank zero"
+        )
     focus = set(selected)
     missing = focus - {a["_source_molecule_index"] for a in atoms}
     if missing:
@@ -76,6 +79,9 @@ def _anchors(scene, plan):
             "site_id": atom["_mck_atom_id"],
             "molecule_index": atom["_source_molecule_index"],
             "image": identity[1],
+            # Like the finite fragment keys in scene.periodic, this shift
+            # is relative to the unwrapped molecule, not the wrapped site.
+            "copy_shift": drawing_identity(atom)[1],
             "assembly": atom.get("da"),
             "part": disorder_part_label(atom),
             "occupancy": atom["occ"],
@@ -106,19 +112,30 @@ def focus_plan(
         include_minor=True,
     )
     atoms = scene["draw_atoms"]
-    if scope == "molecule":
-        by_id = {atom_instance_id(a): a for a in atoms}
+    if scope in ("molecule", "source_site"):
+        by_id = {}
+        for atom in atoms:
+            key = (
+                atom_instance_id(atom) if scope == "molecule" else atom["_mck_atom_id"]
+            )
+            previous = by_id.setdefault(key, atom)
+            if previous is not atom and (
+                scope == "molecule"
+                or previous["_source_index"] != atom["_source_index"]
+            ):
+                raise ValueError("ambiguous focus identity")
         ids = tuple(targets)
         if (
-            len(by_id) != len(atoms)
-            or not ids
+            not ids
             or len(set(ids)) != len(ids)
-            or any(i not in by_id for i in ids)
+            or any(not isinstance(i, str) or not i or i not in by_id for i in ids)
         ):
-            raise ValueError("missing, stale or ambiguous focus instance IDs")
+            raise ValueError(
+                "missing, stale or ambiguous focus instance IDs or source sites"
+            )
         targets = [by_id[i]["_source_molecule_index"] for i in ids]
     elif scope != "molecule_indices":
-        raise ValueError("scope must be molecule or molecule_indices")
+        raise ValueError("scope must be molecule, source_site or molecule_indices")
     focus = _selector(scene, targets)
     plan = rendering.prepare_render(
         scene,
@@ -186,27 +203,44 @@ def focus_plan(
     }
 
 
-def _validate_pairs(details, pairs):
+def _validate_pairs(details, pairs, pair_scope):
     maps = {"molecule_index": ({}, {}), "site_id": ({}, {})}
+    if pair_scope == "instance":
+        maps["molecule copy"] = ({}, {})
+    lookups = []
     for side, info in enumerate(details):
         selected = info["focus"]["molecule_indices"]
-        required = {
-            key for key, a in info["anchors"].items() if a["molecule_index"] in selected
+        lookup = {
+            (key if pair_scope == "instance" else a["site_id"]): a
+            for key, a in info["anchors"].items()
+            if a["molecule_index"] in selected
         }
-        if {pair[side] for pair in pairs} != required:
-            raise ValueError("incomplete correspondence for expanded focus")
+        if {pair[side] for pair in pairs} != lookup.keys():
+            raise ValueError(
+                f"incomplete {pair_scope} correspondence for expanded focus"
+            )
+        lookups.append(lookup)
     for a, b in pairs:
-        left, right = details[0]["anchors"][a], details[1]["anchors"][b]
+        left, right = lookups[0][a], lookups[1][b]
         if any(left[key] != right[key] for key in ("element", "assembly", "part")):
             raise ValueError("incompatible element or disorder identity")
         for key, (forward, reverse) in maps.items():
-            i, j = left[key], right[key]
+            if key == "molecule copy":
+                i = (left["molecule_index"], left["copy_shift"])
+                j = (right["molecule_index"], right["copy_shift"])
+            else:
+                i, j = left[key], right[key]
             if forward.setdefault(i, j) != j or reverse.setdefault(j, i) != i:
                 raise ValueError(f"ambiguous {key} correspondence")
 
 
-def paired_focus_plan(left, right, *, revisions, pairs, **options):
-    """Fit two whole-cell views together using caller-supplied instance pairs.
+def paired_focus_plan(
+    left, right, *, revisions, pairs, pair_scope="instance", **options
+):
+    """Fit two whole-cell views together using caller-supplied pairs.
+
+    pair_scope="instance" requires whole copies to correspond bijectively.
+    "source" maps each source site once and leaves copies unpaired.
 
     revisions is the ordered pair of structure fingerprints from focus_plan.
     Width and height in options are per panel. Both inputs use the same world
@@ -214,6 +248,8 @@ def paired_focus_plan(left, right, *, revisions, pairs, **options):
     """
     from mat_viewer.render.publication_assets import fit_camera_to_primitives
 
+    if pair_scope not in ("instance", "source"):
+        raise ValueError("pair_scope must be instance or source")
     if (
         not isinstance(pairs, (list, tuple))
         or not pairs
@@ -224,20 +260,23 @@ def paired_focus_plan(left, right, *, revisions, pairs, **options):
             for row in pairs
         )
     ):
-        raise ValueError("expected nonempty pairs of instance IDs")
+        raise ValueError("expected nonempty pairs of semantic IDs")
     if not isinstance(revisions, (list, tuple)) or len(revisions) != 2:
         raise ValueError("expected two structure revisions")
     pairs = tuple(tuple(row) for row in pairs)
     plans, details = [], []
     for side, bundle in enumerate((left, right)):
         plan, info = focus_plan(
-            bundle, [row[side] for row in pairs], scope="molecule", **options
+            bundle,
+            [row[side] for row in pairs],
+            scope="molecule" if pair_scope == "instance" else "source_site",
+            **options,
         )
         if revisions[side] != info["structure_fingerprint"]:
             raise ValueError("stale structure revision")
         plans.append(plan)
         details.append(info)
-    _validate_pairs(details, pairs)
+    _validate_pairs(details, pairs, pair_scope)
     first, second = plans
     camera = fit_camera_to_primitives(
         first.camera,
@@ -257,7 +296,10 @@ def paired_focus_plan(left, right, *, revisions, pairs, **options):
         if k in ("scale", "shading", "requested_backend", "lighting", "representation")
     }
     shared.update(
-        panels=[dict(p.metadata) for p in plans], revisions=list(revisions), pairs=pairs
+        panels=[dict(p.metadata) for p in plans],
+        revisions=list(revisions),
+        pairs=pairs,
+        pair_scope=pair_scope,
     )
     plan = replace(
         first,
@@ -280,4 +322,9 @@ def paired_focus_plan(left, right, *, revisions, pairs, **options):
         for key in ("camera", "px_per_angstrom", "image_size_px"):
             del info[key]
         info["projection"] = projection
-    return plan, {"plan_sha256": digest, "pairs": pairs, "panels": details}
+    return plan, {
+        "plan_sha256": digest,
+        "pairs": pairs,
+        "pair_scope": pair_scope,
+        "panels": details,
+    }

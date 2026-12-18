@@ -49,10 +49,17 @@ context remains in the graph, frame and coordinate export.
   `urea.projection.json` with the full world-to-pixel transform and physical scale
   of the final plan.
 
-This example requires finite rank-zero molecular components. It rejects
+This CPU PNG example requires finite rank-zero components throughout.
+Mixed molecular/framework scenes are unsupported. The example rejects
 unknown selections, ambiguous instance IDs and isolated context atoms that
-a wireframe would hide. Uniform opacity is the default. See the [paired command](../../docs/agents/molecule_focus.md#paired-states) for caller-mapped comparisons. Automatic matching,
-detail panels and other rendering backends are outside its scope.
+a wireframe would hide. Uniform opacity is the default. Interactive views,
+independent detail insets and automatic registration are outside its scope.
+
+The [paired command](../../docs/agents/molecule_focus.md#paired-states)
+accepts caller-provided mappings. The default `pair_scope="instance"`
+requires all displayed copies to correspond as whole molecules. With
+unequal copy counts use `pair_scope="source"` and pair unique `site_id`
+values. This makes no claim about which displayed copies correspond.
 
 ## Structure source
 
@@ -65,6 +72,8 @@ Guth, Heger, Klein, Treutmann and Scheringer, *Zeitschrift für Kristallographie
 ## Distance fade
 
 From the checkout, use an exact anchor key from the same structure revision.
+`--instance` selects the containing source molecule and **all displayed
+copies**, including copies across the boundary.
 
 ```sh
 python -m examples.molecule_focus.render tests/fixtures/synthetic_scope_disorder.cif \

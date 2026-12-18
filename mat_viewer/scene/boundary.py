@@ -13,8 +13,8 @@ Rule, per connected component of the quotient graph:
   drawn node ``(s, n)`` to ``(p, n + shift)`` whose partner node is not in
   ``D``, and that no drawn bond already covers, is one **cut**. A partner
   that is drawn never yields a cut. A shift with a non-zero component along
-  a non-periodic axis (``pbc`` false) is not a periodic neighbour and never
-  yields a cut.
+  a non-periodic axis (``pbc`` false), or a partner image other than 0
+  along such an axis, is not a periodic neighbour and never yields a cut.
 * periodic rank 0 (finite molecule or molecular ion): never a cut. A drawn
   node whose bonded partner node is not drawn is reported in
   :attr:`BoundaryDiagnostics.incomplete_finite_bonds`; completing the
@@ -366,6 +366,11 @@ def resolve_boundary(
                 image[1] + shift[1],
                 image[2] + shift[2],
             )
+            # A partner outside the home image along a non-periodic axis is
+            # not a periodic neighbour either (the scene should not draw
+            # such images, but a caller may flip ``pbc`` on a built scene).
+            if any(partner_image[axis] and not periodic[axis] for axis in range(3)):
+                continue
             key = (source, image, partner, partner_image)
             if key in seen:
                 continue

@@ -543,7 +543,8 @@ def _render_args(*extra):
 def test_cli_fade_fields_are_validated():
     from mat_viewer.render.cli_controls import periodic_fade_render_fields
 
-    assert periodic_fade_render_fields(_render_args())["fade_periodic_bonds"] is True
+    # No flag is "unset" (None); the scene decides (off for a strict cell).
+    assert periodic_fade_render_fields(_render_args())["fade_periodic_bonds"] is None
     assert periodic_fade_render_fields(_render_args("--no-fade-periodic-bonds")) == {
         "fade_periodic_bonds": False,
         "periodic_bond_opacity": 0.0,
@@ -622,7 +623,9 @@ def test_mat_vis_render_forwards_fade_flags_to_render_plan(
     )
     assert json.loads(capsys.readouterr().out)["ok"] is True
     spec = captured["render_spec"]
-    assert spec.fade_periodic_bonds is (fade is not False)
+    # The tri-state flag reaches RenderSpec unchanged; None is resolved per
+    # scene by ``resolve_periodic_fade``.
+    assert spec.fade_periodic_bonds is fade
     assert spec.periodic_bond_opacity == pytest.approx(0.25 if fade else 0.0)
     plan = prepare_render(
         captured["structure"],

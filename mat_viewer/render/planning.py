@@ -515,10 +515,10 @@ def prepare_render(
                     )
                 )
 
-    if render_spec.fade_periodic_bonds:
-        fade_primitives, fade_warnings = periodic_fade_primitives(scene, render_spec, atom_representations, default_representation, atom_colors=atom_colors, atoms=atoms)
-        primitives.extend(fade_primitives)
-        warnings.extend(fade_warnings)
+    # Resolves the tri-state fade switch (strict-cell default and notice).
+    fade_primitives, fade_warnings = periodic_fade_primitives(scene, render_spec, atom_representations, default_representation, atom_colors=atom_colors, atoms=atoms)
+    primitives.extend(fade_primitives)
+    warnings.extend(fade_warnings)
 
     if render_spec.aromatic_rings != "bonds":
         for ring_index, ring in enumerate(scene.get("rings") or []):

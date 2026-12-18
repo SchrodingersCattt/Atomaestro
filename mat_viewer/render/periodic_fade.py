@@ -66,8 +66,92 @@ class OutwardStub:
     partner_atom_index: int | None = None
 
 
-def periodic_fade_enabled(style: Mapping[str, Any] | None) -> bool:
-    return bool((style or {}).get("fade_periodic_bonds", True))
+STRICT_CELL_FADE_NOTICE = (
+    "periodic bond fade is off by default for a strict cell (boundary "
+    "replicas disabled): bonds to the omitted face sites are not drawn; pass "
+    "--fade-periodic-bonds (fade_periodic_bonds=True) to draw them fading"
+)
+
+
+class PeriodicFadeDefaultWarning(UserWarning):
+    """The unset fade switch resolved to off for a strict cell with cuts.
+
+    Raised only by the legacy Plotly trace path, which has no plan-warning
+    list; ``prepare_render`` puts the same text in ``RenderPlan.warnings``.
+    """
+
+
+@dataclass(frozen=True)
+class PeriodicFadeSwitch:
+    """Resolved ``fade_periodic_bonds`` for one scene.
+
+    ``requested`` is the caller's value: ``True``/``False`` when chosen
+    explicitly, ``None`` when unset. ``notice`` is the one-sentence default
+    notice, set only when it was asked for and applies.
+    """
+
+    enabled: bool
+    requested: bool | None
+    notice: str | None = None
+
+
+def periodic_fade_scene_is_strict(scene: Mapping[str, Any] | None) -> bool:
+    """A strict cell: boundary replicas disabled or strict-wrapped atoms.
+
+    Covers ``--no-boundary-replicas``, ``ViewSpec(include_boundary_replicas=
+    False)``, publication assets with ``complete_molecules=False``, the
+    one-hop bond-context cell and repeats of any of them (a rebuilt scene
+    keeps ``unit_cell_boundary_replicas``).
+    """
+    if not scene:
+        return False
+    if scene.get("unit_cell_boundary_replicas", True) is False:
+        return True
+    atoms = scene.get("draw_atoms") or scene.get("atoms") or ()
+    return any(
+        isinstance(atom, Mapping) and atom.get("_strict_unit_cell") for atom in atoms
+    )
+
+
+def _requested_fade(value: Any) -> bool | None:
+    return None if value is None else bool(value)
+
+
+def resolve_periodic_fade(
+    value: Any,
+    scene: Mapping[str, Any] | None = None,
+    *,
+    with_notice: bool = False,
+) -> PeriodicFadeSwitch:
+    """The one place where the fade switch is resolved.
+
+    ``value`` is the caller's ``fade_periodic_bonds``: ``True`` or ``False``
+    is explicit and wins in every scene. ``None`` (unset) resolves to on,
+    except for a strict cell (:func:`periodic_fade_scene_is_strict`), where
+    it resolves to off because the cuts toward the omitted face sites would
+    fade inside the drawn cell box. With ``with_notice`` the strict default
+    carries :data:`STRICT_CELL_FADE_NOTICE` when the scene has at least one
+    cut; scenes without cuts (molecules, no lattice) get no notice.
+    """
+    requested = _requested_fade(value)
+    if requested is not None:
+        return PeriodicFadeSwitch(enabled=requested, requested=requested)
+    if not periodic_fade_scene_is_strict(scene):
+        return PeriodicFadeSwitch(enabled=True, requested=None)
+    notice = None
+    if with_notice and scene is not None and periodic_fade_scene_eligible(scene):
+        from ..scene.boundary import resolve_scene_boundary
+
+        if resolve_scene_boundary(scene).cuts:
+            notice = STRICT_CELL_FADE_NOTICE
+    return PeriodicFadeSwitch(enabled=False, requested=None, notice=notice)
+
+
+def periodic_fade_enabled(
+    style: Mapping[str, Any] | None, scene: Mapping[str, Any] | None = None
+) -> bool:
+    """Resolved fade switch for a style dict (absent or ``None`` = unset)."""
+    return resolve_periodic_fade((style or {}).get("fade_periodic_bonds"), scene).enabled
 
 
 def periodic_fade_outer_opacity(style: Mapping[str, Any] | None) -> float:
@@ -309,8 +393,19 @@ def plotly_periodic_fade_traces(
     *,
     lines: bool = False,
 ) -> list[dict[str, Any]]:
-    """Plotly traces for outward stubs (stepped gradient; legacy build_figure)."""
-    if not periodic_fade_enabled(style):
+    """Plotly traces for outward stubs (stepped gradient; legacy build_figure).
+
+    An unset switch that resolves to off for a strict cell with cuts raises
+    :class:`PeriodicFadeDefaultWarning`, the legacy path's notice channel.
+    """
+    switch = resolve_periodic_fade(
+        (style or {}).get("fade_periodic_bonds"), scene, with_notice=True
+    )
+    if switch.notice:
+        import warnings
+
+        warnings.warn(switch.notice, PeriodicFadeDefaultWarning, stacklevel=2)
+    if not switch.enabled:
         return []
     stubs = outward_periodic_stubs(scene, style=style)
     if not stubs:
@@ -413,11 +508,21 @@ def periodic_fade_primitives(
     atom_colors: Mapping[int, Any] | None = None,
     atoms: Sequence[Mapping[str, Any]] | None = None,
 ) -> tuple[list[Primitive], list[str]]:
-    """Build render-only outward stubs; return ``(primitives, warnings)``."""
+    """Build render-only outward stubs; return ``(primitives, warnings)``.
+
+    ``render_spec.fade_periodic_bonds`` is resolved here with
+    :func:`resolve_periodic_fade`; the strict-cell default notice, when it
+    applies, is the first warning.
+    """
     from .geometry import bond_line_primitives
     from .representations import bond_stroke_for
 
-    warnings: list[str] = []
+    switch = resolve_periodic_fade(
+        render_spec.fade_periodic_bonds, scene, with_notice=True
+    )
+    warnings: list[str] = [switch.notice] if switch.notice else []
+    if not switch.enabled:
+        return [], warnings
     visible = set(atom_reps)
     # Starts come from the RenderPlan atom set; partners pass the same
     # show_hydrogen / _render_visible filter prepare_render applies to atoms.

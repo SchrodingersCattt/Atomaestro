@@ -375,7 +375,9 @@ shorten those bounds in tests.
   empty for a scene that `periodic_fade_scene_eligible` rejects (no extended
   component, no lattice or periodic axis, no canonical bond records): such a
   scene draws no stubs, so the default-on fade must not make its opacity
-  controls rebuild meshes. The gate has no display-mode test; cluster and
+  controls rebuild meshes. The key follows the resolved switch
+  (`resolve_periodic_fade`), so a strict cell with an unset switch also has
+  an empty key. The gate has no display-mode test; cluster and
   asymmetric-unit views of a framework do draw stubs.
 
 ## MolCrysKit 0.9.0 compensations

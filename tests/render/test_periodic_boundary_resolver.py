@@ -10,20 +10,30 @@ from __future__ import annotations
 
 import itertools
 import json
+import warnings as _warnings
 from collections import Counter
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from mat_viewer.render.contracts import ViewSpec
+from mat_viewer.render.contracts import CameraSpec, ViewSpec
 from mat_viewer.render.periodic_fade import (
+    PERIODIC_FADE_SOURCE,
+    STRICT_CELL_FADE_NOTICE,
+    PeriodicFadeDefaultWarning,
     outward_periodic_stubs,
     periodic_fade_scene_eligible,
+    periodic_fade_scene_is_strict,
     plotly_periodic_fade_traces,
+    resolve_periodic_fade,
 )
 from mat_viewer.render.periodic_fade_cache import periodic_fade_cache_key
-from mat_viewer.render.publication_assets import materialise_asset_scene
+from mat_viewer.render.planning import prepare_render
+from mat_viewer.render.publication_assets import (
+    build_publication_plan,
+    materialise_asset_scene,
+)
 from mat_viewer.scene.boundary import (
     boundary_scene_eligible,
     resolve_boundary,
@@ -497,6 +507,8 @@ def test_repeated_block_is_closed_and_cut_on_all_six_faces(counts, atoms, bonds,
 
 @pytest.mark.parametrize("counts,faces", [((1, 1, 1), (4, 4, 4)), ((4, 1, 1), (4, 16, 16))])
 def test_strict_cell_and_block_stay_strict_and_cut_both_sides(counts, faces):
+    # Resolver cuts, independent of the fade switch. They are drawn only with
+    # an explicit fade_periodic_bonds=True (see the switch tests below).
     scene = _nacl(counts, strict=True)
     # Strict: only the 8 home sites per cell, no closing copies.
     assert len(scene["draw_atoms"]) == 8 * int(np.prod(counts))
@@ -521,3 +533,109 @@ def test_fade_applies_outside_unit_cell_views(mode):
     keys = [(cut.start_node, cut.partner_node) for cut in resolved.cuts]
     assert len(keys) == len(set(keys))
     assert len(outward_periodic_stubs(scene)) == len(resolved.cuts)
+
+
+# ── fade switch: unset is off for a strict cell, with one notice ─────────
+
+def _plan(scene, fade):
+    centre = np.mean([atom["cart"] for atom in scene["draw_atoms"]], axis=0)
+    camera = CameraSpec(
+        position=tuple(float(v) for v in centre + np.array([14.0, 11.0, 9.0])),
+        target=tuple(float(v) for v in centre),
+        up=(0.0, 0.0, 1.0),
+        projection="orthographic",
+        ortho_scale=16.0,
+        near=0.1,
+        far=200.0,
+    )
+    render = {"width": 120, "height": 100, "show_cell": False}
+    if fade is not None:
+        render["fade_periodic_bonds"] = fade
+    return prepare_render(scene, camera=camera, render=render)
+
+
+def _plan_stubs(plan):
+    return {
+        (primitive.metadata or {}).get(PERIODIC_FADE_SOURCE)
+        for viewport in plan.viewports
+        for primitive in viewport.primitives
+        if (primitive.metadata or {}).get(PERIODIC_FADE_SOURCE)
+    }
+
+
+def _notices(plan):
+    return [warning for warning in plan.warnings if warning == STRICT_CELL_FADE_NOTICE]
+
+
+@pytest.mark.parametrize(
+    "counts,strict,fade,cuts,stubs,notices",
+    [
+        # Strict cell: unset is off and says so once; explicit choices win.
+        ((1, 1, 1), True, None, 24, 0, 1),
+        ((1, 1, 1), True, True, 24, 24, 0),
+        ((1, 1, 1), True, False, 24, 0, 0),
+        # A strict block stays strict, so its default is off as well.
+        ((4, 1, 1), True, None, 72, 0, 1),
+        ((4, 1, 1), True, True, 72, 72, 0),
+        # Ordinary (closed) scenes: unset is on, no notice.
+        ((1, 1, 1), False, None, 54, 54, 0),
+        ((4, 1, 1), False, None, 126, 126, 0),
+        ((1, 1, 1), False, False, 54, 0, 0),
+    ],
+)
+def test_fade_switch_default_depends_on_strict_cells(
+    counts, strict, fade, cuts, stubs, notices
+):
+    scene = _nacl(counts, strict=strict)
+    assert periodic_fade_scene_is_strict(scene) is strict
+    # The resolver's cuts do not depend on the switch.
+    assert len(resolve_scene_boundary(scene).cuts) == cuts
+    plan = _plan(scene, fade)
+    assert len(_plan_stubs(plan)) == stubs
+    assert len(_notices(plan)) == notices
+
+
+def test_strict_finite_molecule_gets_no_notice():
+    graph = Graph(
+        CUBIC,
+        [("C", (0.9, 0.5, 0.5), 0), ("O", (0.2, 0.5, 0.5), 0)],
+        [(0, 1, (1, 0, 0))],
+    )
+    scene = graph.scene([(0, (0, 0, 0)), (1, (1, 0, 0))])
+    scene["unit_cell_boundary_replicas"] = False
+    switch = resolve_periodic_fade(None, scene, with_notice=True)
+    assert switch.enabled is False and switch.notice is None
+    assert _notices(_plan(scene, None)) == []
+
+
+def test_fade_cache_key_follows_the_resolved_switch():
+    strict = _nacl(strict=True)
+    assert periodic_fade_cache_key({}, strict) == ()
+    assert periodic_fade_cache_key({"fade_periodic_bonds": None}, strict) == ()
+    assert periodic_fade_cache_key({"fade_periodic_bonds": True}, strict) != ()
+    closed = _nacl()
+    assert periodic_fade_cache_key({}, closed) != ()
+    assert periodic_fade_cache_key({"fade_periodic_bonds": False}, closed) == ()
+
+
+def test_legacy_plotly_traces_follow_the_switch_and_warn_once():
+    strict = _nacl(strict=True)
+    with pytest.warns(PeriodicFadeDefaultWarning, match="strict cell") as caught:
+        assert plotly_periodic_fade_traces(strict, {}) == []
+    assert len(caught) == 1
+    with _warnings.catch_warnings():
+        _warnings.simplefilter("error")
+        assert plotly_periodic_fade_traces(strict, {"fade_periodic_bonds": True})
+        assert plotly_periodic_fade_traces(strict, {"fade_periodic_bonds": False}) == []
+        assert plotly_periodic_fade_traces(_nacl(), {})
+
+
+def test_publication_assets_without_molecule_completion_are_strict():
+    plan = build_publication_plan(NACL, complete_molecules=False)
+    assert _notices(plan) == [STRICT_CELL_FADE_NOTICE]
+    assert not _plan_stubs(plan)
+    explicit = build_publication_plan(
+        NACL, complete_molecules=False, render={"fade_periodic_bonds": True}
+    )
+    assert _notices(explicit) == []
+    assert len(_plan_stubs(explicit)) == 24

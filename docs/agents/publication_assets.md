@@ -210,7 +210,10 @@ render_publication_asset(
   cell: sites at fractional 0 also appear on the far faces, edges and corners
   of the block. The default periodic fade then adds outward stubs on all six
   faces, so the fitted camera target is the block centre. A strict view
-  (`include_boundary_replicas=False`) repeats only the home sites.
+  (`include_boundary_replicas=False`, or `complete_molecules=False`)
+  repeats only the home sites, and for it an unset `fade_periodic_bonds`
+  resolves to off with one notice in the plan warnings; pass
+  `render={"fade_periodic_bonds": True}` to draw the stubs.
 - `fractional_bounds=(lower3, upper3)` selects atoms in an axis-aligned
   fractional range of the current lattice.
 - `plane_bounds={"hkl": (...), "range": (lo, hi)}` selects hkl-projected

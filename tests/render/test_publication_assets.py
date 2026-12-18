@@ -613,9 +613,11 @@ def test_asset_cli_rejects_strategy_with_indexed_view(tmp_path, monkeypatch, cap
 def test_asset_cli_merges_view_and_reports_the_recommendation(tmp_path, monkeypatch, capsys):
     config = tmp_path / "strict.json"
     config.write_text(json.dumps({"view": {"display": "unit_cell"}}))
-    # Default fade on. The strict cell draws sites at 0 and a/2 on each
-    # axis (a = 5.64 A); a stub of a/2 leaves on both sides of every axis,
-    # so the extent is [-a/2, a] and its centre stays at a/4 = 1.41.
+    # Default fade switch (unset). A strict cell resolves it to off and
+    # reports one notice, so only the core is drawn: sites at 0 and a/2 on
+    # each axis (a = 5.64 A), centre a/4 = 1.41. (With an explicit
+    # --fade-periodic-bonds the a/2 stubs on both sides give [-a/2, a],
+    # the same centre.)
     flags = ("--no-boundary-replicas", "--view-strategy", "occlusion", "--bare-asset")
     _cli_render(tmp_path, monkeypatch, *flags)
     expected = json.loads(capsys.readouterr().out)
@@ -624,5 +626,8 @@ def test_asset_cli_merges_view_and_reports_the_recommendation(tmp_path, monkeypa
     assert actual["output_sha256"] == expected["output_sha256"]
     assert actual["plan_sha256"] == expected["plan_sha256"]
     assert np.allclose(actual["camera_fit"]["target"], [1.41] * 3)
+    from mat_viewer.render.periodic_fade import STRICT_CELL_FADE_NOTICE
+
+    assert actual["warnings"].count(STRICT_CELL_FADE_NOTICE) == 1
     assert actual["camera_fit"]["viewpoint"]["requested_strategy"] == "occlusion"
     assert actual["camera_fit"]["target"] == json.loads(sidecar.read_text())["camera"]["target"]

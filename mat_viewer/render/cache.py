@@ -9,7 +9,7 @@ from .style import *
 from .traces_atoms import *
 from .traces_overlays import _minor_outline_traces
 from .serialize import _round_coord_arrays
-from .periodic_fade import _fade_contract_allows, plotly_periodic_fade_traces
+from .periodic_fade import plotly_periodic_fade_traces
 from .periodic_fade_cache import periodic_fade_cache_key
 from .style.resolver import apply_scene_style_overrides
 
@@ -194,9 +194,7 @@ def _cached_atom_bond_meshes(scene: dict, style: dict, *, use_fast: bool):
         bool(style.get("ortep_octant_hatching", False)),
         str(style.get("force_bond_color", "")),
         # Stub traces bake endpoint/tip opacity; see periodic_fade_cache.
-        # Nonperiodic scenes never build stubs. Keep opacity-only changes
-        # on their existing restyle path even when fading defaults to on.
-        periodic_fade_cache_key(style) if _fade_contract_allows(scene) else (),
+        periodic_fade_cache_key(style, scene),
         str(style.get("ortep_atom_fill_color", "#FFFFFF")),
         # New mesh-quality keys (PR#50+)
         style.get("ortep_lat_steps"),

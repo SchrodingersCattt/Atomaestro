@@ -71,6 +71,8 @@ def test_native_workbench_tree_and_dependencies(tmp_path, monkeypatch, with_exte
                     assert "crystal-graph" not in layout_ids(node)
             fade = by_id["fade-periodic-bonds"]
             tip = by_id["periodic-bond-opacity"]
+            # The outward periodic fade is on by default, so the tip-opacity
+            # slider it gates starts enabled.
             assert fade.value == ["on"]
             assert tip.disabled is False
             assert tip.min == 0 and tip.max == 1

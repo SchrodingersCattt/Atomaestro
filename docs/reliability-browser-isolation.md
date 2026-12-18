@@ -133,7 +133,7 @@ prepare two fresh servers and one shared browser driver.
 git fetch origin refs/pull/426/head
 if ($LASTEXITCODE) { throw "Fetch failed" }
 $head = git rev-parse FETCH_HEAD
-$base = "25b1f4cb0cad96cf28fbec12620d940543d80381"
+$base = "c78f6fd332c78c14daf34847d43d93d345f923fc"
 git worktree add --detach ../411-base $base
 if ($LASTEXITCODE) { throw "Use fresh directories" }
 git worktree add --detach ../411-head $head

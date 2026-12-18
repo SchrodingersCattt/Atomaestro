@@ -15,6 +15,16 @@ selected molecule, including copies crossing a cell face. Choose a new
 selection when the input structure changes. Pass `--direction X Y Z` for
 a Cartesian direction pointing toward the camera.
 
+For a calibrated overview and local crop with an offline orbit preview, run
+
+```sh
+mat-vis focus examples/molecule_focus/urea_1008775.cif --focus 1 -o detail.png --keys --html
+mat-vis focus examples/molecule_focus/urea_1008775.cif --spec detail.anchors.json -o replay.png
+```
+
+See the [saved specification](../../docs/agents/molecule_focus.md) for
+registered overlays, linked comparisons, required neighbors and repeats.
+
 ## Python
 
 ```python
@@ -52,8 +62,7 @@ context remains in the graph, frame and coordinate export.
 This CPU PNG example requires finite rank-zero components throughout.
 Mixed molecular/framework scenes are unsupported. The example rejects
 unknown selections, ambiguous instance IDs and isolated context atoms that
-a wireframe would hide. Uniform opacity is the default. Interactive views,
-independent detail insets and automatic registration are outside its scope.
+a wireframe would hide. Uniform opacity is the default. The single-view script uses CPU PNG. Use mat-vis focus for interactive previews and independently fitted details. Registration always requires an explicit transform.
 
 The [paired command](../../docs/agents/molecule_focus.md#paired-states)
 accepts caller-provided mappings. The default `pair_scope="instance"`

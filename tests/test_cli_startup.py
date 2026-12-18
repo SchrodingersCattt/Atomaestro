@@ -42,14 +42,15 @@ raise SystemExit(code)
 
 ROOT_HELP = """\
 usage: mat-vis [-h]
-               {render,inspect,capabilities,skills,serve,tui,operate,science}
+               {render,focus,inspect,capabilities,skills,serve,tui,operate,science}
                ...
 
 MatterVis: publication-quality crystal structure visualization.
 
 positional arguments:
-  {render,inspect,capabilities,skills,serve,tui,operate,science}
+  {render,focus,inspect,capabilities,skills,serve,tui,operate,science}
     render              Render an atomistic structure or trajectory.
+    focus               Export molecular focus views and mapped comparisons.
     inspect             Inspect a structure without rendering it.
     capabilities        Report installed rendering capabilities and exact
                         install hints.
@@ -75,14 +76,15 @@ def _without_choice_quotes(text: str) -> str:
 
 UNKNOWN_ERROR = (
     "usage: mat-vis [-h]\n"
-    "               {render,inspect,capabilities,skills,serve,tui,operate,science}\n"
+    "               {render,focus,inspect,capabilities,skills,serve,tui,operate,science}\n"
     "               ...\n"
     "mat-vis: error: argument command: invalid choice: nope "
-    "(choose from render, inspect, capabilities, skills, serve, tui, operate, science)\n"
+    "(choose from render, focus, inspect, capabilities, skills, serve, tui, operate, science)\n"
 )
 
 _COMMANDS = (
     "render",
+    "focus",
     "inspect",
     "capabilities",
     "skills",
@@ -100,6 +102,7 @@ import sys
 
 from mat_viewer.cli import (
     _build_capabilities_parser,
+    _build_focus_parser,
     _build_inspect_parser,
     _build_operate_parser,
     _build_render_parser,
@@ -136,6 +139,7 @@ def _full_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command")
     _build_render_parser(subparsers)
+    _build_focus_parser(subparsers)
     _build_inspect_parser(subparsers)
     _build_capabilities_parser(subparsers)
     subparsers.add_parser(

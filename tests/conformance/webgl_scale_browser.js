@@ -16,6 +16,11 @@ const { pathToFileURL } = require("url");
 
 // crystal_gl.js: zoom = zoom * exp(-0.0014 * deltaY) for a pixel-mode wheel.
 const WHEEL_RATE = 0.0014;
+const ZOOM_MIN = 0.08, ZOOM_MAX = 50; // crystal_gl.js clamps zoom to this range
+const WHEEL_ATTEMPTS = 6;
+// Relative zoom error accepted before the screenshot: 1e-4 of 400 px is far
+// below one pixel.
+const ZOOM_EPSILON = 1e-4;
 
 async function settle(page) {
   // Two animation frames: the wheel schedules one draw, the next frame
@@ -52,16 +57,32 @@ async function settle(page) {
     const box = await canvas.boundingBox();
     const cx = Math.round(box.x + box.width / 2);
     const cy = Math.round(box.y + box.height / 2);
+    // Record the wheel deltas the page actually receives. Chrome rescales
+    // synthetic wheel deltas with the device scale factor, so the zoom is
+    // computed from what crystal_gl.js sees, and topped up until it lands.
+    await page.evaluate(() => {
+      window.__scaleWheel = [];
+      window.addEventListener("wheel", (e) => window.__scaleWheel.push(e.deltaY * (e.deltaMode ? 16 : 1)), { capture: true, passive: true });
+    });
     let zoom = 1;
     for (const step of steps) {
       if (step.reset) {
         await page.mouse.dblclick(cx, cy);
         zoom = 1;
       }
-      if (step.zoom !== undefined && Math.abs(step.zoom - zoom) > 1e-12) {
+      if (step.zoom !== undefined) {
         await page.mouse.move(cx, cy);
-        await page.mouse.wheel(0, -Math.log(step.zoom / zoom) / WHEEL_RATE);
-        zoom = step.zoom;
+        for (let attempt = 0; attempt < WHEEL_ATTEMPTS && Math.abs(Math.log(step.zoom / zoom)) > ZOOM_EPSILON; attempt++) {
+          const requested = -Math.log(step.zoom / zoom) / WHEEL_RATE;
+          await page.evaluate(() => { window.__scaleWheel.length = 0; });
+          await page.mouse.wheel(0, requested);
+          await settle(page);
+          const delivered = await page.evaluate(() => window.__scaleWheel.reduce((a, b) => a + b, 0));
+          zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom * Math.exp(-WHEEL_RATE * delivered)));
+        }
+        if (Math.abs(Math.log(step.zoom / zoom)) > ZOOM_EPSILON) {
+          throw new Error(`could not reach zoom ${step.zoom} (at ${zoom}) for ${step.name}`);
+        }
       }
       await settle(page);
       const file = path.join(outDir, `${step.name}-dpr${dpr}.png`);

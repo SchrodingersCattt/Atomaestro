@@ -15,6 +15,7 @@ draws hard-coded radii (see the ledger).
 
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import os
 import shutil
@@ -123,8 +124,17 @@ def webgl_measurements(tmp_path_factory):
     measured = {}
     for step in _run(node, playwright, chrome, html, out, 1, steps)["steps"]:
         measured[step["name"]] = _measure(step["path"], 1)
-    hi_dpi = _run(node, playwright, chrome, html, out, 2, [{"name": "export2_40", "zoom": zoom_for("export2_40")}])
-    measured["export2_40"] = _measure(hi_dpi["steps"][0]["path"], 2)
+    # The 2x run reuses the zoom derived from the 1x fit: if the device
+    # pixel ratio changed the viewer's px/A, export2_40 shows it.
+    hi_dpi = _run(
+        node, playwright, chrome, html, out, 2,
+        [{"name": "fit"}, {"name": "export2_40", "zoom": zoom_for("export2_40")}],
+    )
+    fit_2x = _measure(hi_dpi["steps"][0]["path"], 2).separation_px / CANONICAL.separation
+    measured["export2_40"] = replace(
+        _measure(hi_dpi["steps"][1]["path"], 2),
+        notes=(f"fit px/A at DPR 1: {fit_scale:.2f}, at DPR 2: {fit_2x:.2f}",),
+    )
     return {"fit_px_per_angstrom": fit_scale, "cases": measured}
 
 

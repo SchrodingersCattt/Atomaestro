@@ -679,6 +679,21 @@ def slab_atoms_from_bundle(
         _raw_atoms_from_crystal(slab),
         analysis,
     )
+    # The slab atoms become the canonical sources of the rebuilt scene.
+    # Stamp each site's periodic component rank the way scene assembly does
+    # for bulk sources, so the boundary resolver knows finite molecules.
+    # The records are in the stored-site frame (MolCrysKit keeps slab
+    # molecules whole, so some stored positions lie just outside the cell);
+    # anchor image identities on the wrapped site, as scene assembly does
+    # for stored-frame bulk analyses.
+    from ..render.display_modes import _wrap_fractional
+    from ..scene.periodic import _periodic_component_ranks
+
+    for atom, rank in zip(
+        out, _periodic_component_ranks(len(out), list(analysis.bond_records))
+    ):
+        atom["_periodic_component_rank"] = rank
+        atom["_bond_image_origin"] = _wrap_fractional(atom["frac"])
     return out, slab_M, analysis
 
 

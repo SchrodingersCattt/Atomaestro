@@ -139,11 +139,17 @@ class DisplayService:
                     "set display_mode=unit_cell before rendering."
                 )
         if transform["kind"] == "slab":
-            fragments = (self.backend.get_bundle(state["structure"]).fragment_table or [])
-            if len(fragments) > 1:
+            # MolCrysKit's topological slab keeps finite molecules whole; only
+            # chains, layers and frameworks lose bonds at the slab surfaces.
+            analysis = getattr(
+                self.backend.get_bundle(state["structure"]), "molcrys_analysis", None
+            )
+            rank = getattr(analysis, "connectivity_rank", None)
+            if rank is not None and int(rank) >= 1:
                 warnings.append(
-                    "slab transform on a molecular crystal can cut covalent fragments; "
-                    "validate the result before using it as a surface model."
+                    "slab transform cuts the bonds of extended (periodic) components "
+                    "at the slab surfaces; finite molecules are kept whole. Validate "
+                    "the result before using it as a surface model."
                 )
         if transform["kind"] == "repeat":
             # ``transforms`` is already the post-replace list, so a 3×3×3

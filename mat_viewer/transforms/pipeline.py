@@ -329,7 +329,7 @@ def apply_one_transform(
             gamma=90.0,
             volume=abs(float(np.linalg.det(slab_M))),
         )
-        return rebuild_scene_with_atoms(
+        slab_scene = rebuild_scene_with_atoms(
             scene,
             slab_atoms,
             style=style,
@@ -349,6 +349,15 @@ def apply_one_transform(
             ],
             canonical_bond_records=slab_analysis.bond_records,
         )
+        # MolCrysKit's topological slab keeps molecules whole, so a finite
+        # molecule with an undrawn bonded partner is a projection error.
+        from ..scene.boundary import resolve_scene_boundary
+        from ..scene.periodic import note_incomplete_finite_bonds
+
+        incomplete = resolve_scene_boundary(slab_scene).diagnostics.incomplete_finite_bonds
+        slab_scene["_incomplete_finite_bond_count"] = len(incomplete)
+        note_incomplete_finite_bonds(len(incomplete), where="slab")
+        return slab_scene
 
     raise ValueError(f"unknown transform kind: {kind!r}")
 

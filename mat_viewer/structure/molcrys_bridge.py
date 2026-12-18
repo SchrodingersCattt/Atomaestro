@@ -834,7 +834,8 @@ def analyze_crystal(crystal, *, include_chemistry: bool = False, source_atoms=No
         chemistry=_chemistry_records(crystal, mk) if include_chemistry else None,
         connectivity_regime=connectivity_regime,
         connectivity_rank=connectivity_rank,
-        bond_images_from_stored_sites=source_atoms is not None,
+        # Both projection branches express shifts in the stored-site frame.
+        bond_images_from_stored_sites=True,
     )
 
 

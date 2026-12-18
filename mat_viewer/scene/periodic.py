@@ -140,6 +140,34 @@ def note_rejected_display_bonds(count: int) -> None:
     )
 
 
+class DisplayBondImageWarning(UserWarning):
+    """A finite molecule's bond ends on an image of its partner that is not drawn.
+
+    Display modes and transforms that promise whole molecules (MolCrysKit's
+    topological slab, for example) should never produce one. It usually
+    means a bond image shift and the drawn site identities disagree.
+    """
+
+
+def note_incomplete_finite_bonds(count: int, *, where: str) -> None:
+    """Warn about oriented finite-molecule bonds whose partner is not drawn.
+
+    ``count`` is ``len(resolve_scene_boundary(scene).diagnostics.
+    incomplete_finite_bonds)`` for a scene that should hold whole
+    molecules. Zero is silent.
+    """
+
+    missing = int(count)
+    if missing <= 0:
+        return
+    warnings.warn(
+        f"{missing} bond end(s) of finite molecules in the {where} point at "
+        "atoms that are not drawn; those bonds are missing from the display",
+        DisplayBondImageWarning,
+        stacklevel=2,
+    )
+
+
 def stamp_coordination_sites(
     draw_atoms: list[dict[str, Any]],
     bonds: list[dict[str, Any]],

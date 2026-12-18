@@ -44,6 +44,25 @@ def combinations(backend_id: str) -> list[tuple[str, str]]:
     ]
 
 
+# Combinations run outside the per-case matrix (see test_scale_cross_panel.py
+# and test_scale_webgl_browser.py); listed here so the ledger test sees them.
+EXTRA_COMBINATIONS: tuple[tuple[str, str, str], ...] = tuple(
+    (renderer, case_id, "cross_panel")
+    for renderer in ("cpu_raster", "matplotlib")
+    for case_id in ("linked_same_size", "linked_different_size", "linked_zoom_different_size")
+)
+
+
+def all_combinations() -> list[tuple[str, str, str]]:
+    """Every ``(backend, case, check)`` the suite generates."""
+    combos = [
+        (backend_id, case_id, check)
+        for backend_id in BACKENDS_BY_ID
+        for case_id, check in combinations(backend_id)
+    ]
+    return combos + list(EXTRA_COMBINATIONS)
+
+
 def matrix_params(backend_id: str) -> list:
     return [
         pytest.param(

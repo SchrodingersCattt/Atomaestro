@@ -31,6 +31,12 @@ PANEL_CASES = {
 RENDERERS = ("cpu_raster", "matplotlib")
 
 
+def test_panel_cases_are_known_to_the_ledger_check():
+    from tests.conformance.harness import EXTRA_COMBINATIONS
+
+    assert {(r, c) for r, c, _ in EXTRA_COMBINATIONS} == {(r, c) for r in RENDERERS for c in PANEL_CASES}
+
+
 def _fitted_plan(fixture, frame):
     from mat_viewer.render.planning import prepare_render
 

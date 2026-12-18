@@ -40,7 +40,67 @@ def _cases(*names: str) -> frozenset[str]:
     return frozenset(names)
 
 
-LEDGER: tuple[LedgerEntry, ...] = ()
+_ZOOMED = _cases("zoom_in_80", "zoom_out_20", "extreme_4", "extreme_400")
+
+FLAT_MARKERS = (
+    "flat material draws atoms as Plotly Scatter3d markers sized by "
+    "flat_visual_pixel_scale (30 px/A x scatter_atom_scale): a fixed screen size "
+    "that zoom does not change (traces_atoms._flat_atom_marker_size)"
+)
+FAST_MARKERS = (
+    "fast_rendering draws atoms as Scatter3d markers and bonds as Scatter3d lines "
+    "sized once from the fitted viewport (flat_projected_pixel_scale, 1.5 px bond "
+    "floor); client-side zoom does not resize them"
+)
+TERMINAL_GLYPH = "terminal atoms are single glyphs, one cell wide at every scale"
+LINKED_PANELS = (
+    "uniform_camera shares ortho_scale (world half-height), not px/A: linked "
+    "panels of different pixel height show different scales"
+)
+
+LEDGER: tuple[LedgerEntry, ...] = (
+    # Legacy Dash/Plotly trace path.
+    LedgerEntry("plotly_legacy_flat", "atom_diameter", FLAT_MARKERS),
+    LedgerEntry("plotly_legacy_flat", "zoom_ratio", FLAT_MARKERS, _ZOOMED),
+    LedgerEntry("plotly_legacy_fast", "atom_diameter", FAST_MARKERS),
+    LedgerEntry("plotly_legacy_fast", "bond_width", FAST_MARKERS),
+    LedgerEntry("plotly_legacy_fast", "zoom_ratio", FAST_MARKERS, _ZOOMED),
+    # Terminal viewer.
+    LedgerEntry(
+        "terminal", "atom_diameter", TERMINAL_GLYPH,
+        _cases("base_40", "zoom_in_80", "reset_40", "rotated_40"),
+    ),
+    LedgerEntry(
+        "terminal", ANY_CHECK,
+        "at 0.5 columns/A the two atoms fall in neighbouring cells and one glyph "
+        "overwrites the other; the pair is not drawn",
+        _cases("extreme_4"),
+    ),
+    LedgerEntry(
+        "terminal", ANY_CHECK,
+        "columns_per_angstrom is limited to 0.25..32 and 50 columns/A is rejected "
+        "with an error: a reported limit, as the contract allows, but not the scale",
+        _cases("extreme_400"),
+    ),
+    # Linked panels through the public RenderPlan API.
+    LedgerEntry("cpu_raster", "cross_panel", LINKED_PANELS,
+                _cases("linked_different_size", "linked_zoom_different_size")),
+    LedgerEntry("matplotlib", "cross_panel", LINKED_PANELS,
+                _cases("linked_different_size", "linked_zoom_different_size")),
+    # Backends without an adapter in this suite.
+    LedgerEntry("cpu_vector_pdf", ANY_CHECK,
+                f"{NO_ADAPTER}: PDF content streams are compressed; the SVG adapter covers the same vector_scene"),
+    LedgerEntry("flat_ortep", ANY_CHECK,
+                f"{NO_ADAPTER}: ADP ellipse sizes need an ORTEP oracle; bond width is max(1.0, 12*bond_radius) pt at every scale"),
+    LedgerEntry("ortep_orbit", ANY_CHECK,
+                f"{NO_ADAPTER}: browser-only Dash asset; line widths use max(1, ...) px floors"),
+    LedgerEntry("preview", ANY_CHECK,
+                f"{NO_ADAPTER}: the preview cache routes plans to the CPU/GPU backends measured here"),
+    LedgerEntry("interactive_html", ANY_CHECK,
+                f"{NO_ADAPTER}: needs a plotly.js framebuffer measurement in a browser; trace geometry is covered by the plotly_legacy_* rows"),
+    LedgerEntry("vtk_cube", ANY_CHECK,
+                f"{NO_ADAPTER}: experimental PyVista figure without a RenderPlan or OSMesa on every runner"),
+)
 
 
 def entry_for(backend: str, case_id: str, check: str) -> LedgerEntry | None:

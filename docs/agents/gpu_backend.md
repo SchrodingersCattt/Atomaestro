@@ -86,3 +86,5 @@ cached instance buffers and the device. Results retain the original plan
 fingerprint and include requested/actual backend metadata, GPU identity,
 packet count, the raster-pass report, and stage timing fields. Animation
 results report `backend: gpu`.
+
+For second-device evidence use the [hardware checklist and receipt template](../qa/private-acceptance.md#second-physical-gpu-321).

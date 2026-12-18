@@ -208,7 +208,7 @@ def _project_ellipsoid(atom: dict, style: dict, policy: OrtepPolicy) -> bool:
     the three-dimensional ellipsoid silhouette. Both factors are probability
     definitions, not visual caps.
     """
-    if policy.mode == "fixed_hydrogen_radius" and _atom_element(atom) in {"H", "D"}:
+    if policy.plain_sphere(_atom_element(atom)):
         return True
     return outline_projects_ellipsoid(style)
 
@@ -221,7 +221,7 @@ def _default_uiso_for_atom(atom: dict) -> float:
 
 def _atom_u(atom: dict, policy: OrtepPolicy | None = None):
     if policy is None:
-        policy = OrtepPolicy("visual_clamped", 0.5, None, 0.0)
+        policy = OrtepPolicy(None, 0.5, None, 0.0)
     uiso = atom.get("uiso")
     matrix = atom.get("U")
     if matrix is None and uiso is not None and np.isfinite(float(uiso)) and float(uiso) > 0:
@@ -507,6 +507,9 @@ def ortep_axis_dash_traces(scene: dict, style: dict):
             bool(style.get("ortep_show_principal_axes", True)),
         ):
             continue
+        if policy.plain_sphere(_atom_element(atom)):
+            # A fixed-radius H/D sphere carries no measured tensor to mark.
+            continue
         U, uiso = _atom_u(atom, policy)
         for start, end in ortep_principal_axis_segments(
             atom["cart"], U, probability=probability, uiso=uiso
@@ -561,6 +564,9 @@ def ortep_octant_shade_traces(scene: dict, style: dict):
             "ortep_octant_shading",
             bool(style.get("ortep_octant_shading", False)),
         ):
+            continue
+        if policy.plain_sphere(_atom_element(atom)):
+            # A fixed-radius H/D sphere carries no measured tensor to mark.
             continue
         center = np.asarray(atom["cart"], dtype=float)
         U, uiso = _atom_u(atom, policy)
@@ -687,6 +693,9 @@ def ortep_octant_hatch_traces(scene: dict, style: dict):
         ):
             continue
         if _atom_element(atom) == "H" and not bool(style.get("show_hydrogen", True)):
+            continue
+        if policy.plain_sphere(_atom_element(atom)):
+            # A fixed-radius H/D sphere carries no measured tensor to mark.
             continue
 
         bucket_key = "minor" if (_atom_is_minor(atom) and fade_minor) else "major"

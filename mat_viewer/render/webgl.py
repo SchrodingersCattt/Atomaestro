@@ -10,14 +10,13 @@ from ..ortep.flat_render import _orbit_payload
 from .ortep_policy import (
     OrtepPolicy,
     outline_projects_ellipsoid,
-    with_flat_ortep_defaults,
 )
 
 
 def viewport_model(backend, scene_id):
     state = backend.get_state(scene_id)
     scene = backend.scene_for_state(state)
-    style = with_flat_ortep_defaults(backend.style_for_state(state, scene=scene))
+    style = dict(backend.style_for_state(state, scene=scene))
     atoms = scene["draw_atoms"]
     bonds = scene.get("bonds", [])
     style["show_hydrogen"] = True

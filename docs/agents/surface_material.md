@@ -142,10 +142,9 @@ reader rejects a non-neutral Fresnel record instead of dropping it.
 This table is a name list for later work. It is not a selectable catalog.
 Only `scientific_default` can be requested today, and only by choosing
 `surface_material="matte"` with `ball_stick` and the existing
-`studio_soft` light. The other rows are not commands. `vdw` is not an alias
-of `space_filling`: today's space-filling radii are the compact display
-table, not van der Waals radii. `flat_illustration` is not a representation
-yet.
+`studio_soft` light. The other rows are not commands. `space_filling` and
+`vdw` both draw the full van der Waals sphere; they remain separate
+representation names. `flat_illustration` is not a representation yet.
 
 | preset | representation | surface | lighting |
 |---|---|---|---|

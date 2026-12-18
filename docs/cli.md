@@ -609,7 +609,7 @@ with `c*` winning equal-area ties. Nonperiodic inputs fit the atomic
 coordinates and do not treat an ASE padding box as crystallographic data.
 Camera direction options are mutually exclusive. When `--no-cell` hides a real
 periodic cell, automatic framing likewise fits the visible atoms rather than
-hidden cell edges or vacuum padding. Orthographic auto-fit includes each atom's rendered sphere radius, so `--style vdw` frames the van der Waals spheres and `--style ball` / `--style ball_stick` keep the compact display spheres.
+hidden cell edges or vacuum padding. Orthographic auto-fit includes each atom's drawn sphere radius from the [atom radius policy](agents/scene_api.md#atom-radius-policy), so `--style vdw` and `--style space_filling` frame the full van der Waals spheres.
 
 Cube and other isosurface renders use a different automatic fit. The frame is
 the displayed atom spheres plus the isosurface vertices stored for drawing,
@@ -739,17 +739,17 @@ extended lattice, ball-and-stick, stick, wireframe, and ORTEP still draw
 the periodic images required for a MolCrysKit bond that crosses a cell face,
 and every such stick ends on a displayed atom. An extended component does
 not grow that bonded-image shell. `--style ball`, `--style space_filling`, and `--style vdw`
-do not add those bond-context images. `vdw` is its own representation. Its
-sphere radii come from MolCrysKit's van der Waals table, whose usual organic
-values are Bondi radii (A. Bondi, J. Phys. Chem. 1964, 68, 441; carbon is
-1.70 Å). `ball` and `space_filling` keep the compact display table in
-`colors.ATOM_RADIUS` (carbon is 0.18 Å before `--atom-scale`). `vdw` is not
-an alias of either. An element missing from the MolCrysKit table is an error.
-It is not replaced with a covalent radius or a compact display radius.
-`mck_overrides.vdw_radius_overrides` is a bond-perception setting. It is not
-how `--style vdw` chooses radii. Traces, both viewport fitters, and the
-oblique camera fit read that table once per sphere and multiply by
-`--atom-scale` once. `flat_illustration` is a representation: unlit
+do not add those bond-context images. Every sphere representation reads one
+element table, MolCrysKit's van der Waals radii (Bondi for the usual organic
+elements; A. Bondi, J. Phys. Chem. 1964, 68, 441; carbon is 1.70 Å), and
+draws a fixed multiple of it: `ball_stick` 0.20×, `ball` 0.35×,
+`space_filling` and `vdw` 1.0× (the full van der Waals sphere), always times
+`--atom-scale` and never thinner than `--bond-radius`. `stick` draws every
+atom at the bond radius. `D` uses hydrogen's value; an element the table
+lacks uses a documented 2.0 Å fallback. `mck_overrides.vdw_radius_overrides`
+is a bond-perception setting, not a radius override; `colors.atom_radius` in
+the user config is. See the [atom radius policy](agents/scene_api.md#atom-radius-policy)
+for the table of drawn radii. `flat_illustration` is a representation: unlit
 filled atoms and stroke bonds, drawn with the default `material=mesh` and
 `--shading smooth`. It does not select `material=flat` (the billboard
 technique) or `--shading flat`. Those flags stay available on `ball_stick`.
@@ -763,8 +763,9 @@ coordinates, bond identity, or the stored periodic shifts.
 
 | Flag | Default | Range | Description |
 |------|---------|-------|-------------|
-| `--atom-scale` | 1.0 | 0.3–1.8 | Atom radius scale factor |
-| `--bond-radius` | 0.15 | 0.05–0.40 | Bond cylinder radius (Å) |
+| `--atom-scale` | 1.0 | 0.3–1.8 | Multiplies each atom's drawn radius (representation scale × van der Waals radius) before the floor |
+| `--bond-radius` | 0.15 | 0.05–0.40 | Bond cylinder radius (Å); also the floor of every drawn atom radius |
+| `--min-atom-radius` | unset | ≥ 0 | Element-agnostic floor in Å that replaces the bond-radius floor for every atom (was an H/D-only floor defaulting to 1.5 × bond radius) |
 | `--bond-scale` | loader default | > 0 | MolCrysKit bond-perception coefficient; does not change visual bond radius |
 | `--bond-threshold ELEMENT1,ELEMENT2=CUTOFF` | none | CUTOFF > 0 | Pair-specific MolCrysKit cutoff; repeat for multiple element pairs |
 | `--camera-distance` | 1.8 | > 0 | Scene-fit multiplier (not Å) |

@@ -30,11 +30,11 @@
     },
     "water_atom_unicode_80x24": {
       "file": "water_atom_unicode_80x24.txt",
-      "sha256": "1ba9457cf0fe1d68a542e862a42d4dfc502e72e2d0f519a51cc0ec1523bc02a0"
+      "sha256": "fae060200a1e40e492152a3815d766c45ace12a99323bda1393f8e7311d7d7dd"
     },
     "water_molecule_ascii7_100x36": {
       "file": "water_molecule_ascii7_100x36.txt",
-      "sha256": "27f1ccd1dc14db7c08bbb8b57f8e37e7b0996ae82b16d88cae1520713cb85cf4"
+      "sha256": "87118f81733b6a889393ebecf8c12818119bb2791c145579d021474ebd3c62ca"
     }
   },
   "description": "Built-in compositor frames frozen for mattervis.native-v1. Picture files are exact bytes. The episode JSONL is a structural reference: viewport floats and state_fingerprint are not a cross-CPython byte contract.",

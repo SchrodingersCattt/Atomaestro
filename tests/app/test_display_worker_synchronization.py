@@ -531,3 +531,59 @@ def test_topology_failure_cleans_pending_and_reports_relevant_errors(backend, mo
     worker._compute_pool.fail_submit = False
     worker._finalize_pool.fail_submit = False
     assert worker.request_topology(state, context)
+
+
+def test_second_mounted_client_does_not_read_a_full_frame_for_one_overlay(backend, monkeypatch):
+    from dash import no_update
+
+    registry = CallbackRegistry()
+    callbacks_view.register_view_callbacks(registry, backend)
+    update = registry.callbacks["update_view"]
+    base = backend.get_state()
+    mounted = fake_figure(backend, base)[0].to_plotly_json()
+    reads = []
+    monkeypatch.setattr(backend, "latest_figure_broadcast", lambda scene: reads.append(scene))
+    update(base, mounted, None)
+    reads.clear()
+    for scale in (0.19, 0.12, 0.19):
+        backend.patch_state({"axis_scale": scale}, scene_id=base["scene_id"], broadcast=True)
+        state = backend.get_state(base["scene_id"])
+        for _ in range(2):
+            assert update(state, mounted, None) == (no_update,) * 4
+        assert reads == []
+        # A joining page with no stamp still needs its initial frame. It
+        # must not invalidate the chain for the two mounted pages.
+        update(state, None, None)
+        assert reads == [state["scene_id"]]
+        reads.clear()
+        assert update(state, mounted, None) == (no_update,) * 4
+        assert reads == []
+    # Every stale caller must fall back independently of any earlier miss.
+    for key in (
+        "scene_id", "scene_generation", "render_revision", "camera_revision",
+        "server_started_at", "geometry_version",
+    ):
+        backend.patch_state({"axis_scale": state["axis_scale"] + 0.01}, broadcast=True)
+        state = backend.get_state(base["scene_id"])
+        current = mounted
+        assert update(state, current, None) == (no_update,) * 4
+        stale = deepcopy(current)
+        stale["layout"]["meta"]["mattervis_render"][key] = "stale"
+        reads.clear()
+        update(state, stale, None)
+        assert reads == [state["scene_id"]], key
+
+
+def test_overlay_reuse_requires_complete_journal_history(backend):
+    base = backend.get_state()
+    frame = fake_figure(backend, base)[0].to_plotly_json()
+    mounted = frame["layout"]["meta"]["mattervis_render"]
+    for scale in (0.19, 0.12, 0.19):
+        backend.patch_state({"axis_scale": scale}, broadcast=True)
+    state = backend.get_state()
+    assert backend.only_overlays_since(mounted, state)
+    middle = backend._figure_broadcasts[-2]
+    middle["update_kind"] = "display"
+    assert not backend.only_overlays_since(mounted, state)
+    backend._figure_broadcasts.pop(-2)
+    assert not backend.only_overlays_since(mounted, state)

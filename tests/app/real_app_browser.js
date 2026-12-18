@@ -2539,19 +2539,22 @@ let activeContext;
 let tracingStarted = false;
 const consoleEvents = [];
 const networkEvents = [];
+const soak = mode === "soak" || mode === "soak-smoke";
+let report;
 (async () => {
   log("launch " + mode);
+  const headed = soak && process.env.MATTERVIS_HEADED === "1";
   const browser = await chromium.launch({
-    headless: true,
+    headless: !headed,
     executablePath: chrome,
-    args: ["--no-sandbox", "--disable-dev-shm-usage", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--enable-webgl"],
+    args: headed ? [] : ["--no-sandbox", "--disable-dev-shm-usage", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--enable-webgl"],
   });
   activeBrowser = browser;
   const context = await browser.newContext({viewport: {width: 1400, height: 900}});
   activeContext = context;
   const artifactDir = process.env.MATTERVIS_BROWSER_ARTIFACTS || "";
   let tracing = false;
-  if (artifactDir) {
+  if (artifactDir && (!soak || process.env.MATTERVIS_SOAK_TRACE === "1")) {
     fs.mkdirSync(artifactDir, {recursive: true});
     try {
       // Screenshot traces and DOM snapshots together make each WebGL
@@ -2568,22 +2571,27 @@ const networkEvents = [];
     }
   }
   const problems = [];
+  // Keep failure diagnostics bounded during a long soak.
+  function record(list, item) {
+    if (soak && list.length >= 64) list.shift();
+    list.push(item);
+  }
   function watch(target) {
     target.on("console", (msg) => {
       const text = msg.text();
-      consoleEvents.push({type: msg.type(), text});
-      if (/Invalid frame header|Too many active WebGL|c\.on is not a function/i.test(text)) problems.push(text);
+      record(consoleEvents, {type: msg.type(), text});
+      if (/Invalid frame header|Too many active WebGL|c\.on is not a function/i.test(text)) record(problems, text);
     });
     target.on("pageerror", (error) => {
       const text = String(error && error.message || error);
-      consoleEvents.push({type: "pageerror", text});
-      if (/c\.on is not a function|Invalid frame header/i.test(text)) problems.push(text);
+      record(consoleEvents, {type: "pageerror", text});
+      if (/c\.on is not a function|Invalid frame header/i.test(text)) record(problems, text);
     });
     target.on("requestfailed", (request) => {
-      networkEvents.push({url: request.url(), failure: request.failure() && request.failure().errorText});
+      record(networkEvents, {url: request.url(), failure: request.failure() && request.failure().errorText});
     });
     target.on("response", (response) => {
-      if (response.status() >= 400) networkEvents.push({url: response.url(), status: response.status()});
+      if (response.status() >= 400) record(networkEvents, {url: response.url(), status: response.status()});
     });
   }
   context.on("page", watch);
@@ -2601,6 +2609,7 @@ const networkEvents = [];
   else if (mode === "scene-controls") await runSceneControls(page);
   else if (mode === "gestures") await runGestures(page);
   else if (mode === "held") await runHeld(page);
+  else if (mode === "native-orbit") await require("./native_orbit_browser")(page, {settledView, waitForDashChange, readView, serverCamera});
   else if (mode === "rapid") await runRapid(page);
   else if (mode === "sessions") await runSessions(page, browser);
   else if (mode === "cross-client") await runCrossClient(page, browser);
@@ -2621,12 +2630,22 @@ const networkEvents = [];
   else if (mode === "formula-unit-transforms") await require("./transform_formula_unit_browser")(page, clickTab, waitForServerState);
   else if (mode === "camera-roundtrip") await require("./camera_roundtrip_browser")(page, clickTab, waitForServerState);
   else if (mode === "idle-census") await require("./idle_census_browser")(page, settledView);
+  else if (soak) report = await require("./serve_soak")(page, {
+    clickTab, settledView, readView, serverCamera, waitForDashChange, rightDrag,
+    smoke: mode === "soak-smoke", headed, problems,
+  });
   else fail("unknown mode " + mode);
+  if (report && !["pass", "smoke_pass"].includes(report.status)) {
+    fail(report.reasons.join(", ") || "Hardware eligibility unverified");
+  }
   if (problems.length) fail(problems.slice(0, 8).join("\n"));
   if (tracing) await context.tracing.stop();
   await context.close();
   await browser.close();
+  if (report) console.log(JSON.stringify({phase: "verdict", ...report}));
 })().catch(async (error) => {
+  if (soak) console.log(JSON.stringify({phase: "verdict", ...report,
+    status: report?.status === "unverified" ? "unverified" : "fail", error: error.message}));
   console.error(error);
   const artifactDir = process.env.MATTERVIS_BROWSER_ARTIFACTS || "";
   if (artifactDir && activeContext) {

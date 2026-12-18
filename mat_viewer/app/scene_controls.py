@@ -470,8 +470,8 @@ def remember_filled_scene(filled: dict, client_id, scene_id) -> None:
 
 
 
-def _drop_acknowledged_pending(backend, state) -> None:
-    """Drop a queued snapshot the tab callback is already delivering.
+def _drop_acknowledged_pending(backend, state, *, exact=False) -> None:
+    """Drop a queued snapshot the tab or poll callback is already delivering.
 
     Duplicate arms ``pending_state`` and then selects the new tab. This
     callback writes that scene's controls, including the rename box. Leaving
@@ -489,6 +489,9 @@ def _drop_acknowledged_pending(backend, state) -> None:
             if isinstance(slot, dict) and str(slot.get("scene_id") or "") == scene_id:
                 pending = slot
         if not isinstance(pending, dict):
+            return
+        # get_state adds transport metadata absent from queued snapshots.
+        if exact and any(key not in state or state[key] != value for key, value in pending.items()):
             return
         if str(pending.get("scene_id") or "") != scene_id:
             return

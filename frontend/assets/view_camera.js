@@ -1286,6 +1286,19 @@
       reportStatus("error", "The 3D view is not ready. The last good frame was kept.");
       return Promise.reject(new Error("camera graph unavailable"));
     }
+    /* A geometry react may already expose its layout while its GL camera
+     * is still being installed. Superseding that queue lets Fit publish
+     * the new revision before the old eye lands. Finish this frame first,
+     * then recheck the scene and revision in applyAsync. A wedged frame
+     * gets one existing camera deadline before normal supersession. */
+    var queue = gd.__mvRenderQueueState;
+    if (options.command === "fit" && !options.__mvWaitedForFrame &&
+        gd.__mvInFlightFrame && queue && queue.running && queue.last) {
+      var retry = Object.assign({}, options, {__mvWaitedForFrame: true});
+      return withTimeout(queue.last, timeoutMs()).catch(function (error) {
+        if (error.message !== "camera relayout timeout") throw error;
+      }).then(function () { return applyAsync(camera, retry); });
+    }
     delete options.__mvGraphWaitUntil;
     delete options.__mvGraphRetries;
     installWheelZoom(gd);

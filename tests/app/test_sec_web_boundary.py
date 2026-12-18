@@ -881,7 +881,7 @@ def test_websocket_handler_rejects_before_any_snapshot(monkeypatch: pytest.Monke
         def __init__(self, server):
             pass
 
-        def route(self, path):
+        def route(self, path, **kwargs):
             def register(fn):
                 routes[path] = fn
                 return fn

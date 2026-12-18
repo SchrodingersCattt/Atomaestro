@@ -558,3 +558,36 @@ now += 2000;
 api.noteServerVersion(9);
 assert.equal(setProps.length, 1);
 """)
+
+
+def test_axis_edit_publishes_once_per_browser_without_refilling_display(scene_sync, monkeypatch):
+    backend, scene_id, sync, browser = scene_sync
+    stamp, label, controls = _settle(sync, scene_id, browser, monkeypatch)
+    backend.patch_state({"axis_scale": 0.19}, scene_id=scene_id, broadcast=True)
+    _trigger(monkeypatch, "agent-state-poll.n_intervals")
+    for client in ("external-a", "external-b"):
+        assert controls_need_sync(backend, scene_id, stamp)
+        result = sync(1, None, None, scene_id, stamp, label, *controls, 0, client)
+        assert result[10] == result[-3]["axis_scale"] == 0.19
+        assert result[1] is no_update and result[2] is no_update
+        assert result[-2] is no_update
+        assert not controls_need_sync(backend, scene_id, result[-4])
+
+
+def test_live_poll_leaves_a_newer_broadcast_queued(scene_sync, monkeypatch):
+    backend, scene_id, sync, browser = scene_sync
+    stamp, label, controls = _settle(sync, scene_id, browser, monkeypatch)
+    backend.patch_state({"axis_scale": 0.19}, scene_id=scene_id, broadcast=True)
+    claim = callbacks_state.claim_poll_publish
+
+    def publish_then_edit(*args, **kwargs):
+        accepted = claim(*args, **kwargs)
+        backend.patch_state({"axis_scale": 0.12}, scene_id=scene_id, broadcast=True)
+        return accepted
+
+    monkeypatch.setattr(callbacks_state, "claim_poll_publish", publish_then_edit)
+    _trigger(monkeypatch, "agent-state-poll.n_intervals")
+    result = sync(1, None, None, scene_id, stamp, label, *controls, 0, "racing-poll")
+    assert result[10] == 0.19
+    assert backend.peek_pending_state(scene_id)["axis_scale"] == 0.12
+    assert controls_need_sync(backend, scene_id, result[-4])

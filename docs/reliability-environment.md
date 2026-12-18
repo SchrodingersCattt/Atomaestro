@@ -79,10 +79,10 @@ skips those fields.
 
 ## MolCrysKit
 
-The distribution requires `molcrys-kit[desktop]>=0.9.0,<0.10.0`.
-The runtime gate accepts that range, including verified 0.9.0 and 0.9.1.
+The distribution requires `molcrys-kit[desktop]>=0.9.0,<0.11.0`.
+The runtime gate accepts that range, including verified 0.9.0, 0.9.1 and 0.10.0.
 Do not narrow the install requirement to `==0.9.0`.
-CI pins `molcrys-kit==0.9.0` without extras in its constraint file:
+CI pins `molcrys-kit==0.10.0` without extras in its constraint file:
 the install requirement supplies the `desktop` extra and pip constraints
 cannot request extras. The fast job checks the declared version window
 and probes the expected chemistry APIs, independently of the version.
@@ -94,6 +94,12 @@ the released package.
 Each job writes `ci-diagnostics/ci-environment.json` and
 `ci-freeze.txt`. The environment file includes the MolCrysKit version
 and, for a VCS install, `direct_url.json` with the resolved commit.
+`chrome` is `--version` of the executable that job's browser tests
+launch. When `MATTERVIS_CHROME_PATH` is set, that path is used instead of
+the first `google-chrome` on `PATH`. The Camera WebGL job also sets
+`MATTERVIS_RECORD_BROWSER_VERSION=1`, and
+`chrome_launch.browser_version` is Playwright's `browser.version()` for
+that executable.
 Artifacts are uploaded with `if: always()`.
 
 ## Attempts and cancellations

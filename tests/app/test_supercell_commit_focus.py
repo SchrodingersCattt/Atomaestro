@@ -18,10 +18,14 @@ NACL = ROOT / "tests" / "fixtures" / "structures" / "synthetic_nacl.cif"
 MATTERVIS_JS = ROOT / "frontend" / "assets" / "mattervis.js"
 
 
-def _backend(tmp_path: Path) -> ViewerBackend:
-    local = tmp_path / ".local"
-    local.mkdir(parents=True, exist_ok=True)
-    (local / "catalog.local.json").write_text(
+def _catalog_path(tmp_path: Path) -> Path:
+    return tmp_path / ".local" / "catalog.local.json"
+
+
+def _write_catalog(tmp_path: Path) -> None:
+    catalog = _catalog_path(tmp_path)
+    catalog.parent.mkdir(parents=True, exist_ok=True)
+    catalog.write_text(
         json.dumps(
             {
                 "structures": {
@@ -34,6 +38,20 @@ def _backend(tmp_path: Path) -> ViewerBackend:
         ),
         encoding="utf-8",
     )
+
+
+def _backend(tmp_path: Path) -> ViewerBackend:
+    _write_catalog(tmp_path)
+    return _open_backend(tmp_path)
+
+
+def _open_backend(tmp_path: Path) -> ViewerBackend:
+    """Open a backend on a catalog that is already written.
+
+    Processes that share ``tmp_path`` use this: ``write_text`` truncates
+    before it writes, so a second writer can hand a reader an empty or
+    partial catalog.
+    """
     return ViewerBackend(
         preset_path=str(tmp_path / "preset.json"),
         root_dir=str(tmp_path),
@@ -281,7 +299,9 @@ def test_commit_callback_does_not_focus_the_catalog():
 
 
 def _commit_in_child(root: str, expected: int, connection) -> None:
-    backend = _backend(Path(root))
+    # The parent wrote the catalog before starting the children. Rewriting
+    # it here let one child read the file while the other was writing it.
+    backend = _open_backend(Path(root))
     try:
         scene_id = backend.active_scene_id()
         result = backend.operate(
@@ -307,6 +327,8 @@ def _commit_in_child(root: str, expected: int, connection) -> None:
 def test_two_processes_commit_the_same_revision_once(tmp_path: Path):
     parent = _backend(tmp_path)
     parent.close(wait=False)
+    catalog = _catalog_path(tmp_path)
+    catalog_before = (catalog.read_bytes(), catalog.stat().st_mtime_ns)
     context = multiprocessing.get_context("spawn")
     outcomes = []
     processes = []
@@ -325,6 +347,9 @@ def test_two_processes_commit_the_same_revision_once(tmp_path: Path):
         for process, _connection in processes:
             if process.is_alive():
                 process.terminate()
+    # Only the commit race is under test: the children read the shared
+    # catalog and never rewrite it.
+    assert (catalog.read_bytes(), catalog.stat().st_mtime_ns) == catalog_before
     successes = [item for item in outcomes if item["ok"]]
     failures = [item for item in outcomes if not item["ok"]]
     assert len(successes) == 1, outcomes
@@ -343,7 +368,7 @@ def test_two_processes_commit_the_same_revision_once(tmp_path: Path):
 
 def test_failed_commit_does_not_advance_and_a_stale_flush_keeps_the_file(tmp_path: Path):
     first = _backend(tmp_path)
-    second = _backend(tmp_path)
+    second = _open_backend(tmp_path)
     try:
         second.effect_session()
         scene_id = first.active_scene_id()

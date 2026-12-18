@@ -132,6 +132,15 @@ def register_camera_clientside(app) -> None:
           function note(reason) {
             window.__mvCaptureDiag = {reason: reason};
           }
+          // frontend/assets/camera_commit.js decides when an accepted pose
+          // is sent: one final pose per gesture or wheel burst, one request
+          // in flight. Without that queue the pose is sent at once.
+          function handOff(capture, mode) {
+            var queue = window.__mvCameraCommitQueue;
+            if (!queue || typeof queue.offer !== "function") return capture;
+            var next = queue.offer(capture, mode);
+            return next ? next : window.dash_clientside.no_update;
+          }
           if (!poseRelayout(relayout)) {
             note("projection-only");
             return window.dash_clientside.no_update;
@@ -174,24 +183,24 @@ def register_camera_clientside(app) -> None:
               return window.dash_clientside.no_update;
             }
             note("settled-pose");
-            return {
+            return handOff({
               scene_id: canvasId,
               scene_generation: liveGeneration,
               camera_revision: liveRevision,
               relayout: relayout,
               seq: Date.now(),
-            };
+            }, "now");
           }
           note(liveWheel ? "wheel" : (livePointer ? "live-pointer" : "pointer-follow-up"));
           var sceneId = gestureId || canvasId;
           if (!sceneId) return window.dash_clientside.no_update;
-          return {
+          return handOff({
             scene_id: sceneId,
             scene_generation: window.__mvGestureSceneGeneration,
             camera_revision: window.__mvGestureCameraRevision,
             relayout: relayout,
             seq: Date.now(),
-          };
+          }, liveWheel ? "wheel" : (livePointer ? "live" : "now"));
         }
             """,
         Output("camera-capture-store", "data"),
@@ -222,6 +231,12 @@ def register_camera_clientside(app) -> None:
               ? data.server_started_at
               : (previous ? previous.server_started_at : null)
           };
+          // A pending user pose stamped before this camera revision (Fit,
+          // Reset, projection, refit) is dropped instead of sent.
+          var commitQueue = window.__mvCameraCommitQueue;
+          if (commitQueue && typeof commitQueue.noteServerCamera === "function") {
+            commitQueue.noteServerCamera(id, book[id]);
+          }
           if (typeof window.__mvApplyServerCamera === "function") {
             window.__mvApplyServerCamera(id);
           }

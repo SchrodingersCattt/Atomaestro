@@ -92,6 +92,8 @@ SENSITIVE_USER_INPUT_PROPS: set[tuple[str, str]] = {
     ("atom-scale-slider", "value"),
     ("bond-radius-slider", "value"),
     ("minor-opacity-slider", "value"),
+    ("fade-periodic-bonds", "value"),
+    ("periodic-bond-opacity", "value"),
     ("material-selector", "value"),
     ("style-selector", "value"),
     ("disorder-selector", "value"),

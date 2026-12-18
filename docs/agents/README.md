@@ -66,6 +66,7 @@ The same routing as a quick table:
 | Keep optional workflow evidence independently of open Scenes | [`extensions_api.md#optional-structure-catalog`](extensions_api.md#optional-structure-catalog) |
 | Attach optional in-process panels to the existing Web or TUI viewer | [`extensions_api.md`](extensions_api.md) |
 | Use the Web sidebar's Display / Analysis / Operations tabs and optional right-side extension panel | [`extensions_api.md#web-tool-placement`](extensions_api.md#web-tool-placement) |
+| Keep columns per angstrom constant across supercells, rotation and resize | [`tui_api.md#perceptual-controls`](tui_api.md#perceptual-controls) |
 | Control a local terminal view, select stable atom IDs, or run a stateful Python/JSONL agent session | [`tui_api.md`](tui_api.md) |
 | Select an external terminal frame renderer without forking Atomaestro | [`tui_renderer_api.md`](tui_renderer_api.md) |
 | Read terminal pictures with element symbols, molecule silhouettes, text depth bands, crossing-bond gaps, layer slicing, and optional rotation parallax | [`tui_api.md`](tui_api.md) |
@@ -96,6 +97,7 @@ The same routing as a quick table:
 | Draw conventional, transformed, or simulation cells over one atomistic scene | [cell_overlays_api.md](cell_overlays_api.md) |
 | Recolour, hide, restyle, thin out, or fade chemical bonds by selector, including source molecule, from API or CLI | [`bond_groups_api.md`](bond_groups_api.md) |
 | Highlight whole source molecules in a translucent wireframe environment and export projected atom centres | [`atom_groups_api.md`](atom_groups_api.md#whole-molecules-in-context) |
+| Show how a chain or framework continues past the cell faces with display-only bond extensions that fade outward (`fade_periodic_bonds`, workbench `fade-periodic-bonds` / `periodic-bond-opacity`) | [`../cli.md#visibility-toggles`](../cli.md#visibility-toggles) |
 | Draw styled, depth-tested display-only bond hints without changing chemical connectivity | [`scene_api.md#display-only-bond-annotations`](scene_api.md#display-only-bond-annotations) |
 | Repeat a unit cell, grow by radius / bonds, complete fragments / polyhedra, or generate a slab | [`transforms_api.md`](transforms_api.md) |
 | Keep finite molecular images whole through a repeat and atom radii in Å through interactive zoom | [`scene_api.md`](scene_api.md#interactive-scale-and-repeated-molecular-packing) |

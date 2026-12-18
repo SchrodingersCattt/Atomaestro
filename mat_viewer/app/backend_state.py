@@ -8,7 +8,7 @@ from typing import Any, Optional
 from ..config import current_config
 from ..presets import deep_merge
 from .camera_helpers import (
-    StaleCameraWrite, _coerce_projection, _plotly_camera, accepted_aspect_scale,
+    StaleCameraWrite, _claim_camera_commit_seq, _coerce_projection, _plotly_camera, accepted_aspect_scale,
     accepted_fit_axis_ranges, fitted_camera_payload, framed_aspectratio,
 )
 from .normalizers import (
@@ -161,6 +161,17 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         for key in LEGACY_STYLE_STATE_FIELDS:
             if key in patch:
                 state[key] = copy.deepcopy(patch[key])
+        if "fade_periodic_bonds" in patch and patch["fade_periodic_bonds"] is not None:
+            selected = patch["fade_periodic_bonds"]
+            state["fade_periodic_bonds"] = (
+                "on" in selected if isinstance(selected, (list, tuple)) else bool(selected)
+            )
+        if "periodic_bond_opacity" in patch and patch["periodic_bond_opacity"] is not None:
+            from ..render.periodic_fade_style import _validate_periodic_bond_opacity
+
+            state["periodic_bond_opacity"] = _validate_periodic_bond_opacity(
+                patch["periodic_bond_opacity"]
+            )
         if "ortep_adp_mode" in patch or "ortep_hydrogen_radius" in patch:
             from ..render.ortep_policy import normalize_adp_selection
 
@@ -412,6 +423,8 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         expected_camera_revision: Any = None,
         expected_scene_generation: Any = None,
         _camera_fence: bool = False,
+        commit_seq: Any = None,
+        commit_page: Any = None,
     ) -> dict[str, Any]:
         # ``broadcast`` controls whether ``pending_state`` is armed for
         # the next ``sync_agent_state`` poll. REST/WS callers want this
@@ -455,6 +468,17 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
                     raise StaleCameraWrite(
                         "camera write lost the scene generation or camera revision race"
                     )
+            if commit_seq is not None:
+                # Same lock as the camera write. The sequence is per page
+                # load and scene generation, so a refresh or another browser
+                # is not rejected for restarting at 1.
+                _claim_camera_commit_seq(
+                    self,
+                    target_scene_id,
+                    commit_seq,
+                    page_id=commit_page,
+                    scene_generation=expected_scene_generation,
+                )
             working_state = self.normalize_state(patch, scene_id=target_scene_id)
             change_kind = classify_change(state_before, working_state)
             projection_changed = state_before.get("projection") != working_state.get("projection")
@@ -881,6 +905,10 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
             "label_mode", style.get("label_mode", "unique_sites")
         )
         style["fast_rendering"] = bool(state.get("fast_rendering", False))
+        if "fade_periodic_bonds" in state:
+            style["fade_periodic_bonds"] = bool(state["fade_periodic_bonds"])
+        if state.get("periodic_bond_opacity") is not None:
+            style["periodic_bond_opacity"] = float(state["periodic_bond_opacity"])
         style["topology_enabled"] = bool(state.get("topology_enabled", False))
         style["topology_hull_color"] = str(state.get("topology_hull_color", "#7C5CBF"))
         # Pass through publication, isosurface, and axis-key style options.

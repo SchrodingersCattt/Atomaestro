@@ -18,7 +18,9 @@ from .display_controls import (
     visible_display_options,
 )
 from .scene_controls import (
+    register_periodic_fade_controls,
     _STATE_VERSION_KEYS,
+    omit_unchanged_switch_controls,
     _acknowledged_versions_cover,
     _parse_controls_stamp,
     _preferred_sync_trigger,
@@ -56,6 +58,7 @@ def register_state_callbacks(app, backend):
     # between would write the previous scene's scope into the new one.
     filled_controls_scene = {"id": str(backend.active_scene_id() or "")}
     register_ortep_radius_callback(app)
+    register_periodic_fade_controls(app)
 
     @app.callback(
         Output("display-options", "options"),
@@ -103,7 +106,7 @@ def register_state_callbacks(app, backend):
         State("scene-tabs", "value"),
         State("display-mode-selector", "value"),
         State("display-options", "value"),
-        State("crystal-graph", "figure"),
+        State("mounted-figure-info", "data"),
         prevent_initial_call=True,
     )
     def click_to_select_fragment(
@@ -439,6 +442,8 @@ def register_state_callbacks(app, backend):
         Output("property-colorbar-toggle", "value"),
         Output("ortep-adp-selector", "value"),
         Output("ortep-radius-input", "value"),
+        Output("fade-periodic-bonds", "value"),
+        Output("periodic-bond-opacity", "value"),
         Output("scene-controls-scene", "children", allow_duplicate=True),
         Output("agent-state-store", "data"),
         # Duplicate like the other writers; a mixed primary drops Dash 2.18 events.
@@ -474,6 +479,8 @@ def register_state_callbacks(app, backend):
         State("property-colorbar-toggle", "value"),
         State("ortep-adp-selector", "value"),
         State("ortep-radius-input", "value"),
+        State("fade-periodic-bonds", "value"),
+        State("periodic-bond-opacity", "value"),
         State("ui-interaction-epoch", "data"),
         State("ui-client-id", "data"),
         prevent_initial_call=True,
@@ -518,7 +525,7 @@ def register_state_callbacks(app, backend):
                 "[, controls_scene_id[, rename_value[, *client_controls]]])"
             )
         triggered = _preferred_sync_trigger(getattr(callback_context, "triggered", None))
-        n_outputs = 31
+        n_outputs = 33
         if triggered == "agent-state-poll" and poll_request_is_stale(
             client_id, scene_id, interaction_epoch, supplied=fence_supplied
         ):
@@ -560,7 +567,10 @@ def register_state_callbacks(app, backend):
             # bypass the cache owner's live camera/uirevision refresh here.
             seq = getattr(sync_agent_state, "_switch_seq", 0) + 1
             sync_agent_state._switch_seq = seq
-            return (*scene_control_outputs(state), {"seq": seq, "scene_id": scene_id})
+            outputs = list(scene_control_outputs(state))
+            if fence_supplied:
+                omit_unchanged_switch_controls(outputs, client_controls)
+            return (*outputs, {"seq": seq, "scene_id": scene_id})
         selected_state = (
             backend.get_state(scene_id) if scene_id in backend.scene_store.scenes else None
         )
@@ -768,6 +778,8 @@ def register_state_callbacks(app, backend):
         Input("property-colorbar-toggle", "value"),
         Input("ortep-adp-selector", "value"),
         Input("ortep-radius-input", "value"),
+        Input("fade-periodic-bonds", "value"),
+        Input("periodic-bond-opacity", "value"),
         State("scene-controls-scene", "children"),
         State("ui-interaction-epoch", "data"),
         State("ui-client-id", "data"),
@@ -800,6 +812,8 @@ def register_state_callbacks(app, backend):
         property_colorbar,
         ortep_adp_mode=None,
         ortep_hydrogen_radius=None,
+        fade_periodic=None,
+        periodic_bond_opacity=None,
         controls_scene_id=None,
         interaction_epoch=None,
         client_id=None,
@@ -901,6 +915,10 @@ def register_state_callbacks(app, backend):
                 "atom_scale": atom_scale,
                 "bond_radius": bond_radius,
                 "minor_opacity": minor_opacity,
+                "fade_periodic_bonds": "on" in (fade_periodic or []),
+                "periodic_bond_opacity": (
+                    0.0 if periodic_bond_opacity is None else float(periodic_bond_opacity)
+                ),
                 "material": material or "mesh",
                 "style": render_style or "ball_stick",
                 "disorder": disorder or "opacity",
@@ -974,21 +992,3 @@ def register_state_callbacks(app, backend):
         stamp["scene_label"] = previous.get("scene_label")
         stamp["camera_revision"] = previous.get("camera_revision", 0)
         return state, checklist_out, json.dumps(stamp, sort_keys=True)
-
-    # ------------------------------------------------------------------
-    # Phase 3 UI: Named-polyhedra table.
-    #
-    # ONE callback handles Add / Delete (pattern-matched) / inline edit
-    # (pattern-matched ALL inputs) / scene-change. Dispatch is by
-    # ``callback_context.triggered_id``:
-    #
-    # - "polyhedra-add-btn" / "scene-tabs" -> rebuild children from
-    #   backend state (the inline ALL inputs are stale during these
-    #   triggers because the row count just changed).
-    # - dict with "type": "poly-row-delete" -> remove the row whose
-    #   spec_id is in the triggered_id, rebuild children.
-    # - dict with "type": "poly-row-color" / "...-center" / "...-ligand"
-    #   / "...-enabled" -> reconstruct the spec list from the live ALL
-    #   inputs, persist via ``patch_state``, return ``no_update`` so we
-    #   don't tear down the row React keys mid-edit.
-    # ------------------------------------------------------------------

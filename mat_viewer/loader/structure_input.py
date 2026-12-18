@@ -287,6 +287,20 @@ def _ase_atoms_to_pipeline(
             }
         )
 
+    if groups is not None and occupancies is not None:
+        # ASE frames carry explicit PART provenance but do not run the CIF
+        # conformer solver. Keep both alternatives and expose their occupancies
+        # to the shared scene and bond styles, without choosing a major PART.
+        from .disorder import (
+            _explicit_assembly_disorder_indices,
+            _explicit_group_disorder_indices,
+        )
+
+        partial = _explicit_assembly_disorder_indices(raw_atoms)
+        partial.update(_explicit_group_disorder_indices(raw_atoms))
+        for index in partial:
+            raw_atoms[index].update(is_disordered=True, disorder_resolved=False)
+
     metadata = {
         "has_lattice": has_lattice,
         "pbc": [bool(value) for value in atoms.pbc],

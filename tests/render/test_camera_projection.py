@@ -425,9 +425,12 @@ def test_compass_overlay_js_uses_svg_layer_not_plotly_relayout_for_drag():
     assert "DRAG_POLL_THRESHOLD_PX" in src
     assert "function armDragPoll" in src
     assert "function maybeStartDragPollFromMove" in src
+    # The window listeners belong to the graph's compass binding, which
+    # removes them when the graph is replaced (``listen(window, ...)``).
     assert (
         'window.addEventListener("mousemove"' in src
         or "window.addEventListener('mousemove'" in src
+        or 'listen(window, "mousemove"' in src
     ), (
         "plain clicks on atoms must not start live-camera polling; "
         "drag polling should start only after mouse movement crosses "
@@ -436,6 +439,7 @@ def test_compass_overlay_js_uses_svg_layer_not_plotly_relayout_for_drag():
     assert (
         'window.addEventListener("mouseup"' in src
         or "window.addEventListener('mouseup'" in src
+        or 'listen(window, "mouseup"' in src
     ), (
         "compass_overlay.js must disarm the drag poll on a WINDOW "
         "mouseup; a drag can end outside the graph div if the user "

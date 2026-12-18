@@ -11,7 +11,8 @@ from typing import NamedTuple
 
 from ..capabilities import MOLCRYSKIT_MINIMUM, MOLCRYSKIT_UPPER
 
-# CI installs 0.9.0. PKG owns pyproject.toml. The declared project range is
+# PIN records the original workaround baseline; the CI pin is separate.
+# PKG owns pyproject.toml. The declared project range is
 # built from the one copy in ``mat_viewer.capabilities``;
 # tests/structure/test_mck_version_gate.py asserts it equals the
 # molcrys-kit requirement in pyproject.toml. SUPPORTED_RELEASES is the subset
@@ -19,7 +20,7 @@ from ..capabilities import MOLCRYSKIT_MINIMUM, MOLCRYSKIT_UPPER
 # only an outside or unparseable release is refused.
 PIN = "0.9.0"
 DECLARED_RANGE = f">={MOLCRYSKIT_MINIMUM},<{MOLCRYSKIT_UPPER}"
-SUPPORTED_RELEASES = ("0.9.0", "0.9.1")
+SUPPORTED_RELEASES = ("0.9.0", "0.9.1", "0.10.0")
 
 # ``MolCrysKitCompatibilityError.reason`` values.
 NOT_INSTALLED = "not_installed"
@@ -136,8 +137,8 @@ _VERIFIED = frozenset(_required(release).key for release in SUPPORTED_RELEASES)
 def _within_declared_range(found: _Version) -> bool:
     """``>=floor,<ceiling`` with PEP 440 rules; an installed pre-release counts.
 
-    ``<ceiling`` excludes pre-releases of the ceiling itself (``0.10.0rc1``,
-    ``0.10.0.dev0``) because the ceiling is a final release.
+    ``<ceiling`` excludes pre-releases of the ceiling itself (``0.11.0rc1``,
+    ``0.11.0.dev0``) because the ceiling is a final release.
     """
 
     if found.key < _FLOOR.key or not found.key < _CEILING.key:

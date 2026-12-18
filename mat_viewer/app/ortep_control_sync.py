@@ -16,16 +16,20 @@ from .scene_controls import DEFAULT_FIXED_HYDROGEN_RADIUS
 
 _ORTEP_SIZE_TRIGGERS = frozenset({"ortep-adp-selector", "ortep-radius-input"})
 
+# Runs in the browser: a tab switch refills the mode selector and must not
+# spend a server request on this gate (issue 411).
+FIXED_RADIUS_GATE_JS = "function(mode) { return mode !== 'fixed_hydrogen_radius'; }"
+
 
 def register_ortep_radius_callback(app) -> None:
     """Enable the radius field only while fixed H/D size is selected."""
-
-    @app.callback(
+    if not hasattr(app, "clientside_callback"):
+        return
+    app.clientside_callback(
+        FIXED_RADIUS_GATE_JS,
         Output("ortep-radius-input", "disabled"),
         Input("ortep-adp-selector", "value"),
     )
-    def disable_fixed_hydrogen_radius(mode):
-        return mode != "fixed_hydrogen_radius"
 
 
 def ortep_controls_alone(triggered_props) -> bool:

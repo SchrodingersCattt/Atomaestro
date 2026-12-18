@@ -35,9 +35,10 @@ from .geometry import (
 )
 from .overlay.cells import attach_cell_overlays, cell_overlay_primitives
 from .overlay.vectors import attach_vector_overlays, vector_primitives
-from .ortep_policy import OrtepPolicy, resolve_adp_mode
+from .ortep_policy import IMPLICIT_HYDROGEN_ADP_WARNING, OrtepPolicy, resolve_adp_mode
 from .mesh_overlays import isosurface_primitives as _isosurface_primitives
 from .mesh_overlays import polyhedron_primitives as _polyhedron_primitives
+from .periodic_fade import drop_unfadable_stub_primitives, periodic_fade_primitives, stamp_minor_latency_meta
 from .property_planning import prepare_render_property, property_color_for_atom, reserve_property_colorbar, resolve_render_property_context
 from ..style.disorder import bond_effective_opacity
 from .lighting import note_plan_lighting
@@ -152,6 +153,7 @@ def prepare_render(
         else np.asarray([1.0, 1.0, 0.8])
     )
 
+    warned_hydrogen = False
     for index, atom in enumerate(atoms):
         element = (
             str(_value(atom, "symbol", "elem", "element", default="C"))
@@ -254,6 +256,11 @@ def prepare_render(
 
         atom_primitive_start = len(primitives)
         if representation == "ortep":
+            hydrogen = element in {"H", "D"}
+            fixed_h = hydrogen and ortep_policy.mode == "fixed_hydrogen_radius"
+            if hydrogen and not warned_hydrogen and not fixed_h and render_spec.ortep_adp_mode is None:
+                warnings.append(IMPLICIT_HYDROGEN_ADP_WARNING)
+                warned_hydrogen = True
             displacement = ortep_policy.displacement(_displacement_matrix(atom), element)
             if displacement is None:
                 if render_spec.missing_adp_policy == "error":
@@ -261,14 +268,12 @@ def prepare_render(
                         f"ORTEP requires Ucart/Uij or Uiso for atom {label}; "
                         "set missing_adp_policy='sphere' to request an explicit placeholder"
                     )
-                placeholder_radius = (
-                    _atom_radius(
-                        atom,
-                        representation="ball_stick",
-                        atom_scale=render_spec.atom_scale,
-                        bond_radius=render_spec.bond_radius,
-                        min_atom_radius=render_spec.min_atom_radius,
-                    )
+                placeholder_radius = _atom_radius(
+                    atom,
+                    representation="ball_stick",
+                    atom_scale=render_spec.atom_scale,
+                    bond_radius=render_spec.bond_radius,
+                    min_atom_radius=render_spec.min_atom_radius,
                 )
                 displacement = np.eye(3) * (placeholder_radius / 1.54) ** 2
                 warnings.append(
@@ -287,7 +292,7 @@ def prepare_render(
                     metadata=metadata,
                 )
             )
-            if render_spec.ortep_mode in {"axes", "hatch"}:
+            if not fixed_h and render_spec.ortep_mode in {"axes", "hatch"}:
                 primitives.append(
                     ellipsoid_axes_primitive(
                         f"{semantic_id}:axes",
@@ -296,7 +301,7 @@ def prepare_render(
                         probability=render_spec.ortep_probability,
                     )
                 )
-            if render_spec.ortep_mode == "hatch":
+            if not fixed_h and render_spec.ortep_mode == "hatch":
                 primitives.append(
                     ellipsoid_hatch_primitive(
                         f"{semantic_id}:hatch",
@@ -307,14 +312,12 @@ def prepare_render(
                     )
                 )
         elif representation not in {"stick", "wireframe"}:
-            radius = (
-                _atom_radius(
-                    atom,
-                    representation=representation,
-                    atom_scale=render_spec.atom_scale,
-                    bond_radius=render_spec.bond_radius,
-                    min_atom_radius=render_spec.min_atom_radius,
-                )
+            radius = _atom_radius(
+                atom,
+                representation=representation,
+                atom_scale=render_spec.atom_scale,
+                bond_radius=render_spec.bond_radius,
+                min_atom_radius=render_spec.min_atom_radius,
             )
             sphere_metadata = (
                 illustration_sphere_metadata(metadata)
@@ -512,6 +515,11 @@ def prepare_render(
                     )
                 )
 
+    if render_spec.fade_periodic_bonds:
+        fade_primitives, fade_warnings = periodic_fade_primitives(scene, render_spec, atom_representations, default_representation, atom_colors=atom_colors, atoms=atoms)
+        primitives.extend(fade_primitives)
+        warnings.extend(fade_warnings)
+
     if render_spec.aromatic_rings != "bonds":
         for ring_index, ring in enumerate(scene.get("rings") or []):
             if not bool(_value(ring, "aromatic", "is_aromatic", default=False)):
@@ -584,13 +592,12 @@ def prepare_render(
     primitives = attach_surface_material(primitives, render_spec.surface_material)
     if render_spec.shading == "flat":
         primitives = [
-            (
-                replace(primitive, vertex_normals=None)
-                if isinstance(primitive, TriangleMeshPrimitive)
-                else primitive
-            )
+            replace(primitive, vertex_normals=None) if isinstance(primitive, TriangleMeshPrimitive) else primitive
             for primitive in primitives
         ]
+        primitives, fade_flat_warnings = drop_unfadable_stub_primitives(primitives)
+        warnings.extend(fade_flat_warnings)
+    primitives = stamp_minor_latency_meta(primitives, atoms)
     primitives = sorted(primitives, key=lambda primitive: primitive.semantic_id)
     _assert_unique_ids(primitives)
     viewport_width_fraction = reserve_property_colorbar(

@@ -164,6 +164,15 @@ def test_back_bonds_are_dashed_and_clipped_depths_are_interpolated() -> None:
     assert grid.chars[1][4] == "-"
 
 
+def test_bond_clipping_keeps_rounded_corner_intersections_inside_grid() -> None:
+    grid = _Grid(10, 5, mono=True)
+    grid.show_depth = False
+    grid.stroke(31, -40, -29, 71, 0.0, 0.0, text=None, rgb=(150, 150, 150), kind="bond")
+    grid.resolve_strokes()
+    assert grid.kind[4][9] == "bond"
+    assert sum(cell == "bond" for row in grid.kind for cell in row) == 1
+
+
 def test_labels_cannot_overwrite_atoms_bonds_or_other_labels() -> None:
     grid = _Grid(30, 8, mono=True)
     grid.place(2, 4, "Cl1¹", 1.0, rgb=(0, 255, 0), kind="atom", anchor=0)

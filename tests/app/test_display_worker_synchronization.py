@@ -73,6 +73,8 @@ def capture(backend, monkeypatch, options, *, trigger="display-options", **chang
         state["axis_scale"], state["topology_site_index"],
         ["enabled"] if state["topology_enabled"] else [],
         [], "auto", None, "viridis", "auto", None, None, None, "#BDBDBD", ["show"],
+        fade_periodic=["on"] if state.get("fade_periodic_bonds") else [],
+        periodic_bond_opacity=float(state.get("periodic_bond_opacity") or 0.0),
     )
     # The commit schedules a complete frame. ``update_view`` may still run,
     # but it must not enqueue a second build for the same snapshot.
@@ -337,6 +339,23 @@ def test_visual_sliders_also_queue_full_frames(backend, monkeypatch, trigger, ch
     emitted = capture(backend, monkeypatch, backend.get_state()["display_options"], trigger=trigger, **changes)
     assert emitted == backend.get_state()
     assert not backend._render_worker._finalize_pool.jobs
+
+
+def test_periodic_fade_controls_commit_and_rebuild(backend, monkeypatch):
+    emitted = capture(
+        backend,
+        monkeypatch,
+        backend.get_state()["display_options"],
+        trigger="fade-periodic-bonds",
+        fade_periodic_bonds=True,
+        periodic_bond_opacity=0.25,
+    )
+    assert emitted["fade_periodic_bonds"] is True
+    assert emitted["periodic_bond_opacity"] == pytest.approx(0.25)
+    style = backend.style_for_state(emitted)
+    assert style["fade_periodic_bonds"] is True
+    assert style["periodic_bond_opacity"] == pytest.approx(0.25)
+    assert backend._render_worker._finalize_pool.jobs
 
 
 def test_hydrogen_build_followed_by_labels_does_not_drop_final_frame(backend, monkeypatch):

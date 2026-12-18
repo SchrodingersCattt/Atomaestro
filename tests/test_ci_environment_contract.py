@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 CI = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
 RELEASE = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
@@ -39,10 +41,11 @@ def test_constraints_pin_every_package_and_the_molcrys_release() -> None:
     assert "pytest==9.2.0" in lines
     assert "numpy==2.2.6" in lines
     molcrys = [line for line in lines if line.startswith("molcrys-kit")]
-    assert molcrys == [f"molcrys-kit=={MOLCRYSKIT_MINIMUM}"]
+    assert molcrys == ["molcrys-kit==0.10.0"]
     required = Requirement(MOLCRYSKIT_REQUIREMENT)
     assert required.url is None and required.extras == {"desktop"}
     assert required.specifier.contains(MOLCRYSKIT_MINIMUM)
+    assert required.specifier.contains("0.10.0")
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert f'"{MOLCRYSKIT_REQUIREMENT}"' in pyproject
 
@@ -222,6 +225,39 @@ def test_attempt_record_marks_a_rerun(tmp_path: Path, monkeypatch) -> None:
     assert (tmp_path / "ci-freeze.txt").is_file()
     environment = json.loads((tmp_path / "ci-environment.json").read_text(encoding="utf-8"))
     assert environment["declared"]["runner"] == "ubuntu-latest"
+    launch = environment["chrome_launch"]
+    assert launch["source"] in {"PATH", "MATTERVIS_CHROME_PATH", "missing"}
+    assert environment["chrome"] == launch["version"]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="uses a POSIX executable test fixture")
+def test_chrome_record_uses_the_test_executable(tmp_path: Path) -> None:
+    binary = tmp_path / "google-chrome"
+    binary.write_text("#!/bin/sh\necho 'Google Chrome 156.0.test'\n", encoding="utf-8")
+    binary.chmod(0o755)
+    env = {
+        **os.environ,
+        "MATTERVIS_CHROME_PATH": str(binary),
+        "GITHUB_RUN_ATTEMPT": "1",
+        "GITHUB_RUN_ID": "100",
+    }
+    env.pop("MATTERVIS_RECORD_BROWSER_VERSION", None)
+    subprocess.check_call(
+        [
+            sys.executable,
+            str(ROOT / ".github/scripts/record_ci_environment.py"),
+            "--output-dir",
+            str(tmp_path),
+            "--expected-runner",
+            "ubuntu-24.04",
+        ],
+        env=env,
+    )
+    environment = json.loads((tmp_path / "ci-environment.json").read_text(encoding="utf-8"))
+    assert environment["chrome_launch"]["executable"] == str(binary)
+    assert environment["chrome_launch"]["source"] == "MATTERVIS_CHROME_PATH"
+    assert environment["chrome"] == "Google Chrome 156.0.test"
+    assert environment["chrome_launch"]["browser_version"] is None
     actual = environment["actual_os"]
     assert actual["platform"]
     assert actual["pretty_name"]

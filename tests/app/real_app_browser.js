@@ -722,6 +722,10 @@ async function runLeak(page) {
       const census = await page.evaluate(() => ({
         sockets: (window.__mvCensus || {}).socketsOpen || 0,
         webgl: (window.__mvCensus || {}).webglContexts || 0,
+        resyncLive: (window.__mvCensus || {}).resyncLive || 0,
+        resyncStarted: (window.__mvCensus || {}).resyncStarted || 0,
+        resyncAborted: (window.__mvCensus || {}).resyncAborted || 0,
+        compassBindingsLive: (window.__mvCensus || {}).compassBindingsLive || 0,
         canvases: document.getElementById("crystal-graph")
           ? document.getElementById("crystal-graph").querySelectorAll("canvas").length : 0,
       }));
@@ -738,6 +742,9 @@ async function runLeak(page) {
   if (Number(census.census.socketsOpen || 0) !== 1) fail(`socket census ${JSON.stringify(census)}`);
   if (Number(census.census.webglContexts || 0) > 2) fail(`webgl contexts leaked ${JSON.stringify(census)}`);
   if (census.canvases > 3) fail(`retired canvases stayed in the graph ${JSON.stringify(census)}`);
+  // One resync owner per page and one compass binding for the mounted graph.
+  if (Number(census.census.resyncLive || 0) > 1) fail(`more than one live scene resync ${JSON.stringify(census)}`);
+  if (Number(census.census.compassBindingsLive || 0) > 1) fail(`compass bindings grew ${JSON.stringify(census)}`);
   await nonblank(page);
   const compass = await page.evaluate(() => {
     const diag = window.__mv_compass_diag || {};
@@ -981,6 +988,28 @@ async function runDragReplot(page) {
     }
   }
   if (!dragged) fail("orbit did not move the live camera");
+  // The eye can still advance after mouse.move resolves: on a slow runner
+  // the last orbit step lands a frame later. The restore below puts back
+  // the eye the orbit actually reached, so read it only once the live eye
+  // has held still across consecutive animation frames.
+  await page.evaluate(() => { window.__mvTestOrbitSettle = null; });
+  try {
+    await page.waitForFunction(() => {
+      const scene = document.querySelector("#crystal-graph .js-plotly-plot")._fullLayout.scene._scene;
+      const live = scene && typeof scene.getCamera === "function" ? scene.getCamera() : scene && scene.camera;
+      const eye = live && live.eye;
+      const component = (value, index, key) => Number(value && value[index] !== undefined ? value[index] : value && value[key]);
+      if (!eye) return false;
+      const key = [component(eye, 0, "x"), component(eye, 1, "y"), component(eye, 2, "z")].map((value) => value.toFixed(6)).join(",");
+      const settle = window.__mvTestOrbitSettle || (window.__mvTestOrbitSettle = {key: "", frames: 0});
+      if (settle.key === key) settle.frames += 1;
+      else { settle.key = key; settle.frames = 0; }
+      return settle.frames >= 3;
+    }, null, {polling: "raf", timeout: 10000});
+  } catch (error) {
+    fail("orbit eye did not settle while the button was down " + JSON.stringify({before, dragged, now: await page.evaluate(readEye)}));
+  }
+  dragged = await page.evaluate(readEye);
   // A full Plotly.react is deferred until the press ends, so it cannot be
   // the in-drag snap. This relayout is the replot that finishes while the
   // button is down; its afterplot runs the same restore the frame uses.
@@ -988,16 +1017,20 @@ async function runDragReplot(page) {
     const gd = document.querySelector("#crystal-graph .js-plotly-plot");
     return window.Plotly.relayout(gd, {"scene.camera.eye": {x: original[0], y: original[1], z: original[2]}});
   }, before);
-  await page.waitForFunction((orbit) => {
-    const scene = document.querySelector("#crystal-graph .js-plotly-plot")._fullLayout.scene._scene;
-    const live = scene && typeof scene.getCamera === "function" ? scene.getCamera() : scene && scene.camera;
-    const eye = live && live.eye;
-    const component = (value, index, key) => Number(value && value[index] !== undefined ? value[index] : value && value[key]);
-    if (!eye) return false;
-    const next = [component(eye, 0, "x"), component(eye, 1, "y"), component(eye, 2, "z")];
-    const shift = Math.hypot(next[0] - orbit[0], next[1] - orbit[1], next[2] - orbit[2]);
-    return Number.isFinite(shift) && shift < 0.05;
-  }, dragged, {timeout: 20000});
+  try {
+    await page.waitForFunction((orbit) => {
+      const scene = document.querySelector("#crystal-graph .js-plotly-plot")._fullLayout.scene._scene;
+      const live = scene && typeof scene.getCamera === "function" ? scene.getCamera() : scene && scene.camera;
+      const eye = live && live.eye;
+      const component = (value, index, key) => Number(value && value[index] !== undefined ? value[index] : value && value[key]);
+      if (!eye) return false;
+      const next = [component(eye, 0, "x"), component(eye, 1, "y"), component(eye, 2, "z")];
+      const shift = Math.hypot(next[0] - orbit[0], next[1] - orbit[1], next[2] - orbit[2]);
+      return Number.isFinite(shift) && shift < 0.05;
+    }, dragged, {timeout: 20000});
+  } catch (error) {
+    fail("in-drag relayout did not restore the orbit " + JSON.stringify({before, dragged, now: await page.evaluate(readEye)}));
+  }
   // A new generation must not receive that orbit.
   const replaced = await page.evaluate((original) => {
     const gd = document.querySelector("#crystal-graph .js-plotly-plot");
@@ -2587,6 +2620,7 @@ const networkEvents = [];
   else if (mode === "narrow-layout") await require("./narrow_layout_browser")(page, clickTab);
   else if (mode === "formula-unit-transforms") await require("./transform_formula_unit_browser")(page, clickTab, waitForServerState);
   else if (mode === "camera-roundtrip") await require("./camera_roundtrip_browser")(page, clickTab, waitForServerState);
+  else if (mode === "idle-census") await require("./idle_census_browser")(page, settledView);
   else fail("unknown mode " + mode);
   if (problems.length) fail(problems.slice(0, 8).join("\n"));
   if (tracing) await context.tracing.stop();

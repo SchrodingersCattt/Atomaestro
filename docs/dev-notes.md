@@ -90,7 +90,9 @@ have the current revision. The worker deduplicates the two requests. Neither
 path synchronously calls `figure_for_state` on a Dash request thread. Tab
 switches follow the same owner instead of directly reconstructing and
 broadcasting cached dictionaries.
-The existing state poll supplies the no-WebSocket fallback. Server checks cover
+The Dash HTTP figure fallback supplies the no-WebSocket path. It runs only
+while the `mattervis.js` journal fallback is active, so a healthy figure
+socket causes no periodic HTTP figure request. Server checks cover
 both render and camera revisions, including when work finishes after Reset.
 Patch broadcasts retain the transaction's confirmed update kind. Do not
 reclassify a stored state against its wire snapshot: the added envelope
@@ -350,6 +352,27 @@ shorten those bounds in tests.
   works for planes, spheres, toroids, signed-distance fields, and future shape
   factories.
 
+### Periodic fade stubs: vector export and trace cache
+
+- Fade stubs reach the CPU backends as cylinders carrying an along-axis alpha
+  ramp (`PERIODIC_FADE_RAMP` metadata). The raster fades per pixel; the SVG/PDF
+  painter (`render/cpu/vector.py`) splits each ramped triangle into axial bands
+  (`render/cpu/ramp_bands.py`) and writes one fill opacity per band, sampled
+  from the same `alpha_ramp_grid` the raster uses. A new backend that draws
+  cylinder triangles must honour the ramp or drop the stubs with a warning.
+- Each band slice is convex and goes to the BSP whole, not fanned into
+  triangles. Vector export time grows with the polygon count in the pure-Python
+  BSP and line splitting, so the banding multiplies a stub's cost by the band
+  count. Tests that export SVG/PDF use coarse `sphere_detail` and
+  `cylinder_sides`; at the default sphere detail one small scene takes close to
+  the 60 s per-test timeout.
+- The Plotly geometry cache (`render/cache._cached_atom_bond_meshes`) leaves
+  opacity controls out of its key because ordinary traces restyle them on
+  replay. Stub traces bake their opacity, so `periodic_fade_cache_key` adds
+  every input the stub builder reads (fade flag, tip opacity, disorder and
+  major/minor opacity, endpoint visibility, atom-group opacity). Add a field
+  there whenever the stub builder starts reading a new style input.
+
 ## MolCrysKit 0.9.0 compensations
 
 `mat_viewer/mck_compat` is the only place that papers over the pinned
@@ -358,7 +381,7 @@ and the removal condition. No numbered upstream issue is recorded in this
 repository. Do not copy these helpers back into workbench adapters.
 
 `require_supported_molcryskit()` refuses a release outside the declared
-range `>=0.9.0,<0.10.0`. `DECLARED_RANGE` is built from
+range `>=0.9.0,<0.11.0`. `DECLARED_RANGE` is built from
 `MOLCRYSKIT_MINIMUM` and `MOLCRYSKIT_UPPER` in `mat_viewer/capabilities.py`,
 and `tests/structure/test_mck_version_gate.py` asserts that it matches the
 molcrys-kit requirement in `pyproject.toml`. The version is parsed with PEP

@@ -14,11 +14,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from dash import no_update
+from dash import Output, no_update
 
 from mat_viewer.app import ViewerBackend, callbacks_state
 from mat_viewer.app.scene_controls import (
     _POLL_CLIENT_CONTROL_INDEX,
+    _SWITCH_ALWAYS_SENT_SELECTIONS,
     _scene_control_values,
 )
 
@@ -911,3 +912,49 @@ assert.equal(click.client_id, "browser-a");
         text=True,
     )
     assert completed.returncode == 0, completed.stderr + completed.stdout
+
+
+def test_switch_only_echoes_changed_sidebar_values(tmp_path, monkeypatch):
+    backend, sync = _sync(tmp_path, monkeypatch)
+    try:
+        current = backend.get_state()
+        sidebar = _sidebar(current)
+        target = backend.create_scene(structure=current["structure"], label="Other")["id"]
+        backend.patch_state({"axis_scale": 0.2}, scene_id=target, broadcast=False)
+        _trigger(monkeypatch, "scene-tabs.value")
+        result = sync(None, None, None, target, None, None, *sidebar, 1, "switch-diff")
+        assert result[3] is no_update
+        assert result[10] == 0.2
+        # Every option list and its selection stay paired: fragment index
+        # (options filled by refresh_fragment_options), property field and
+        # colormap. An unchanged selection could be cleared by new options.
+        for index in (11, 13, 14, 17, 18):
+            assert result[index] is not no_update, index
+        assert result[-3]["scene_id"] == target
+        assert result[-1]["scene_id"] == target
+    finally:
+        backend.close()
+
+
+def test_always_sent_switch_selections_name_their_outputs(tmp_path):
+    class _Recording(_CallbackRegistry):
+        def callback(self, *args, **kwargs):
+            def keep(fn):
+                self.callbacks[fn.__name__] = (fn, args)
+                return fn
+
+            return keep
+
+    backend = ViewerBackend(preset_path=str(tmp_path / "preset.json"), root_dir=str(tmp_path))
+    try:
+        registry = _Recording()
+        callbacks_state.register_state_callbacks(registry, backend)
+        _, args = registry.callbacks["sync_agent_state"]
+        outputs = [(o.component_id, o.component_property) for o in args if isinstance(o, Output)]
+        assert [outputs[index] for index in _SWITCH_ALWAYS_SENT_SELECTIONS] == [
+            ("topology-site-index", "value"),
+            ("property-field-selector", "value"),
+            ("property-colormap-input", "value"),
+        ]
+    finally:
+        backend.close()

@@ -40,6 +40,11 @@
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
+    "file": "tests/app/test_camera_commit_queue_js.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
     "file": "tests/app/test_camera_frame_order_js.py",
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
@@ -145,12 +150,27 @@
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
+    "file": "tests/app/test_idle_state_sync.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
     "file": "tests/app/test_layout_responsive.py",
     "kind": "skip",
     "reason": ""
   },
   {
     "file": "tests/app/test_mvf_acceptance_js.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
+    "file": "tests/app/test_ortep_orbit.py",
+    "kind": "skip",
+    "reason": "Node is required for the interaction regression"
+  },
+  {
+    "file": "tests/app/test_plotly_frame_gate_js.py",
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
@@ -295,6 +315,11 @@
     "reason": "Node.js is needed to execute the frontend regression"
   },
   {
+    "file": "tests/app/test_scene_resync_lifecycle_js.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
     "file": "tests/app/test_scene_return_camera_clock_js.py",
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
@@ -303,6 +328,11 @@
     "file": "tests/app/test_scene_switch_framing_js.py",
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
+    "file": "tests/app/test_scene_switch_requests.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the browser callbacks"
   },
   {
     "file": "tests/app/test_science_workbench_browser.py",
@@ -326,6 +356,11 @@
   },
   {
     "file": "tests/app/test_selection_dock_js.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
+    "file": "tests/app/test_selector_dropdown_contract_js.py",
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"
   },
@@ -870,6 +905,16 @@
     "reason": "scipy.spatial"
   },
   {
+    "file": "tests/render/test_periodic_bond_fade.py",
+    "kind": "importorskip",
+    "reason": "ase.io"
+  },
+  {
+    "file": "tests/render/test_periodic_bond_fade.py",
+    "kind": "importorskip",
+    "reason": "plotly"
+  },
+  {
     "file": "tests/render/test_plotly_plan_adapter.py",
     "kind": "importorskip",
     "reason": "plotly"
@@ -1043,6 +1088,11 @@
     "file": "tests/test_bundled_skills_packaging.py",
     "kind": "skip",
     "reason": "creating symlinks requires a Windows privilege or Developer Mode"
+  },
+  {
+    "file": "tests/test_ci_environment_contract.py",
+    "kind": "skipif",
+    "reason": "uses a POSIX executable test fixture"
   },
   {
     "file": "tests/test_cli_animation_time.py",

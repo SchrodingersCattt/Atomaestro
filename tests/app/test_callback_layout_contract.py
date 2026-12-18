@@ -83,7 +83,7 @@ def test_conditional_menu_keeps_callback_dependencies_mounted(app, target):
     assert len(ids) == len(set(ids))
 
 
-@pytest.mark.parametrize("missing_id", ["rcm-action-hide", "polyhedra-controls"])
+@pytest.mark.parametrize("missing_id", ["rcm-action-hide", "polyhedra-rows-container"])
 def test_dependency_check_detects_original_missing_components(app, missing_id):
     layout = app.layout()
     find_component(layout, missing_id).id = "removed-for-regression-test"
@@ -91,14 +91,19 @@ def test_dependency_check_detects_original_missing_components(app, missing_id):
         _assert_dependencies_mounted(app, layout)
 
 
-def test_polyhedra_gate_controls_editor_not_toggle(app):
+def test_polyhedra_editor_stays_editable_without_a_gate(app):
     layout = app.layout()
     controls = find_component(layout, "polyhedra-controls")
     assert {"polyhedra-add-btn", "polyhedra-rows-container"} <= layout_ids(controls)
     assert "topology-toggle" not in layout_ids(controls)
-    gate = _callback(app, "gate_polyhedra_controls")
-    assert gate([]) == {}
-    assert gate(["enabled"]) == {}
+    # The overlay switch never hides the editor, so no callback spends a
+    # request writing its style on each tab switch (issue 411).
+    assert not controls.style
+    assert not any(
+        output.component_id == "polyhedra-controls"
+        for spec in app.callback_map.values()
+        for output in (spec["output"] if isinstance(spec["output"], list) else [spec["output"]])
+    )
 
 
 def _wait_until_render_worker_idle(backend, timeout: float = 5.0) -> None:

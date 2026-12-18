@@ -470,6 +470,13 @@ class _Grid:
         clipped = _clip_to_grid(row0, col0, row1, col1, self.height, self.width)
         if clipped is None:
             return
+        if kind == "bond":
+            # Deferred strokes index the depth grid directly. A clipped float
+            # just inside the corner can round one cell past the final index.
+            # Cell outlines already discard off-grid samples when painting.
+            r0, c0, r1, c1 = clipped
+            clipped = (min(r0, self.height - 1), min(c0, self.width - 1),
+                       min(r1, self.height - 1), min(c1, self.width - 1))
         points = list(_line_cells(*clipped))
         # Interpolate on the original segment, not its clipped endpoints.
         dr, dc = row1 - row0, col1 - col0
@@ -638,7 +645,9 @@ def _paint(
 
 
 def _clip_to_grid(row0, col0, row1, col1, height: int, width: int):
-    """Cohen–Sutherland clip. Returns integer endpoints inside the grid."""
+    """Cohen–Sutherland clip. Round continuous intersections to raster endpoints."""
+    if height <= 0 or width <= 0:
+        return None
     left, right, bottom, top = 1, 2, 4, 8
 
     def code(row: float, col: float) -> int:

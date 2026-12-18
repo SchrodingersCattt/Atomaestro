@@ -534,6 +534,8 @@ def test_asset_cli_rejects_explicit_batch(tmp_path, monkeypatch, capsys):
     assert "--renderer batch does not support" in capsys.readouterr().err
 
 
+@pytest.mark.filterwarnings("ignore:Slab construction omits attached chemistry:UserWarning")
+@pytest.mark.filterwarnings(r"ignore:[0-9]+ bonds of periodic components end at the slab surfaces:UserWarning")
 def test_slab_indexed_view_uses_transformed_lattice():
     slab = {"miller": (1, 1, 0), "layers": 1}
     scene = materialise_asset_scene(FIXTURE, slab=slab)
@@ -583,6 +585,8 @@ def test_endpoint_group_cannot_brighten_disordered_bond():
     assert bond_effective_opacity(bond, {"disorder": "opacity"}, atom_i=atom) == 0.8
 
 
+@pytest.mark.filterwarnings("ignore:Slab construction omits attached chemistry:UserWarning")
+@pytest.mark.filterwarnings(r"ignore:[0-9]+ bonds of periodic components end at the slab surfaces:UserWarning")
 def test_asset_cli_resolves_reciprocal_axis_after_slab(tmp_path, monkeypatch):
     config = tmp_path / "slab.json"
     slab = {"miller": [1, 1, 0], "layers": 1}

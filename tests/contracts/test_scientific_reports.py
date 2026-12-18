@@ -137,7 +137,6 @@ def test_explicit_validation_profiles_and_reference_checks(contacts):
     source = board.session.checkout(ref)
     complete = board.run("validate", ref)["data"]
     expected = sanity_check(source)
-    assert len(complete["checks"]) == 6
     assert [(c["name"], c["upstream_status"]) for c in complete["checks"]] == [
         (c.name, c.status) for c in expected.results
     ]

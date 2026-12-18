@@ -68,6 +68,42 @@ store survive from one test to the next when they share a server.
   `Plotly.react` long enough that the loop misses its process budget before
   the census. A failed run still writes a page screenshot from the error path.
 
+## Graph binding lifecycle
+
+The SVG compass binds the mounted `.js-plotly-plot` div. Its window-level
+`mousemove`, `pointermove`, `mouseup`, `pointerup`, `blur`,
+`pointercancel`, and `resize` handlers close over that div, so they belong
+to one binding with symmetric disposal:
+
+- `Plotly.react` reuses the div across scene switches, so a switch keeps
+  the same binding. When Dash replaces the div, the previous binding is
+  disposed before the new one attaches. When the div leaves the document
+  and nothing replaces it, the binding is disposed.
+- Disposal removes every DOM listener the binding added (window and graph),
+  removes its Plotly event handlers with `gd.removeListener`, clears its
+  first-paint timer and the wheel pulse timer, cancels a drag-poll animation
+  frame and a coalesced redraw still holding that div, and clears an armed
+  drag. Each handler also checks that its binding is live, so an old div's
+  handler does nothing even if removal is unavailable.
+- A replaced `#crystal-graph` wrapper disconnects the observer of the old
+  wrapper and observes the new one. The page's rebind pass calls
+  `MatterVisCompass.sync()` for that.
+- The box-selection listeners on `document` and `window` close over the
+  wrapper. A new wrapper disposes the previous box-selection binding first.
+- WebGL contexts stay with Plotly's own lifecycle: dcc.Graph purges its plot
+  on unmount, and `releaseStaleWebGL` retires only canvases proven to be no
+  longer the live scene. Disposal does not lose a live context.
+- `window.__mvCensus.compassBindingsLive` is 0 or 1. `compassBinds` and
+  `compassDisposals` count attaches and disposals, and `compassListeners`
+  is the number of DOM listeners the live binding holds. The 100-switch
+  census fails when `compassBindingsLive` or `resyncLive` exceeds 1.
+
+The Node contract `tests/app/test_scene_resync_lifecycle_js.py` replaces
+the graph 50 times and checks that window listeners stay at one binding's
+seven, that old graphs keep no DOM or Plotly handlers, and that an old
+graph's captured handlers do not start a drag. Heap snapshots and detached
+DOM counts on real hardware are not part of that check.
+
 `/_test/render-status` exists only on this test server. It reads worker
 counters and does not mutate the scene.
 

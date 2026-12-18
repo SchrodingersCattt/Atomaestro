@@ -195,3 +195,43 @@ def test_flat_ortep_download_or_missing_adp_banner(tmp_path, monkeypatch, source
     finally:
         app.close_extensions()
         app.crystal_backend.close()
+
+
+def test_preview_batches_layers_without_dropping_disorder_or_bond_halves():
+    from mat_viewer.ortep.flat_render import render_ortep_flat
+
+    scene = _scene()
+    a, b = scene["draw_atoms"]
+    a.update(elem="C", uiso=0.02)
+    b.update(elem="O", uiso=0.03, occ=0.5)
+    scene["bonds"] = [{"i": 0, "j": 1, "start": a["cart"], "end": b["cart"]}]
+    preview = render_ortep_flat(scene, {"_batch_preview": True})
+    original = render_ortep_flat(scene)
+    try:
+        axes = preview.axes[0]
+        layers = {layer.get_zorder(): layer for layer in axes.collections}
+        assert len(layers[1].get_segments()) == 2
+        assert len(layers[2].get_paths()) == 1
+        assert len(layers[4].get_paths()) == 2
+        assert layers[4].get_linestyles()[1][1] is not None
+        assert len(original.axes[0].patches) == 3
+        assert len(original.axes[0].lines) == 2
+        assert not axes.lines and not axes.patches
+        preview.canvas.draw()
+    finally:
+        plt.close(preview)
+        plt.close(original)
+
+
+def test_scene_callbacks_only_receive_compact_figure_state(tmp_path):
+    app = create_app(preset_path=str(tmp_path / "preset.json"), root_dir=str(tmp_path))
+    try:
+        states = [
+            (entry["id"], entry["property"])
+            for callback in app.callback_map.values() if "callback" in callback
+            for entry in callback["state"]
+        ]
+        assert ("crystal-graph", "figure") not in states
+        assert states.count(("mounted-figure-info", "data")) == 2
+    finally:
+        app.crystal_backend.close()

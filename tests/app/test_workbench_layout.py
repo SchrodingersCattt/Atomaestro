@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from dash import Input, Output, dcc, html
 
-from _layout_helpers import find_component, layout_ids, walk_layout
+from _layout_helpers import callback_inputs, find_component, layout_ids, walk_layout
 from mat_viewer.app import create_app
 from mat_viewer.app.layout_workbench import assemble_workbench
 from mat_viewer.extensions import Extension
@@ -52,12 +52,29 @@ def test_native_workbench_tree_and_dependencies(tmp_path, monkeypatch, with_exte
             assert "right-panel" in layout_ids(by_id["left-panel"])
             assert "perf-log-panel" in layout_ids(by_id["center-panel"])
             assert "perf-log-panel" not in top_ids
-            assert by_id["agent-state-poll"].interval == 500
+            # Idle contract (issue 411): the fast clock only drives a
+            # clientside gate. No server callback runs on every tick, and the
+            # agent-state poll's own timer is a slow reconciliation.
+            clock = by_id["state-sync-clock"].interval
+            assert by_id["agent-state-poll"].interval >= 10 * clock
+            server = [spec for spec in app.callback_map.values() if "callback" in spec]
+            assert not any(
+                ("state-sync-clock", "n_intervals") in callback_inputs(spec) for spec in server
+            )
+            assert sum(
+                ("agent-state-poll", "n_intervals") in callback_inputs(spec) for spec in server
+            ) == 1
             # Background figure requests and polling must not blank the current
             # scene through a Dash loading overlay.
             for node in walk_layout(root):
                 if isinstance(node, dcc.Loading):
                     assert "crystal-graph" not in layout_ids(node)
+            fade = by_id["fade-periodic-bonds"]
+            tip = by_id["periodic-bond-opacity"]
+            assert fade.value == []
+            assert tip.disabled is True
+            assert tip.min == 0 and tip.max == 1
+            assert tip.value == 0
             common = by_id["left-panel"].children[0]
             assert {"scene-tabs", "scene-cif-upload", "upload-status"} <= layout_ids(common)
             for tab in ("display", "analysis", "operation"):

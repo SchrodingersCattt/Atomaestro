@@ -93,6 +93,9 @@ BUILTIN_STYLE: dict[str, Any] = {
     "show_unit_cell": False,
     "show_minor_only": False,
     "depth_cue_enabled": False,
+    # Display-only: add outward periodic bond extensions that fade toward the outside.
+    "fade_periodic_bonds": False,
+    "periodic_bond_opacity": 0.0,
     "projection": "perspective",
     "camera_eye_distance": 1.8,
     "background": "#FFFFFF",

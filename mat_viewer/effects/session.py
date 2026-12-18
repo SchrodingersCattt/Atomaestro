@@ -713,17 +713,35 @@ class EffectSession:
         return f"{structure_id}\n{frame_ref}\n{request_id}"
 
     def _revalidate_candidate(self, candidate: Candidate) -> None:
-        probe = snapshot_from_crystal(
-            candidate.crystal,
-            ref=candidate.input_ref,
-            properties=candidate.properties,
-            provenance=candidate.provenance,
-        )
+        from ..operations.scientific_warnings import capture_scientific_warnings
+
+        failure = "candidate content no longer matches its sealed fingerprint and site mappings"
+        try:
+            # Inspect this thread's diagnostics without changing warnings.filters.
+            # Phone requests can generate and commit on different threads.
+            with capture_scientific_warnings() as diagnostics:
+                probe = snapshot_from_crystal(
+                    candidate.crystal,
+                    ref=candidate.input_ref,
+                    properties=candidate.properties,
+                    provenance=candidate.provenance,
+                )
+        except (ValueError, UserWarning) as exc:
+            self.counters.rejected_commits += 1
+            raise OperationRejected(failure) from exc
+        if any(
+            item["category"] == "UserWarning"
+            and item["message"].startswith("Bond record ")
+            and "does not match the current coordinates" in item["message"]
+            for item in diagnostics
+        ):
+            self.counters.rejected_commits += 1
+            raise OperationRejected(failure)
         tokens = tuple(_mapping_token(item) for item in candidate.mappings)
         if (probe.fingerprint != candidate.fingerprint or tokens != candidate.sealed_mappings
                 or candidate.lineage != candidate.sealed_lineage):
             self.counters.rejected_commits += 1
-            raise OperationRejected("candidate content no longer matches its sealed fingerprint and site mappings")
+            raise OperationRejected(failure)
 
     def _replay_request(self, replay: CommitResult, incoming: str, *, request_id: str | None) -> CommitResult:
         """Return the recorded commit without moving the scientific pointer."""

@@ -370,3 +370,17 @@ def test_plotly_policy_text_does_not_change_png_pixels():
     with Image.open(BytesIO(original)) as before, Image.open(BytesIO(tagged)) as after:
         assert np.array_equal(np.asarray(before), np.asarray(after))
         assert "visual_clamped" in after.info["Description"]
+
+
+def test_fixed_hydrogen_spheres_omit_principal_lines_and_implicit_mode_warns_once():
+    scene = _scene(_atom("H", .07), _atom("D", .06), _atom("C", .04))
+    spec = {"representation": "ortep", "ortep_mode": "hatch", "show_cell": False, "show_hydrogen": True}
+    implicit = prepare_render(scene, render=spec)
+    assert sum("Confirm the H/D" in w for w in implicit.warnings) == 1
+    fixed = prepare_render(scene, render={**spec, "ortep_hydrogen_radius": .17})
+    assert not any("Confirm the H/D" in w for w in fixed.warnings)
+    assert sum(p.semantic_id.endswith(":hatch") for p in fixed.primitives) == 1
+    assert sum(p.semantic_id.endswith(":axes") for p in fixed.primitives) == 1
+    for mode in ("visual_clamped", "crystallographic", "fixed_hydrogen_radius"):
+        chosen = prepare_render(scene, render={**spec, "ortep_adp_mode": mode})
+        assert not any("Confirm the H/D" in w for w in chosen.warnings), mode

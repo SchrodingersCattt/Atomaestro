@@ -82,6 +82,7 @@ class _CoreBackendMixin:
         self._upload_reserved_names: set[str] = set()
         self._upload_completion_events: dict[str, threading.Event] = {}
         self._bundle_lock = threading.Lock()
+        self._topology_init_lock = threading.Lock()
         default_names = [
             name for name in DEFAULT_CATALOG.keys() if name in self.catalog
         ]
@@ -198,6 +199,8 @@ class _CoreBackendMixin:
         accidentally restore the very customised preset the user is trying
         to clear.
         """
+        from ..render.periodic_fade_style import _validate_periodic_bond_opacity
+
         bundle = self.get_bundle(structure)
         scene = bundle.scene
         effective_preset = self.preset if preset is None else preset
@@ -355,6 +358,10 @@ class _CoreBackendMixin:
             "atom_scale": float(style["atom_scale"]),
             "bond_radius": float(style["bond_radius"]),
             "minor_opacity": float(style["minor_opacity"]),
+            "fade_periodic_bonds": bool(style.get("fade_periodic_bonds", False)),
+            "periodic_bond_opacity": _validate_periodic_bond_opacity(
+                style.get("periodic_bond_opacity", 0.0)
+            ),
             "material": str(style.get("material", "mesh")),
             "style": default_style,
             "disorder": str(style.get("disorder", "opacity")),
@@ -974,6 +981,8 @@ class _CoreBackendMixin:
                     expected_camera_revision=payload.get("expected_camera_revision"),
                     expected_scene_generation=payload.get("expected_scene_generation"),
                     _camera_fence=fenced,
+                    commit_seq=payload.get("commit_seq"),
+                    commit_page=payload.get("commit_page"),
                 )
             except StaleCameraWrite:
                 details["stale_camera"] = True

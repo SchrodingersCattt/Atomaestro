@@ -114,8 +114,18 @@ def build_supercell(crystal, params: Mapping[str, Any]) -> Outcome:
     from molcrys_kit.operations import create_supercell
 
     scaling = _strict_scaling(params, pbc=tuple(bool(value) for value in crystal.pbc))
-    result = create_supercell(crystal.copy(), scaling)
-    mappings = _supercell_mapping(crystal, result, scaling)
+    source_copy = crystal.copy()
+    tag = "atomaestro.source_global_index"
+    while any(tag in molecule.arrays for molecule in source_copy.molecules):
+        tag += "_"
+    for molecule in source_copy.molecules:
+        molecule.set_array(tag, np.full(len(molecule), -1, dtype=int))
+    for site in crystal.get_site_records():
+        source_copy.molecules[site.molecule_index].arrays[tag][site.local_index] = site.global_index
+    result = create_supercell(source_copy, scaling)
+    mappings = _supercell_mapping(crystal, result, scaling, tag)
+    for molecule in result.molecules:
+        molecule.set_array(tag, None)
     from ..mck_compat.supercell_bonds import preserve_supercell_bonds
 
     preserve_supercell_bonds(crystal, result, scaling, mappings)
@@ -230,6 +240,7 @@ def insert_molecule(crystal, params: Mapping[str, Any]) -> Outcome:
 
 def delete_sites(crystal, params: Mapping[str, Any]) -> Outcome:
     from ..structure.snapshot import crystal_from_molecules, molecule_without_locals
+    from collections import defaultdict
 
     targets = _explicit_source_sites(params)
     by_molecule: dict[int, set[int]] = {}
@@ -240,13 +251,18 @@ def delete_sites(crystal, params: Mapping[str, Any]) -> Outcome:
     for site_id in targets:
         record = records[site_id]
         by_molecule.setdefault(int(record.molecule_index), set()).add(int(record.local_index))
+    old_bonds = crystal.get_bond_records()
     molecules = []
     for index, molecule in enumerate(crystal.molecules):
         if index not in by_molecule:
-            molecules.append(molecule.copy())
-            continue
-        kept = molecule_without_locals(molecule, by_molecule[index])
+            kept = molecule.copy()
+        else:
+            kept = molecule_without_locals(molecule, by_molecule[index])
         if kept is not None:
+            # Stored endpoints are global indices in the pre-edit crystal.
+            # Remove stale records before MCK validates the new site partition.
+            for key in ("atom_indices", "bond_records", "bond_pairs"):
+                kept.info.pop(key, None)
             molecules.append(kept)
     if not molecules:
         raise ValidationError("delete_sites would remove every atom")
@@ -257,6 +273,22 @@ def delete_sites(crystal, params: Mapping[str, Any]) -> Outcome:
         metadata=dict(crystal.metadata),
     )
     mappings = _match_ids(crystal, result, command="delete_sites")
+    remap = {row["source_global_index"]: row["output_global_index"] for row in mappings}
+    owners = {site.global_index: site.molecule_index for site in result.get_site_records()}
+    surviving = defaultdict(list)
+    for bond in old_bonds:
+        left = remap.get(bond.left_global_index)
+        right = remap.get(bond.right_global_index)
+        if left is None or right is None:
+            continue
+        surviving[owners[left]].append({
+            "left": left, "right": right, "role": bond.role,
+            "vector": list(bond.vector_A),
+            "right_image_shift": list(bond.right_image_shift),
+        })
+    for i, molecule in enumerate(result.molecules):
+        if surviving[i]:
+            molecule.info["bond_records"] = surviving[i]
     return Outcome(
         crystal=result,
         mappings=mappings,
@@ -740,33 +772,38 @@ def _match_ids(source, result, *, command: str) -> list[dict[str, Any]]:
     return mappings
 
 
-def _supercell_mapping(source, result, scaling: tuple[int, int, int]):
-    import itertools
+def _supercell_mapping(source, result, scaling: tuple[int, int, int], tag: str):
+    from ..structure.connectivity import integer_image
 
-    source_ids = [_ids(molecule) for molecule in source.molecules]
-    source_index = _source_index(source)
-    images = list(itertools.product(range(scaling[0]), range(scaling[1]), range(scaling[2])))
-    if len(result.molecules) != len(images) * len(source.molecules):
-        return _match_ids(source, result, command="build_supercell")
-    by_output: dict[str, dict[str, Any]] = {}
-    cursor = 0
-    for image in images:
-        for molecule_ids in source_ids:
-            new_ids = _ids(result.molecules[cursor])
-            cursor += 1
-            for source_id, output_id in zip(molecule_ids, new_ids):
-                by_output[output_id] = {
-                    "source_site_id": source_id,
-                    "output_site_id": output_id,
-                    "image": list(image),
-                    "source_global_index": source_index[source_id],
-                    "command": "build_supercell",
-                }
+    # MCK 0.10 joins replicas along periodic bonds. Per-site identity survives
+    # that regrouping; molecule count and order no longer identify an image.
+    parents = {site.global_index: site for site in source.get_site_records()}
+    inverse = np.linalg.inv(source.lattice)
+    seen = set()
     mappings = []
-    for record in result.get_site_records():
-        item = dict(by_output[str(record.site_id)])
-        item["output_global_index"] = int(record.global_index)
-        mappings.append(item)
+    for site in result.get_site_records():
+        atoms = result.molecules[site.molecule_index]
+        if tag not in atoms.arrays:
+            raise ValidationError("supercell lost source site identities")
+        parent = parents.get(int(atoms.arrays[tag][site.local_index]))
+        if parent is None:
+            raise ValidationError("supercell returned an unknown source site identity")
+        delta = np.asarray(site.cartesian_position_A) - np.asarray(parent.cartesian_position_A)
+        image = tuple(int(v) for v in integer_image(delta @ inverse, what="supercell source image"))
+        key = (parent.global_index, image)
+        if key in seen or not all(0 <= axis < count for axis, count in zip(image, scaling)):
+            raise ValidationError("supercell returned an invalid or duplicate source image")
+        seen.add(key)
+        mappings.append({
+            "source_site_id": str(parent.site_id),
+            "source_global_index": int(parent.global_index),
+            "output_site_id": str(site.site_id),
+            "output_global_index": int(site.global_index),
+            "image": list(image),
+            "command": "build_supercell",
+        })
+    if len(seen) != len(parents) * int(np.prod(scaling)):
+        raise ValidationError("supercell mapping did not cover all source images")
     return mappings
 
 

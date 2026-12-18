@@ -30,6 +30,7 @@ def copy_viewport(viewport: Viewport) -> Viewport:
         scale=float(viewport.scale),
         width=int(viewport.width),
         height=int(viewport.height),
+        columns_per_angstrom=viewport.columns_per_angstrom,
     )
 
 

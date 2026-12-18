@@ -131,3 +131,33 @@ def test_node_failure_keeps_partial_screenshots(tmp_path: Path):
     assert (saved / "matrix-fit-timeout.json").read_text(encoding="utf-8") == "{}"
     assert json.loads((saved / "reason.json").read_text(encoding="utf-8"))["reason"] == "node"
     assert (saved / "stderr.txt").read_text(encoding="utf-8") == "stderr"
+
+
+@pytest.mark.parametrize("offset", [0, 0.25, -0.25])
+def test_ink_mask_matches_inclusive_pixel_rule(tmp_path, offset):
+    from tests.app.fit_gap_artifacts import covered, ink_box
+
+    # The masks meet the counted ink on each side of the image. A single
+    # channel at the threshold excludes a pixel regardless of the other two.
+    image = Image.new("RGB", (32, 24), "white")
+    for x in range(32):
+        for y in range(24):
+            image.putpixel((x, y), (249, 249, 249) if x == y else (0, 250, 0))
+    path = tmp_path / "corners.png"
+    image.save(path)
+    chrome = [dict(x=x + offset, y=x + offset, width=2, height=2) for x in (2, 19)]
+    for left, top, width, height in [(-2, 1, 40, 25), (9, 8, 4, 5), (0, 0, 4, 4)]:
+        plot = dict(x=left, y=top, width=width, height=height)
+        *bounds, visible = ink_box(path, plot, chrome)
+        points = [
+            (x, y)
+            for x in range(max(0, left), min(image.width, left + width))
+            for y in range(top, min(image.height, top + height))
+            if not covered(x, y, chrome) and max(image.getpixel((x, y))) < 250
+        ]
+        expected = [None] * 4
+        if points:
+            xs, ys = zip(*points)
+            expected = [min(xs), min(ys), max(xs), max(ys)]
+        assert bounds == expected
+        assert visible["x"] == max(0, left)

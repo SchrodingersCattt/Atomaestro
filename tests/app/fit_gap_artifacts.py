@@ -8,11 +8,12 @@ can tell structure, axes, controls, and a shifted plot box apart.
 from __future__ import annotations
 
 import json
+import math
 import shutil
 from pathlib import Path
 from typing import Any, Mapping
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 _INK_CEILING = 250
 _MARGIN = 0.08
@@ -58,25 +59,31 @@ def ink_box(
 
     with Image.open(path) as opened:
         image = opened.convert("RGB")
-        pixels = image.load()
         left = max(0, int(plot["x"]))
         top = max(0, int(plot["y"]))
         right = min(image.width, int(plot["x"] + plot["width"]))
         bottom = min(image.height, int(plot["y"] + plot["height"]))
         visible = {"x": left, "y": top, "width": right - left, "height": bottom - top}
-        xs: list[int] = []
-        ys: list[int] = []
-        for y in range(top, bottom):
-            for x in range(left, right):
-                if covered(x, y, chrome):
-                    continue
-                red, green, blue = pixels[x, y]
-                if max(red, green, blue) < _INK_CEILING:
-                    xs.append(x)
-                    ys.append(y)
-    if not xs:
+        if right <= left or bottom <= top:
+            return None, None, None, None, visible
+
+        # Keep the exact max(R,G,B) < 250 rule. The Python per-pixel scan
+        # over nine full-size screenshots could exhaust the browser budget.
+        red, green, blue = image.split()
+        peak = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+        mask = peak.point(lambda value: 255 if value < _INK_CEILING else 0)
+        draw = ImageDraw.Draw(mask)
+        for rect in chrome:
+            # covered() includes both endpoints, even with fractional CSS boxes.
+            x0, y0 = math.ceil(rect["x"] - 4), math.ceil(rect["y"] - 4)
+            x1 = math.floor(rect["x"] + rect["width"] + 4)
+            y1 = math.floor(rect["y"] + rect["height"] + 4)
+            draw.rectangle((x0, y0, x1, y1), fill=0)
+        box = mask.crop((left, top, right, bottom)).getbbox()
+    if box is None:
         return None, None, None, None, visible
-    return min(xs), min(ys), max(xs), max(ys), visible
+    # Pillow's right and bottom bounds are exclusive.
+    return left + box[0], top + box[1], left + box[2] - 1, top + box[3] - 1, visible
 
 
 def _rect_distance(x: int, y: int, item: Mapping[str, Any]) -> float:

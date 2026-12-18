@@ -1,6 +1,6 @@
 # External validation records
 
-These are pending checks. Keep the inputs, paths, diagnostics, receipts,
+Keep the inputs, paths, diagnostics, receipts,
 screenshots and machine details local. Use a clean directory outside the
 checkout and any synced storage.
 
@@ -58,6 +58,9 @@ Public summaries must omit structures, counts, labels, compositions,
 coordinates, raw diagnostics, identifiers and filenames.
 
 ## Second physical GPU (#321)
+
+[Physical Intel Iris Xe evidence for the published 0.0.8 build](https://github.com/SchrodingersCattt/Atomaestro/issues/321#issuecomment-7830378709)
+is recorded separately. The following is a blank reproduction template.
 
 Run on a verified physical GPU other than NVIDIA A800-SXM4-80GB. Make
 separate clean worktrees and Python environments for the issue pin

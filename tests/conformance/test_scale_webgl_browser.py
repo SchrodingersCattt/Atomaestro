@@ -135,6 +135,8 @@ def webgl_measurements(tmp_path_factory):
         _measure(hi_dpi["steps"][1]["path"], 2),
         notes=(f"fit px/A at DPR 1: {fit_scale:.2f}, at DPR 2: {fit_2x:.2f}",),
     )
+    # Shown with the first failing test's captured output in CI logs.
+    print(f"webgl fit: {fit_scale:.3f} px/A at DPR 1, {fit_2x:.3f} px/A at DPR 2")
     return {"fit_px_per_angstrom": fit_scale, "cases": measured}
 
 

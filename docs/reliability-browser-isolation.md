@@ -191,7 +191,12 @@ try {
 
 Keep both logs even if base fails. Full runs cover 60 s idle, 30 s held
 orbit, 100 switches, 50 duplicate/close pairs, 10 socket recoveries and
-at least ten minutes of mixed use. Only a final JSON `verdict` of `pass`
+at least ten minutes of mixed use. Each timed mixed orbit starts after
+Reset on NaCl. This keeps repeated upward drags from accumulating at a
+turntable pole. The harness checks the mounted eye, center, projection and
+camera revision against server state after each Fit and Reset. It still
+requires measurable movement and agreement with the persisted pose on
+every drag. Only a final JSON `verdict` of `pass`
 with exit zero qualifies. Missing verdicts, `fail` and `unverified` do
 not pass. The hardware check needs a visible headed physical run, server
 working set samples and a WebGL renderer without a known software
@@ -202,6 +207,13 @@ They cannot establish GPU presentation time or input-to-display latency.
 * The 30 s drag and complete held orbits in the first and last 200 s of
   mixed use each need at least 100 frame intervals and nearest-rank P95
   ≤ 33 ms. Late/early P95 must be ≤ 1.2.
+* A gap of at least 1000 ms during a held orbit fails even if P95 passes.
+  This is an explicit severe-stall screen for this harness. Each orbit
+  includes maximum gap, severe count and the number of severe gaps
+  overlapping observed browser long tasks. Overlap cannot identify cause.
+  Start-to-first and last-to-stop gaps count for stalls only. Tab changes,
+  server waits after release and time between gestures are excluded. The
+  verdict includes middle and window-crossing gestures in `workload`.
 * Compare post-GC checkpoints separately for closed copies and mixed
   rounds. Each needs at least six rows. For each resource, split the rows
   chronologically into thirds (extra rows in the middle). Strictly rising

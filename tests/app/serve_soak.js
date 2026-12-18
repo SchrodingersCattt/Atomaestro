@@ -5,7 +5,7 @@ const assert = require("node:assert/strict");
 const idle = require("./idle_census_browser");
 const {execFileSync} = require("node:child_process");
 
-const {stats, assess} = require("./soak_report");
+const {stats, assess, limits} = require("./soak_report");
 
 // Sample the actual listening process only between gestures.
 function serverSample() {
@@ -113,6 +113,7 @@ module.exports = async function soak(page, {
     await settledView(page);
   }
   const canvas = () => page.locator("#crystal-graph canvas").first().boundingBox();
+  const workload = {orbits: 0, severe: 0, maxMs: 0, withLongTask: 0};
   async function orbit(ms) {
     const before = await readView(page);
     const box = await canvas();
@@ -121,12 +122,15 @@ module.exports = async function soak(page, {
     const startCommits = commits;
     await page.mouse.down();
     await page.evaluate(() => {
-      const samples = window.framesHeld = [];
+      const held = window.framesHeld = {start: performance.now(), ticks: [], tasks: []};
+      held.record = entries => {
+        for (const task of entries) held.tasks.push([task.startTime, task.startTime + task.duration]);
+      };
+      held.observer = new PerformanceObserver(list => held.record(list.getEntries()));
+      held.observer.observe({type: "longtask"});
       window.startReacts = window.soak.reacts;
-      let previous;
       function frame(t) {
-        if (previous) samples.push(t - previous);
-        previous = t;
+        held.ticks.push(t);
         window.frameHandle = requestAnimationFrame(frame);
       }
       window.frameHandle = requestAnimationFrame(frame);
@@ -139,13 +143,30 @@ module.exports = async function soak(page, {
       await page.mouse.move(x - 65 * (1 - Math.cos(t)), y - 55 * Math.sin(t));
     }
     await page.mouse.move(x - 80, y - 46, {steps: 8});
-    const held = await page.evaluate(() => {
+    const held = await page.evaluate(severeMs => {
       cancelAnimationFrame(window.frameHandle);
-      const frames = window.framesHeld;
+      const end = performance.now(), held = window.framesHeld;
       delete window.framesHeld;
-      return {frames, reacts: window.soak.reacts - window.startReacts};
-    });
+      held.record(held.observer.takeRecords());
+      held.observer.disconnect();
+      // Keep P95 on complete rAF intervals. Also screen the time to the
+      // first frame and from the last frame to the end of this gesture.
+      const ticks = [held.start, ...held.ticks, end];
+      const gaps = ticks.slice(1).map((t, i) => Math.max(0, t - ticks[i]));
+      let withLongTask = 0;
+      gaps.forEach((gap, i) => {
+        if (gap >= severeMs && held.tasks.some(([a, b]) => a < ticks[i + 1] && b > ticks[i])) withLongTask++;
+      });
+      return {frames: gaps.slice(1, -1), maxMs: gaps.reduce((a, b) => Math.max(a, b), 0),
+        severe: gaps.filter(ms => ms >= severeMs).length, withLongTask,
+        reacts: window.soak.reacts - window.startReacts};
+    }, limits.severeMs);
     const heldMs = performance.now() - start;
+    workload.orbits++;
+    if (workload.orbits === 1) workload.dragMs = heldMs;
+    workload.maxMs = Math.max(workload.maxMs, held.maxMs);
+    workload.severe += held.severe;
+    workload.withLongTask += held.withLongTask;
     const during = commits - startCommits;
     const sent = waitForDashChange(page, "camera-capture-store");
     await page.mouse.up();
@@ -205,6 +226,29 @@ module.exports = async function soak(page, {
     const close = await page.evaluate(() => window.soak.close);
     if (close?.code !== 1000 || !close.wasClean) errors.push("close." + i);
   }
+  async function cameraAction(action) {
+    const scene = await readView(page);
+    const pendingAction = page.waitForResponse(response =>
+      new URL(response.url()).pathname === "/api/v2/camera/action"
+      && response.request().postDataJSON().action === action);
+    await page.locator("#canvas-view-" + action).click();
+    const result = await pendingAction;
+    assert.ok(result.ok());
+    assert.equal(result.request().postDataJSON().scene_id, scene.sceneId);
+    const state = await page.evaluate(async id =>
+      (await fetch("/api/v2/state?scene_id=" + encodeURIComponent(id))).json(), scene.sceneId);
+    await page.waitForFunction(({scene_id, camera_revision, projection, camera}) => {
+      const gd = document.querySelector("#crystal-graph .js-plotly-plot");
+      const render = gd?.layout.meta.mattervis_render;
+      const live = gd?._fullLayout?.scene?._scene?.camera;
+      const matches = key => ["x", "y", "z"].every((axis, i) =>
+        Math.abs((live?.[key]?.[i] ?? live?.[key]?.[axis]) - camera?.[key]?.[axis]) <= .08);
+      return matches("eye") && matches("center") && !!live._ortho === (projection === "orthographic")
+        && render?.scene_id === scene_id && render.camera_revision === camera_revision
+        && document.querySelector("#view-projection input:checked")?.value === projection;
+    }, state);
+    await settledView(page);
+  }
   const start = performance.now(), duration = smoke ? 0 : 600000;
   // Fixed storage outside the page, with room for 500 Hz per 200 s window.
   const early = new Float64Array(100000), late = new Float64Array(100000);
@@ -212,6 +256,9 @@ module.exports = async function soak(page, {
   let round = 0;
   do {
     await select(names[0]);
+    // Repeated upward drags can end at the same turntable pole. Compare
+    // complete gestures from the same verified pose in both time windows.
+    await cameraAction("reset");
     const began = performance.now() - start;
     const samples = await orbit(smoke ? 1500 : 5000);
     const elapsed = performance.now() - start;
@@ -229,30 +276,13 @@ module.exports = async function soak(page, {
     for (let i = 0; i < wheels; i++) await page.mouse.wheel(0, i < wheels / 2 ? 20 : -20);
     await rightDrag(page, box);
     await page.mouse.up({button: "right"});
-    const scene = await readView(page);
-    for (const action of ["fit", "reset"]) {
-      const pendingAction = page.waitForResponse(response =>
-        new URL(response.url()).pathname === "/api/v2/camera/action"
-        && response.request().postDataJSON().action === action);
-      await page.locator("#canvas-view-" + action).click();
-      const result = await pendingAction;
-      assert.ok(result.ok());
-      assert.equal(result.request().postDataJSON().scene_id, scene.sceneId);
-      const state = await page.evaluate(async id =>
-        (await fetch("/api/v2/state?scene_id=" + encodeURIComponent(id))).json(), scene.sceneId);
-      await page.waitForFunction(({scene_id, camera_revision, projection}) => {
-        const gd = document.querySelector("#crystal-graph .js-plotly-plot");
-        const render = gd?.layout.meta.mattervis_render;
-        return render?.scene_id === scene_id && render.camera_revision === camera_revision
-          && document.querySelector("#view-projection input:checked")?.value === projection;
-      }, state);
-      await settledView(page);
-    }
+    for (const action of ["fit", "reset"]) await cameraAction(action);
     await select(names[2]);
     await checkpoint("mixed", {round: ++round, began, elapsed, frameMs: stats(samples)});
   } while (performance.now() - start < duration);
   errors.push(...problems);
   if (smoke) return {status: errors.length ? "fail" : "smoke_pass", reasons: errors};
-  return assess({drag, early: early.subarray(0, nEarly), late: late.subarray(0, nLate),
+  workload.mixedMs = performance.now() - start;
+  return assess({workload, drag, early: early.subarray(0, nEarly), late: late.subarray(0, nLate),
     closed, mixed, environment, hidden: await page.evaluate(() => window.soak.hidden), errors});
 };

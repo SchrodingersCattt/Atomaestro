@@ -5,7 +5,8 @@ const {assess} = require("./soak_report");
 const environment = {platform: "win32", headed: true, physical: true, renderer: "ANGLE (NVIDIA)"};
 const frames = ms => Array(100).fill(ms);
 const rows = Array(6).fill({rssBytes: 1, nodes: 5});
-const run = overrides => assess({environment, drag: frames(33), early: frames(25), late: frames(30),
+const workload = {dragMs: 30000, mixedMs: 600000, orbits: 7, severe: 0, maxMs: 33};
+const run = overrides => assess({environment, workload, drag: frames(33), early: frames(25), late: frames(30),
   closed: rows, mixed: rows, hidden: false, errors: [], ...overrides});
 
 test("inclusive windows, sample minimum and ratio", () => {
@@ -30,4 +31,23 @@ test("unverified hardware cannot pass", () => {
   }
   assert.equal(run({hidden: true}).status, "unverified");
   assert.equal(run({mixed: rows.map(() => ({nodes: 5}))}).status, "unverified");
+});
+
+test("a four-second stall fails even when P95 and ratio pass", () => {
+  const late = Array(999).fill(16.67).concat(4000);
+  const report = run({early: frames(16.67), late});
+  assert.equal(report.late.p95, 16.67);
+  assert.equal(report.ratio, 1);
+  assert.equal(report.status, "fail");
+  assert.deepEqual(report.reasons, ["late.stall"]);
+  assert.equal(report.late.maxMs, 4000);
+  assert.equal(report.late.severe, 1);
+});
+
+test("all held segments count, with a full run required for eligibility", () => {
+  assert.equal(run({workload: undefined}).status, "unverified");
+  assert.equal(run({workload: {...workload, mixedMs: 599999}}).status, "unverified");
+  assert.equal(run({environment: {...environment, smoke: true}}).status, "unverified");
+  assert.equal(run({workload: {...workload, maxMs: 999}}).status, "pass");
+  assert.deepEqual(run({workload: {...workload, maxMs: 1000, severe: 1}}).reasons, ["held.stall"]);
 });

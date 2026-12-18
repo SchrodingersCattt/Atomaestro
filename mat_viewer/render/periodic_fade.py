@@ -164,6 +164,21 @@ def _fade_contract_allows(scene: Mapping[str, Any]) -> bool:
     return any(_scene_pbc(scene))
 
 
+def periodic_fade_scene_eligible(scene: Mapping[str, Any]) -> bool:
+    """Whether ``scene`` can produce any outward stub, whatever the style.
+
+    This is the style-independent part of :func:`outward_periodic_stubs`:
+    the display-mode / connectivity-rank / periodic-axis gate plus a lattice
+    and canonical bond records. A scene that fails it yields no stubs for any
+    style, so callers may treat the fade style inputs as irrelevant to it.
+    """
+    return (
+        _fade_contract_allows(scene)
+        and scene.get("M") is not None
+        and bool(scene.get("_canonical_bond_records"))
+    )
+
+
 def _endpoint_visible(atom: Mapping[str, Any], style: Mapping[str, Any]) -> bool:
     """Endpoint filter shared with ordinary bonds (``prepare_render``).
 
@@ -275,12 +290,12 @@ def outward_periodic_stubs(
     ``(source, source_image, partner, partner_image)`` from
     ``source_image_identity`` and ``display_bond_records``.
     """
-    if not _fade_contract_allows(scene):
+    if not periodic_fade_scene_eligible(scene):
         return []
     lattice = scene.get("M")
     records = scene.get("_canonical_bond_records") or []
     atoms = _scene_atoms(scene, atoms)
-    if lattice is None or not records or not atoms:
+    if not atoms:
         return []
     try:
         inverse_lattice = np.linalg.inv(np.asarray(lattice, dtype=float))

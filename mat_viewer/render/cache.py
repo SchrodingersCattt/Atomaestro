@@ -194,7 +194,7 @@ def _cached_atom_bond_meshes(scene: dict, style: dict, *, use_fast: bool):
         bool(style.get("ortep_octant_hatching", False)),
         str(style.get("force_bond_color", "")),
         # Stub traces bake endpoint/tip opacity; see periodic_fade_cache.
-        periodic_fade_cache_key(style),
+        periodic_fade_cache_key(style, scene),
         str(style.get("ortep_atom_fill_color", "#FFFFFF")),
         # New mesh-quality keys (PR#50+)
         style.get("ortep_lat_steps"),

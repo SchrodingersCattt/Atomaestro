@@ -77,9 +77,7 @@ class OutwardStub:
 
 
 def periodic_fade_enabled(style: Mapping[str, Any] | None) -> bool:
-    if not style:
-        return False
-    return bool(style.get("fade_periodic_bonds", False))
+    return bool((style or {}).get("fade_periodic_bonds", True))
 
 
 def periodic_fade_outer_opacity(style: Mapping[str, Any] | None) -> float:

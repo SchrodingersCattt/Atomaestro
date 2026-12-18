@@ -973,7 +973,7 @@ The full list (authoritative; the diagram only groups them):
 - `bond-radius-slider`
 - `minor-opacity-slider`
 - `fade-periodic-bonds`: checklist; `on` draws display-only outward
-  periodic bond extensions that fade along the bond. Off by default.
+  periodic bond extensions that fade along the bond. On by default.
   The in-cell bond core is unchanged.
 - `periodic-bond-opacity`: slider from 0 to 1, the outer-tip opacity
   as a fraction of the extension's core-side opacity. Default 0. Disabled

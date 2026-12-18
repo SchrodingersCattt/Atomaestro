@@ -787,8 +787,8 @@ def add_periodic_fade_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--fade-periodic-bonds",
         dest="fade_periodic_bonds",
-        action="store_true",
-        default=False,
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help=(
             "Display-only: keep the drawn in-cell core unchanged and add the "
             "outward periodic bond continuations that leave each cell face, "
@@ -823,7 +823,7 @@ def periodic_fade_render_fields(args: argparse.Namespace) -> dict[str, object]:
         name="--periodic-bond-opacity",
     )
     return {
-        "fade_periodic_bonds": bool(getattr(args, "fade_periodic_bonds", False)),
+        "fade_periodic_bonds": getattr(args, "fade_periodic_bonds", None) is not False,
         "periodic_bond_opacity": value,
     }
 

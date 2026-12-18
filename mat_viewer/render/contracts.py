@@ -242,7 +242,7 @@ class RenderSpec:
     isosurface_density_cutoff: float | None = None
     disorder: Literal["opacity", "none"] | None = None
     # Display-only outward periodic bond extensions with an along-bond fade.
-    fade_periodic_bonds: bool = False
+    fade_periodic_bonds: bool = True
     periodic_bond_opacity: float = 0.0
 
     ortep_adp_mode: str | None = None

@@ -37,7 +37,7 @@ def test_periodic_fade_is_per_scene_and_survives_preset_reload(backend: ViewerBa
     plain = backend.get_state(second)
     assert faded["fade_periodic_bonds"] is True
     assert faded["periodic_bond_opacity"] == pytest.approx(0.25)
-    assert plain["fade_periodic_bonds"] is False
+    assert plain["fade_periodic_bonds"] is True
     assert plain["periodic_bond_opacity"] == pytest.approx(0.0)
     style = backend.style_for_state(faded)
     assert style["fade_periodic_bonds"] is True
@@ -47,7 +47,7 @@ def test_periodic_fade_is_per_scene_and_survives_preset_reload(backend: ViewerBa
     assert values[_POLL_CLIENT_CONTROL_INDEX[-2]] == fade_periodic_checklist(faded) == ["on"]
     assert values[_POLL_CLIENT_CONTROL_INDEX[-1]] == pytest.approx(0.25)
     assert displayed_periodic_bond_opacity(faded) == pytest.approx(0.25)
-    assert fade_periodic_checklist(plain) == []
+    assert fade_periodic_checklist(plain) == ["on"]
 
     backend.patch_state({"fade_periodic_bonds": False}, scene_id=first)
     kept = backend.get_state(first)
@@ -68,7 +68,7 @@ def test_periodic_fade_is_per_scene_and_survives_preset_reload(backend: ViewerBa
     restored = backend.get_state(first)
     assert restored["fade_periodic_bonds"] is True
     assert restored["periodic_bond_opacity"] == pytest.approx(0.25)
-    assert backend.get_state(second)["fade_periodic_bonds"] is False
+    assert backend.get_state(second)["fade_periodic_bonds"] is True
     assert backend.style_for_state(restored)["fade_periodic_bonds"] is True
 
 
@@ -76,4 +76,4 @@ def test_periodic_bond_opacity_rejects_values_outside_unit_interval(backend: Vie
     with pytest.raises(ValueError, match="periodic_bond_opacity"):
         backend.patch_state({"periodic_bond_opacity": 1.5})
     assert backend.get_state()["periodic_bond_opacity"] == pytest.approx(0.0)
-    assert backend.get_state()["fade_periodic_bonds"] is False
+    assert backend.get_state()["fade_periodic_bonds"] is True

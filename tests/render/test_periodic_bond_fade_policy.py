@@ -510,7 +510,8 @@ def _render_args(*extra):
 def test_cli_fade_fields_are_validated():
     from mat_viewer.render.cli_controls import periodic_fade_render_fields
 
-    assert periodic_fade_render_fields(_render_args()) == {
+    assert periodic_fade_render_fields(_render_args())["fade_periodic_bonds"] is True
+    assert periodic_fade_render_fields(_render_args("--no-fade-periodic-bonds")) == {
         "fade_periodic_bonds": False,
         "periodic_bond_opacity": 0.0,
     }
@@ -536,7 +537,7 @@ def test_fade_flag_keeps_the_general_renderer():
         )
 
 
-@pytest.mark.parametrize("fade", [True, False])
+@pytest.mark.parametrize("fade", [None, True, False])
 def test_mat_vis_render_forwards_fade_flags_to_render_plan(
     tmp_path, monkeypatch, capsys, fade
 ):
@@ -565,7 +566,13 @@ def test_mat_vis_render_forwards_fade_flags_to_render_plan(
 
     monkeypatch.setattr(capability_module.CapabilitySpec, "available", lambda self: True)
     monkeypatch.setattr(agent_module, "render", fake_render)
-    flags = ["--fade-periodic-bonds", "--periodic-bond-opacity", "0.25"] if fade else []
+    flags = (
+        ["--fade-periodic-bonds", "--periodic-bond-opacity", "0.25"]
+        if fade
+        else ["--no-fade-periodic-bonds"]
+    )
+    if fade is None:
+        flags = []
     main(
         [
             "render",
@@ -582,7 +589,7 @@ def test_mat_vis_render_forwards_fade_flags_to_render_plan(
     )
     assert json.loads(capsys.readouterr().out)["ok"] is True
     spec = captured["render_spec"]
-    assert spec.fade_periodic_bonds is fade
+    assert spec.fade_periodic_bonds is (fade is not False)
     assert spec.periodic_bond_opacity == pytest.approx(0.25 if fade else 0.0)
     plan = prepare_render(
         captured["structure"],
@@ -591,7 +598,7 @@ def test_mat_vis_render_forwards_fade_flags_to_render_plan(
         render=spec,
     )
     primitives = _stub_primitives(plan)
-    if fade:
+    if fade is not False:
         assert primitives
         by_stub: dict[str, list] = {}
         for primitive in primitives:
@@ -599,7 +606,9 @@ def test_mat_vis_render_forwards_fade_flags_to_render_plan(
             by_stub.setdefault(key, []).append(primitive)
         for group in by_stub.values():
             outer = max(group, key=lambda item: str(item.semantic_id))
-            assert outer.metadata[PERIODIC_FADE_RAMP][1] == pytest.approx(0.25)
+            assert outer.metadata[PERIODIC_FADE_RAMP][1] == pytest.approx(
+                0.25 if fade else 0.0
+            )
     else:
         assert primitives == []
 

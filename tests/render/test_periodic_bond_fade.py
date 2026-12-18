@@ -82,8 +82,8 @@ def _stub_primitives(plan):
     ]
 
 
-def test_default_style_keeps_periodic_fade_off():
-    assert DEFAULT_STYLE["fade_periodic_bonds"] is False
+def test_default_style_enables_periodic_fade():
+    assert DEFAULT_STYLE["fade_periodic_bonds"] is True
     assert DEFAULT_STYLE["periodic_bond_opacity"] == pytest.approx(0.0)
 
 

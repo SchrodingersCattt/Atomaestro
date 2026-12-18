@@ -300,7 +300,7 @@ def render_batch_if_selected(
             # the array batch renderer does not build.
             (
                 "--fade-periodic-bonds",
-                bool(getattr(args, "fade_periodic_bonds", False)),
+                getattr(args, "fade_periodic_bonds", None) is True,
             ),
         )
         if present

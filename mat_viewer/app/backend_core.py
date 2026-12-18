@@ -358,7 +358,7 @@ class _CoreBackendMixin:
             "atom_scale": float(style["atom_scale"]),
             "bond_radius": float(style["bond_radius"]),
             "minor_opacity": float(style["minor_opacity"]),
-            "fade_periodic_bonds": bool(style.get("fade_periodic_bonds", False)),
+            "fade_periodic_bonds": bool(style.get("fade_periodic_bonds", True)),
             "periodic_bond_opacity": _validate_periodic_bond_opacity(
                 style.get("periodic_bond_opacity", 0.0)
             ),

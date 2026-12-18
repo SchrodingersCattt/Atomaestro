@@ -667,7 +667,7 @@ export requires `[plotly-export]`; a failure is reported without substitution.
 |------|---------|-------------|
 | `--show-hydrogen` / `--no-hydrogen` | on | Show/hide hydrogen atoms |
 | `--disorder opacity\|none` | scene style | Use occupancy opacity for confirmed disorder, or draw those atoms and bonds opaque |
-| `--fade-periodic-bonds` | off | Display-only: add outward periodic bond extensions leaving each cell face, fading along the bond toward the outside; the drawn in-cell core is unchanged. See below |
+| `--fade-periodic-bonds` / `--no-fade-periodic-bonds` | on (general renderer) | Display-only: add outward periodic bond extensions leaving each cell face, fading along the bond toward the outside; the drawn in-cell core is unchanged. See below |
 | `--periodic-bond-opacity ALPHA` | `0.0` | Opacity in `[0, 1]` at the outer tip of each outward periodic extension, as a fraction of the extension's core-side opacity |
 | `--include-boundary-replicas` / `--no-boundary-replicas` | periodic input on | Unit-cell fragment copies; see below |
 | `--show-cell` / `--no-cell` | auto | On for periodic input and off for nonperiodic or synthetic-cell input; explicit flags override |

@@ -418,11 +418,12 @@ PBC unwrapping and visible bonds cannot disagree. `bond_radius` and
 `scatter_bond_scale` affect appearance only, not connectivity.
 
 For ORTEP figures, `ortep_adp_mode="crystallographic"` draws the measured ADP
-at the requested probability. The default `visual_clamped` policy limits
-display dimensions with visual caps, not by changing the stored ADP. An
-explicit `ortep_hydrogen_radius` selects fixed-size H/D spheres. A flat
-publication figure that sets neither field keeps the historical 0.15 Å H/D
-display radius. See the [ORTEP rendering contract](ortep_api.md).
+at the requested probability. With neither `ortep_adp_mode` nor
+`ortep_hydrogen_radius` set, H/D are drawn as plain 0.15 Å display spheres
+(`fixed_hydrogen_radius`) and other atoms are limited by visual caps, not by
+changing the stored ADP. `visual_clamped` applies the visual caps to H/D
+ellipsoid symbols as well. An explicit `ortep_hydrogen_radius` sets the
+fixed H/D display radius. See the [ORTEP rendering contract](ortep_api.md).
 
 For uniformly compressed or expanded structures, try and validate one global
 `bond_scale` first. Use `bond_thresholds=` only when no global coefficient can

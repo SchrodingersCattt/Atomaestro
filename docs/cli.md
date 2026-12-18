@@ -846,8 +846,8 @@ separate contract.
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--background` | `#FFFFFF` | Background hex colour |
-| `--ortep-adp-mode` | `visual_clamped` | Size policy: `visual_clamped` (display ceilings), `crystallographic` (measured ADPs), or `fixed_hydrogen_radius` (H/D display radius; other atoms stay capped). |
-| `--ortep-hydrogen-radius` | unset | H/D display radius in Å for `fixed_hydrogen_radius`. Not a measured ADP. The flag alone selects that mode. The mode without a number uses 0.15 Å. CPU fixed-radius H/D spheres omit hatch and axis marks. With visible ORTEP H/D and an implicit policy, check the output warning and confirm the refinement model before interpreting the figure. |
+| `--ortep-adp-mode` | unset (H/D as `fixed_hydrogen_radius`) | Size policy. Unset draws H/D as plain spheres at the fixed display radius and caps other atoms at the 0.08 Å² display ceiling, which is `fixed_hydrogen_radius`. `visual_clamped` draws display-capped ellipsoid symbols for every atom, H/D included. `crystallographic` draws measured ADPs for every atom. |
+| `--ortep-hydrogen-radius` | 0.15 | H/D display radius in Å for `fixed_hydrogen_radius`, the unset default. Not a measured ADP. Fixed-radius H/D spheres carry no hatch, section, octant, or axis marks on any ORTEP path. When the size mode is unset and visible H/D sites declare anisotropic tensors in the input, the output warnings carry one notice that names `--ortep-adp-mode crystallographic`. Other modes ignore this radius. |
 | `--ortep-probability` | 0.5 | Ellipsoid probability (0.0–1.0) |
 | `--ortep-mode` | `ortep_axes` | ORTEP decoration: `ortep_solid`, `ortep_axes`, or `ortep_hatch` |
 | `--aromatic-rings` | `bonds` | `bonds`, `circle`, or `disk` |
@@ -855,10 +855,15 @@ separate contract.
 
 `--style ortep` selects the representation. `--shading smooth|flat` selects
 smooth or flat surface shading independently. `--ortep-mode` independently
-adds no marks, principal axes, or hatch marks. A flat publication figure
-that sets neither `--ortep-adp-mode` nor `--ortep-hydrogen-radius` draws
-H/D at the historical 0.15 Å display radius, including sites with no ADP.
-Its outline uses the two-dimensional probability factor unless
+adds no marks, principal axes, or hatch marks. A figure that sets neither
+`--ortep-adp-mode` nor `--ortep-hydrogen-radius` draws H/D as plain spheres
+at the 0.15 Å display radius, including sites with no ADP, because riding
+H/D sites have no measured displacement parameters. The CPU/RenderPlan,
+Plotly, mesh, flat publication, and standalone WebGL paths resolve the unset
+mode the same way. Heavy atoms are drawn as under `visual_clamped`. To draw
+hatched H/D symbols select `--ortep-adp-mode visual_clamped`; to draw
+measured H/D ellipsoids select `--ortep-adp-mode crystallographic`.
+A flat figure's outline uses the two-dimensional probability factor unless
 `ortep_outline_contour` is `ellipsoid_silhouette`. The 0.025 Å² and
 0.08 Å² ceilings are visual caps, not measured ADPs.
 
@@ -1074,6 +1079,11 @@ mat-vis render crystal.cif -o ortep.pdf \
   --ortep-mode ortep_hatch --show-labels \
   --ortep-probability 0.5 --ortep-adp-mode crystallographic --missing-adp-policy error
 ```
+
+`crystallographic` draws the stored ADP of every atom, so riding H/D are drawn
+as Uiso ellipsoids with the same marks as measured sites. Omit
+`--ortep-adp-mode` to draw H/D as plain 0.15 Å spheres; heavy atoms then use
+the 0.08 Å² display ceiling instead of their measured size.
 
 ### Orthographic projection (no foreshortening)
 

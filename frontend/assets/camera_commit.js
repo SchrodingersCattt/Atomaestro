@@ -38,9 +38,9 @@
  *
  * The request is tracked by observing the Dash POST whose changed prop is
  * ``camera-capture-store.data``. The slot is freed once that response has
- * been read, if no such request starts within REQUEST_START_TIMEOUT_MS, or
- * if a started request does not settle within REQUEST_SETTLE_TIMEOUT_MS.
- * Freeing the slot does not abort the POST. Each pose this queue sends
+ * been read or if no request starts within REQUEST_START_TIMEOUT_MS.
+ * Abort a stalled fetch at REQUEST_SETTLE_TIMEOUT_MS and wait for settlement
+ * before dispatching another. Abort cannot undo a server write. Each pose
  * carries ``commit_seq`` and ``commit_page``. The sequence counts sends
  * for this page load. ``commit_page`` is ``window.__mvClientId``, minted
  * once per load and shared with the poll fence, so a refresh or another
@@ -357,7 +357,7 @@
       remove(key);
     }
 
-    function noteRequestStarted() {
+    function noteRequestStarted(abort) {
       if (!inflight) return null;
       var token = inflight;
       token.seen = true;
@@ -365,7 +365,8 @@
       token.timer = later(function () {
         if (inflight !== token) return;
         stats.timeouts += 1;
-        release();
+        if (abort) abort();
+        else release();
       }, REQUEST_SETTLE_TIMEOUT_MS);
       return token;
     }
@@ -444,11 +445,20 @@
       var bodyText = init && typeof init.body === "string" ? init.body : "";
       var token = null;
       if (String(url).indexOf("_dash-update-component") !== -1 && changesCapture(bodyText)) {
-        token = queue.noteRequestStarted();
+        var controller = root.AbortController && new root.AbortController();
+        var upstream = init.signal || (input && input.signal);
+        var abort = function () { controller.abort(); };
+        token = queue.noteRequestStarted(controller ? abort : null);
+        if (controller && token) {
+          if (upstream && upstream.aborted) abort();
+          else if (upstream) upstream.addEventListener("abort", abort, {once: true});
+          init = Object.assign({}, init, {signal: controller.signal});
+        }
       }
-      var result = originalFetch.apply(this, arguments);
+      var result = token && controller ? originalFetch.call(this, input, init) : originalFetch.apply(this, arguments);
       if (!token || !result || typeof result.then !== "function") return result;
       var settle = function () {
+        if (controller && upstream) upstream.removeEventListener("abort", abort);
         root.setTimeout(function () { queue.noteRequestSettled(token); }, ACK_DRAIN_MS);
       };
       /* Read a clone so Dash still owns the body. This callback is

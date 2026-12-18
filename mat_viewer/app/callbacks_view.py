@@ -616,6 +616,10 @@ def register_view_callbacks(app, backend):
                 payload={"camera": camera, "command": "projection"},
                 reason="projection-command",
             ).to_dict()
+            # Dash delivers both stores independently. Give the camera
+            # book the same typed command so either arrival order shares
+            # one render operation, even if the update store is superseded.
+            camera_payload["projection_update"] = update
             return (
                 camera_payload,
                 update,

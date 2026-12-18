@@ -461,3 +461,44 @@ def test_stalled_capture_aborts_before_latest_pose_is_sent():
         });
         """
     )
+
+
+def test_projection_receipts_share_the_typed_render_in_both_orders():
+    callbacks = CAMERA_CLIENTSIDE.read_text(encoding="utf-8")
+    start = callbacks.index("function(data) {")
+    end = callbacks.index('Output("fast-view-metadata"', start)
+    book = callbacks[start:end]
+    updates = (ROOT / "frontend/assets/view_updates.js").read_text(encoding="utf-8")
+    _run_node(
+        "const bookSource = " + json.dumps(book[: book.rindex("}") + 1]) + ";\n"
+        + "const updates = " + json.dumps(updates) + ";\n" + r"""
+        (async () => {
+          for (const bookFirst of [true, false]) {
+            const gd = {layout: {meta: {mattervis_render: {scene_id: 'a', scene_generation: 2}}}};
+            const calls = [];
+            const window = {
+              dash_clientside: {no_update: 'NO'},
+              MatterVisViewCamera: {
+                graph: () => gd,
+                applyAsync: async (camera, options) => calls.push(options.camera_version),
+              },
+              __mvApplyServerCamera: id => calls.push(id),
+            };
+            const box = vm.createContext({window, console});
+            vm.runInContext(updates, box);
+            const record = vm.runInContext('(' + bookSource + ')', box);
+            const submit = window.MatterVisViewUpdates.submit;
+            const camera = {eye:{x:1,y:1,z:1},projection:{type:'orthographic'}};
+            const update = {scene_id:'a', scene_generation:2, camera_version:1,
+              update_kind:'camera', payload:{camera, command:'projection'}};
+            const entry = {scene_id:'a',scene_generation:2,camera_revision:1,camera};
+            const save = () => record({...entry, projection_update:update});
+            await Promise.all(bookFirst ? [save(), submit(update)] : [submit(update), save()]);
+            assert.deepEqual(calls, [1]);
+            assert.equal(window.__mvServerCameraByScene.a.camera_revision, 1);
+            await record({...entry, camera_revision:2});
+            assert.deepEqual(calls, [1,'a']);
+          }
+        })().catch(error => { console.error(error); process.exitCode = 1; });
+        """
+    )

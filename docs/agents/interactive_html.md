@@ -195,3 +195,20 @@ await viewer.resize();
 An iframe of the complete document is the single-file form. The
 fragment is the form that shares the library and follows a container
 inside a page the host already owns.
+
+## File previews
+
+`mat_viewer.formats.structure_formats()` returns a fresh mapping of recognized
+suffixes and special basenames to loader names. Pass include_ase=True to
+also list available ASE readers. Use structure_format(path) for a filename
+hint. A match does not prove a file is readable or that type identity is known.
+
+`mat_viewer.render.structure_preview.structure_preview(path, frame=0)`
+returns an offline point payload. Supply type_map for numeric LAMMPS types.
+It uses canonical loading and the publication scene builder to retain symmetry,
+complete finite fragments crossing cell boundaries, and preserve disorder
+weights. Periodic networks remain bounded. Markers are grouped by opacity.
+Each selectable image has a distinct index in structure.sites, with its
+source index, symmetry operator index, cell shift, occupancy and position.
+Coordinates are displayed Cartesian coordinates in angstroms. Only the chosen
+frame is shown. Cube previews display atomic centers, not volumetric surfaces.

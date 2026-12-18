@@ -13,31 +13,9 @@ from typing import Any, Iterable
 
 import numpy as np
 
+from ..formats import structure_format
 from .bundle_builder import build_loaded_crystal_from_atoms
 from .core import LoadedCrystal, build_loaded_crystal
-
-_FORMAT_ALIASES = {
-    "ase-traj": "traj",
-    "mercury": "mryx",
-    "lammps-dump": "lammps-dump-text",
-    "lammps-data": "lammps-data",
-    "poscar": "vasp",
-    "vasp": "vasp",
-}
-
-_SUFFIX_FORMATS = {
-    ".conf": "lammps-data",
-    ".data": "lammps-data",
-    ".dump": "lammps-dump-text",
-    ".extxyz": "extxyz",
-    ".mryx": "mryx",
-    ".lammpstrj": "lammps-dump-text",
-    ".lammpsdump": "lammps-dump-text",
-    ".poscar": "vasp",
-    ".traj": "traj",
-    ".xyz": "xyz",
-    ".vasp": "vasp",
-}
 
 
 @dataclass(frozen=True)
@@ -86,24 +64,15 @@ class StructureInput:
 
 
 def _normalise_format(path: Path, input_format: str | None) -> str | None:
-    if input_format:
-        value = input_format.strip().lower()
-        if value in {"", "auto"}:
-            return "mryx" if path.suffix.lower() == ".mryx" else None
-        return _FORMAT_ALIASES.get(value, value)
-    if path.name.upper() in {"POSCAR", "CONTCAR"}:
-        return "vasp"
-    if path.name.lower().endswith(".native.json"):
-        return "native"
-    if path.suffix.lower() == ".json":
+    if input_format and input_format.strip().lower() in {"", "auto"}:
+        return "mryx" if path.suffix.lower() == ".mryx" else None
+    selected = structure_format(path, input_format)
+    if selected is None and path.suffix.lower() == ".json":
         from ..effects.native_io import native_file
+
         if native_file(path, required=False) is not None:
             return "native"
-    if path.suffix.lower() == ".cif":
-        return "cif"
-    if path.suffix.lower() == ".cube":
-        return "cube"
-    return _SUFFIX_FORMATS.get(path.suffix.lower())
+    return selected
 
 
 def _validate_type_map(type_map: Iterable[str] | None) -> list[str] | None:
@@ -561,7 +530,7 @@ def canonicalise_atomistic_frame(
         for name, values in frame.atom_arrays.items()
     }
     bundle.atom_arrays = atom_arrays
-    bundle.frame_info = dict(frame.info)
+    bundle.frame_info = {**frame.info, "pbc": frame.atoms.pbc.tolist()}
     return StructureFrame(
         frame.index,
         bundle,

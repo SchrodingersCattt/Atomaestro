@@ -729,6 +729,14 @@ def register_state_callbacks(app, backend):
             and acknowledged_scene
         ):
             _preserve_inflight_controls(outputs, client_controls, controls_scene_id, state)
+            if fence_supplied and state is selected_state:
+                # An external edit delivers a complete stamp and store. Do
+                # not trigger display callbacks for every unchanged widget.
+                omit_unchanged_switch_controls(outputs, client_controls)
+                # A lagging browser reads live state without popping the
+                # broadcast. Other clients still catch up via their own
+                # stamps. Leave a concurrent, different snapshot queued.
+                _drop_acknowledged_pending(backend, state, exact=True)
         outputs[-1] = no_update  # camera-state-store slot
         return (*outputs, no_update)  # scene-switch-seq unchanged
 

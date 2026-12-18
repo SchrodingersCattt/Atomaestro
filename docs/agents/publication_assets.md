@@ -206,6 +206,11 @@ render_publication_asset(
 
 - `supercell=(na, nb, nc)` uses the established `repeat` transform, keeping
   bond/image metadata. It is a display operation, not a source revision.
+  With boundary replicas on (the default) the block is closed like a single
+  cell: sites at fractional 0 also appear on the far faces, edges and corners
+  of the block. The default periodic fade then adds outward stubs on all six
+  faces, so the fitted camera target is the block centre. A strict view
+  (`include_boundary_replicas=False`) repeats only the home sites.
 - `fractional_bounds=(lower3, upper3)` selects atoms in an axis-aligned
   fractional range of the current lattice.
 - `plane_bounds={"hkl": (...), "range": (lo, hi)}` selects hkl-projected

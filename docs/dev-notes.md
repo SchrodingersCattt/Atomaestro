@@ -372,10 +372,11 @@ shorten those bounds in tests.
   every input the stub builder reads (fade flag, tip opacity, disorder and
   major/minor opacity, endpoint visibility, atom-group opacity). Add a field
   there whenever the stub builder starts reading a new style input. The key is
-  empty for a scene that `periodic_fade_scene_eligible` rejects (finite
-  molecules, cluster/asymmetric-unit views, no lattice or canonical bond
-  records): such a scene draws no stubs, so the default-on fade must not make
-  its opacity controls rebuild meshes.
+  empty for a scene that `periodic_fade_scene_eligible` rejects (no extended
+  component, no lattice or periodic axis, no canonical bond records): such a
+  scene draws no stubs, so the default-on fade must not make its opacity
+  controls rebuild meshes. The gate has no display-mode test; cluster and
+  asymmetric-unit views of a framework do draw stubs.
 
 ## MolCrysKit 0.9.0 compensations
 

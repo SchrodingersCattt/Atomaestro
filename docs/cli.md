@@ -667,7 +667,7 @@ export requires `[plotly-export]`; a failure is reported without substitution.
 |------|---------|-------------|
 | `--show-hydrogen` / `--no-hydrogen` | on | Show/hide hydrogen atoms |
 | `--disorder opacity\|none` | scene style | Use occupancy opacity for confirmed disorder, or draw those atoms and bonds opaque |
-| `--fade-periodic-bonds` / `--no-fade-periodic-bonds` | on (general renderer) | Display-only: add outward periodic bond extensions leaving each cell face, fading along the bond toward the outside; the drawn in-cell core is unchanged. See below |
+| `--fade-periodic-bonds` / `--no-fade-periodic-bonds` | unset: on, off for a strict cell (`--no-boundary-replicas`) with a notice (general renderer) | Display-only: add one outward bond extension for every bond of a chain, layer or framework that leaves the drawn structure, fading along the bond toward the outside; what is drawn is unchanged. See below |
 | `--periodic-bond-opacity ALPHA` | `0.0` | Opacity in `[0, 1]` at the outer tip of each outward periodic extension, as a fraction of the extension's core-side opacity |
 | `--include-boundary-replicas` / `--no-boundary-replicas` | periodic input on | Unit-cell fragment copies; see below |
 | `--show-cell` / `--no-cell` | auto | On for periodic input and off for nonperiodic or synthetic-cell input; explicit flags override |
@@ -681,11 +681,25 @@ The cell and lattice compass are foreground overlays, so dense atoms, bonds,
 or polyhedra do not depth-occlude them. `--monochrome` remains a rejected
 legacy flag.
 
-`--fade-periodic-bonds` applies to `--view unit_cell` and `formula_unit`. Only
-MolCrysKit bonds of a periodic component (scene `_periodic_component_rank` of
-at least 1: a chain, layer, or framework) extend. A finite molecule or ion
-in the same cell (rank 0) never extends, even when one of its bonds crosses
-a cell face. An extension is a bond between two atoms and follows the
+`--fade-periodic-bonds` applies in every `--view` (unit cell, formula unit,
+asymmetric unit, cluster) and after `--repeat`, crops and slabs. The
+extensions are the cuts of the drawn set: one per MolCrysKit bond from a
+drawn atom to a periodic image that is not drawn
+(`mat_viewer.scene.boundary`, see
+[periodic boundary of the drawn set](agents/scene_api.md#periodic-boundary-of-the-drawn-set)).
+There is no cell-face test, so a closed `--repeat` block gets extensions on
+all of its outer faces. Without either flag the fade is on, except for a
+strict cell (`--no-boundary-replicas`, or an asset with
+`complete_molecules: false`): its cuts lead to the omitted face sites and
+would fade inside the drawn cell box, so the default there is off and the
+result's `warnings` carry one notice naming `--fade-periodic-bonds`
+(`fade_periodic_bonds=True`). With an explicit `--fade-periodic-bonds` a
+strict cell gets extensions on both sides of each periodic axis. An explicit
+flag never produces the notice. No extension leaves
+along a non-periodic axis. Only MolCrysKit bonds of a periodic component
+(scene `_periodic_component_rank` of at least 1: a chain, layer, or
+framework) extend. A finite molecule or ion in the same cell (rank 0) never
+extends, even when one of its bonds crosses a cell face. An extension is a bond between two atoms and follows the
 ordinary bond rules: it is not drawn when either endpoint is hidden
 (`--no-hydrogen`, an `--atom-group` rule with `visible: false`). Its core-side
 opacity is the opacity an ordinary bond between the same two atoms would

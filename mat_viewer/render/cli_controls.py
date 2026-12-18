@@ -790,11 +790,12 @@ def add_periodic_fade_arguments(parser: argparse.ArgumentParser) -> None:
         action=argparse.BooleanOptionalAction,
         default=None,
         help=(
-            "Display-only: keep the drawn in-cell core unchanged and add the "
-            "outward periodic bond continuations that leave each cell face, "
-            "fading along the bond toward the outside. Only bonds of periodic "
-            "components (chains, layers, frameworks) extend; discrete "
-            "molecules do not. Uses the general renderer."
+            "Display-only: keep the drawn structure unchanged and add one "
+            "outward continuation for every bond of a chain, layer or "
+            "framework that leaves it, fading along the bond toward the "
+            "outside; discrete molecules do not extend. Default: on, except "
+            "off for a strict cell (--no-boundary-replicas), where a notice "
+            "is reported. Uses the general renderer."
         ),
     )
     parser.add_argument(
@@ -823,7 +824,9 @@ def periodic_fade_render_fields(args: argparse.Namespace) -> dict[str, object]:
         name="--periodic-bond-opacity",
     )
     return {
-        "fade_periodic_bonds": getattr(args, "fade_periodic_bonds", None) is not False,
+        # Tri-state: None (flag absent) is resolved per scene by
+        # ``resolve_periodic_fade`` (off for a strict cell, else on).
+        "fade_periodic_bonds": getattr(args, "fade_periodic_bonds", None),
         "periodic_bond_opacity": value,
     }
 

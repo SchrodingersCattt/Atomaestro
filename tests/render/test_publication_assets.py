@@ -556,17 +556,18 @@ def test_asset_respects_explicit_strict_unit_cell():
 
 
 def test_asset_cli_frames_repeated_primitives(tmp_path, monkeypatch):
-    # Framing of the repeated cores only: the default-on outward fade stubs
-    # would add display-only geometry beyond the 4x1x1 block.
+    # Default fade on. The closed 4x1x1 block spans [0, 4a] x [0, a] x [0, a]
+    # (a = 5.64 A) and gets one stub of a/2 on every face, so the drawn
+    # geometry is symmetric about the block centre (2a, a/2, a/2).
     _, output, sidecar = _cli_render(
         tmp_path, monkeypatch, "--bare-asset", "--repeat", "4", "1", "1",
-        "--no-fade-periodic-bonds",
     )
     with Image.open(output) as image:
         x0, y0, x1, y1 = image.getbbox()
         assert 0 < x0 < x1 < image.width
         assert 0 < y0 < y1 < image.height
-    assert json.loads(sidecar.read_text())["camera"]["target"][0] == pytest.approx(9.87, abs=0.1)
+    target = json.loads(sidecar.read_text())["camera"]["target"]
+    assert target == pytest.approx([11.28, 2.82, 2.82], abs=0.1)
 
 
 def test_asset_cli_rejects_projection_collision_before_writing(tmp_path, monkeypatch, capsys):
@@ -612,12 +613,12 @@ def test_asset_cli_rejects_strategy_with_indexed_view(tmp_path, monkeypatch, cap
 def test_asset_cli_merges_view_and_reports_the_recommendation(tmp_path, monkeypatch, capsys):
     config = tmp_path / "strict.json"
     config.write_text(json.dumps({"view": {"display": "unit_cell"}}))
-    # The [1.41] * 3 target is the strict cell's drawn core; keep the
-    # default-on outward fade stubs out of this merge/report check.
-    flags = (
-        "--no-boundary-replicas", "--view-strategy", "occlusion", "--bare-asset",
-        "--no-fade-periodic-bonds",
-    )
+    # Default fade switch (unset). A strict cell resolves it to off and
+    # reports one notice, so only the core is drawn: sites at 0 and a/2 on
+    # each axis (a = 5.64 A), centre a/4 = 1.41. (With an explicit
+    # --fade-periodic-bonds the a/2 stubs on both sides give [-a/2, a],
+    # the same centre.)
+    flags = ("--no-boundary-replicas", "--view-strategy", "occlusion", "--bare-asset")
     _cli_render(tmp_path, monkeypatch, *flags)
     expected = json.loads(capsys.readouterr().out)
     _, _, sidecar = _cli_render(tmp_path, monkeypatch, *flags, "--asset-config", str(config))
@@ -625,5 +626,8 @@ def test_asset_cli_merges_view_and_reports_the_recommendation(tmp_path, monkeypa
     assert actual["output_sha256"] == expected["output_sha256"]
     assert actual["plan_sha256"] == expected["plan_sha256"]
     assert np.allclose(actual["camera_fit"]["target"], [1.41] * 3)
+    from mat_viewer.render.periodic_fade import STRICT_CELL_FADE_NOTICE
+
+    assert actual["warnings"].count(STRICT_CELL_FADE_NOTICE) == 1
     assert actual["camera_fit"]["viewpoint"]["requested_strategy"] == "occlusion"
     assert actual["camera_fit"]["target"] == json.loads(sidecar.read_text())["camera"]["target"]

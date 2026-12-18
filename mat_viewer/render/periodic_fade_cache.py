@@ -57,7 +57,8 @@ def periodic_fade_cache_key(
     stub for any style (see ``periodic_fade_scene_eligible``).
     """
     style = style or {}
-    if not periodic_fade_enabled(style):
+    # Resolved switch: an unset fade on a strict cell is off (empty key).
+    if not periodic_fade_enabled(style, scene):
         return ()
     if scene is not None and not periodic_fade_scene_eligible(scene):
         return ()

@@ -146,3 +146,74 @@ def retain_newer_display_options(
         ):
             retained.append(option)
     return retained
+
+
+def state_draws_strict_cell(state) -> bool:
+    """Whether ``state`` builds a strict cell (``wrap_into_cell`` in Unit cell).
+
+    ``ViewerBackend.scene_for_state`` passes ``include_boundary_replicas=not
+    state_draws_strict_cell(state)``; the periodic fade default reads the
+    same answer.
+    """
+    options = state.get("display_options") or ()
+    if isinstance(options, (str, bytes)):
+        options = ()
+    return state.get("display_mode", "formula_unit") == "unit_cell" and (
+        "wrap_into_cell" in set(options)
+    )
+
+
+def resolved_periodic_fade(state) -> bool:
+    """Whether the outward periodic fade is drawn for ``state``.
+
+    ``state["fade_periodic_bonds"]`` is ``True``/``False`` when chosen
+    explicitly and ``None`` (or absent) when unset. Unset follows the scene
+    default of ``render.periodic_fade.resolve_periodic_fade``: on, except
+    off for a strict cell.
+    """
+    from ..render.periodic_fade import resolve_periodic_fade
+
+    proxy = {"unit_cell_boundary_replicas": not state_draws_strict_cell(state)}
+    return resolve_periodic_fade(state.get("fade_periodic_bonds"), proxy).enabled
+
+
+def periodic_fade_notice(backend, state):
+    """Strict-cell default notice for ``state``, or ``None``.
+
+    Only an unset ``fade_periodic_bonds`` on a strict cell can produce it,
+    and only when that scene would draw at least one visible stub.
+    """
+    from ..render.periodic_fade import resolve_periodic_fade
+
+    if state.get("fade_periodic_bonds") is not None or not state_draws_strict_cell(state):
+        return None
+    scene = backend.scene_for_state(state)
+    style = {"show_hydrogen": backend.show_hydrogen_for_state(state)}
+    return resolve_periodic_fade(None, scene, with_notice=True, style=style).notice
+
+
+def surface_periodic_fade_notice(backend, state, patch) -> None:
+    """Show the strict-cell fade notice on the status banner after an edit.
+
+    Runs only for edits that can change the default (scope, display options,
+    the fade switch), the same banner other render warnings use.
+    """
+    if not patch.keys() & {"display_mode", "display_options", "fade_periodic_bonds"}:
+        return
+    notice = periodic_fade_notice(backend, state)
+    if notice:
+        from .status_helpers import emit_legacy_status
+
+        emit_legacy_status(f"Warning: {notice}")
+
+
+def captured_fade_value(triggered_props, checklist, previous):
+    """Fade switch to store from a sidebar capture.
+
+    The checkbox shows the resolved value, so only a click on the checkbox
+    itself stores an explicit value; any other edit keeps the stored one
+    (possibly unset).
+    """
+    if "fade-periodic-bonds" in triggered_props:
+        return "on" in (checklist or [])
+    return previous.get("fade_periodic_bonds")

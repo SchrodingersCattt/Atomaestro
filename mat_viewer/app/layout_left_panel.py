@@ -466,7 +466,7 @@ def build_left_panel(
                 marks={0: "0", 0.5: "0.5", 1: "1"},
                 tooltip={"placement": "bottom", "always_visible": False},
                 updatemode="mouseup",
-                disabled=not first_state.get("fade_periodic_bonds"),
+                disabled=not fade_periodic_checklist(first_state),
             ),
             html.Div(
                 [

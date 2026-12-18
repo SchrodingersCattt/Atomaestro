@@ -679,6 +679,9 @@ def slab_atoms_from_bundle(
         _raw_atoms_from_crystal(slab),
         analysis,
     )
+    from ..scene.periodic import stamp_stored_frame_sources
+
+    stamp_stored_frame_sources(out, analysis.bond_records)
     return out, slab_M, analysis
 
 

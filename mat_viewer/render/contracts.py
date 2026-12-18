@@ -242,7 +242,9 @@ class RenderSpec:
     isosurface_density_cutoff: float | None = None
     disorder: Literal["opacity", "none"] | None = None
     # Display-only outward periodic bond extensions with an along-bond fade.
-    fade_periodic_bonds: bool = True
+    # None (unset) resolves per scene: on, except off for a strict cell
+    # (``render.periodic_fade.resolve_periodic_fade``). True/False is explicit.
+    fade_periodic_bonds: bool | None = None
     periodic_bond_opacity: float = 0.0
 
     ortep_adp_mode: str | None = None
@@ -261,7 +263,8 @@ class RenderSpec:
             raise ValueError("unknown representation")
         if self.disorder not in {None, "opacity", "none"}:
             raise ValueError("disorder must be opacity or none")
-        object.__setattr__(self, "fade_periodic_bonds", bool(self.fade_periodic_bonds))
+        if self.fade_periodic_bonds is not None:
+            object.__setattr__(self, "fade_periodic_bonds", bool(self.fade_periodic_bonds))
         from .periodic_fade_style import _validate_periodic_bond_opacity
 
         object.__setattr__(

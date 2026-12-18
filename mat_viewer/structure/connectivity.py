@@ -69,31 +69,46 @@ def connectivity_fields(crystal) -> tuple[str | None, int | None]:
 def project_bond_records(crystal, site_records, bonds, source_atoms):
     """Keep the MCK image shift and express each edge in the stored-site basis.
 
-    The projected image must satisfy the periodic geometric identity. A
-    residual that is not integer-valued raises ``BondImageError`` instead of
-    being rounded onto a neighbouring cell.
+    The projected image must satisfy the periodic geometric identity
+    ``(frac[right] + image - frac[left]) @ lattice == vector_A``. It is
+    derived from that identity: ``vector_A`` in lattice units minus the
+    stored fractional displacement. The stored positions are
+    ``source_atoms[i]["frac"]`` when given (a loader frame that may already
+    hold an unwrapped molecule) and otherwise each ``SiteRecord``'s own
+    ``cartesian_position_A`` in lattice units. No sign convention for
+    ``SiteRecord.image_shift`` is involved. (Before MolCrysKit 0.10 the
+    no-``source_atoms`` branch added ``image_shift[right] - image_shift[left]``
+    to the record shift; with 0.10 records, whose shifts are already relative
+    to the reference sites ``position - image_shift``, that double-counted
+    the site images.) A residual that is not integer-valued raises
+    ``BondImageError`` instead of being rounded onto a neighbouring cell.
     """
-    site_image_shifts = {
-        int(record.global_index): integer_image(record.image_shift, what="site image shift")
-        for record in site_records
-    }
-    inverse_lattice = np.linalg.inv(crystal.lattice) if source_atoms is not None else None
+    # Site images are not needed for the projection, but a non-integer one
+    # means the records are not a periodic snapshot at all.
+    for record in site_records:
+        integer_image(record.image_shift, what="site image shift")
+    bonds = tuple(bonds)
+    if not bonds:
+        return []
+    inverse_lattice = np.linalg.inv(np.asarray(crystal.lattice, dtype=float))
+    if source_atoms is None:
+        stored_frac = {
+            int(record.global_index): np.asarray(record.cartesian_position_A, dtype=float)
+            @ inverse_lattice
+            for record in site_records
+        }
+    else:
+        stored_frac = {
+            index: np.asarray(atom["frac"], dtype=float)
+            for index, atom in enumerate(source_atoms)
+        }
 
     def image_shift(record):
         left, right = int(record.left_global_index), int(record.right_global_index)
-        if source_atoms is None:
-            stored = integer_image(record.right_image_shift, what="bond image shift")
-            return integer_image(
-                stored + site_image_shifts[right] - site_image_shifts[left],
-                what="projected bond image",
-            ).tolist()
-        # A CIF crystal may already contain an unwrapped molecule. Express
-        # the authoritative bond vector in this loader's stored-site frame.
+        # Express the authoritative bond vector in the stored-site frame.
         # This changes the image origin only; no neighbours are inferred.
         displacement = np.asarray(record.vector_A, dtype=float) @ inverse_lattice
-        delta = np.asarray(source_atoms[right]["frac"], dtype=float) - np.asarray(
-            source_atoms[left]["frac"], dtype=float
-        )
+        delta = stored_frac[right] - stored_frac[left]
         return integer_image(displacement - delta, what="projected bond image").tolist()
 
     return [

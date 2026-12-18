@@ -141,7 +141,9 @@ def _site(global_index: int, local_index: int, position, image_shift=(0, 0, 0)):
 
 
 def test_analysis_consumes_only_public_molcryskit_records(monkeypatch):
-    sites = (_site(0, 0, (0.0, 0.0, 0.0)), _site(1, 1, (1.0, 0.0, 0.0)))
+    # Self-consistent periodic snapshot in a 10 A cubic cell: the right site
+    # one cell over (+a) sits 1 A from the left one, matching vector_A.
+    sites = (_site(0, 0, (0.0, 0.0, 0.0)), _site(1, 1, (-9.0, 0.0, 0.0)))
     bonds = (
         SimpleNamespace(
             molecule_index=0,
@@ -192,6 +194,7 @@ def test_analysis_consumes_only_public_molcryskit_records(monkeypatch):
             return SimpleNamespace(rings=lambda: [ring])
 
     crystal = SimpleNamespace(
+        lattice=np.eye(3) * 10.0,
         molecules=[object()],
         get_site_records=lambda: list(sites),
         get_bond_records=lambda: list(bonds),
@@ -217,6 +220,14 @@ def test_analysis_consumes_only_public_molcryskit_records(monkeypatch):
 
 
 def test_analysis_rebases_bond_shift_to_wrapped_site_images(monkeypatch):
+    """MolCrysKit 0.10 shifts are relative to the reference sites.
+
+    Site 1 is stored at 10.2 A with image (1, 0, 0) in a 10 A cell, so its
+    reference site is 0.2 A and the 0.4 A bond from 9.8 A needs record shift
+    (1, 0, 0). The analysis expresses it in the stored-site frame (0: the
+    stored sites are 0.4 A apart) and says so; display then rebases it onto
+    the wrapped sites, giving (1, 0, 0) again.
+    """
     sites = (
         _site(0, 0, (9.8, 0.0, 0.0)),
         _site(1, 1, (10.2, 0.0, 0.0), image_shift=(1, 0, 0)),
@@ -229,7 +240,7 @@ def test_analysis_rebases_bond_shift_to_wrapped_site_images(monkeypatch):
         right_global_index=1,
         left_asym_index=0,
         right_asym_index=1,
-        right_image_shift=(0, 0, 0),
+        right_image_shift=(1, 0, 0),
         vector_A=(0.4, 0.0, 0.0),
         distance_A=0.4,
     )
@@ -252,6 +263,7 @@ def test_analysis_rebases_bond_shift_to_wrapped_site_images(monkeypatch):
             return SimpleNamespace(rings=lambda: [])
 
     crystal = SimpleNamespace(
+        lattice=np.eye(3) * 10.0,
         molecules=[object()],
         get_site_records=lambda: list(sites),
         get_bond_records=lambda: [bond],
@@ -267,7 +279,19 @@ def test_analysis_rebases_bond_shift_to_wrapped_site_images(monkeypatch):
 
     analysis = molcrys_bridge.analyze_crystal(crystal)
 
-    assert analysis.bond_records[0]["right_image_shift"] == [1, 0, 0]
+    assert analysis.bond_records[0]["right_image_shift"] == [0, 0, 0]
+    assert analysis.bond_images_from_stored_sites is True
+    from mat_viewer.render.display_modes import _wrap_fractional
+    from mat_viewer.scene.periodic import display_bond_records
+
+    sources = [
+        {"frac": np.array([0.98, 0.0, 0.0])},
+        {"frac": np.array([1.02, 0.0, 0.0])},
+    ]
+    for source in sources:
+        source["_bond_image_origin"] = _wrap_fractional(source["frac"])
+    (display,) = display_bond_records(sources, analysis.bond_records)
+    assert display["right_image_shift"] == [1, 0, 0]
 
 
 def test_analysis_copies_public_chemistry_and_stereo_records(monkeypatch):

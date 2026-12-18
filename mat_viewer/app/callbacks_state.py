@@ -12,9 +12,11 @@ from .status_helpers import status_banner_payload
 from ..cache_keys import fragment_options_cache_key
 from .backend import ViewerBackend
 from .display_controls import (
+    captured_fade_value,
     display_option_hint,
     display_option_items,
     reconcile_display_options,
+    surface_periodic_fade_notice,
     visible_display_options,
 )
 from .scene_controls import (
@@ -915,7 +917,7 @@ def register_state_callbacks(app, backend):
                 "atom_scale": atom_scale,
                 "bond_radius": bond_radius,
                 "minor_opacity": minor_opacity,
-                "fade_periodic_bonds": "on" in (fade_periodic or []),
+                "fade_periodic_bonds": captured_fade_value(triggered_props, fade_periodic, prev),
                 "periodic_bond_opacity": (
                     0.0 if periodic_bond_opacity is None else float(periodic_bond_opacity)
                 ),
@@ -945,6 +947,7 @@ def register_state_callbacks(app, backend):
         captured_state = backend.apply_intent(
             {"type": "set_style", "scene_id": scene_id, "payload": patch}
         )["state"]
+        surface_periodic_fade_notice(backend, captured_state, patch)
         if display_changed:
             # Scope changes install the structure default. The previous
             # look-at belongs to a different frustum; leaving it in place

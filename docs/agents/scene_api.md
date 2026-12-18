@@ -52,6 +52,68 @@ the policy and do not claim the same pixels. See the cube API for the
 figure entry, the camera frame, and the difference between this
 parallelepiped and a camera-facing cell outline.
 
+## Periodic boundary of the drawn set
+
+`mat_viewer.scene.boundary.resolve_scene_boundary(scene)` resolves the
+periodic boundary of what a scene draws. It works on the periodic bond graph
+whose nodes are `(source site, integer image)` pairs, read from each drawn
+atom with `source_image_identity`, and whose edges are the canonical
+MolCrysKit `BondRecord`s in the same frame (`display_bond_records`). It does
+not test atoms against a cell and has no display-mode allow-list, so unit
+cell, formula unit, asymmetric unit, cluster, crop, slab and supercell scenes
+follow one rule:
+
+- Extended component (periodic rank 1, 2 or 3): every canonical bond from a
+  drawn node to a partner node that is not drawn, and that no drawn bond
+  already covers, is one cut. A drawn partner is never cut. A bond whose
+  image shift is non-zero along a non-periodic axis (`pbc` false), or whose
+  partner image along such an axis is not 0, is not a periodic neighbour.
+- Finite component (rank 0: molecule or molecular ion): never a cut. A
+  drawn node whose bonded partner node is not drawn is reported in
+  `diagnostics.incomplete_finite_bonds`. Completing a finite molecule stays
+  with the display mode or transform that drew it; the completion contract
+  per mode is listed with the display modes below (the asymmetric unit is
+  never completed).
+- Isolated sites have no bonds and no cuts.
+
+The result is an immutable `ResolvedBoundary`: `drawn_nodes` (node and drawn
+atom indices), `cuts` (`BoundaryCut`: start and partner nodes, Cartesian
+start at the drawn atom and end at the partner image, start atom index and
+drawn stand-ins of the partner site) and `diagnostics` (incomplete finite
+bonds, drawn atoms without an identity, malformed or unranked records).
+`to_payload()` returns the same data as plain JSON for other viewers. The
+accessor computes the result on every call; it is not cached on the scene.
+Visibility (`show_hydrogen`, `_render_visible`, `show_minor`, atom-group
+opacity) is a render policy applied by the periodic fade, not by the
+resolver. `boundary_scene_eligible(scene)` is the cheap scene gate: a
+lattice, a periodic axis, canonical bond records and an extended component.
+
+The display-only periodic fade (`fade_periodic_bonds`) draws one outward
+stub per visible cut. The switch has three states: `True` and `False` are
+explicit and win in every scene; unset (`None` or absent, the default of
+`RenderSpec`, `prepare_render`, publication assets and the CLI flag) is
+resolved per scene by `mat_viewer.render.periodic_fade.resolve_periodic_fade`.
+Unset is on, except for a strict cell (boundary replicas disabled:
+`include_boundary_replicas=False`, `--no-boundary-replicas`, publication
+assets with `complete_molecules=False`, or a repeat of such a scene), where
+it is off: there the cuts lead to the omitted face sites and would fade
+inside the drawn cell box. When the strict default switches off a scene that
+has at least one cut, `RenderPlan.warnings` (CLI output and `--json`) carries
+one notice: "periodic bond fade is off by default for a strict cell
+(boundary replicas disabled): bonds to the omitted face sites are not drawn;
+pass --fade-periodic-bonds (fade_periodic_bonds=True) to draw them fading".
+The legacy `mat-vis` Plotly/Matplotlib CLI path, which has no plan warnings,
+raises the same text as `PeriodicFadeDefaultWarning`; the Dash app shows it
+on its status banner. No notice is given for
+scenes without cuts or when the switch was set explicitly. The resolved
+switch also decides the Plotly fade cache key. The shipped style, config
+and preset defaults are unset (`null`); a preset, config file or scene
+state that stores `true` or `false` stays explicit. The notice counts only
+stubs that would be drawn (after the start and partner visibility
+filters). The Dash workbench follows the same default (see
+`docs/agents/dash_service.md`). See
+[visibility toggles](../cli.md#visibility-toggles) for the opacity rules.
+
 ## Builders
 
 ### `mat_viewer.agent.load_structure(..., bond_scale=None, bond_thresholds=None)`
@@ -260,7 +322,10 @@ limit of the decomposition, not an element rule. Honours `display_mode`:
   and `include_cross_boundary_bond_endpoints=False`. It is display-only.
   Source fractional coordinates, bond identity, and the stored periodic
   shifts on the loaded bundle stay unchanged.
-- `asymmetric_unit` — only the asymmetric unit is drawn.
+- `asymmetric_unit` — only the asymmetric unit is drawn. It is never
+  completed into whole molecules: it shows the symmetry-independent atoms by
+  definition, which is half a molecule when the molecule sits on a symmetry
+  element. Use `formula_unit` for whole molecules.
 - `cluster` — **free molecular cluster mode**. Every MolCrysKit site is
   drawn once at its stored position, where MolCrysKit already keeps each
   molecule contiguous. No formula-unit selection, boundary replica, or
@@ -268,6 +333,21 @@ limit of the decomposition, not an element rule. Honours `display_mode`:
   whose signed `right_image_shift` joins two drawn sites, so a molecule
   that crosses a cell face keeps its bonds. The 100 Å dummy cells that CIF
   exporters sometimes write around clusters are ignored.
+
+Finite-molecule completion, in one place:
+
+- `unit_cell`, `formula_unit` and display `repeat`: finite (rank-0)
+  molecules are always drawn whole.
+- Publication crops (`fractional_bounds`, `plane_bounds`): completed when
+  `complete_molecules=True` (the default), not completed with `False`.
+- `asymmetric_unit`: never completed (a decided contract, see above).
+- `cluster` and `slab` keep their MolCrysKit selection and add no
+  completion.
+
+Where a drawn finite fragment has a bonded partner that is not drawn, the
+boundary resolver reports it in `diagnostics.incomplete_finite_bonds`
+(see [periodic boundary of the drawn set](#periodic-boundary-of-the-drawn-set));
+it never turns it into a fade.
 
 Both `mat_viewer.scene.build_scene_from_atoms` and `build_scene_from_cif`
 accept `show_hydrogen: bool | None = None`. Explicit `False` hides hydrogen
@@ -531,8 +611,15 @@ out of the cache, so the next identical request builds it again.
 A display repeat translates each rank-zero molecular fragment as a whole
 from its unit-cell placement, including fragments that extend more than one
 lattice period. Chains, layers, frameworks and explicitly wrapped unit cells
-remain lattice-site repeats. Display copies retain their source site and
-replica offset. The deposited structure and cell population stay unchanged.
+remain lattice-site repeats. A repeated block is closed the way the single
+cell is: when the repeated scene drew closing copies of extended sites
+(boundary replicas or framework context), the block draws those copies at
+every block offset and keeps the ones whose `(site, image)` node is not
+already drawn, so sites at fractional 0 also appear on the far faces, edges
+and corners of the `na x nb x nc` block and no interior site is doubled. A
+strict cell (`include_boundary_replicas=False`) stays strict. Display copies
+retain their source site and replica offset. The deposited structure and
+cell population stay unchanged.
 
 ### Interactive style overrides
 

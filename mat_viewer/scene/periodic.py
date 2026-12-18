@@ -140,6 +140,34 @@ def note_rejected_display_bonds(count: int) -> None:
     )
 
 
+class DisplayBondImageWarning(UserWarning):
+    """A finite molecule's bond ends on an image of its partner that is not drawn.
+
+    Display modes and transforms that promise whole molecules (MolCrysKit's
+    topological slab, for example) should never produce one. It usually
+    means a bond image shift and the drawn site identities disagree.
+    """
+
+
+def note_incomplete_finite_bonds(count: int, *, where: str) -> None:
+    """Warn about oriented finite-molecule bonds whose partner is not drawn.
+
+    ``count`` is ``len(resolve_scene_boundary(scene).diagnostics.
+    incomplete_finite_bonds)`` for a scene that should hold whole
+    molecules. Zero is silent.
+    """
+
+    missing = int(count)
+    if missing <= 0:
+        return
+    warnings.warn(
+        f"{missing} bond end(s) of finite molecules in the {where} point at "
+        "atoms that are not drawn; those bonds are missing from the display",
+        DisplayBondImageWarning,
+        stacklevel=2,
+    )
+
+
 def stamp_coordination_sites(
     draw_atoms: list[dict[str, Any]],
     bonds: list[dict[str, Any]],
@@ -257,6 +285,22 @@ def _periodic_component_ranks(
         for source_index in component:
             ranks[source_index] = rank
     return ranks
+
+def stamp_stored_frame_sources(source_atoms, canonical_bond_records) -> None:
+    """Prepare sources built outside scene assembly (a MolCrysKit slab).
+
+    Stamps each site's periodic component rank, as ``build_scene_from_atoms``
+    does for bulk sources, so the boundary resolver knows finite molecules.
+    The records are in the stored-site frame (MolCrysKit keeps slab molecules
+    whole, so some stored positions lie just outside the cell), so image
+    identities are anchored on the wrapped site as for stored-frame bulk
+    analyses.
+    """
+    ranks = _periodic_component_ranks(len(source_atoms), list(canonical_bond_records))
+    for atom, rank in zip(source_atoms, ranks):
+        atom["_periodic_component_rank"] = rank
+        atom["_bond_image_origin"] = _wrap_fractional(atom["frac"])
+
 
 def _stored_cell_index(atom: dict[str, Any]) -> tuple[int, int, int] | None:
     """Integer cell of a source site relative to its strict-cell home image.

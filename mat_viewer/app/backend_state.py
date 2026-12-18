@@ -748,10 +748,9 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         # ``wrap_into_cell`` is display-only. Both flags stay at their
         # historical defaults unless the token is on in unit-cell scope,
         # so a strict cell does not also sprout bonded images outside it.
-        wrap_into_cell = (
-            display_mode == "unit_cell"
-            and "wrap_into_cell" in set(state.get("display_options") or [])
-        )
+        from .display_controls import state_draws_strict_cell
+
+        wrap_into_cell = state_draws_strict_cell(state)
         scene = scene_builder(
             bundle,
             display_mode=display_mode,
@@ -906,7 +905,10 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         )
         style["fast_rendering"] = bool(state.get("fast_rendering", False))
         if "fade_periodic_bonds" in state:
-            style["fade_periodic_bonds"] = bool(state["fade_periodic_bonds"])
+            # None is unset: the figure resolves it per scene (off for a
+            # strict cell). True/False were chosen explicitly.
+            value = state["fade_periodic_bonds"]
+            style["fade_periodic_bonds"] = None if value is None else bool(value)
         if state.get("periodic_bond_opacity") is not None:
             style["periodic_bond_opacity"] = float(state["periodic_bond_opacity"])
         style["topology_enabled"] = bool(state.get("topology_enabled", False))

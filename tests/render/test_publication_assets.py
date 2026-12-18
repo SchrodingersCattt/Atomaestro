@@ -556,7 +556,12 @@ def test_asset_respects_explicit_strict_unit_cell():
 
 
 def test_asset_cli_frames_repeated_primitives(tmp_path, monkeypatch):
-    _, output, sidecar = _cli_render(tmp_path, monkeypatch, "--bare-asset", "--repeat", "4", "1", "1")
+    # Framing of the repeated cores only: the default-on outward fade stubs
+    # would add display-only geometry beyond the 4x1x1 block.
+    _, output, sidecar = _cli_render(
+        tmp_path, monkeypatch, "--bare-asset", "--repeat", "4", "1", "1",
+        "--no-fade-periodic-bonds",
+    )
     with Image.open(output) as image:
         x0, y0, x1, y1 = image.getbbox()
         assert 0 < x0 < x1 < image.width
@@ -607,7 +612,12 @@ def test_asset_cli_rejects_strategy_with_indexed_view(tmp_path, monkeypatch, cap
 def test_asset_cli_merges_view_and_reports_the_recommendation(tmp_path, monkeypatch, capsys):
     config = tmp_path / "strict.json"
     config.write_text(json.dumps({"view": {"display": "unit_cell"}}))
-    flags = ("--no-boundary-replicas", "--view-strategy", "occlusion", "--bare-asset")
+    # The [1.41] * 3 target is the strict cell's drawn core; keep the
+    # default-on outward fade stubs out of this merge/report check.
+    flags = (
+        "--no-boundary-replicas", "--view-strategy", "occlusion", "--bare-asset",
+        "--no-fade-periodic-bonds",
+    )
     _cli_render(tmp_path, monkeypatch, *flags)
     expected = json.loads(capsys.readouterr().out)
     _, _, sidecar = _cli_render(tmp_path, monkeypatch, *flags, "--asset-config", str(config))

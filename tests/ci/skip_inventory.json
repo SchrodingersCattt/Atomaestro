@@ -610,6 +610,11 @@
     "reason": "symlinks are not available"
   },
   {
+    "file": "tests/conformance/test_scale_gpu.py",
+    "kind": "skip",
+    "reason": "no wgpu adapter for the GPU pixel conformance checks"
+  },
+  {
     "file": "tests/cube/test_cpu_cube_adapter.py",
     "kind": "importorskip",
     "reason": "plotly"

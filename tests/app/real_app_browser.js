@@ -2609,6 +2609,7 @@ let report;
   else if (mode === "scene-controls") await runSceneControls(page);
   else if (mode === "gestures") await runGestures(page);
   else if (mode === "held") await runHeld(page);
+  else if (mode === "native-orbit") await require("./native_orbit_browser")(page, {settledView, waitForDashChange, readView, serverCamera});
   else if (mode === "rapid") await runRapid(page);
   else if (mode === "sessions") await runSessions(page, browser);
   else if (mode === "cross-client") await runCrossClient(page, browser);

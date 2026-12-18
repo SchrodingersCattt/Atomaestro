@@ -127,7 +127,7 @@ module.exports = async function soak(page, {
     await settledView(page);
   }
   const canvas = () => page.locator("#crystal-graph canvas").first().boundingBox();
-  const workload = {orbits: 0, severe: 0, maxMs: 0, withLongTask: 0};
+  const workload = {visibleWindowChecks: 0, orbits: 0, severe: 0, maxMs: 0, withLongTask: 0};
   async function orbit(ms) {
     const before = await readView(page);
     const box = await canvas();
@@ -195,6 +195,9 @@ module.exports = async function soak(page, {
     await sent;
     held.renderAudit.windowBefore = windowBefore;
     held.renderAudit.windowAfter = await windowState();
+    for (const state of [windowBefore, held.renderAudit.windowAfter]) {
+      if (["normal", "maximized", "fullscreen"].includes(state)) workload.visibleWindowChecks++;
+    }
     const stored = await serverCamera(page, before.sceneId);
     held.renderAudit.postRelease = await page.evaluate(() => {
       const gd = document.querySelector("#crystal-graph .js-plotly-plot");

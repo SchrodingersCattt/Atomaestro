@@ -248,7 +248,8 @@ and `.end`, the frame witness decisions and `postRelease`. A changed
 `frameStartedAt` (`frameAdmissionObserved`) means a typed full figure
 entered Plotly on that graph. It covers newPlot and react, not other
 graphs or untyped calls. `beforeplotsInFrame` counts beforeplot events
-inside that work. Neither is a count of GPU presentations. An unchanged
+inside that work. Compare relayout keys, gesture end, incoming replay and
+UI revision flags to distinguish a Dash scene echo from an explicit replay. Neither is a count of GPU presentations. An unchanged
 stamp alone cannot rule out an untyped draw or a same-millisecond replay.
 
 For a near-1 Hz sequence check the recorded Chrome background flags,
@@ -258,3 +259,9 @@ the document hidden. Playwright may emulate focus. These signals cannot
 prove or exclude native occlusion. Keep Chrome fully exposed on the
 active desktop, avoid overlapping windows or a locked session, and record
 when that changes. Do not drop samples or change the severe-gap threshold.
+
+
+Physical eligibility requires two positive CDP window state checks per
+orbit (normal, maximized or fullscreen). A minimized or unknown state at
+either boundary prevents a pass even when the page reports visible and
+focused. All samples and failures remain in the report.

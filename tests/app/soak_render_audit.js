@@ -14,6 +14,8 @@ module.exports = function installRenderAudit() {
     const q = gd?.__mvRenderQueueState;
     return {at: Date.now(), t: performance.now(), hidden: document.hidden,
       visibility: document.visibilityState, focused: document.hasFocus(),
+      gestureKind: window.__mvGestureKind, endedAt: window.__mvGestureEndedAt,
+      replay: !!gd?.layout?.meta?.mattervis_replay,
       frameStartedAt: gd?.__mvFrameReactStartedAt ?? null,
       frameDepth: Number(gd?.__mvInsideFrameReact || 0),
       mounted: clocks(gd?.layout), inFlight: !!gd?.__mvInFlightFrame,
@@ -38,6 +40,7 @@ module.exports = function installRenderAudit() {
   }
   document.addEventListener("pointerdown", () => record({kind: "down", ...snapshot(graph())}), true);
   document.addEventListener("pointerup", () => record({kind: "up", ...snapshot(graph())}), true);
+  document.addEventListener("pointercancel", () => record({kind: "cancel", ...snapshot(graph())}), true);
   const react = window.Plotly.react;
   window.Plotly.react = new Proxy(react, {
     apply(target, self, args) {
@@ -47,6 +50,9 @@ module.exports = function installRenderAudit() {
       const layout = object ? args[1]?.layout : args[2];
       const event = {kind: "react", seq, ...snapshot(gd), graph: gd?.id,
         incoming: clocks(layout), object, traces: (object ? args[1]?.data : args[1])?.length};
+      event.incomingReplay = !!layout?.meta?.mattervis_replay;
+      const ui = l => l?.scene?.uirevision ?? l?.uirevision;
+      event.sameUIRevision = ui(layout) === ui(gd?.layout);
       if (tracking) {
         event.stack = String(new Error().stack).split("\n").slice(2, 8)
           .map(line => line.replace(location.origin, "").slice(0, 220));
@@ -71,10 +77,13 @@ module.exports = function installRenderAudit() {
       record({kind: "beforeplot", ...snapshot(gd)});
     };
     const after = () => { audit.afterplots++; record({kind: "afterplot", ...snapshot(gd)}); };
+    const relayout = data => record({kind: "relayout", keys: Object.keys(data || {}).slice(0, 8), ...snapshot(gd)});
+    gd.on("plotly_relayout", relayout);
     gd.on("plotly_beforeplot", before);
     gd.on("plotly_afterplot", after);
     window.framesHeld.audit = audit;
     window.framesHeld.finish = () => {
+      gd.removeListener("plotly_relayout", relayout);
       gd.removeListener("plotly_beforeplot", before);
       gd.removeListener("plotly_afterplot", after);
       audit.end = snapshot(gd);

@@ -1250,6 +1250,29 @@
       if (window.__mvGestureEndedAt) return false;
       return gestureMatchesMountedScene(gd);
     }
+    // dcc.Graph mirrors a relayout's entire scene into figure, then calls
+    // Plotly.react even when the server revisions did not change. Keep
+    // intermediate poses on Plotly's live channel. Pointerup capture stamps
+    // the end before Plotly emits the final relayout on mouseup.
+    function bindLivePoseEvents(gd) {
+      const emit = gd.emit;
+      if (typeof emit !== "function" || emit === gd.__mvLivePoseEmit) return;
+      gd.__mvLivePoseEmit = gd.emit = function (name, data) {
+        if (name === "plotly_relayout" && data && window.__mvGestureKind === "pointer" &&
+            sameSceneDragInProgress(gd) && !newerCameraCommand(gd) &&
+            !window.__mvProgrammaticCameraDepth && !gd.__mvApplyingServerCamera &&
+            !gd.__mvOwnedRelayoutDepth && !gd.__mvRestoringDrag) {
+          const keys = Object.keys(data);
+          const projection = data["scene.camera"]?.projection?.type;
+          const live = gd._fullLayout?.scene?.camera?.projection?.type;
+          if (keys.length && (!projection || projection === live) &&
+              keys.every(key => /^scene[.]camera(?:[.](eye|center|up)(?:[.][xyz])?)?$/.test(key))) {
+            return emit.call(this, "plotly_relayouting", data);
+          }
+        }
+        return emit.apply(this, arguments);
+      };
+    }
     function newerCameraCommand(gd) {
       const render = renderMetadataFromLayout(gd && gd.layout);
       if (!render) return false;
@@ -1989,6 +2012,7 @@
                   return sceneId ? applyServerCamera(sceneId) : null;
                 }).then(function () {
                   clearRenderStatus();
+                  bindLivePoseEvents(gd);
                   gd.__mvDeliveredFrame=key;
                   if (next && next.scene && next.scene.camera) {
                     gd.__mvSceneCamera = JSON.parse(JSON.stringify(next.scene.camera));

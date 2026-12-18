@@ -20,7 +20,8 @@ let live=camera(9), calls=[], finish=null, fail=false, hold=false;
 function layout(rev=1, ui='a__0', scene='a', epoch='epoch') {
   return {scene:{camera:camera(1),uirevision:ui},meta:{mattervis_render:{scene_id:scene,render_revision:rev,server_started_at:epoch}}};
 }
-const gd={layout:layout(0),_fullLayout:{scene:{camera:camera(-8),_scene:{getCamera:()=>live}}}};
+const events=[];
+const gd={emit(name,data){ events.push([name,data]); },layout:layout(0),_fullLayout:{scene:{camera:camera(-8),_scene:{getCamera:()=>live}}}};
 function original(target, data, lay) {
   const l=Array.isArray(data)?lay:data.layout;
   calls.push(l);
@@ -36,6 +37,7 @@ const sandbox={console,Promise,JSON,Number,Date,Object,Array,String,setTimeout:(
 vm.createContext(sandbox);
 const end=source.indexOf('  // ── Right-click menu');
 vm.runInContext(source.slice(0,end)+
+  source.slice(source.indexOf('  function canvasRevisionScope('),source.indexOf('  const FOREIGN_CAMERA_CENTER_TOLERANCE'))+
   'window.testGate={markActive,stop:()=>{interactionActive=false;flushPendingFigurePush();}};})();',sandbox);
 const start=source.indexOf('  function displayedSceneCamera(');
 const stop=source.indexOf('  function redrawCompass(',start);
@@ -54,6 +56,33 @@ const plot=sandbox.window.Plotly;
   assert.equal(calls[0].scene.camera.eye.x,9,'did not read live GL camera');
   await plot.react(gd,[],layout());
   assert.equal(calls.length,1,'WS/Dash delivered same successful frame twice');
+
+  // Only a live, owned pose is intermediate. A projection command, a
+  // later revision, another generation, and the release must reach Dash.
+  const w=sandbox.window;
+  Object.assign(w,{__mvGestureKind:'pointer',__mvGestureSceneId:'a',__mvGestureCameraRevision:0});
+  const pose={'scene.camera':camera(2)};
+  gd.emit('plotly_relayout',pose);
+  assert.deepEqual(events.pop(),['plotly_relayouting',pose]);
+  const command={...pose,'scene.uirevision':'a__1'};
+  gd.emit('plotly_relayout',command);
+  assert.deepEqual(events.pop(),['plotly_relayout',command]);
+  Object.assign(gd,{__mvCameraRevisionScope:'a:',__mvCameraRevision:1});
+  gd.emit('plotly_relayout',pose);
+  assert.deepEqual(events.pop(),['plotly_relayout',pose]);
+  delete gd.__mvCameraRevisionScope;
+  delete gd.__mvCameraRevision;
+  w.__mvGestureSceneGeneration=2;
+  gd.emit('plotly_relayout',pose);
+  assert.deepEqual(events.pop(),['plotly_relayout',pose]);
+  delete w.__mvGestureSceneGeneration;
+  w.__mvGestureEndedAt=Date.now();
+  gd.emit('plotly_relayout',pose);
+  assert.deepEqual(events.pop(),['plotly_relayout',pose]);
+  delete w.__mvGestureEndedAt;
+  delete w.__mvGestureSceneId;
+  delete w.__mvGestureKind;
+  delete w.__mvGestureCameraRevision;
 
   // Reset/align must honor the incoming camera despite stale live GL state.
   await plot.react(gd,[],layout(1,'a__1'));

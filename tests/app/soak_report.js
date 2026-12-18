@@ -47,7 +47,8 @@ function assess({drag, early, late, closed, mixed, environment, hidden, errors, 
   const complete = workload?.dragMs >= 30000 && workload?.mixedMs >= 600000
     && workload.orbits === mixed.length + 1 && workload.severe === 0
     && workload.maxMs > 0 && workload.maxMs < limits.severeMs;
-  const eligible = !!complete && !environment.smoke && !!resources.mixed.fields.rssBytes && platform === "win32" && headed && physical && !hidden && !!renderer
+  const eligible = !!complete && workload.visibleWindowChecks === 2 * workload.orbits
+    && !environment.smoke && !!resources.mixed.fields.rssBytes && platform === "win32" && headed && physical && !hidden && !!renderer
     && !/swiftshader|software|llvmpipe|warp|basic render/i.test(renderer);
   return {environment, status: reasons.length ? "fail" : eligible ? "pass" : "unverified",
     eligible, hidden, limits, reasons, workload, drag: initial, early: first, late: last, ratio, resources};

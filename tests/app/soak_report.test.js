@@ -5,7 +5,7 @@ const {assess} = require("./soak_report");
 const environment = {platform: "win32", headed: true, physical: true, renderer: "ANGLE (NVIDIA)"};
 const frames = ms => Array(100).fill(ms);
 const rows = Array(6).fill({rssBytes: 1, nodes: 5});
-const workload = {dragMs: 30000, mixedMs: 600000, orbits: 7, severe: 0, maxMs: 33};
+const workload = {dragMs: 30000, mixedMs: 600000, orbits: 7, visibleWindowChecks: 14, severe: 0, maxMs: 33};
 const run = overrides => assess({environment, workload, drag: frames(33), early: frames(25), late: frames(30),
   closed: rows, mixed: rows, hidden: false, errors: [], ...overrides});
 
@@ -29,6 +29,8 @@ test("unverified hardware cannot pass", () => {
     {renderer: null}, {renderer: "ANGLE (SwiftShader Device)"}]) {
     assert.equal(run({environment: {...environment, ...change}}).status, "unverified");
   }
+  assert.equal(run({workload: {...workload, visibleWindowChecks: 13}}).status, "unverified");
+  assert.equal(run({workload: {...workload, visibleWindowChecks: undefined}}).status, "unverified");
   assert.equal(run({hidden: true}).status, "unverified");
   assert.equal(run({mixed: rows.map(() => ({nodes: 5}))}).status, "unverified");
 });

@@ -35,13 +35,7 @@ from .geometry import (
 )
 from .overlay.cells import attach_cell_overlays, cell_overlay_primitives
 from .overlay.vectors import attach_vector_overlays, vector_primitives
-from .ortep_policy import (
-    HYDROGEN_ELEMENTS,
-    MEASURED_HYDROGEN_ADP_NOTICE,
-    OrtepPolicy,
-    adp_mode_is_default,
-    resolve_adp_mode,
-)
+from .ortep_policy import MEASURED_HYDROGEN_ADP_NOTICE, OrtepPolicy, adp_mode_is_default, resolve_adp_mode
 from .mesh_overlays import isosurface_primitives as _isosurface_primitives
 from .mesh_overlays import polyhedron_primitives as _polyhedron_primitives
 from .periodic_fade import drop_unfadable_stub_primitives, periodic_fade_primitives, stamp_minor_latency_meta
@@ -159,11 +153,7 @@ def prepare_render(
         else np.asarray([1.0, 1.0, 0.8])
     )
 
-    # Only an unset size policy can hide measured H/D tensors behind the
-    # fixed-radius default, so only that case is reported.
-    report_measured_hydrogen = adp_mode_is_default(
-        render_spec.ortep_adp_mode, render_spec.ortep_hydrogen_radius
-    )
+    report_measured_h = adp_mode_is_default(render_spec.ortep_adp_mode, render_spec.ortep_hydrogen_radius)
     for index, atom in enumerate(atoms):
         element = (
             str(_value(atom, "symbol", "elem", "element", default="C"))
@@ -267,13 +257,9 @@ def prepare_render(
         atom_primitive_start = len(primitives)
         if representation == "ortep":
             fixed_h = ortep_policy.plain_sphere(element)
-            if (
-                report_measured_hydrogen
-                and element in HYDROGEN_ELEMENTS
-                and _anisotropic_tensor(atom) is not None
-            ):
+            if report_measured_h and fixed_h and _displacement_matrix(atom, isotropic=False) is not None:
                 warnings.append(MEASURED_HYDROGEN_ADP_NOTICE)
-                report_measured_hydrogen = False
+                report_measured_h = False
             displacement = ortep_policy.displacement(_displacement_matrix(atom), element)
             if displacement is None:
                 if render_spec.missing_adp_policy == "error":
@@ -1328,23 +1314,14 @@ def _atom_radius(
         coordination=bool(_value(atom, "_coordination_site", default=False)),
     )
 
-def _anisotropic_tensor(atom: Any) -> np.ndarray | None:
-    """The anisotropic tensor the input declares for this site, if any.
-
-    Only a stored tensor counts; an isotropic Uiso is not expanded here.
-    """
+def _displacement_matrix(atom: Any, *, isotropic: bool = True) -> np.ndarray | None:
     value = _value(atom, "u_cart_A2", "u_cart", "Ucart", "U", "uij_cart", default=None)
     if value is not None:
         matrix = np.asarray(value, dtype=float)
         if matrix.shape == (3, 3) and np.all(np.isfinite(matrix)):
             return 0.5 * (matrix + matrix.T)
-    return None
-
-
-def _displacement_matrix(atom: Any) -> np.ndarray | None:
-    matrix = _anisotropic_tensor(atom)
-    if matrix is not None:
-        return matrix
+    if not isotropic:  # only a stored anisotropic tensor was asked for
+        return None
     uiso = _value(atom, "uiso_A2", "uiso", "u_iso", default=None)
     if uiso is not None and np.isfinite(float(uiso)) and float(uiso) > 0.0:
         return np.eye(3) * float(uiso)

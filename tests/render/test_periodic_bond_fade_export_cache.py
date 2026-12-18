@@ -410,7 +410,10 @@ def test_cached_stub_traces_follow_minor_opacity():
 def test_fade_cache_key_is_empty_when_fade_is_off():
     from mat_viewer.render.periodic_fade_cache import periodic_fade_cache_key
 
-    assert periodic_fade_cache_key({"periodic_bond_opacity": 0.3}) == ()
+    assert periodic_fade_cache_key({"fade_periodic_bonds": False, "periodic_bond_opacity": 0.3}) == ()
+    assert periodic_fade_cache_key({"periodic_bond_opacity": 0.3}) == periodic_fade_cache_key(
+        {"fade_periodic_bonds": True, "periodic_bond_opacity": 0.3}
+    )
     on = periodic_fade_cache_key({"fade_periodic_bonds": True})
     assert on != periodic_fade_cache_key(
         {"fade_periodic_bonds": True, "periodic_bond_opacity": 0.5}

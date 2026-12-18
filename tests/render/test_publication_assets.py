@@ -555,13 +555,17 @@ def test_asset_respects_explicit_strict_unit_cell():
     assert sum(p.metadata.get("kind") == "atom" for p in plan.primitives) == 8
 
 
-def test_asset_cli_frames_repeated_primitives(tmp_path, monkeypatch):
-    _, output, sidecar = _cli_render(tmp_path, monkeypatch, "--bare-asset", "--repeat", "4", "1", "1")
+@pytest.mark.parametrize("flags, target_x", [((), 8.61), (("--no-fade-periodic-bonds",), 9.87)])
+def test_asset_cli_frames_repeated_primitives(tmp_path, monkeypatch, flags, target_x):
+    # The fitted extent includes the outward stubs unless explicitly suppressed.
+    _, output, sidecar = _cli_render(
+        tmp_path, monkeypatch, "--bare-asset", "--repeat", "4", "1", "1", *flags
+    )
     with Image.open(output) as image:
         x0, y0, x1, y1 = image.getbbox()
         assert 0 < x0 < x1 < image.width
         assert 0 < y0 < y1 < image.height
-    assert json.loads(sidecar.read_text())["camera"]["target"][0] == pytest.approx(9.87, abs=0.1)
+    assert json.loads(sidecar.read_text())["camera"]["target"][0] == pytest.approx(target_x, abs=0.1)
 
 
 def test_asset_cli_rejects_projection_collision_before_writing(tmp_path, monkeypatch, capsys):
@@ -604,16 +608,23 @@ def test_asset_cli_rejects_strategy_with_indexed_view(tmp_path, monkeypatch, cap
     assert "--view-strategy cannot be combined with --hkl" in capsys.readouterr().err
 
 
-def test_asset_cli_merges_view_and_reports_the_recommendation(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize(
+    "extra, target",
+    [
+        ((), [0.86770031, 0.53094563, 0.28013569]),
+        (("--no-fade-periodic-bonds",), [1.41] * 3),
+    ],
+)
+def test_asset_cli_merges_view_and_reports_the_recommendation(tmp_path, monkeypatch, capsys, extra, target):
     config = tmp_path / "strict.json"
     config.write_text(json.dumps({"view": {"display": "unit_cell"}}))
-    flags = ("--no-boundary-replicas", "--view-strategy", "occlusion", "--bare-asset")
+    flags = ("--no-boundary-replicas", *extra, "--view-strategy", "occlusion", "--bare-asset")
     _cli_render(tmp_path, monkeypatch, *flags)
     expected = json.loads(capsys.readouterr().out)
     _, _, sidecar = _cli_render(tmp_path, monkeypatch, *flags, "--asset-config", str(config))
     actual = json.loads(capsys.readouterr().out)
     assert actual["output_sha256"] == expected["output_sha256"]
     assert actual["plan_sha256"] == expected["plan_sha256"]
-    assert np.allclose(actual["camera_fit"]["target"], [1.41] * 3)
+    assert np.allclose(actual["camera_fit"]["target"], target)
     assert actual["camera_fit"]["viewpoint"]["requested_strategy"] == "occlusion"
     assert actual["camera_fit"]["target"] == json.loads(sidecar.read_text())["camera"]["target"]

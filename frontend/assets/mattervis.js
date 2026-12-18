@@ -2583,6 +2583,10 @@
       closedSceneEvictors.forEach(function (evict) {
         try { evict(key); } catch (_) {}
       });
+      if (window.__mvServerCameraByScene) delete window.__mvServerCameraByScene[key];
+      if (window.__mvFittedFrames) delete window.__mvFittedFrames[key];
+      const updates = window.MatterVisViewUpdates;
+      if (updates && typeof updates.forget === "function") updates.forget(key);
       const cameraQueue = window.__mvCameraCommitQueue;
       if (cameraQueue && typeof cameraQueue.forget === "function") cameraQueue.forget(key);
       const owner = window.MatterVisSceneResync;

@@ -94,19 +94,29 @@ def register_ws_routes(server, backend) -> None:
         include_figure = False
         watched_scene = None
         while True:
-            snapshot = backend.websocket_snapshot(
-                include_figure=include_figure, scene_id=watched_scene
-            )
-            version = snapshot["version"]
-            if version != last_version:
-                socket.send(json.dumps(snapshot, ensure_ascii=False))
-                last_version = version
-            if include_figure:
+            # A snapshot stamps the backend version under its lock. Peek
+            # first so idle subscribers do not copy state, catalog and
+            # journal envelopes only to discard an unchanged snapshot.
+            # Only the version actually sent advances this client's cursor.
+            if getattr(backend, "version", None) != last_version:
+                snapshot = backend.websocket_snapshot(
+                    include_figure=include_figure, scene_id=watched_scene
+                )
+                version = snapshot["version"]
+                if version != last_version:
+                    socket.send(json.dumps(snapshot, ensure_ascii=False))
+                    last_version = version
+            # A background frame can finish without another state change.
+            # Keep its sequence independent, including after re-subscribe.
+            # Waiting a full half second also delays external state on an
+            # otherwise idle socket. Only poll the cheap version/head pair
+            # more often. No network heartbeat or extra state serialization.
+            head = getattr(backend, "figure_journal_seq", None)
+            poll_timeout = 0.1 if include_figure and head is not None else 0.5
+            if include_figure and (head is None or int(head()) > last_figure_seq):
                 last_figure_seq = _deliver_figures(backend, socket, last_figure_seq)
-            # Use a shorter poll interval when there are pending figure
-            # broadcasts to reduce latency for cache-hit tab switches.
-            has_pending = _figures_pending(backend, last_figure_seq) if include_figure else False
-            poll_timeout = 0.05 if has_pending else 0.5
+                if _figures_pending(backend, last_figure_seq):
+                    poll_timeout = 0.05
             try:
                 message = socket.receive(timeout=poll_timeout)
             except TypeError:

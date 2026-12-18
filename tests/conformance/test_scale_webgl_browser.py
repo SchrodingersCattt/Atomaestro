@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -44,6 +45,9 @@ RUNNER = Path(__file__).with_name("webgl_scale_browser.js")
 ATOM_B_WEBGL = "#00ff00"
 # The viewer's zoom is clamped to 0.08x..50x of its fit (crystal_gl.js).
 ZOOM_LIMITS = (0.08, 50.0)
+# Largest accepted log-ratio between the zoom the viewer reached and the
+# zoom requested (5 %); smaller gaps are normalised away in _measure_step.
+ZOOM_REACH_TOLERANCE = 0.05
 
 
 def _model() -> dict:
@@ -95,8 +99,35 @@ def _run(node, playwright, chrome, html: Path, out: Path, dpr: int, steps: list[
     return json.loads(result.stdout)
 
 
-@pytest.fixture(scope="module")
-def webgl_measurements(tmp_path_factory):
+def _measure_step(step: dict, dpr: int):
+    """Measure one screenshot, normalised to the zoom that was requested.
+
+    The runner reports the zoom the viewer reached (from the wheel deltas
+    the page received and crystal_gl.js's zoom formula). When Chrome
+    rounds a synthetic wheel delta the two differ slightly; lengths are
+    scaled by requested/reached so the comparison is at the requested
+    scale. A gap above ``ZOOM_REACH_TOLERANCE`` fails instead.
+    """
+    measurement = _measure(step["path"], dpr)
+    factor = float(step["requested"]) / float(step["zoom"])
+    assert abs(math.log(factor)) <= ZOOM_REACH_TOLERANCE, (
+        f"{step['name']}: viewer zoom {step['zoom']:.4f} is too far from {step['requested']:.4f}"
+    )
+
+    def scaled(value):
+        return None if value is None else value * factor
+
+    return replace(
+        measurement,
+        separation_px=scaled(measurement.separation_px),
+        atom_diameter_px=tuple(scaled(v) for v in measurement.atom_diameter_px),
+        bond_width_px=scaled(measurement.bond_width_px),
+        cell_edge_px=scaled(measurement.cell_edge_px),
+        notes=(*measurement.notes, f"zoom reached {step['zoom']:.5f} for {step['requested']:.5f}"),
+    )
+
+
+def _webgl_measurements(tmp_path_factory) -> dict:
     node = shutil.which("node")
     chrome = _chrome()
     playwright = _playwright_module(node) if node else None
@@ -123,21 +154,40 @@ def webgl_measurements(tmp_path_factory):
     ]
     measured = {}
     for step in _run(node, playwright, chrome, html, out, 1, steps)["steps"]:
-        measured[step["name"]] = _measure(step["path"], 1)
+        measured[step["name"]] = _measure_step(step, 1)
     # The 2x run reuses the zoom derived from the 1x fit: if the device
     # pixel ratio changed the viewer's px/A, export2_40 shows it.
     hi_dpi = _run(
         node, playwright, chrome, html, out, 2,
         [{"name": "fit"}, {"name": "export2_40", "zoom": zoom_for("export2_40")}],
-    )
-    fit_2x = _measure(hi_dpi["steps"][0]["path"], 2).separation_px / CANONICAL.separation
+    )["steps"]
+    fit_2x = _measure(hi_dpi[0]["path"], 2).separation_px / CANONICAL.separation
+    export = _measure_step(hi_dpi[1], 2)
     measured["export2_40"] = replace(
-        _measure(hi_dpi["steps"][1]["path"], 2),
-        notes=(f"fit px/A at DPR 1: {fit_scale:.2f}, at DPR 2: {fit_2x:.2f}",),
+        export, notes=(*export.notes, f"fit px/A at DPR 1: {fit_scale:.2f}, at DPR 2: {fit_2x:.2f}")
     )
     # Shown with the first failing test's captured output in CI logs.
     print(f"webgl fit: {fit_scale:.3f} px/A at DPR 1, {fit_2x:.3f} px/A at DPR 2")
     return {"fit_px_per_angstrom": fit_scale, "cases": measured}
+
+
+_RESULT: dict = {}
+
+
+@pytest.fixture(scope="module")
+def webgl_measurements(tmp_path_factory):
+    # A failing module fixture is re-run for every test; the browser runs
+    # take minutes, so the first outcome (result or failure) is kept.
+    if "value" not in _RESULT and "error" not in _RESULT:
+        try:
+            _RESULT["value"] = _webgl_measurements(tmp_path_factory)
+        except pytest.skip.Exception:
+            raise
+        except BaseException as exc:  # noqa: BLE001 - re-raised as a test failure below
+            _RESULT["error"] = f"{type(exc).__name__}: {exc}"
+    if "error" in _RESULT:
+        pytest.fail(f"WebGL measurement failed: {_RESULT['error']}")
+    return _RESULT["value"]
 
 
 @pytest.mark.parametrize(("case_id", "check"), matrix_params(BACKEND))

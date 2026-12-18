@@ -14,7 +14,7 @@ def test_completion_between_history_and_latest_is_delivered(monkeypatch):
         def __init__(self, server):
             pass
 
-        def route(self, path):
+        def route(self, path, **kwargs):
             def register(fn):
                 routes[path] = fn
                 return fn

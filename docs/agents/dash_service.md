@@ -406,7 +406,9 @@ Notes for callers:
   Accepts any subset of:
   `structure`, `display_mode`, `atom_scale`, `bond_radius`,
   `material`, `style`, `disorder`, `minor_opacity`, `axis_scale`,
-  `fade_periodic_bonds`, `periodic_bond_opacity`,
+  `fade_periodic_bonds` (`true`/`false` explicit; `null` leaves the stored
+  value unchanged, and snapshots report `null` for an unset switch),
+  `periodic_bond_opacity`,
   `display_options`,
   `topology_species_keys` (list of stoichiometric formulas like
   `"C8N1"`, `"ClO4"`, `"N1"`; retained for legacy state inspection,
@@ -973,11 +975,21 @@ The full list (authoritative; the diagram only groups them):
 - `bond-radius-slider`
 - `minor-opacity-slider`
 - `fade-periodic-bonds`: checklist; `on` draws display-only outward
-  periodic bond extensions that fade along the bond. On by default.
-  The in-cell bond core is unchanged.
+  periodic bond extensions that fade along the bond. The drawn bond core
+  is unchanged. The checkbox shows the resolved value for the active
+  scene. Scene state `fade_periodic_bonds` is tri-state: `null` (unset,
+  the default) or an explicit `true`/`false`. Unset resolves with
+  `render.periodic_fade.resolve_periodic_fade`: on, except off for a
+  strict cell (Unit cell with `wrap_into_cell`, which builds the scene
+  without boundary replicas). Clicking the checkbox stores an explicit
+  value; editing any other control keeps the stored value, unset
+  included. **Display defaults** returns it to unset. When an edit leaves
+  an unset switch off because the scene is a strict cell that would draw
+  stubs, the status banner shows `Warning: periodic bond fade is off by
+  default for a strict cell (boundary replicas disabled): ...`.
 - `periodic-bond-opacity`: slider from 0 to 1, the outer-tip opacity
   as a fraction of the extension's core-side opacity. Default 0. Disabled
-  while `fade-periodic-bonds` is off. The stored tip opacity is kept
+  while the resolved fade is off. The stored tip opacity is kept
   when fade is turned off. A value outside `[0, 1]` is rejected.
 - `axis-scale-slider`
 - `topology-site-index`

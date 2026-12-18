@@ -21,7 +21,6 @@ from mat_viewer.render.contracts import CameraSpec, ViewSpec
 from mat_viewer.render.periodic_fade import (
     PERIODIC_FADE_SOURCE,
     STRICT_CELL_FADE_NOTICE,
-    PeriodicFadeDefaultWarning,
     outward_periodic_stubs,
     periodic_fade_scene_eligible,
     periodic_fade_scene_is_strict,
@@ -618,16 +617,26 @@ def test_fade_cache_key_follows_the_resolved_switch():
     assert periodic_fade_cache_key({"fade_periodic_bonds": False}, closed) == ()
 
 
-def test_legacy_plotly_traces_follow_the_switch_and_warn_once():
+def test_legacy_plotly_traces_follow_the_switch_silently():
+    # The trace builder also runs in the Dash render worker; the notice is
+    # reported by the legacy CLI and the app banner instead.
     strict = _nacl(strict=True)
-    with pytest.warns(PeriodicFadeDefaultWarning, match="strict cell") as caught:
-        assert plotly_periodic_fade_traces(strict, {}) == []
-    assert len(caught) == 1
     with _warnings.catch_warnings():
         _warnings.simplefilter("error")
+        assert plotly_periodic_fade_traces(strict, {}) == []
         assert plotly_periodic_fade_traces(strict, {"fade_periodic_bonds": True})
         assert plotly_periodic_fade_traces(strict, {"fade_periodic_bonds": False}) == []
         assert plotly_periodic_fade_traces(_nacl(), {})
+
+
+def test_notice_counts_only_visible_cuts():
+    strict = _nacl(strict=True)
+    assert resolve_periodic_fade(None, strict, with_notice=True).notice
+    # Every start hidden: no stub would be drawn, so no notice.
+    hidden = resolve_periodic_fade(
+        None, strict, with_notice=True, visible_atom_indices=set()
+    )
+    assert hidden.enabled is False and hidden.notice is None
 
 
 def test_publication_assets_without_molecule_completion_are_strict():

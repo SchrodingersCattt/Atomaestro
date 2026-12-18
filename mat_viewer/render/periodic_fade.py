@@ -76,8 +76,9 @@ STRICT_CELL_FADE_NOTICE = (
 class PeriodicFadeDefaultWarning(UserWarning):
     """The unset fade switch resolved to off for a strict cell with cuts.
 
-    Raised only by the legacy Plotly trace path, which has no plan-warning
-    list; ``prepare_render`` puts the same text in ``RenderPlan.warnings``.
+    Raised by the legacy ``mat-vis`` Plotly/Matplotlib CLI path, which has no
+    plan-warning list; ``prepare_render`` puts the same text in
+    ``RenderPlan.warnings`` and the Dash app shows it on the status banner.
     """
 
 
@@ -122,6 +123,9 @@ def resolve_periodic_fade(
     scene: Mapping[str, Any] | None = None,
     *,
     with_notice: bool = False,
+    visible_atom_indices: set[int] | None = None,
+    style: Mapping[str, Any] | None = None,
+    atoms: Sequence[Mapping[str, Any]] | None = None,
 ) -> PeriodicFadeSwitch:
     """The one place where the fade switch is resolved.
 
@@ -130,8 +134,11 @@ def resolve_periodic_fade(
     except for a strict cell (:func:`periodic_fade_scene_is_strict`), where
     it resolves to off because the cuts toward the omitted face sites would
     fade inside the drawn cell box. With ``with_notice`` the strict default
-    carries :data:`STRICT_CELL_FADE_NOTICE` when the scene has at least one
-    cut; scenes without cuts (molecules, no lattice) get no notice.
+    carries :data:`STRICT_CELL_FADE_NOTICE` when the scene would draw at
+    least one stub: the cuts are counted after the same visibility filters
+    as the stubs (``visible_atom_indices``, ``style``, ``atoms`` as for
+    :func:`outward_periodic_stubs`). Scenes without visible cuts (molecules,
+    no lattice, only hidden partners) get no notice.
     """
     requested = _requested_fade(value)
     if requested is not None:
@@ -140,9 +147,12 @@ def resolve_periodic_fade(
         return PeriodicFadeSwitch(enabled=True, requested=None)
     notice = None
     if with_notice and scene is not None and periodic_fade_scene_eligible(scene):
-        from ..scene.boundary import resolve_scene_boundary
-
-        if resolve_scene_boundary(scene).cuts:
+        if outward_periodic_stubs(
+            scene,
+            visible_atom_indices=visible_atom_indices,
+            style=style,
+            atoms=atoms,
+        ):
             notice = STRICT_CELL_FADE_NOTICE
     return PeriodicFadeSwitch(enabled=False, requested=None, notice=notice)
 
@@ -395,17 +405,12 @@ def plotly_periodic_fade_traces(
 ) -> list[dict[str, Any]]:
     """Plotly traces for outward stubs (stepped gradient; legacy build_figure).
 
-    An unset switch that resolves to off for a strict cell with cuts raises
-    :class:`PeriodicFadeDefaultWarning`, the legacy path's notice channel.
+    The switch is resolved with :func:`resolve_periodic_fade`. The strict
+    default notice is reported by the callers that own a user channel (the
+    legacy CLI and the Dash status banner), not from this trace builder,
+    which also runs in the Dash render worker.
     """
-    switch = resolve_periodic_fade(
-        (style or {}).get("fade_periodic_bonds"), scene, with_notice=True
-    )
-    if switch.notice:
-        import warnings
-
-        warnings.warn(switch.notice, PeriodicFadeDefaultWarning, stacklevel=2)
-    if not switch.enabled:
+    if not periodic_fade_enabled(style, scene):
         return []
     stubs = outward_periodic_stubs(scene, style=style)
     if not stubs:
@@ -518,7 +523,12 @@ def periodic_fade_primitives(
     from .representations import bond_stroke_for
 
     switch = resolve_periodic_fade(
-        render_spec.fade_periodic_bonds, scene, with_notice=True
+        render_spec.fade_periodic_bonds,
+        scene,
+        with_notice=True,
+        visible_atom_indices=set(atom_reps),
+        style={"show_hydrogen": render_spec.show_hydrogen},
+        atoms=atoms,
     )
     warnings: list[str] = [switch.notice] if switch.notice else []
     if not switch.enabled:

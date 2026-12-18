@@ -56,8 +56,14 @@ def register_periodic_fade_controls(app) -> None:
 
 
 def fade_periodic_checklist(state) -> list[str]:
-    """Checklist value for the outward periodic-bond fade control."""
-    return ["on"] if state.get("fade_periodic_bonds") else []
+    """Checklist value for the outward periodic-bond fade control.
+
+    Shows the resolved switch (checked when the fade is drawn), so an unset
+    value reads as on for ordinary scenes and off for a strict cell.
+    """
+    from .display_controls import resolved_periodic_fade
+
+    return ["on"] if resolved_periodic_fade(state) else []
 
 
 def displayed_periodic_bond_opacity(state) -> float:

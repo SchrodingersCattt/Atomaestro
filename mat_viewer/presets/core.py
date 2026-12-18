@@ -32,7 +32,7 @@ DEFAULT_STYLE = {
     "show_unit_cell": False,
     "show_minor_only": False,
     "depth_cue_enabled": False,
-    "fade_periodic_bonds": True,
+    "fade_periodic_bonds": None,  # unset: resolved per scene
     "periodic_bond_opacity": 0.0,
     "projection": "perspective",
     "camera_eye_distance": 1.8,

@@ -787,6 +787,15 @@ def _save_static_output(
             "and representation"
         )
 
+    from .periodic_fade import PeriodicFadeDefaultWarning, resolve_periodic_fade
+
+    fade = resolve_periodic_fade(
+        style.get("fade_periodic_bonds"), scene, with_notice=True, style=style
+    )
+    if fade.notice:
+        import warnings
+
+        warnings.warn(fade.notice, PeriodicFadeDefaultWarning, stacklevel=2)
     ext = output_path.suffix.lower()
     output_path.parent.mkdir(parents=True, exist_ok=True)
     if ext == ".html":

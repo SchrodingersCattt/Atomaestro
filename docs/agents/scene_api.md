@@ -102,12 +102,16 @@ has at least one cut, `RenderPlan.warnings` (CLI output and `--json`) carries
 one notice: "periodic bond fade is off by default for a strict cell
 (boundary replicas disabled): bonds to the omitted face sites are not drawn;
 pass --fade-periodic-bonds (fade_periodic_bonds=True) to draw them fading".
-The legacy Plotly `build_figure` path, which has no plan warnings, raises
-the same text as `PeriodicFadeDefaultWarning`. No notice is given for
+The legacy `mat-vis` Plotly/Matplotlib CLI path, which has no plan warnings,
+raises the same text as `PeriodicFadeDefaultWarning`; the Dash app shows it
+on its status banner. No notice is given for
 scenes without cuts or when the switch was set explicitly. The resolved
-switch also decides the Plotly fade cache key. Stored presets, config files
-and Dash workbench state keep `fade_periodic_bonds: true` as an explicit
-value, so the Dash checkbox stays explicit. See
+switch also decides the Plotly fade cache key. The shipped style, config
+and preset defaults are unset (`null`); a preset, config file or scene
+state that stores `true` or `false` stays explicit. The notice counts only
+stubs that would be drawn (after the start and partner visibility
+filters). The Dash workbench follows the same default (see
+`docs/agents/dash_service.md`). See
 [visibility toggles](../cli.md#visibility-toggles) for the opacity rules.
 
 ## Builders

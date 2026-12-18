@@ -93,8 +93,10 @@ BUILTIN_STYLE: dict[str, Any] = {
     "show_unit_cell": False,
     "show_minor_only": False,
     "depth_cue_enabled": False,
-    # Display-only: add outward periodic bond extensions that fade toward the outside.
-    "fade_periodic_bonds": True,
+    # Display-only: add outward periodic bond extensions that fade toward the
+    # outside. None (unset) is resolved per scene: on, except off for a
+    # strict cell. A config or preset may set True/False explicitly.
+    "fade_periodic_bonds": None,
     "periodic_bond_opacity": 0.0,
     "projection": "perspective",
     "camera_eye_distance": 1.8,

@@ -131,7 +131,7 @@ async function align(page, axis) {
     if (!reset) fail(`alpha reset stored no eye ${JSON.stringify(resetState)}`);
     await waitPaintedMatches(page, reset, "alpha reset");
 
-    await align(page, "b");
+    await align(page, "a");
     const alphaWheelDeadline = Date.now() + 20000;
     let ackA = null;
     let alphaWheelNote = null;

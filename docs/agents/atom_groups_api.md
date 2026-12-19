@@ -25,7 +25,7 @@ Every group is a flat dict with these fields:
 | `visible` | bool | `false` hides every matched atom AND any bond touching one. |
 | `opacity` | float \| null | Per-group opacity multiplier in `[0, 1]`. Replaces (does not stack-multiply) earlier matching groups. `null` = no override. |
 | `material` | string \| null | `"mesh"` or `"flat"`; per-group atom-rendering material override. `null` = inherit scene-level material. |
-| `style` | string \| null | `"ball"`, `"ball_stick"`, `"space_filling"`, `"stick"`, `"ortep"`, `"wireframe"`, `"vdw"`, or `"flat_illustration"`; per-group atom-rendering style override. `null` = inherit scene-level style. `vdw` uses MolCrysKit van der Waals radii. `ball` and `space_filling` keep the compact display table. `flat_illustration` does not set `material` to `"flat"`. |
+| `style` | string \| null | `"ball"`, `"ball_stick"`, `"space_filling"`, `"stick"`, `"ortep"`, `"wireframe"`, `"vdw"`, or `"flat_illustration"`; per-group atom-rendering style override. `null` = inherit scene-level style. Sphere sizes follow the [atom radius policy](scene_api.md#atom-radius-policy) (`ball_stick` 0.20×, `ball` 0.35×, `space_filling`/`vdw` 1.0× the van der Waals radius; never thinner than the bond). `flat_illustration` does not set `material` to `"flat"`. |
 
 ### Selector grammar
 

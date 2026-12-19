@@ -450,7 +450,8 @@ second indices first makes MolCrysKit's simple graph choose opposite images
 for different half-cell contacts. Its supercell copies that embedding without
 the parallel contact records. In the 4×1×1 NaCl fixture this placed centres
 at both −2.82 and 25.38 Å. Both fit the 15% cell slack. Adding two 0.30 Å
-sphere radii and the 6% pad on each side gives
+sphere radii (the ball-and-stick radius at the time; see the atom radius
+policy in `docs/agents/scene_api.md` for today's sizes) and the 6% pad on each side gives
 `(25.38 + 2.82 + 0.60) × 1.12 = 32.256` Å, even with the cell box enabled.
 Consistent home images give `(25.38 + 0.60) × 1.12 = 29.0976` Å. Fit supplies
 an eye camera, so the legacy perspective expansion does not run. The

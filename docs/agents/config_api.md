@@ -110,12 +110,20 @@ pair thresholds are scaled by the selected `bond_scale` and are forwarded to
 all canonical loaders, not only cube loading.
 
 `mat_viewer.config.vdw_radius(symbol)` reads MolCrysKit's van der Waals table
-for the `vdw` representation. Usual organic values in that table are Bondi
-radii. The compact display radii behind `ball` and `space_filling` stay in
-`colors.atom_radius` (`atom_radius(symbol)`). `mck_overrides.vdw_radius_overrides`
+directly (Bondi radii for the usual organic elements) and raises `ValueError`
+for a symbol the table does not contain. `mat_viewer.config.atom_radius(symbol)`
+is the reference radius every sphere representation scales
+([atom radius policy](scene_api.md#atom-radius-policy)): the same van der
+Waals value, with `D`/`T` mapped to hydrogen and a 2.0 Å fallback
+(`UNTABULATED_REFERENCE_RADIUS_A`) for elements the table lacks. The built-in
+`colors.atom_radius` table is that van der Waals table; a user-config
+`colors.atom_radius = {"C": 1.9}` replaces the reference radius for the
+elements it names (in Å, before the representation scale), and every other
+element keeps the table value. It used to hold compact display radii (C 0.18,
+H 0.16 Å); a user file that still sets such values now gets very small
+spheres, held up by the bond-radius floor. `mck_overrides.vdw_radius_overrides`
 is a bond-perception slot. It does not replace `vdw_radius()` and it does not
-implement `--style vdw`. A symbol the van der Waals table does not contain
-raises `ValueError`.
+set drawn radii.
 
 `mat_viewer.config.element_color(symbol)` is the canonical semantic resolver.
 All renderers use its default `theme="canonical"` palette. The historical

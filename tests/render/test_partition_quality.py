@@ -16,6 +16,8 @@ from mat_viewer.render.geometry_entities import mesh_entity
 from mat_viewer.renderer import build_figure, build_row_figure
 
 _ATOM_COUNT = 2001
+# Stored reference radius; ball-and-stick draws 0.20 of it (0.75 Å).
+_REFERENCE_RADIUS = 3.75
 _RADIUS = 0.75
 
 
@@ -34,7 +36,7 @@ def _dense_scene(*, count: int = _ATOM_COUNT):
             "label": f"C{index}",
             "elem": "C",
             "cart": [float(index) * 3.0, 0.0, 0.0],
-            "atom_radius": _RADIUS,
+            "atom_radius": _REFERENCE_RADIUS,
             "color": "#555555",
             "color_light": "#888888",
             "is_minor": False,

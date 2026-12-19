@@ -6,6 +6,7 @@ inspect       Report bounded structure metadata.
 capabilities  Resolve optional dependencies and installation hints.
 skills        Read bundled Agent Skills without loading a renderer.
 render        Generate publication-quality figures and animations.
+focus         Export molecular focus views and mapped comparisons.
 serve         Launch the interactive Dash browser viewer.
 tui           Launch or print the terminal viewer.
 operate       Commit a structural operation such as build-supercell.
@@ -1079,6 +1080,7 @@ def _agent_render_main(args: argparse.Namespace) -> None:
 
 _COMMAND_HELP = (
     ("render", "Render an atomistic structure or trajectory."),
+    ("focus", "Export molecular focus views and mapped comparisons."),
     ("inspect", "Inspect a structure without rendering it."),
     (
         "capabilities",
@@ -1092,6 +1094,12 @@ _COMMAND_HELP = (
 )
 
 
+def _build_focus_parser(subparsers: argparse._SubParsersAction) -> None:
+    from .display.focus_export import add_arguments
+
+    add_arguments(subparsers.add_parser("focus", help="Export molecular focus views and mapped comparisons."))
+
+
 def _build_operate_parser(subparsers: argparse._SubParsersAction) -> None:
     from .effects.cli import build_operate_parser
 
@@ -1103,6 +1111,7 @@ def _parser_builders() -> dict[str, object]:
 
     return {
         "render": _build_render_parser,
+        "focus": _build_focus_parser,
         "inspect": _build_inspect_parser,
         "capabilities": _build_capabilities_parser,
         "serve": _build_serve_parser,
@@ -1181,6 +1190,13 @@ def main(argv: Optional[list[str]] = None) -> None:
         sys.exit(0)
     elif args.command == "render":
         _agent_render_main(args)
+    elif args.command == "focus":
+        from .display.focus_export import run_focus
+
+        try:
+            run_focus(args)
+        except (ValueError, TypeError, OSError, ImportError, RuntimeError, KeyError) as exc:
+            _fail(str(exc), json_output=False)
     elif args.command == "inspect":
         _inspect_main(args)
     elif args.command == "capabilities":

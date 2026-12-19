@@ -1181,3 +1181,24 @@ Agent JSONL sessions accept `set_slice`, `step_slice`, and
 `rotation_sequence` (1–12 frames, default three 10-degree yaw steps); the latter
 returns an `observations` array so each picture can be compared independently.
 See [the TUI API](agents/tui_api.md) for the state and response contracts.
+
+## Molecular focus and comparison
+
+```bash
+mat-vis focus structure.cif --focus 0 -o detail.png --html --keys
+mat-vis focus structure.cif --spec detail.anchors.json -o replay.png
+mat-vis focus left.cif right.cif --spec matched.json -o states.png --html
+```
+
+Use `--focus` with one or more zero-based source molecule indices for an
+overview and detail of all displayed copies. Supply `--spec` for a saved
+specification or a previous focus sidecar. Two inputs require explicit
+correspondence and ordered fingerprints. Output is CPU PNG and a JSON sidecar.
+`--html` adds an offline Plotly preview and `--keys` adds transparent lattice
+direction keys. Read the [specification and limitations](agents/molecule_focus.md)
+before interpreting pixel measurements.
+
+Use distinct paths for inputs and outputs. Existing outputs must be writable
+regular files. The command rejects symbolic links, stages all requested files
+beside the PNG, then replaces each file individually with the sidecar last.
+Use a separate output name for concurrent exports.

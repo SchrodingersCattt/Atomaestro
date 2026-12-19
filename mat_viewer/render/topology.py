@@ -248,7 +248,7 @@ def _merged_hull_edges(
 
     The previous implementation tessellated each edge into a Mesh3d
     pentagonal-prism cylinder -- visually nicer but ~7-10x heavier in
-    JSON. With many polyhedra tiled (DAP-4 has 40+ centres) the trace
+    JSON. With many polyhedra tiled (a crystal can have 40+ centres) the trace
     blew past 300 KB and dominated every callback round-trip. Lines
     in WebGL render in well under a millisecond and serialize to a
     fraction of the size; a non-zero ``line.width`` keeps the visual
@@ -397,7 +397,7 @@ def _overlay_within_viewport(overlay: dict, ranges: np.ndarray | None) -> bool:
     The previous predicate required the bounding box to be fully
     *contained* in the viewport, which silently dropped every
     molecule-level packing-shell tile whose neighbours reached into the
-    next PBC image -- e.g. on MPEP the C5N2 -> ClO4 spec ships 4
+    next PBC image -- e.g. a cation -> anion packing spec ships 4
     fragments but only the analysis anchor survived because the other
     three had at least one ClO4 image just outside the unit cell along
     z. Visually that matched "polyhedra are missing for most of the

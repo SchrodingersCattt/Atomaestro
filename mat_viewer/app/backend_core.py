@@ -238,8 +238,8 @@ class _CoreBackendMixin:
         # Default selected polyhedron centres: every non-halide species in
         # the structure. That generalises the old "B-site default" without
         # baking ABX nomenclature into the UI, and gives the multi-species
-        # tiling view "for free" -- e.g. DAP-4 ships with one polyhedron
-        # around the NH4+ centre and one around each DABCO ring.
+        # tiling view "for free" -- e.g. an ammonium salt gets one polyhedron
+        # around the NH4+ centre and one around each organic cation.
         species_present = self._species_summary(scene.get("fragment_table") or [])
         anion_only = {"Cl", "Br", "I", "F"}
         non_anion = [

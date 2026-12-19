@@ -49,7 +49,7 @@ A view with no explicit camera depends on the drawn geometry only. With a
 cell it is `axis_tilt`: a lattice axis and sense chosen by scoring the 12
 candidates as drawn, a real lattice vector standing vertical (`c` for
 `a`, `a*`, `b`, `b*`; `b` for `c`, `c*`), and a constant 2 degree yaw and
-pitch. The score runs on a fixed 420 x 360 reference canvas, so the choice
+pitch (candidates within a 0.05 score margin of the best are taken in the order `c*, a*, b*, c, a, b`). The score runs on a fixed 420 x 360 reference canvas, so the choice
 does not change with the output size or `--scale`. The frame is centred on,
 and sized to, the projection of the drawn atoms, bonds, fade stubs and cell
 box (margin 1.12). Projection is orthographic by default. See

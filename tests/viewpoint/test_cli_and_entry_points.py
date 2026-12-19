@@ -183,3 +183,88 @@ def test_projection_defaults_to_orthographic() -> None:
 
     assert BUILTIN_STYLE["projection"] == "orthographic"
     assert default_preset()["structures"] == {}
+
+
+def test_negative_camera_axis_works_with_a_space_and_with_equals(tmp_path, capsys) -> None:
+    spaced = _viewpoint(_render(tmp_path, capsys, "--camera-axis", "-c*"))
+    joined = _viewpoint(_render(tmp_path, capsys, "--camera-axis=-c*"))
+    assert (spaced["axis"], spaced["sense"]) == ("c*", "-")
+    assert spaced["direction"] == joined["direction"]
+    other = _viewpoint(_render(tmp_path, capsys, "--camera-axis", "-b", "--yaw", "3"))
+    assert (other["axis"], other["sense"], other["yaw"]) == ("b", "-", 3.0)
+
+
+def test_join_negative_camera_axis_touches_only_that_token() -> None:
+    from mat_viewer.cli import join_negative_camera_axis
+
+    argv = ["render", "x.cif", "--camera-axis", "-a*", "-o", "-b", "--camera-axis", "c"]
+    assert join_negative_camera_axis(argv) == [
+        "render", "x.cif", "--camera-axis=-a*", "-o", "-b", "--camera-axis", "c",
+    ]
+
+
+DISPLAY_CONSISTENT_FIXTURES = {
+    "urea": "examples/molecule_focus/urea_1008775.cif",
+    "petn": "docs/images/showcase_petn_h.cif",
+    "triclinic": "tests/fixtures/structures/synthetic_triclinic.cif",
+    "nacl": "tests/fixtures/structures/synthetic_nacl.cif",
+}
+
+
+def _default_view(path, display):
+    from argparse import Namespace
+
+    from _viewpoint_helpers import load
+    from mat_viewer.render.cli_camera import _drawn_plan
+
+    structure = load(ROOT / path)
+    args = Namespace(
+        show_hydrogen=True, style="ball_stick", atom_scale=1.0, bond_radius=0.15,
+        min_atom_radius=None, include_boundary_replicas=None, show_unit_cell=True,
+        output="x.png", width=420, height=360, camera_axis=None, view_direction=None,
+    )
+    drawn = _drawn_plan(structure, args, display, None, None)
+    matrix = np.asarray(structure.frames[0].bundle.M, dtype=float)
+    return axis_tilt.select_default(drawn, matrix)
+
+
+@pytest.mark.parametrize("name", sorted(DISPLAY_CONSISTENT_FIXTURES))
+def test_axis_and_sense_agree_between_unit_cell_and_formula_unit(name) -> None:
+    path = DISPLAY_CONSISTENT_FIXTURES[name]
+    cell = _default_view(path, "unit_cell")
+    unit = _default_view(path, "formula_unit")
+    assert (cell.parameters.axis, cell.parameters.sense) == (
+        unit.parameters.axis,
+        unit.parameters.sense,
+    )
+    assert cell.margin == axis_tilt.PREFERENCE_MARGIN
+    assert cell.best_objective <= cell.objective <= cell.best_objective + cell.margin
+
+
+@pytest.mark.parametrize("name", ["urea", "petn", "triclinic", "nacl"])
+def test_serve_and_tui_initial_cameras_equal_the_render_default(name, tmp_path, capsys) -> None:
+    import os
+
+    from mat_viewer.loader.core import build_loaded_crystal
+    from mat_viewer.math.camera import Camera
+    from mat_viewer.tui.loader_adapter import load_for_tui
+
+    path = str(ROOT / DISPLAY_CONSISTENT_FIXTURES[name])
+    render = _viewpoint(_render(tmp_path, capsys, source=path))
+    direction, up = np.asarray(render["direction"]), np.asarray(render["up"])
+
+    bundle = build_loaded_crystal(name=name, cif_path=os.path.abspath(path))
+    assert np.allclose(bundle.view_direction, direction, atol=1e-9, rtol=0)
+    assert np.allclose(bundle.up, up, atol=1e-9, rtol=0)
+    assert bundle.scene["_view_recommendation"]["selection"] == "scored"
+
+    camera = Camera.from_view_name("auto", load_for_tui(path))
+    assert np.allclose(camera.view_direction, direction, atol=1e-9, rtol=0)
+    basis = np.asarray(camera.basis, dtype=float)
+    assert np.allclose(basis[1], up, atol=1e-9, rtol=0)
+
+
+def test_json_reports_the_margin_and_both_scores(tmp_path, capsys) -> None:
+    view = _viewpoint(_render(tmp_path, capsys))
+    assert view["preference_margin"] == axis_tilt.PREFERENCE_MARGIN
+    assert view["best_score"] <= view["score"] <= view["best_score"] + view["preference_margin"]

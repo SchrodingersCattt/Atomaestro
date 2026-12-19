@@ -21,6 +21,7 @@ from mat_viewer.app.factory import create_app
 # The HTTP thread is joined before the backend workers. Five seconds is enough
 # for ``serve_forever`` to leave ``shutdown``; it is not a readiness sleep.
 _HTTP_THREAD_JOIN_SECONDS = 5.0
+START_PROJECTION = "perspective"
 
 
 class _LoopbackServer(ThreadedWSGIServer):
@@ -59,6 +60,9 @@ class RunningMatterVis:
         self.thread.join(timeout=_HTTP_THREAD_JOIN_SECONDS)
         if self.thread.is_alive():
             errors.append("http thread still alive after shutdown")
+        from mat_viewer.config import reload_config
+
+        reload_config()
         backend = getattr(self.app, "crystal_backend", None)
         if backend is not None:
             try:
@@ -125,6 +129,13 @@ def start_mattervis(
     the restart regression, and only after the previous listener has stopped.
     A failed bind closes the app so the retry does not leak workers.
     """
+    # The browser regression scenarios start from a perspective camera and
+    # exercise the switch to orthographic. The product default is
+    # orthographic, so the test process asks for the other start explicitly
+    # through the user-config layer and restores the defaults at stop().
+    from mat_viewer.config import reload_config
+
+    reload_config(overrides={"style": {"projection": START_PROJECTION}})
     app = create_app(root_dir=root_dir, cif_paths=cif_paths)
     try:
         @app.server.get("/_test/render-status")
@@ -133,6 +144,7 @@ def start_mattervis(
 
         server = _LoopbackServer("127.0.0.1", port, app.server)
     except BaseException:
+        reload_config()
         backend = getattr(app, "crystal_backend", None)
         if backend is not None:
             backend.close()

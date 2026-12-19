@@ -5,7 +5,7 @@ Read this only when the default view is unsuitable or panels must be compared.
 Periodic default: orthographic, along a lattice axis with a real lattice
 vector vertical and a constant 2 degree yaw and pitch (`axis_tilt`). Atomaestro
 scores the 12 axis and sense candidates as drawn and keeps the lowest score;
-ties go to `c*, a*, b*, c, a, b`. The vertical is `c` for `a`, `a*`, `b`, `b*`
+candidates within a 0.05 score margin of the best go to `c*, a*, b*, c, a, b` (`+` first). The vertical is `c` for `a`, `a*`, `b`, `b*`
 and `b` for `c`, `c*`. The `--json` receipt names the view (axis, sense,
 vertical, yaw, pitch) under `camera_fit.viewpoint`. Use `--camera-axis` only
 when the evidence needs a different crystallographic direction: alone it is the

@@ -161,19 +161,31 @@ class Camera:
             # Lattice axes, exact (zero tilt), a real lattice vector vertical.
             return base.align_lattice_axis(matrix, name)
         if name == "auto":
-            return base._align_default_view(matrix, coords)
+            return base._align_default_view(matrix, coords, crystal)
         if name in ("a", "b", "c"):
             # No lattice: the Cartesian axes.
             presets = {"a": (0.0, 0.0), "b": (90.0, 0.0), "c": (0.0, 90.0)}
         azim, elev = presets.get(name, (30.0, 20.0))
         return replace(base, azimuth=azim, elevation=elev)
 
-    def _align_default_view(self, matrix, coords) -> "Camera":
+    def _align_default_view(self, matrix, coords, crystal=None) -> "Camera":
         """The shared default view: the lattice default, or the molecule rule."""
         from ..viewpoint.drawn import DrawnScene
         from ..viewpoint.recommend import lattice_camera, recommend_view
 
-        if matrix is not None:
+        if matrix is not None and crystal is not None and len(coords) > 0:
+            # Same function and the same drawn set as ``mat-vis render``.
+            from ..render.planning import prepare_render
+            from ..viewpoint.drawn import drawn_from_plan
+
+            plan = prepare_render(
+                crystal,
+                view={"display": "formula_unit"},
+                render={"show_cell": True, "show_hydrogen": True, "representation": "ball_stick"},
+            )
+            chosen = recommend_view(drawn_from_plan(plan), matrix, entry="tui")
+            direction, up = np.asarray(chosen.direction), np.asarray(chosen.up)
+        elif matrix is not None:
             direction, up = lattice_camera(matrix)
         else:
             atoms = np.asarray(coords, dtype=float).reshape(-1, 3)

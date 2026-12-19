@@ -206,9 +206,8 @@ Builds a scene from the CIF loader used by Dash uploads, the catalog,
 `mat-vis render` and `agent.load_structure`. The resulting dict is consumable by
 `mat_viewer.renderer.build_figure`. When the preset does not supply a
 camera or `view_direction`, `mat_viewer.viewpoint.recommend_view` chooses
-the initial direction with `axis_tilt`. A loader has no render plan, so it
-returns the lattice default (largest-face axis, fixed vertical, 2 degree yaw
-and pitch); see
+the initial direction with `axis_tilt`, scored on the plan of the bundle's
+initial display state like `mat-vis render`; see
 [`viewpoint_api.md`](viewpoint_api.md). A scored coordinate set with fewer than three
 singular vectors, including one point, keeps the vectors that exist and
 fills the missing axes with the coordinate axes so scoring can finish.

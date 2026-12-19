@@ -203,7 +203,8 @@ def _build_render_parser(
         default=None,
         help=(
             "Look along a real or reciprocal lattice axis (a, b, c, a*, b*, "
-            "c*; a leading - looks from the other side). Alone it is the "
+            "c*; a leading - looks from the other side, for example "
+            "--camera-axis=-c* or --camera-axis -c*). Alone it is the "
             "exact axis view with a real lattice vector vertical; add "
             "--yaw, --pitch, --vertical to tilt or turn it. Default "
             "without this flag: see --view-strategy."

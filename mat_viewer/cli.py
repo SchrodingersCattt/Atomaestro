@@ -30,6 +30,7 @@ import argparse
 from contextlib import redirect_stdout
 from dataclasses import asdict, is_dataclass
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Optional, TYPE_CHECKING
@@ -1172,9 +1173,38 @@ def _register_command_summaries(
             builder(subparsers)
 
 
+_NEGATIVE_AXIS = re.compile(r"-[abc]\*?")
+
+
+def join_negative_camera_axis(argv: list[str]) -> list[str]:
+    """Rewrite ``--camera-axis -c*`` as ``--camera-axis=-c*``.
+
+    argparse reads a value that starts with ``-`` as an option. Only the one
+    token that follows ``--camera-axis`` and is exactly a negative lattice
+    axis is joined; nothing else in ``argv`` changes.
+    """
+    out: list[str] = []
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        if (
+            token == "--camera-axis"
+            and index + 1 < len(argv)
+            and _NEGATIVE_AXIS.fullmatch(argv[index + 1])
+        ):
+            out.append(f"--camera-axis={argv[index + 1]}")
+            index += 2
+            continue
+        out.append(token)
+        index += 1
+    return out
+
+
 def main(argv: Optional[list[str]] = None) -> None:
     """MatterVis CLI entry point."""
     raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] != ["skills"]:
+        raw = join_negative_camera_axis(raw)
     if raw[:1] == ["skills"]:
         from .skill_viewer import main as skills_main
 
@@ -1196,7 +1226,7 @@ def main(argv: Optional[list[str]] = None) -> None:
         else:
             builder(subparsers)
 
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw)
 
     if args.command is None:
         parser.print_help()

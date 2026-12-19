@@ -84,6 +84,8 @@ class ViewRecommendation:
     reference_canvas: Mapping[str, Any] | None = None
     tilt_weight: float | None = None
     candidates_scored: int = 0
+    best_score: float | None = None
+    preference_margin: float | None = None
     warnings: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
@@ -107,6 +109,8 @@ class ViewRecommendation:
             "reference_canvas": _plain(self.reference_canvas),
             "tilt_weight": self.tilt_weight,
             "candidates_scored": int(self.candidates_scored),
+            "best_score": self.best_score,
+            "preference_margin": self.preference_margin,
             "warnings": list(self.warnings),
         }
 
@@ -247,6 +251,8 @@ def _from_selection(
         reference_canvas=None if score is None else reference_canvas_dict(),
         tilt_weight=chosen.tilt_weight,
         candidates_scored=chosen.candidates_scored,
+        best_score=None if chosen.best_objective is None else float(chosen.best_objective),
+        preference_margin=chosen.margin,
     )
 
 

@@ -69,4 +69,44 @@ def resolve_initial_view(
     )
 
 
-__all__ = ["preset_view", "resolve_initial_view"]
+def refine_initial_view(bundle, recommendation, *, entry: str, view_strategy: Optional[str] = None):
+    """Score the default view on the bundle's initial drawn set.
+
+    A loader has the lattice but no plan while the bundle is being built, so
+    the first pass uses the lattice default. With the bundle in hand the
+    default is scored on what the initial display state draws, with the same
+    function and the same plan as ``mat-vis render``. Returns the new
+    recommendation, or ``None`` when the view is explicit (preset), is not the
+    default strategy, or did not change.
+    """
+    if recommendation.selection != "lattice_only" or recommendation.strategy != "axis_tilt":
+        return None
+    from ..viewpoint import drawn_from_plan
+    from ..render.planning import prepare_render
+
+    scene = bundle.scene
+    if scene.get("cube_data") is not None:
+        # A cube scene draws its isosurface lazily; its view comes from the
+        # content (content_pca) in the renderer, not from the atoms alone.
+        return None
+    plan = prepare_render(
+        bundle,
+        view={"display": str(scene.get("display_mode") or "formula_unit")},
+        render={
+            "show_cell": bool(scene.get("show_unit_cell", False)),
+            "show_hydrogen": bool(scene.get("show_hydrogen", True)),
+            "representation": "ball_stick",
+        },
+    )
+    scored = viewpoint_recommend.recommend_view(
+        drawn_from_plan(plan), bundle.M, strategy=view_strategy, entry=entry
+    )
+    same = np.allclose(scored.direction, recommendation.direction, atol=1e-12) and np.allclose(
+        scored.up, recommendation.up, atol=1e-12
+    )
+    if same and scored.selection == recommendation.selection:
+        return None
+    return scored
+
+
+__all__ = ["preset_view", "refine_initial_view", "resolve_initial_view"]

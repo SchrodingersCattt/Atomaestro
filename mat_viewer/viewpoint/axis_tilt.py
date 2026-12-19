@@ -25,6 +25,7 @@ export size.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass
 
@@ -47,8 +48,12 @@ DEFAULT_PITCH_DEG = 2.0
 # Candidate order, used for deterministic ties: c*, a*, b*, c, a, b with + first.
 AXIS_ORDER = ("c*", "a*", "b*", "c", "a", "b")
 SENSES = (1, -1)
-# Scores closer than this are a tie.
+# Scores closer than this are a tie (search and the molecule sweep).
 TIE_TOLERANCE = 1.0e-3
+# The default view prefers the fixed candidate order within this absolute
+# score margin of the lowest score, so a noise-level gap between two axes
+# (or the two senses of one axis) does not decide the view.
+PREFERENCE_MARGIN = 0.05
 # Two base directions closer than this are the same view (a == a* in an
 # orthogonal cell); the first in candidate order is kept.
 SAME_DIRECTION_DEG = 0.5
@@ -109,6 +114,18 @@ class Selection:
     selection: str  # "scored", "search" or "large_scene"
     tilt_weight: float | None = None
     reason: str | None = None
+    best_objective: float | None = None  # lowest score among the candidates
+    margin: float | None = None  # preference margin used (default view only)
+
+
+def prefer_in_order(values, margin: float = PREFERENCE_MARGIN) -> int:
+    """Index of the first value within ``margin`` of the lowest, in order."""
+    values = [float(value) for value in values]
+    lowest = min(values)
+    for index, value in enumerate(values):
+        if value <= lowest + margin:
+            return index
+    raise ValueError("no values")  # pragma: no cover
 
 
 def axis_candidates(matrix) -> list[tuple[str, int, str]]:
@@ -177,19 +194,19 @@ def select_default(
             else f"more than {large_scene_atoms} drawn atoms; used the largest-face axis"
         )
         return _selection(drawn, matrix, parameters, None, None, 0, "lattice_only" if drawn is None else "large_scene", reason=reason)
-    best = None
     scored: list[tuple[float, ViewParameters, object]] = []
     for axis, sense, vertical in axis_candidates(matrix):
         parameters = ViewParameters(axis, sense, vertical, yaw, pitch)
         _direction, _up, score = _score(drawn, matrix, parameters)
         scored.append((score.base, parameters, score))
-    lowest = min(item[0] for item in scored)
-    for value, parameters, score in scored:
-        if value <= lowest + TIE_TOLERANCE:
-            best = (value, parameters, score)
-            break
-    value, parameters, score = best
-    return _selection(drawn, matrix, parameters, score, value, len(scored), "scored")
+    index = prefer_in_order([item[0] for item in scored], PREFERENCE_MARGIN)
+    value, parameters, score = scored[index]
+    selection = _selection(drawn, matrix, parameters, score, value, len(scored), "scored")
+    return dataclasses.replace(
+        selection,
+        best_objective=min(item[0] for item in scored),
+        margin=PREFERENCE_MARGIN,
+    )
 
 
 def _combinations(matrix) -> list[tuple[str, int, str]]:

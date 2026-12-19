@@ -39,8 +39,12 @@ Every scene with a cell uses `axis_tilt`:
   area that has a cell edge drawn in front of it, and `fill` how well the
   projected content matches the frame's aspect ratio (1 is a match). Atom and bond radii are read from the render plan, so
   the score follows what is drawn.
-- Scores within `1e-3` tie. A tie goes to the order `c*, a*, b*, c, a, b`,
-  with `+` before `-`.
+- Among the candidates within a preference margin of 0.05 of the lowest
+  score (`PREFERENCE_MARGIN`), the first in the fixed order `c*, a*, b*, c,
+  a, b` (`+` before `-`) is taken. A noise-level score gap therefore does not
+  flip the axis or the side between display modes of one structure. The
+  JSON reports `best_score` (the lowest), `score` (the chosen one) and
+  `preference_margin`.
 - The score is computed on a fixed reference canvas (420 x 360 at scale 1,
   reported in the JSON as `reference_canvas`), so the choice does not change
   with the render size.
@@ -60,7 +64,7 @@ candidate.
 | `content_pca` | Content-cloud direction used to frame isosurfaces ([`cube_api.md`](cube_api.md#auto-view)). Needs `content_points`. |
 
 `selection` reports how the view was reached: `scored`, `search`,
-`large_scene`, `lattice_only` or `molecule`. An unknown strategy raises
+`large_scene`, `lattice_only` (no structure to draw) or `molecule`. An unknown strategy raises
 `ValueError`.
 
 ## Free search (opt-in)
@@ -80,7 +84,8 @@ hundred candidates and takes several seconds.
 
 ## Explicit flags
 
-`--camera-axis [+|-]AXIS` alone is the exact axis view (yaw and pitch zero)
+`--camera-axis [+|-]AXIS` (write a negative sense as `--camera-axis=-c*`; the
+space form `--camera-axis -c*` is also accepted) alone is the exact axis view (yaw and pitch zero)
 with the real vertical of the convention. `--yaw`, `--pitch` and
 `--vertical {a,b,c}` combine with it. A vertical that is inadmissible for the
 axis is rejected with an error. These flags conflict with `--view-strategy`.
@@ -104,8 +109,8 @@ same 2 degree yaw and pitch. The JSON reports `selection: large_scene`.
 |---|---|
 | `mat-vis render`, HTML export | Scored `axis_tilt` (or `molecule` without a cell). |
 | `recommend` camera action (Dash, `POST /api/v2/camera/action`) | Builds the plan of the scene and scores it. |
-| Loader (catalog, upload, `mat-vis serve --cif`) | A preset still wins. Otherwise the lattice default (no plan exists at load time): largest-face axis, vertical convention, 2 and 2 degrees, `selection: lattice_only`. |
-| TUI | `a`, `b`, `c` keys are exact lattice axes with zero tilt and a real vertical; `auto` is the lattice default or the molecule rule. |
+| Loader (catalog, upload, `mat-vis serve --cif`) | A preset still wins. Otherwise the bundle is built with the lattice default, then the default is scored on the plan of the bundle's initial display state with the same function as `render` and the scene is rebuilt once if the view changed (`selection: scored`). |
+| TUI | `a`, `b`, `c` keys are exact lattice axes with zero tilt and a real vertical; `auto` scores the plan of the loaded crystal, or applies the molecule rule without a cell. |
 | Batch and animation renderers | `lattice_camera(matrix, axis, sense=, vertical=, yaw=, pitch=)`: the lattice default without a plan. |
 
 Projection is orthographic by default at every entry point; perspective is

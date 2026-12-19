@@ -166,16 +166,32 @@ def test_ties_go_to_the_fixed_candidate_order(monkeypatch):
     flat = [0.5] * 6
     monkeypatch.setattr(raster, "score_view", fake(flat))
     assert axis_tilt.select_default(drawn, matrix).parameters.axis == "c*"
-    # a* is better than c* by less than the tolerance: the earlier c* still wins.
-    monkeypatch.setattr(raster, "score_view", fake([0.5, 0.5, 0.5 - 5e-4, 0.5, 0.5, 0.5]))
-    assert axis_tilt.select_default(drawn, matrix).parameters.axis == "c*"
-    # ... by more than the tolerance: a* wins, and + comes before -.
-    monkeypatch.setattr(raster, "score_view", fake([0.5, 0.5, 0.5 - 2e-3, 0.5 - 2e-3, 0.5, 0.5]))
+    # a* is better than c* by less than the preference margin: c* still wins.
+    margin = axis_tilt.PREFERENCE_MARGIN
+    monkeypatch.setattr(raster, "score_view", fake([0.5, 0.5, 0.5 - 0.9 * margin, 0.5, 0.5, 0.5]))
+    chosen = axis_tilt.select_default(drawn, matrix)
+    assert chosen.parameters.axis == "c*"
+    assert chosen.best_objective == pytest.approx(0.5 - 0.9 * margin)
+    assert chosen.objective == pytest.approx(0.5)
+    assert chosen.margin == margin
+    # ... by more than the margin: a* wins, and + comes before -.
+    monkeypatch.setattr(raster, "score_view", fake([0.5, 0.5, 0.5 - 1.1 * margin, 0.5 - 1.1 * margin, 0.5, 0.5]))
     chosen = axis_tilt.select_default(drawn, matrix)
     assert (chosen.parameters.axis, chosen.parameters.sense) == ("a*", 1)
     monkeypatch.setattr(raster, "score_view", fake([0.5, 0.5, 0.5, 0.5, 0.5, 0.5 - 1.0]))
     chosen = axis_tilt.select_default(drawn, matrix)
     assert (chosen.parameters.axis, chosen.parameters.sense) == ("b*", -1)
+
+
+def test_preference_margin_rule_on_synthetic_scores():
+    prefer = axis_tilt.prefer_in_order
+    assert axis_tilt.PREFERENCE_MARGIN == 0.05
+    assert prefer([0.30, 0.25, 0.20]) == 1
+    assert prefer([0.249, 0.30, 0.20]) == 0
+    assert prefer([0.26, 0.25, 0.20]) == 1
+    assert prefer([0.251, 0.30, 0.20]) == 2
+    assert prefer([0.9, 0.2, 0.2]) == 1
+    assert prefer([0.45, 0.4], margin=0.1) == 0
 
 
 def test_large_scene_skips_scoring_and_uses_the_largest_face(monkeypatch):

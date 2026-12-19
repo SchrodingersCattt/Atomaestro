@@ -745,6 +745,11 @@
     "reason": "plotly"
   },
   {
+    "file": "tests/render/test_batch_default_view.py",
+    "kind": "skipif",
+    "reason": "batch renderer requires numba"
+  },
+  {
     "file": "tests/render/test_cpu_backend.py",
     "kind": "skip",
     "reason": "requires the pinned MolCrysKit structure-contract commit"

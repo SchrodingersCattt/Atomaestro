@@ -37,6 +37,13 @@ class ProjectionMode(Enum):
     PERSPECTIVE = "perspective"
 
 
+
+def _wrap_degrees(angle: float) -> float:
+    """``angle`` in [0, 360); a rounding-level negative angle is 0.0, not 360.0."""
+    wrapped = float(angle) % 360.0
+    return 0.0 if wrapped >= 360.0 - 1e-9 else wrapped
+
+
 @dataclass
 class Camera:
     """Minimal camera state for terminal rendering.
@@ -295,13 +302,13 @@ class Camera:
         basis = orthonormal_camera_basis(forward, up)
         elevation, azimuth = view_vec_to_elev_azim(basis[2])
         base_basis = view_rotation(basis[2])
-        roll = np.degrees(np.arctan2(
+        roll = _wrap_degrees(np.degrees(np.arctan2(
             float(np.dot(basis[0], base_basis[1])),
             float(np.dot(basis[0], base_basis[0])),
-        )) % 360.0
+        )))
         return replace(
             self,
-            azimuth=float(azimuth % 360.0),
+            azimuth=float(_wrap_degrees(azimuth)),
             elevation=float(elevation),
             roll=float(roll),
             basis=basis,
@@ -314,13 +321,13 @@ class Camera:
     def _with_basis(self, basis: np.ndarray) -> "Camera":
         elevation, azimuth = view_vec_to_elev_azim(basis[2])
         base_basis = view_rotation(basis[2])
-        roll = np.degrees(np.arctan2(
+        roll = _wrap_degrees(np.degrees(np.arctan2(
             float(np.dot(basis[0], base_basis[1])),
             float(np.dot(basis[0], base_basis[0])),
-        )) % 360.0
+        )))
         return replace(
             self,
-            azimuth=float(azimuth % 360.0),
+            azimuth=float(_wrap_degrees(azimuth)),
             elevation=float(elevation),
             roll=float(roll),
             basis=basis,

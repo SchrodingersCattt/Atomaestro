@@ -122,6 +122,7 @@ def start_mattervis(
     cif_paths: list[str],
     *,
     port: int = 0,
+    start_projection: str | None = START_PROJECTION,
 ) -> RunningMatterVis:
     """Create an app and serve it.
 
@@ -129,13 +130,16 @@ def start_mattervis(
     the restart regression, and only after the previous listener has stopped.
     A failed bind closes the app so the retry does not leak workers.
     """
-    # The browser regression scenarios start from a perspective camera and
-    # exercise the switch to orthographic. The product default is
-    # orthographic, so the test process asks for the other start explicitly
-    # through the user-config layer and restores the defaults at stop().
+    # ``start_projection`` is a perspective override for the scenarios that
+    # truly need a perspective start. ``None`` runs the shipped defaults
+    # (orthographic). The override goes through the user-config layer and
+    # ``stop()`` restores the defaults.
     from mat_viewer.config import reload_config
 
-    reload_config(overrides={"style": {"projection": START_PROJECTION}})
+    if start_projection is None:
+        reload_config()
+    else:
+        reload_config(overrides={"style": {"projection": start_projection}})
     app = create_app(root_dir=root_dir, cif_paths=cif_paths)
     try:
         @app.server.get("/_test/render-status")

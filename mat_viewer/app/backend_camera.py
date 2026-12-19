@@ -233,7 +233,7 @@ class _CameraBackendMixin:
                 cache_key = None
         # Cache stores plain JSON-style dicts (``fig.to_plotly_json()``)
         # NOT ``go.Figure`` instances. Profiling: ``copy.deepcopy(fig)``
-        # is ~225 ms for an HPEP scene with 25 traces because Plotly's
+        # is ~225 ms for a scene with 25 traces because Plotly's
         # validator mixin walks every property on every nested object;
         # ``copy.deepcopy(fig.to_plotly_json())`` of the same payload is
         # ~25 ms (10x cheaper). The ``go.Figure`` is reconstructed from

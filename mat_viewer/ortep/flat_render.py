@@ -36,7 +36,6 @@ from ..render.ellipsoid_sections import visible_principal_hatch
 from ..render.ortep_policy import (
     OrtepPolicy,
     outline_projects_ellipsoid,
-    with_flat_ortep_defaults,
 )
 
 
@@ -59,7 +58,7 @@ def _ellipse_params_2d(atom, view_x, view_y, policy: OrtepPolicy, *, contour_3d:
     center = np.asarray(atom["cart"], dtype=float)
     cx, cy = _project_2d(center, view_x, view_y)
     element = str(atom.get("elem", "")).strip().capitalize()
-    if policy.mode == "fixed_hydrogen_radius" and element in {"H", "D"}:
+    if policy.plain_sphere(element):
         radius = float(policy.hydrogen_radius)
         return cx, cy, 2.0 * radius, 2.0 * radius, 0.0
 
@@ -165,7 +164,7 @@ def _orbit_payload(atoms, bonds, style, policy, contour_3d):
         hydrogen = str(atom.get("elem", "")).strip().capitalize() in ("H", "D")
         if hydrogen and not style.get("show_hydrogen", True):
             continue
-        if hydrogen and policy.mode == "fixed_hydrogen_radius":
+        if policy.plain_sphere(atom.get("elem", "")):
             covariance = np.eye(3) * float(policy.hydrogen_radius) ** 2
         else:
             u, uiso = _atom_u(atom, policy)
@@ -206,7 +205,7 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
     -------
     matplotlib.figure.Figure
     """
-    style = with_flat_ortep_defaults({} if style is None else style)
+    style = {} if style is None else style
 
     policy = OrtepPolicy.from_style(style)
     contour_3d = outline_projects_ellipsoid(style)

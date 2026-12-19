@@ -255,7 +255,7 @@ def _unwrapped_atoms_from_atoms(
     ``mol_indices`` / ``mol_cart_positions``. Those are the canonical
     BFS unwrap result that the formula-unit / topology pipelines also
     trust, and doing it again with a homegrown ``find_bonds(cell=cell)``
-    call was historically buggy on monoclinic cells (the MPEP
+    call was historically buggy on monoclinic cells (the
     regression where a ring crossing the cell boundary was rendered as
     two halves -- the legacy KDTree pre-filter ignored PBC, so the
     cross-cell bond that should have stitched the ring back together
@@ -318,8 +318,8 @@ def _fragment_table_from_atoms(
 
     The legacy implementation re-derived this by calling
     ``ops.find_bonds(atom_pool, cell=cell)`` and clustering the result.
-    On structures with SHELX-style occupancy disorder (DAP-4 NH4+,
-    SY perchlorate H atoms) and atoms on special positions
+    On structures with SHELX-style occupancy disorder (NH4+ rotamers,
+    perchlorate H atoms) and atoms on special positions
     (face / edge / corner), that path produced:
 
         * 18× "?" orphan-H fragments (Bug 3)
@@ -413,7 +413,7 @@ def _fragment_table_from_atoms(
         center_cart = np.mean([atom["cart"] for atom in center_atoms], axis=0)
         center_frac = np.mean([atom["frac"] for atom in center_atoms], axis=0)
         # Disorder-aware heavy-atom counts: atoms that belong to the
-        # same SHELX disorder assembly (e.g. PEP's C1/C1A pair, both
+        # same SHELX disorder assembly (e.g. a C1/C1A pair, both
         # ``da="B"`` with ``dg`` 1 vs 2) collapse to one chemical
         # carbon, so the displayed formula matches what the molecule
         # actually contains rather than counting both alternatives.
@@ -433,7 +433,7 @@ def _fragment_table_from_atoms(
         # Hill-ish ordering for the public formula: C, N, then alphabetical.
         # (Pure mineral fragments without C come out alphabetical.) The result
         # is a stable string identifier we can group on across A/B/X labels --
-        # e.g. "C8N1" is the DAP-4 DABCO ring; "N1" is the NH4+.
+        # e.g. "C8N1" is an eight-carbon, one-nitrogen ring; "N1" is NH4+.
         ordered: list[tuple[str, int]] = []
         for elem in ("C", "N"):
             if elem in elem_counts:
@@ -465,9 +465,9 @@ def _fragment_table_from_atoms(
     # A2B(ClO4)4: B is the *smaller* non-X cluster. This handles three cases:
     #   1. Real metal B-site: single heavy atom (size = 1) is the smallest by
     #      definition -> B. Organic cations are bigger -> A.
-    #   2. Pure organic salt with two distinct cation sizes (e.g. PEP has
+    #   2. Pure organic salt with two distinct cation sizes (e.g. cations with
     #      heavy=4 and heavy=6 cations): smallest -> B, larger -> A.
-    #   3. Pure organic salt with a single cation type (e.g. DAP-4 has two
+    #   3. Pure organic salt with a single cation type (e.g. two
     #      identical heavy=8 cations): only one size class exists -> all A.
     # Non-organic, non-X clusters (e.g. lone halide counterions) fall through
     # to "?" so they don't pollute either A or B.

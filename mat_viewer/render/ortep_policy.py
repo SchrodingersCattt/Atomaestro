@@ -8,7 +8,7 @@ import warnings
 
 import numpy as np
 
-from .radius import clamp_displacement_radius, hydrogen_radius_floor
+from .radius import atom_radius_floor, clamp_displacement_radius
 
 # Display defaults in Å². A ceiling conveys no judgment about ADP quality.
 # These are visual caps, not measured ADPs.
@@ -18,11 +18,18 @@ ADP_MODES = ("visual_clamped", "crystallographic", "fixed_hydrogen_radius")
 # Historical flat-publication H/D circle. A display radius, not a measured ADP
 # and not the 0.025 Å² visual eigenvalue ceiling.
 FLAT_DISPLAY_HYDROGEN_RADIUS_A = 0.15
-# Emitted once per plan when visible ORTEP H/D use an implicit ADP mode.
-IMPLICIT_HYDROGEN_ADP_WARNING = (
-    "Confirm the H/D refinement model before interpreting ORTEP displacement symbols. "
-    "For riding sites choose fixed_hydrogen_radius or hide hydrogen. "
-    "For measured ADPs select crystallographic explicitly."
+# Used when the caller does not choose a size policy. Most H/D sites in X-ray
+# structures ride on their parent atom, so their displacement parameters are
+# not measured; drawing an ellipsoid symbol on them would imply otherwise.
+DEFAULT_ADP_MODE = "fixed_hydrogen_radius"
+HYDROGEN_ELEMENTS = frozenset({"H", "D"})
+# Emitted once per plan when the size policy is the unset default and a visible
+# H/D site declares an anisotropic displacement tensor in the input.
+MEASURED_HYDROGEN_ADP_NOTICE = (
+    "The input declares anisotropic displacement parameters for H/D sites. "
+    "By default ORTEP draws H/D as fixed-radius spheres. To draw the measured "
+    "H/D ellipsoids select --ortep-adp-mode crystallographic "
+    "(ortep_adp_mode='crystallographic')."
 )
 OUTLINE_MARGINAL_2D = "marginal_2d"
 OUTLINE_ELLIPSOID_SILHOUETTE = "ellipsoid_silhouette"
@@ -90,17 +97,25 @@ def coerce_hydrogen_radius(value) -> float | None:
     return radius
 
 
-def resolve_adp_mode(mode: str | None, hydrogen_radius) -> str:
-    """A radius alone retains the historical fixed-H convention.
+def adp_mode_is_default(mode, hydrogen_radius) -> bool:
+    """True when the caller chose neither a size mode nor a hydrogen radius."""
+    return mode is None and coerce_hydrogen_radius(hydrogen_radius) is None
 
-    A non-fixed mode does not reject a stored radius here. The policy drops
-    that radius when the figure is built. ``fixed_hydrogen_radius`` without a
-    number stays that mode; the display radius then defaults to
-    ``FLAT_DISPLAY_HYDROGEN_RADIUS_A``.
+
+def resolve_adp_mode(mode: str | None, hydrogen_radius) -> str:
+    """Return the size policy that is drawn.
+
+    This is the one place that resolves an unset mode. With no mode, H/D are
+    drawn at a fixed display radius (``DEFAULT_ADP_MODE``) and other atoms
+    keep the visual eigenvalue ceiling. An explicit mode is kept as given, so
+    saved states that name ``visual_clamped`` or ``crystallographic`` keep
+    their meaning. A non-fixed mode does not reject a stored radius here; the
+    policy drops that radius when the figure is built. ``fixed_hydrogen_radius``
+    without a number uses ``FLAT_DISPLAY_HYDROGEN_RADIUS_A``.
     """
-    radius = coerce_hydrogen_radius(hydrogen_radius)
+    coerce_hydrogen_radius(hydrogen_radius)
     if mode is None:
-        return "fixed_hydrogen_radius" if radius is not None else "visual_clamped"
+        return DEFAULT_ADP_MODE
     if mode not in ADP_MODES:
         raise ValueError(
             "ORTEP displacement size must be visual_clamped, crystallographic, "
@@ -123,7 +138,10 @@ def normalize_adp_selection(mode, hydrogen_radius, *, warn: bool = False):
 
 
 def effective_adp_cache_fields(mode, hydrogen_radius):
-    """Cache identity of a size policy. None and visual_clamped match."""
+    """Cache identity of a size policy.
+
+    An unset mode and ``fixed_hydrogen_radius`` at the default radius match.
+    """
     return normalize_adp_selection(mode, hydrogen_radius, warn=False)
 
 
@@ -139,22 +157,6 @@ def _warn_ignored_radius(mode: str, radius: float) -> None:
         UserWarning,
         stacklevel=4,
     )
-
-
-def with_flat_ortep_defaults(style: dict) -> dict:
-    """Keep the historical flat H/D circle when the caller did not choose a size.
-
-    ``FLAT_DISPLAY_HYDROGEN_RADIUS_A`` is a display radius. An explicit
-    ``visual_clamped`` or ``crystallographic`` mode is left unchanged, as is
-    any radius the caller supplied.
-    """
-    if style.get("ortep_adp_mode") not in (None, "fixed_hydrogen_radius"):
-        return style
-    if style.get("ortep_hydrogen_radius"):
-        return style
-    updated = dict(style)
-    updated["ortep_hydrogen_radius"] = FLAT_DISPLAY_HYDROGEN_RADIUS_A
-    return updated
 
 
 def outline_projects_ellipsoid(style) -> bool:
@@ -181,7 +183,7 @@ class OrtepPolicy:
     mode: str
     probability: float
     hydrogen_radius: float | None
-    hydrogen_floor: float
+    radius_floor: float
 
     def __post_init__(self):
         mode, radius = normalize_adp_selection(
@@ -197,12 +199,22 @@ class OrtepPolicy:
             style.get("ortep_adp_mode"),
             float(style.get("ortep_probability", 0.5)),
             radius,
-            hydrogen_radius_floor(style),
+            atom_radius_floor(style),
+        )
+
+    def plain_sphere(self, element: str) -> bool:
+        """True when ``element`` is drawn as a fixed-radius sphere.
+
+        Such a site has no measured tensor in the drawing, so it gets no
+        principal axes, sections, octant shading, or hatching.
+        """
+        return (
+            self.mode == "fixed_hydrogen_radius"
+            and _element_symbol(element) in HYDROGEN_ELEMENTS
         )
 
     def displacement(self, matrix, element: str) -> np.ndarray | None:
-        hydrogen = _element_symbol(element) in {"H", "D"}
-        if self.mode == "fixed_hydrogen_radius" and hydrogen:
+        if self.plain_sphere(element):
             from .geometry import fixed_isotropic_displacement
 
             return fixed_isotropic_displacement(self.hydrogen_radius, probability=self.probability)
@@ -211,8 +223,9 @@ class OrtepPolicy:
         if self.mode == "crystallographic":
             return np.asarray(matrix, dtype=float)
         matrix = cap_visual_displacement(matrix, element)
-        if hydrogen:
-            matrix = clamp_displacement_radius(matrix, self.hydrogen_floor, probability=self.probability)
+        if self.mode == "visual_clamped":
+            # The element-agnostic sphere floor: no ellipsoid thinner than a bond.
+            matrix = clamp_displacement_radius(matrix, self.radius_floor, probability=self.probability)
         return matrix
 
     def metadata(self) -> dict:
@@ -235,6 +248,6 @@ class OrtepPolicy:
             )
             record["heavy_atoms"] = "visual eigenvalue ceiling"
         elif self.mode == "visual_clamped":
-            record["minimum_hydrogen_radius_A"] = self.hydrogen_floor
-            record["minimum_hydrogen_radius_kind"] = "visual floor"
+            record["minimum_radius_A"] = self.radius_floor
+            record["minimum_radius_kind"] = "visual floor: bond radius unless min_atom_radius is set"
         return record

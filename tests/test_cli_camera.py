@@ -140,7 +140,6 @@ def _screen_overflow(structure, camera, style: str) -> float:
             representation=style,
             atom_scale=1.0,
             bond_radius=0.15,
-            coordination=bool(atom.get("_coordination_site")),
         )
         worst = max(
             worst,
@@ -687,3 +686,33 @@ def test_orthographic_fit_contains_the_drawn_spheres() -> None:
             assert camera.ortho_scale <= max(needed * 1.12, 0.56) * 1.001 + 1e-9
             scales[style] = camera.ortho_scale
         assert scales["vdw"] >= scales["ball_stick"] - 1e-9
+
+
+def test_vdw_fit_ranges_cover_the_drawn_sphere() -> None:
+    """The viewport fit helper must use the drawn sphere radius, not centres alone."""
+    from mat_viewer.render.viewport import _auto_camera_fit_ranges
+
+    scene = {
+        "camera": {
+            "position": [0.0, 0.0, 8.0],
+            "focal_point": [0.0, 0.0, 0.0],
+            "up": [0.0, 1.0, 0.0],
+            "projection": "orthographic",
+        },
+        "draw_atoms": [
+            {"elem": "C", "cart": [0.0, 0.0, 0.0]},
+        ],
+    }
+    # Ball-and-stick C is 0.34 A and fits inside; vdw C is 1.70 A.
+    centres = [[-0.4, 0.4], [-0.4, 0.4], [-0.4, 0.4]]
+    style = {
+        "style": "vdw",
+        "projection": "orthographic",
+        "atom_scale": 1.0,
+        "bond_radius": 0.15,
+    }
+    covered = _auto_camera_fit_ranges(scene, style, centres)
+    assert covered[0][0] == pytest.approx(-1.70)
+    assert covered[0][1] == pytest.approx(1.70)
+    unchanged = _auto_camera_fit_ranges(scene, {**style, "style": "ball_stick"}, centres)
+    assert unchanged == centres

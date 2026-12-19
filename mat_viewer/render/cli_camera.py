@@ -21,7 +21,10 @@ def effective_show_cell(structure, args):
     from ..structure.inspect import is_nonperiodic_structure
 
     requested = getattr(args, "show_unit_cell", None)
-    return bool(requested) if requested is not None else not is_nonperiodic_structure(structure)
+    if requested is not None:
+        return bool(requested)
+    # The shared default (``structure.inspect.default_show_unit_cell``).
+    return not is_nonperiodic_structure(structure)
 
 
 def _scene_fit(

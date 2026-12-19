@@ -27,9 +27,9 @@ DEFAULT_STYLE = {
     "show_axes": True,
     "show_title": True,
     "show_hydrogen": True,
-    # ``formula_unit`` is a compact molecular selection, not a conventional
-    # cell slice. Keep the box off until ``unit_cell`` is requested.
-    "show_unit_cell": False,
+    # None: automatic, on for a periodic structure
+    # (``structure.inspect.default_show_unit_cell``).
+    "show_unit_cell": None,
     "show_minor_only": False,
     "depth_cue_enabled": False,
     "fade_periodic_bonds": None,  # unset: resolved per scene

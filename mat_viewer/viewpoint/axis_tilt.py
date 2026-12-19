@@ -174,7 +174,7 @@ def select_default(
     *,
     yaw: float = DEFAULT_YAW_DEG,
     pitch: float = DEFAULT_PITCH_DEG,
-    large_scene_atoms: int = LARGE_SCENE_ATOMS,
+    large_scene_atoms: int | None = None,
 ) -> Selection:
     """The default view of a scene with a cell (strategy ``axis_tilt``).
 
@@ -184,6 +184,8 @@ def select_default(
     convention and tilt. The result says so in ``selection``.
     """
     matrix = np.asarray(matrix, dtype=float)
+    if large_scene_atoms is None:
+        large_scene_atoms = LARGE_SCENE_ATOMS
     unscored = drawn is None or drawn.n_atoms > large_scene_atoms
     if unscored:
         axis = largest_face_camera_axis(matrix)

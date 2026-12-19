@@ -97,6 +97,13 @@ def fake_figure(backend, state):
 
 @pytest.mark.parametrize("option", ["labels", "axes", "unit_cell_box", "hydrogens", "minor_only"])
 def test_display_toggles_route_geometry_only_when_needed(backend, monkeypatch, option):
+    if option == "unit_cell_box":
+        # A periodic scene now starts with the cell box on, and outside the
+        # Unit cell scope an unchecked box is a disabled checkbox echo, not a
+        # preference. Start from an explicit off so the toggle turns it on.
+        shown = [o for o in backend.get_state()["display_options"] if o != option]
+        backend.patch_state({"display_options": shown}, broadcast=False)
+        backend._render_worker._finalize_pool.jobs.clear()
     options = set(backend.get_state()["display_options"])
     options.symmetric_difference_update({option})
     emitted = capture(backend, monkeypatch, sorted(options))

@@ -97,7 +97,7 @@ BACKENDS: tuple[Backend, ...] = (
     ),
     Backend(
         "webgl", "render/webgl.py + render/assets/crystal_gl.js (standalone/offline and embedded viewer)",
-        "radii hardcoded in JS (H 0.21, Cl 0.47, else 0.36 A; bonds 0.087 A; cell tube 0.025 A); scale 0.465*min(w,h)/scene radius",
+        "per-atom drawn radius and bond radius from viewport_model (render/radius.py); cell tube 0.025 A; scale 0.465*min(w,h)/scene radius",
         None, "browser framebuffer", perspective=False, module="test_scale_webgl_browser.py",
         # Scale is set through the viewer's own wheel zoom (0.08x..50x of
         # its fit); rotation and extreme scales are not driven yet.

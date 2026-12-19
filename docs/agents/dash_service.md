@@ -447,7 +447,7 @@ Notes for callers:
   `ball`, `ball_stick`, `stick`, `ortep`, and `wireframe` styles. `disorder` is `opacity`, `dashed_bonds`,
   `outline_rings`, `color_shift`, or `none`. Fresh scenes default to
   occupancy-based disorder opacity (`disorder="opacity"`, `minor_opacity=0.35`),
-  hydrogens already present in the input + unit-cell box visible, labels hidden, and
+  hydrogens already present in the input + unit-cell box visible for a periodic structure (`show_unit_cell` unset = automatic, the same default as `mat-vis render`), labels hidden, and
   `label_mode="unique_sites"`. A structure entry's top-level `show_hydrogen`
   starts that checkbox and wins over a conflicting style value. Style is
   used only when the entry omits the key.

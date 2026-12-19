@@ -569,7 +569,7 @@ def _scene_ranges(scene: dict, style: dict, topology_data: dict | None = None, *
         # have its tail (methyl, phenyl, ...) poke a fraction of an Å past
         # the wall after molecule unwrapping; clipping the viewport at the
         # cell wall renders that tail as half-an-atom getting truncated at
-        # the box edge -- the exact "很多截断" complaint on MPEP.
+        # the box edge -- the exact "many truncations" complaint.
         #
         # Compromise: include atoms whose centre lies within ~15% of the
         # cell span past any wall (typical bond-length poke), and reject
@@ -626,9 +626,9 @@ def _scene_ranges(scene: dict, style: dict, topology_data: dict | None = None, *
         # ``polyhedron_specs`` table) attach every overlay (anchor + ghosts)
         # under ``spec_results[*].overlays``. Without folding *every*
         # near-cell overlay into the viewport, non-anchor polyhedra -- the
-        # ClO4 tetrahedra straddling cell faces on MPEP / DAP-4 etc. --
+        # ClO4 tetrahedra straddling cell faces --
         # can stick 1-2 angstrom past the cell + slack region and render
-        # clipped at the canvas edge ("画布截断" report on MPEP after the
+        # clipped at the canvas edge (the canvas-truncation report after the
         # slack/intersect viewport rewrite).
         center = topology_data.get("center_coords")
         if center is not None:
@@ -904,7 +904,7 @@ def _equalize_axis_ranges(xr, yr, zr):
 
     The molecular cluster in ``formula_unit`` / ``asymmetric_unit`` mode is
     roughly equiaxed, but ``show_unit_cell=True`` adds the eight cell corners
-    to ``_scene_ranges``. On a long cell (SY: |b|=24 vs |a|=8) this turns the
+    to ``_scene_ranges``. On a long cell (e.g. |b|=24 vs |a|=8) this turns the
     bounding box anisotropic, and ``aspectmode='data'`` then renders the
     scene cube anisotropic — squishing the molecules along the long axis.
     Pin a cube-shaped scene cube so the unit-cell box renders at its true

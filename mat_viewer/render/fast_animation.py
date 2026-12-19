@@ -397,6 +397,7 @@ def fit_shared_camera(
     projection: str,
     camera_axis: str | None = None,
     camera_options: dict | None = None,
+    default_view: tuple | None = None,
     view_direction: tuple[float, float, float] | None = None,
     camera_position: tuple[float, float, float] | None = None,
     camera_up: tuple[float, float, float] | None = None,
@@ -433,6 +434,10 @@ def fit_shared_camera(
         direction = np.asarray(view_direction, dtype=float)
     elif camera_position is not None:
         direction = np.asarray(camera_position, dtype=float) - target
+    elif default_view is not None and camera_axis is None:
+        # Chosen by the CLI from the general plan of the first frame.
+        direction = np.asarray(default_view[0], dtype=float)
+        camera_default_up = np.asarray(default_view[1], dtype=float)
     else:
         from ..viewpoint.recommend import lattice_camera
 
@@ -633,6 +638,7 @@ def render_lammps_animation(
     projection: str = "orthographic",
     camera_axis: str | None = None,
     camera_options: dict | None = None,
+    default_view: tuple | None = None,
     view_direction: tuple[float, float, float] | None = None,
     camera_position: tuple[float, float, float] | None = None,
     camera_up: tuple[float, float, float] | None = None,
@@ -807,6 +813,7 @@ def render_lammps_animation(
         projection=projection,
         camera_axis=camera_axis,
         camera_options=camera_options,
+        default_view=default_view,
         view_direction=view_direction,
         camera_position=camera_position,
         camera_up=camera_up,

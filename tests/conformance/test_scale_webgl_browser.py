@@ -8,9 +8,9 @@ annotation layer hidden and measured like the CPU raster.
 The viewer has no way to request a px/A scale. The suite measures its
 fitted scale from the drawn separation, then sets each requested scale
 with the viewer's own wheel zoom, as a user would. The separation check
-then verifies that zoom is linear and exact; the size checks are where
-the viewer is wrong: its model carries no radius, and crystal_gl.js
-draws hard-coded radii (see the ledger).
+then verifies that zoom is linear and exact. The model carries each atom's
+drawn radius and the bond radius, as ``viewport_model`` ships them, so the
+size checks request the fixture's 0.4 Å atom and 0.1 Å bond directly.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ import pytest
 from tests.app.test_camera_browser_regression import _chrome, _playwright_module, _unavailable
 from tests.conformance import adapters
 from tests.conformance.fixtures import CANONICAL, CASES_BY_ID
-from tests.conformance.harness import matrix_params, record, recorder, run_check
+from tests.conformance.harness import matrix_params, recorder, run_check
 from tests.conformance.measure import measure_raster
 
 pytestmark = [
@@ -57,9 +57,10 @@ def _model() -> dict:
         "name": "scale pair",
         "id": "pair",
         "atoms": [
-            [*sites[0], adapters.ATOM_A_COLOR, "C", "A1", None],
-            [*sites[1], ATOM_B_WEBGL, "C", "B1", None],
+            [*sites[0], adapters.ATOM_A_COLOR, "C", "A1", None, CANONICAL.atom_radius],
+            [*sites[1], ATOM_B_WEBGL, "C", "B1", None, CANONICAL.atom_radius],
         ],
+        "bond_radius": CANONICAL.bond_radius,
         "bonds": [[*sites[0], *sites[1], 0, 1]],
         "cell": CANONICAL.cell_matrix.tolist(),
         "camera": {
@@ -193,13 +194,4 @@ def webgl_measurements(tmp_path_factory):
 @pytest.mark.parametrize(("case_id", "check"), matrix_params(BACKEND))
 def test_physical_scale(case_id, check, request, webgl_measurements):
     measurements = webgl_measurements["cases"]
-    if check in ("atom_diameter", "bond_width"):
-        # The model has no radius field: the requested 0.4 A atom and
-        # 0.1 A bond cannot be passed to the viewer at all.
-        measurement = measurements[case_id]
-        value = measurement.atom_diameter_px[0] if check == "atom_diameter" else measurement.bond_width_px
-        record(recorder(request), BACKEND, case_id, check, {
-            "ok": False, "measured": value, "not_measurable": "viewer model has no radius field",
-        })
-        pytest.fail(f"webgl {case_id} {check}: the requested radius cannot be passed; drew {value:.2f} px")
     run_check(BACKEND, case_id, check, recorder(request), measurer=lambda _backend, case: measurements[case])

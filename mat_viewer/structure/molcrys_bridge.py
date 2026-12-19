@@ -168,7 +168,7 @@ def _ase_atoms_from_raw(raw_atoms, M, mk):
     for i, atom in enumerate(raw_atoms):
         if dg[i] != 0:
             continue
-        # Occupancy-only rotamer disorder (e.g. DAP-4 NH4+) has no CIF PART
+        # Occupancy-only rotamer disorder (e.g. an NH4+ ion) has no CIF PART
         # label, so MCK would see every alternative as group 0 and allow
         # cross-orientation close contacts to fuse. Reuse the optimal-replica
         # picker result as a synthetic PART label only at the MCK adapter
@@ -340,7 +340,7 @@ class CrystalAnalysis:
         # list (renderer, fragment-table builder) MUST consume this rather
         # than calling the legacy ``ops.find_bonds`` again, otherwise it
         # reintroduces the disorder/PBC mishandling that produced the
-        # "?-orphan-H" / variable-cluster_size NH4 bugs (DAP-4, SY).
+        # "?-orphan-H" / variable-cluster_size NH4 bugs.
         self.bond_pairs: list[tuple[int, int]] = list(bond_pairs or [])
         # ``bond_records`` extend ``bond_pairs`` with MolCrysKit's signed
         # PBC image relation.  For ``left, right, S`` the physical edge is

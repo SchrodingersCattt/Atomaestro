@@ -12,6 +12,11 @@ from mat_viewer.ortep import (
     ortep_atom_mesh_traces,
     ortep_octant_shade_traces,
 )
+from mat_viewer.render.ortep_policy import OrtepPolicy
+
+# The H/D ceilings below belong to the explicit visual_clamped mode. An unset
+# mode draws H/D at a fixed display radius instead.
+CLAMPED = OrtepPolicy("visual_clamped", 0.5, None, 0.0)
 
 
 def test_ortep_traces_include_mesh_and_optional_axes():
@@ -54,14 +59,14 @@ def test_ortep_traces_include_mesh_and_optional_axes():
 
 def test_ortep_missing_adp_fails_instead_of_fabricating_uiso():
     with pytest.raises(ValueError, match="no ADP data"):
-        _atom_u({"label": "H1", "elem": "H"})
+        _atom_u({"label": "H1", "elem": "H"}, CLAMPED)
     with pytest.raises(ValueError, match="no ADP data"):
-        _atom_u({"label": "C1", "elem": "C"})
+        _atom_u({"label": "C1", "elem": "C"}, CLAMPED)
 
     # Hydrogen sees a per-element ceiling that is tighter than the
     # generic heavy-atom default, so passing the heavy-atom default
     # to a hydrogen must be clipped.
-    _, explicit_h_uiso = _atom_u({"elem": "H", "uiso": DEFAULT_ORTEP_UISO})
+    _, explicit_h_uiso = _atom_u({"elem": "H", "uiso": DEFAULT_ORTEP_UISO}, CLAMPED)
     assert explicit_h_uiso == MAX_ORTEP_UISO_BY_ELEMENT["H"]
 
 
@@ -75,9 +80,9 @@ def test_ortep_caps_disorder_inflated_uiso():
     """
 
     # NH4 H atoms in DAP-4-style CIFs ship with Uiso = 0.20-0.25.
-    _, clamped_h = _atom_u({"elem": "H", "uiso": 0.25})
-    _, ordered_h = _atom_u({"elem": "H", "uiso": 0.025})
-    _, clamped_heavy = _atom_u({"elem": "C", "uiso": 0.50})
+    _, clamped_h = _atom_u({"elem": "H", "uiso": 0.25}, CLAMPED)
+    _, ordered_h = _atom_u({"elem": "H", "uiso": 0.025}, CLAMPED)
+    _, clamped_heavy = _atom_u({"elem": "C", "uiso": 0.50}, CLAMPED)
 
     assert clamped_h == MAX_ORTEP_UISO_BY_ELEMENT["H"]
     assert clamped_heavy == DEFAULT_MAX_ORTEP_UISO
@@ -88,7 +93,7 @@ def test_ortep_caps_disorder_inflated_uiso():
 
     # A small explicit Uiso (typical for refined ordered H) passes
     # through unchanged.
-    _, tiny_h = _atom_u({"elem": "H", "uiso": 0.017})
+    _, tiny_h = _atom_u({"elem": "H", "uiso": 0.017}, CLAMPED)
     assert tiny_h == 0.017
 
 
@@ -100,7 +105,7 @@ def test_ortep_caps_anisotropic_u_eigenvalues():
     """
 
     inflated = np.diag([0.5, 0.05, 0.02])
-    U_render, _ = _atom_u({"elem": "H", "U": inflated, "uiso": 0.5})
+    U_render, _ = _atom_u({"elem": "H", "U": inflated, "uiso": 0.5}, CLAMPED)
     eigs = np.linalg.eigvalsh(U_render)
     cap = MAX_ORTEP_UISO_BY_ELEMENT["H"]
     assert eigs.max() <= cap + 1e-9

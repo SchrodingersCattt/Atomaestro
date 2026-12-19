@@ -305,7 +305,7 @@ def fit_target_points(
     box is framed only up to the clip, which is where the mesh stops.
     """
 
-    from ..render.radius import atom_visual_radius
+    from ..render.radius import display_sphere_radius
     from ..render.screen_projection import FIT_ATOM_EXTENT_A
     from ..render.traces_overlays import UNIT_CELL_TUBE_RADIUS_A
 
@@ -337,34 +337,11 @@ def fit_target_points(
         if cart is None:
             continue
         center = np.asarray(cart, dtype=float)
-        raw_radius = atom.get("radius")
-        if raw_radius is None:
-            raw_radius = atom.get("atom_radius")
         try:
-            radius = float(raw_radius or 0.0)
+            # The drawn sphere, from the same rule the traces use.
+            radius = display_sphere_radius(atom, style)
         except (TypeError, ValueError):
-            radius = 0.0
-        if not np.isfinite(radius) or radius <= 0.0:
             radius = FIT_ATOM_EXTENT_A
-        try:
-            # Mesh spheres are built with representation "ball" even when
-            # the style is ball-and-stick. The 0.46 factor is not what is drawn.
-            # Coordination still follows the drawn ball-and-stick style: the
-            # site flag is stamped at scene build and is not a second radius.
-            drawn = str(style.get("style", "")).lower().replace("-", "_")
-            radius = atom_visual_radius(
-                radius,
-                element=str(atom.get("elem") or "C"),
-                representation="ball",
-                atom_scale=float(style.get("atom_scale") or 1.0),
-                style=style,
-                bond_radius=style.get("bond_radius"),
-                coordination=(
-                    drawn == "ball_stick" and bool(atom.get("_coordination_site"))
-                ),
-            )
-        except (TypeError, ValueError):
-            pass
         if ranges is not None:
             outside = False
             for coord, pair in zip(center, ranges):

@@ -208,7 +208,18 @@ DISPLAY_CONSISTENT_FIXTURES = {
     "petn": "docs/images/showcase_petn_h.cif",
     "triclinic": "tests/fixtures/structures/synthetic_triclinic.cif",
     "nacl": "tests/fixtures/structures/synthetic_nacl.cif",
+    "caffeine": "docs/images/showcase_caffeine_pair.cif",
 }
+
+ENTRY_FIXTURES = {
+    **DISPLAY_CONSISTENT_FIXTURES,
+    "lowsym": "benchmarks/structures/low_symmetry.cif",
+}
+
+# The caffeine fixture carries refined disorder; MolCrysKit warns about it.
+DISORDER_WARNING = pytest.mark.filterwarnings(
+    "ignore:Structure contains disorder:UserWarning"
+)
 
 
 def _default_view(path, display):
@@ -228,6 +239,7 @@ def _default_view(path, display):
     return axis_tilt.select_default(drawn, matrix)
 
 
+@DISORDER_WARNING
 @pytest.mark.parametrize("name", sorted(DISPLAY_CONSISTENT_FIXTURES))
 def test_axis_and_sense_agree_between_unit_cell_and_formula_unit(name) -> None:
     path = DISPLAY_CONSISTENT_FIXTURES[name]
@@ -241,7 +253,8 @@ def test_axis_and_sense_agree_between_unit_cell_and_formula_unit(name) -> None:
     assert cell.best_objective <= cell.objective <= cell.best_objective + cell.margin
 
 
-@pytest.mark.parametrize("name", ["urea", "petn", "triclinic", "nacl"])
+@DISORDER_WARNING
+@pytest.mark.parametrize("name", sorted(ENTRY_FIXTURES))
 def test_serve_and_tui_initial_cameras_equal_the_render_default(name, tmp_path, capsys) -> None:
     import os
 
@@ -249,7 +262,7 @@ def test_serve_and_tui_initial_cameras_equal_the_render_default(name, tmp_path, 
     from mat_viewer.math.camera import Camera
     from mat_viewer.tui.loader_adapter import load_for_tui
 
-    path = str(ROOT / DISPLAY_CONSISTENT_FIXTURES[name])
+    path = str(ROOT / ENTRY_FIXTURES[name])
     render = _viewpoint(_render(tmp_path, capsys, source=path))
     direction, up = np.asarray(render["direction"]), np.asarray(render["up"])
 
@@ -268,3 +281,13 @@ def test_json_reports_the_margin_and_both_scores(tmp_path, capsys) -> None:
     view = _viewpoint(_render(tmp_path, capsys))
     assert view["preference_margin"] == axis_tilt.PREFERENCE_MARGIN
     assert view["best_score"] <= view["score"] <= view["best_score"] + view["preference_margin"]
+
+
+def test_tui_default_camera_reports_zero_roll_not_360() -> None:
+    from mat_viewer.math.camera import Camera
+    from mat_viewer.tui.loader_adapter import load_for_tui
+
+    for name in ("auto", "a", "b", "c"):
+        camera = Camera.from_view_name(name, load_for_tui(str(ROOT / "docs/qa/urea-default.cif")))
+        assert 0.0 <= camera.roll < 360.0
+        assert 0.0 <= camera.azimuth < 360.0

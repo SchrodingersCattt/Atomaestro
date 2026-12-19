@@ -70,7 +70,7 @@ class _ViewpointBackendMixin:
             bundle,
             view={"display": str(state.get("display_mode") or "formula_unit")},
             render={
-                "show_cell": bool(state.get("show_unit_cell", False)),
+                "show_cell": "unit_cell_box" in (state.get("display_options") or []),
                 "show_hydrogen": bool(state.get("show_hydrogen", True)),
                 "representation": "ball_stick",
             },

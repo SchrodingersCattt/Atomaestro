@@ -238,8 +238,8 @@ class _CoreBackendMixin:
         # Default selected polyhedron centres: every non-halide species in
         # the structure. That generalises the old "B-site default" without
         # baking ABX nomenclature into the UI, and gives the multi-species
-        # tiling view "for free" -- e.g. DAP-4 ships with one polyhedron
-        # around the NH4+ centre and one around each DABCO ring.
+        # tiling view "for free" -- e.g. an ammonium salt gets one polyhedron
+        # around the NH4+ centre and one around each organic cation.
         species_present = self._species_summary(scene.get("fragment_table") or [])
         anion_only = {"Cl", "Br", "I", "F"}
         non_anion = [
@@ -302,6 +302,10 @@ class _CoreBackendMixin:
             and str(style.get("style", "ball_stick")) == "ball_stick"
         ):
             default_style = "ball"
+        if style.get("show_unit_cell") is None:
+            from ..structure.inspect import default_show_unit_cell
+
+            style["show_unit_cell"] = default_show_unit_cell(scene)
         display_options = _display_options_from_style(style)
         if lattice_default and "unit_cell_box" not in display_options:
             display_options.append("unit_cell_box")

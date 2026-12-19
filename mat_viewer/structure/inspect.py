@@ -17,17 +17,31 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def is_nonperiodic_structure(structure) -> bool:
-    frames = tuple(getattr(structure, "frames", ()) or ())
-    if not frames:
-        return False
-    scene = getattr(frames[0].bundle, "scene", {}) or {}
+def default_show_unit_cell(scene) -> bool:
+    """The one default for the cell box: on for a periodic scene.
+
+    ``mat-vis render``, ``mat-vis serve``/Dash (the checkbox's initial state)
+    and the default view selection all use this definition. An explicit
+    request (a flag, a preset, a user config value) overrides it.
+    """
+    return not scene_is_nonperiodic(scene)
+
+
+def scene_is_nonperiodic(scene) -> bool:
+    scene = scene or {}
     if bool(scene.get("synthetic_cell", False)):
         return True
     if scene.get("has_lattice") is False:
         return True
     pbc = scene.get("pbc")
     return pbc is not None and not any(bool(value) for value in pbc)
+
+
+def is_nonperiodic_structure(structure) -> bool:
+    frames = tuple(getattr(structure, "frames", ()) or ())
+    if not frames:
+        return False
+    return scene_is_nonperiodic(getattr(frames[0].bundle, "scene", {}) or {})
 
 
 def _records(crystal, method: str) -> list | None:

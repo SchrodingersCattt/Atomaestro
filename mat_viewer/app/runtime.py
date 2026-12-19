@@ -129,7 +129,7 @@ def _start_cache_prewarm(backend: ViewerBackend) -> None:
 
     Structure and display-scope switching feels slow mostly on the first
     visit to a dense unit cell: building the scene, sphere/cylinder Mesh3d
-    arrays, and Plotly trace dicts can cost several seconds for PEP.  The
+    arrays, and Plotly trace dicts can cost several seconds for a large structure.  The
     renderer already has warm-path caches; this background pass simply fills
     them for the structures that were explicitly loaded at startup or via
     upload, without changing the current UI state.

@@ -111,7 +111,13 @@ same 2 degree yaw and pitch. The JSON reports `selection: large_scene`.
 | `recommend` camera action (Dash, `POST /api/v2/camera/action`) | Builds the plan of the scene and scores it. |
 | Loader (catalog, upload, `mat-vis serve --cif`) | A preset still wins. Otherwise the bundle is built with the lattice default, then the default is scored on the plan of the bundle's initial display state with the same function as `render` and the scene is rebuilt once if the view changed (`selection: scored`). |
 | TUI | `a`, `b`, `c` keys are exact lattice axes with zero tilt and a real vertical; `auto` scores the plan of the loaded crystal, or applies the molecule rule without a cell. |
-| Batch and animation renderers | `lattice_camera(matrix, axis, sense=, vertical=, yaw=, pitch=)`: the lattice default without a plan. |
+| Batch and animation renderers | With at most `LARGE_SCENE_ATOMS` drawn atoms in the first frame, the view is selected from the general plan of that first frame (built once, for view selection only) with the same function as `render`, and every frame uses that camera. Above it, the large-scene path applies: `lattice_camera` on the cell (times `--repeat`), largest-face axis, same vertical and tilt. The batch camera fit itself stays point-based. |
+
+The cell box default is one definition,
+`mat_viewer.structure.inspect.default_show_unit_cell`: on for a periodic
+structure, off for a molecule. `render`, the loader scoring, the Dash
+initial checkbox (`style.show_unit_cell` unset means automatic) and the TUI
+all use it, so the same structure is scored with the same drawn set.
 
 Projection is orthographic by default at every entry point; perspective is
 an explicit option.

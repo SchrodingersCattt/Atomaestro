@@ -625,7 +625,10 @@ def test_asset_cli_merges_view_and_reports_the_recommendation(tmp_path, monkeypa
     actual = json.loads(capsys.readouterr().out)
     assert actual["output_sha256"] == expected["output_sha256"]
     assert actual["plan_sha256"] == expected["plan_sha256"]
-    assert np.allclose(actual["camera_fit"]["target"], [1.41] * 3)
+    assert np.allclose(actual["camera_fit"]["target"], expected["camera_fit"]["target"])
+    # Na and Cl are drawn at different radii (0.20 x vdW: 0.454 and 0.35 Å;
+    # both were 0.30 Å), so the box centre sits within 0.1 Å of a/4.
+    assert np.allclose(actual["camera_fit"]["target"], [1.41] * 3, atol=0.1)
     from mat_viewer.render.periodic_fade import STRICT_CELL_FADE_NOTICE
 
     assert actual["warnings"].count(STRICT_CELL_FADE_NOTICE) == 1

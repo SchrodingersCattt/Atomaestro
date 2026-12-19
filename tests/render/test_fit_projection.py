@@ -368,7 +368,10 @@ def test_cached_figure_refreshes_axis_ranges_for_an_eye_camera(tmp_path: Path):
         second, _topology = backend.figure_for_state(after)
         tight = float(second.layout.scene.xaxis.range[1] - second.layout.scene.xaxis.range[0])
         assert wide > 10.0
-        assert tight < 8.0
+        # NaCl opens in ``ball``: Na is drawn 0.35 x 2.27 = 0.794 Å (was 0.28 Å),
+        # which widens the tight range from below 8.0 to about 8.1 Å.
+        assert tight < 8.5
+        assert tight < 0.8 * wide
     finally:
         backend.close(wait=False)
 
@@ -459,7 +462,9 @@ def test_confirmed_camera_delivery_keeps_the_fitted_aspect(tmp_path: Path):
         for axis in ("x", "y", "z"):
             assert abs(fields["aspectratio"][axis] - scale) / scale < 0.01
         span = abs(fields["ranges"]["x"][1] - fields["ranges"]["x"][0])
-        assert abs(span - 6.944) / 6.944 < 0.02
+        # Ball radii follow the van der Waals rule (Na 0.794 Å, was 0.28 Å):
+        # the fitted span is 8.096 Å (was 6.944 Å).
+        assert abs(span - 8.096) / 8.096 < 0.02
     finally:
         backend.close(wait=False)
 

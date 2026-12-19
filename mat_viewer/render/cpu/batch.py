@@ -7,14 +7,11 @@ from typing import Any
 
 import numpy as np
 
-from ...config import (
-    atom_radius as configured_atom_radius,
-    element_color as configured_element_color,
-)
+from ...config import element_color as configured_element_color
 from ...loader.frame_batch import FrameBatch, frame_box_corners
 from ..camera import CameraTransform
 from ..contracts import CameraSpec
-from ..radius import hydrogen_radius_floor
+from ..radius import rendered_atom_radius
 
 try:
     from numba import njit
@@ -85,31 +82,32 @@ def _hex_rgb(value: str) -> tuple[int, int, int]:
 def element_style_tables(
     atom_scale: float = 1.0,
     *,
+    representation: str = "ball_stick",
     bond_radius: float | None = None,
     min_atom_radius: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Build atomic-number indexed colour and radius arrays."""
+    """Build atomic-number indexed colour and drawn-radius arrays.
+
+    Radii come from :func:`mat_viewer.render.radius.rendered_atom_radius`,
+    the rule every other pipeline uses.
+    """
     if not np.isfinite(atom_scale) or atom_scale <= 0.0:
         raise ValueError("atom_scale must be finite and positive")
     from ase.data import chemical_symbols
 
     colors = np.full((len(chemical_symbols), 3), 128, dtype=np.uint8)
     radii = np.full(len(chemical_symbols), 0.5, dtype=np.float32)
-    h_floor = (
-        hydrogen_radius_floor(
-            bond_radius=bond_radius,
-            min_atom_radius=min_atom_radius,
-        )
-        if bond_radius is not None or min_atom_radius is not None
-        else None
-    )
     for atomic_number, symbol in enumerate(chemical_symbols):
         if atomic_number == 0 or not symbol:
             continue
         colors[atomic_number] = _hex_rgb(configured_element_color(symbol))
-        radii[atomic_number] = configured_atom_radius(symbol) * atom_scale
-        if symbol in {"H", "D"} and h_floor is not None:
-            radii[atomic_number] = max(float(radii[atomic_number]), h_floor)
+        radii[atomic_number] = rendered_atom_radius(
+            element=symbol,
+            representation=representation,
+            atom_scale=atom_scale,
+            bond_radius=bond_radius,
+            min_atom_radius=min_atom_radius,
+        )
     return np.ascontiguousarray(colors), np.ascontiguousarray(radii)
 
 
@@ -118,12 +116,14 @@ def build_sphere_batch(
     camera_positions: np.ndarray,
     *,
     atom_scale: float = 1.0,
+    representation: str = "ball_stick",
     bond_radius: float | None = None,
     min_atom_radius: float | None = None,
 ) -> SphereBatch:
     """Build the renderer-facing sphere arrays without per-atom objects."""
     colors, radii = element_style_tables(
         atom_scale,
+        representation=representation,
         bond_radius=bond_radius,
         min_atom_radius=min_atom_radius,
     )
@@ -570,6 +570,8 @@ def render_projected_frame(
         frame,
         camera_positions,
         atom_scale=atom_scale,
+        # Without bonds the kernel draws the ``ball`` representation.
+        representation="ball" if bonds is None else "ball_stick",
         bond_radius=bond_radius,
         min_atom_radius=min_atom_radius,
     )

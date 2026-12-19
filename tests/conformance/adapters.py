@@ -57,9 +57,13 @@ TESSELLATION_REL = 1.0 - math.cos(math.pi / min(SPHERE_DETAIL[0], CYLINDER_SIDES
 TERMINAL_COLUMN_PX = 8.0
 TERMINAL_ROW_PX = 16.0
 
-# radius.py: ball-and-stick draws 0.46 x the stored radius in a RenderPlan.
-# The adapter stores radius / 0.46 so that the drawn radius is the fixture's.
-RENDER_PLAN_BALL_STICK_FACTOR = 0.46
+# radius.py: every path draws ball-and-stick at BALL_STICK_REFERENCE_SCALE x
+# the stored reference radius (above the bond-radius floor). Every adapter
+# stores the same reference radius, so the drawn radius is the fixture's.
+def reference_radius_for(drawn: float) -> float:
+    from mat_viewer.render.radius import BALL_STICK_REFERENCE_SCALE
+
+    return drawn / BALL_STICK_REFERENCE_SCALE
 NEAR_A = 0.1
 FAR_A = 100.0
 
@@ -67,7 +71,7 @@ FAR_A = 100.0
 # --- shared RenderPlan builder ---------------------------------------------
 
 def plan_scene(fixture: PairFixture) -> dict:
-    stored = fixture.atom_radius / RENDER_PLAN_BALL_STICK_FACTOR
+    stored = reference_radius_for(fixture.atom_radius)
     atoms = [
         {"elem": "C", "label": label, "cart": list(site), "atom_radius": stored, "color": color}
         for label, site, color in zip(("A1", "B1"), fixture.sites, (ATOM_A_COLOR, ATOM_B_COLOR))
@@ -177,7 +181,7 @@ def gpu_png(case: ScaleCase) -> Measurement:
 
 def cpu_batch(case: ScaleCase) -> Measurement:
     """Array kernel used by trajectory and large-frame rendering."""
-    from mat_viewer.config import atom_radius as configured_atom_radius
+    from mat_viewer.config import atom_radius as table_radius
     from mat_viewer.loader.frame_batch import FrameBatch
     from mat_viewer.render.cpu.batch import render_frame_batch
 
@@ -210,8 +214,8 @@ def cpu_batch(case: ScaleCase) -> Measurement:
         camera_spec(camera),
         width=camera.width,
         height=camera.height,
-        # Radii come from the element table times atom_scale.
-        atom_scale=fixture.atom_radius / configured_atom_radius("C"),
+        # Radii come from the element table times atom_scale, by the same rule.
+        atom_scale=reference_radius_for(fixture.atom_radius) / table_radius("C"),
         cell_color=(255, 0, 255),
         bonds=SimpleNamespace(pairs=np.array([[0, 1]]), vectors=None),
         bond_radius=fixture.bond_radius,
@@ -485,9 +489,8 @@ def plotly_plan(case: ScaleCase) -> Measurement:
     )
 
 
-# Legacy Dash trace path (render/figures.py::build_figure). Its scene
-# convention stores the display radius directly (traces_atoms docstring:
-# ball-and-stick does not apply the 0.46 factor again).
+# Legacy Dash trace path (render/figures.py::build_figure). It reads the
+# stored reference radius by the same rule as the RenderPlan path.
 LEGACY_STYLES = {
     "plotly_legacy_mesh": {"material": "mesh"},
     "plotly_legacy_flat": {"material": "flat"},
@@ -500,7 +503,7 @@ def legacy_scene(fixture: PairFixture) -> dict:
     atoms = [
         {
             "label": f"C{index + 1}", "elem": "C", "cart": list(site),
-            "atom_radius": fixture.atom_radius, "color": colours[index], "color_light": colours[index],
+            "atom_radius": reference_radius_for(fixture.atom_radius), "color": colours[index], "color_light": colours[index],
             "is_minor": False, "occ": 1.0, "uiso": 0.04, "U": None,
         }
         for index, site in enumerate(fixture.sites)

@@ -277,7 +277,7 @@ def test_placement_is_deterministic_and_independent_of_primitive_order():
 def test_every_placed_label_satisfies_the_slot_rules():
     layout = label_layout(crowded_plan())
     assert layout.n_placed >= 8
-    assert dict(layout.collisions) == {"label_atom": 0, "label_label": 0, "label_edge": 0}
+    assert dict(layout.collisions) == {"label_atom": 0, "label_label": 0, "label_edge": 0, "label_bond": 0}
     boxes = [p.box for p in layout.placed]
     for k, (x0, y0, x1, y1) in enumerate(boxes):
         assert 0 <= x0 and x1 <= W and 0 <= y0 and y1 <= H
@@ -297,11 +297,11 @@ def constructed_case(placement):
 
 def test_collision_counters_on_a_constructed_case():
     fixed = label_layout(constructed_case("fixed"))
-    assert dict(fixed.collisions) == {"label_atom": 1, "label_label": 1, "label_edge": 1}
+    assert dict(fixed.collisions) == {"label_atom": 1, "label_label": 1, "label_edge": 1, "label_bond": 0}
     assert dict(fixed.collisions_fixed_offset) == dict(fixed.collisions)
     slots = label_layout(constructed_case("slots"))
-    assert dict(slots.collisions) == {"label_atom": 0, "label_label": 0, "label_edge": 0}
-    assert dict(slots.collisions_fixed_offset) == {"label_atom": 1, "label_label": 1, "label_edge": 1}
+    assert dict(slots.collisions) == {"label_atom": 0, "label_label": 0, "label_edge": 0, "label_bond": 0}
+    assert dict(slots.collisions_fixed_offset) == {"label_atom": 1, "label_label": 1, "label_edge": 1, "label_bond": 0}
     assert slots.n_dropped == 0 and slots.n_placed == 5
 
 
@@ -510,7 +510,7 @@ def test_prepare_render_stamps_the_layout_and_reports_it():
     assert report["requested"] == report["placed"] + report["hidden"] + report["dropped"] > 0
     assert set(report) >= {"placement", "requested", "placed", "hidden", "dropped", "dropped_atoms",
                            "hidden_atoms", "collisions", "collisions_fixed_offset"}
-    assert set(report["collisions"]) == {"label_atom", "label_label", "label_edge"}
+    assert set(report["collisions"]) == {"label_atom", "label_label", "label_edge", "label_bond"}
     statuses = {p.metadata["label_status"] for p in plan.viewports[0].primitives
                 if isinstance(p, TextPrimitive)}
     assert statuses <= {"placed", "hidden", "dropped"}
@@ -538,7 +538,7 @@ def test_cli_json_reports_the_label_layout(tmp_path, capsys):
         labels = payload["labels"]
         assert labels["placement"] == placement
         assert labels["placed"] + labels["hidden"] + labels["dropped"] == labels["requested"] > 0
-        assert {"label_atom", "label_label", "label_edge"} == set(labels["collisions"])
+        assert {"label_atom", "label_label", "label_edge", "label_bond"} == set(labels["collisions"])
         assert payload["result"]["metadata"]["labels"] == labels
     main(["render", str(path), "-o", str(tmp_path / "nolabels.png"), "--width", "300", "--height", "240",
           "--scale", "1", "--json"])
@@ -583,3 +583,41 @@ def test_matplotlib_png_and_cpu_raster_put_the_ink_in_the_same_place():
         a = ink_edges(raster, placed.box)
         b = ink_edges(mask, placed.box)
         assert abs(a[0] - b[0]) <= 1.5 and abs(a[3] - b[3]) <= 1.5, placed.text
+
+
+def test_a_label_prefers_a_slot_off_the_bonds():
+    atom = [(px(100, 80), 0.3, GREY, "A0")]
+    free = label_layout(make_plan(atom)).placed[0]
+    assert free.slot == "NE"  # nothing in the way: the first compass slot
+    bond = (px(104, 66), px(170, 66), 0.15, (8, 9))  # a stick across the NE box only
+    plan = make_plan(atom, bonds=[bond])
+    layout = label_layout(plan)
+    assert layout.n_placed == 1 and layout.n_dropped == 0
+    assert layout.placed[0].slot != "NE"
+    assert dict(layout.collisions)["label_bond"] == 0
+    assert layout.placed[0].slot == "E"  # next free slot in compass order
+    # the same bond but with the label forced there would be counted
+    fixed = label_layout(make_plan(atom, bonds=[bond], placement="fixed"))
+    assert dict(fixed.collisions)["label_bond"] == 1
+
+
+def test_a_label_on_bonds_everywhere_is_still_placed_and_counted():
+    atom = [(px(100, 80), 0.3, GREY, "A0")]
+    wide = ((px(0, 80)[0], 0.0, -3.0), (px(200, 80)[0], 0.0, -3.0), 2.0, (8, 9))  # behind the atom
+    layout = label_layout(make_plan(atom, bonds=[wide]))
+    assert layout.n_placed == 1 and layout.n_dropped == 0
+    assert dict(layout.collisions)["label_bond"] == 1
+    assert dict(layout.collisions_fixed_offset)["label_bond"] == 1
+
+
+def test_fade_stubs_and_translucent_bonds_count_as_obstacles():
+    atom = [(px(100, 80), 0.3, GREY, "A0")]
+    bond = (px(104, 66), px(170, 66), 0.15, (8, 9))
+    plan = make_plan(atom, bonds=[bond])
+    viewport = plan.viewports[0]
+    faded = tuple(
+        replace(p, rgba=(*p.rgba[:3], 0.4)) if p.metadata.get("kind") == "bond" else p
+        for p in viewport.primitives
+    )
+    layout = label_layout(replace(plan, viewports=(replace(viewport, primitives=faded),)))
+    assert layout.placed[0].slot != "NE"

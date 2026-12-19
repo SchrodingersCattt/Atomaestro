@@ -702,7 +702,8 @@ and the CPU PNG, SVG/PDF, Matplotlib and Plotly backends draw the same result.
   text box is inside the frame, crosses no drawn cell edge, overlaps no other
   label, and hides less than 10% of any other visible atom's disc. Labels with
   the fewest acceptable slots choose first (ties by atom index), and each takes the
-  acceptable slot that hides least, then the first in the order above.
+  acceptable slot that hides least, with a heavier penalty for lying on drawn
+  bonds (a soft term: bonds never make a label drop), then the first in the order above.
   A label with no acceptable slot is **dropped**, never drawn on top of
   something. Text sizes are annotation units (8 pt at 96 dpi); structural
   geometry stays in Å.
@@ -722,8 +723,8 @@ and the CPU PNG, SVG/PDF, Matplotlib and Plotly backends draw the same result.
   "placement": "slots", "requested": 42, "placed": 34, "hidden": 2, "dropped": 6,
   "hidden_atoms": [0, 1], "dropped_atoms": [3, 11, 12, 22, 27, 32],
   "dropped_labels": ["C3", "..."],
-  "collisions": {"label_atom": 0, "label_label": 0, "label_edge": 0},
-  "collisions_fixed_offset": {"label_atom": 28, "label_label": 23, "label_edge": 5},
+  "collisions": {"label_atom": 0, "label_label": 0, "label_edge": 0, "label_bond": 0},
+  "collisions_fixed_offset": {"label_atom": 28, "label_label": 23, "label_edge": 5, "label_bond": 0},
   "unmodelled_occluders": 0
 }
 ```
@@ -731,7 +732,8 @@ and the CPU PNG, SVG/PDF, Matplotlib and Plotly backends draw the same result.
 `hidden` labels belong to atoms that are not visible; `dropped` labels belong
 to visible atoms that found no slot. `collisions` counts what remains in the
 drawn layout (label-atom pairs where a box hides at least 10% of another
-atom's disc, intersecting label pairs, and labels crossing a cell edge);
+atom's disc, intersecting label pairs, labels crossing a cell edge, and `label_bond`:
+placed labels whose box is at least 10% covered by drawn bonds, a soft criterion that is minimised but never drops a label);
 `collisions_fixed_offset` is the same count for the `fixed` offset at this view,
 for comparison. When labels are dropped, `warnings` gets one notice naming the
 atoms. A dropped label is not an error: choose another view, a larger

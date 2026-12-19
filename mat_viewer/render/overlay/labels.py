@@ -33,6 +33,7 @@ from ..camera import CameraTransform
 from ..contracts import CameraSpec, RenderPlan, TextPrimitive, ViewportPlan
 from .label_visibility import (
     VISIBLE_DISC_FRACTION,
+    pixels_per_unit,
     SceneGeometry,
     collect_scene,
     disc_samples,
@@ -43,12 +44,16 @@ from .label_visibility import (
 LABEL_KIND = "atom_label"
 PLACEMENTS = ("slots", "fixed")
 COVER_LIMIT = 0.10
+BOND_COVER_LIMIT = 0.10  # label_bond counts placed boxes covered at least this much
+BOND_WEIGHT = 8.0  # one of the 32 box samples (0.25) outweighs the whole 0.02*index tie-break
+_BOX_GRID = (8, 4)  # sample points across and down a label box
 SLOT_GAP_PX = 2.0
 BOX_PAD_PX = 1.0
 FIXED_OFFSET_PX = (5.0, -5.0)
 INSIDE_CONTRAST = 4.5
 _MEASURE_SUPERSAMPLE = 4
 _DARK_TEXT = (0.05, 0.05, 0.05)
+_ZERO_COUNTS = {"label_atom": 0, "label_label": 0, "label_edge": 0, "label_bond": 0}
 _DIAGONAL = float(np.sqrt(0.5))
 
 # Preference order.  Outside slots touch the disc; inside slots sit on the
@@ -326,6 +331,55 @@ def _project_edges(scene: SceneGeometry, transform: CameraTransform):
     )
 
 
+def _project_bonds(scene: SceneGeometry, transform: CameraTransform, height: int):
+    """Screen-space ``(p0, p1, half_width_px)`` of every drawn bond cylinder."""
+
+    if len(scene.drawn_bond_radius) == 0:
+        return np.zeros((0, 2)), np.zeros((0, 2)), np.zeros(0)
+    s_cam = transform.world_to_camera(scene.drawn_bond_start)
+    e_cam = transform.world_to_camera(scene.drawn_bond_end)
+    s_proj, e_proj = transform.project_camera(s_cam), transform.project_camera(e_cam)
+    usable = np.minimum(s_proj.depth, e_proj.depth) > transform.spec.near
+    depth = 0.5 * (s_proj.depth + e_proj.depth)
+    half = scene.drawn_bond_radius * pixels_per_unit(transform.spec, height, depth)
+    return s_proj.xy[usable], e_proj.xy[usable], half[usable]
+
+
+def _bond_cover(boxes: np.ndarray, bond_data) -> np.ndarray:
+    """Fraction of each box ``(S,4)`` lying on a drawn bond (grid sampled)."""
+
+    p0, p1, half = bond_data
+    if len(boxes) == 0 or len(p0) == 0:
+        return np.zeros(len(boxes))
+    nx, ny = _BOX_GRID
+    u, v = np.meshgrid((np.arange(nx) + 0.5) / nx, (np.arange(ny) + 0.5) / ny)
+    u, v = u.ravel(), v.ravel()
+    out = np.zeros(len(boxes))
+    seg_lo, seg_hi = np.minimum(p0, p1) - half[:, None], np.maximum(p0, p1) + half[:, None]
+    ab = p1 - p0
+    denom = np.maximum(np.einsum("bk,bk->b", ab, ab), 1e-12)
+    for start in range(0, len(boxes), 256):
+        chunk = boxes[start:start + 256]
+        # only (box, bond) pairs whose bounding boxes meet are measured
+        meet = (
+            (chunk[:, None, 0] <= seg_hi[None, :, 0]) & (chunk[:, None, 2] >= seg_lo[None, :, 0])
+            & (chunk[:, None, 1] <= seg_hi[None, :, 1]) & (chunk[:, None, 3] >= seg_lo[None, :, 1])
+        )
+        si, bi = np.nonzero(meet)
+        if len(si) == 0:
+            continue
+        px = chunk[si, 0, None] + u[None, :] * (chunk[si, 2] - chunk[si, 0])[:, None]
+        py = chunk[si, 1, None] + v[None, :] * (chunk[si, 3] - chunk[si, 1])[:, None]
+        rx, ry = px - p0[bi, 0, None], py - p0[bi, 1, None]
+        t = np.clip((rx * ab[bi, 0, None] + ry * ab[bi, 1, None]) / denom[bi, None], 0.0, 1.0)
+        dx, dy = rx - t * ab[bi, 0, None], ry - t * ab[bi, 1, None]
+        hit = dx * dx + dy * dy <= (half[bi] ** 2)[:, None]
+        first = np.flatnonzero(np.r_[True, si[1:] != si[:-1]])
+        covered = np.logical_or.reduceat(hit, first, axis=0)
+        out[start + si[first]] = covered.mean(axis=1)
+    return out
+
+
 def _boxes_overlap(a: np.ndarray, b: np.ndarray, pad: float) -> np.ndarray:
     """``a`` ``(S,4)`` against ``b`` ``(M,4)`` -> ``(S, M)`` overlap flags."""
 
@@ -344,16 +398,19 @@ def _count_collisions(
     atoms_radius: np.ndarray,
     atoms_index: np.ndarray,
     edge_data,
+    bond_data,
 ) -> dict[str, int]:
     """Collision counts for a set of label boxes.
 
     label_atom: pairs (label, other visible atom) whose disc the box hides by
     at least ``COVER_LIMIT``.  label_label: pairs of intersecting boxes.
     label_edge: labels whose box meets a drawn cell-edge segment.
+    label_bond: labels whose box is covered at least ``BOND_COVER_LIMIT`` by
+    drawn bond cylinders (a soft criterion: it is minimised, never a drop).
     """
 
     if len(boxes) == 0:
-        return {"label_atom": 0, "label_label": 0, "label_edge": 0}
+        return dict(_ZERO_COUNTS)
     cover = _cover_fraction(boxes, atoms_xy, atoms_radius)
     cover[owners[:, None] == atoms_index[None, :]] = 0.0
     overlap = _boxes_overlap(boxes, boxes, 0.0)
@@ -362,6 +419,7 @@ def _count_collisions(
         "label_atom": int((cover >= COVER_LIMIT).sum()),
         "label_label": int(np.triu(overlap, k=1).sum()),
         "label_edge": int(_hits_edges(boxes, p0, p1, half).sum()),
+        "label_bond": int((_bond_cover(boxes, bond_data) >= BOND_COVER_LIMIT).sum()),
     }
 
 
@@ -391,7 +449,7 @@ def _layout(
         key=lambda p: (int(p.metadata.get("atom_index", -1)), p.semantic_id),
     )
     scene = collect_scene(viewport)
-    empty = {"label_atom": 0, "label_label": 0, "label_edge": 0}
+    empty = dict(_ZERO_COUNTS)
     if scene.n_atoms == 0 or not labels:
         return LabelLayout(
             viewport.semantic_id, canvas, placement, key, (), (), (), empty, empty,
@@ -405,6 +463,7 @@ def _layout(
     for row, atom in enumerate(scene.atom_index):
         row_of.setdefault(int(atom), row)
     edge_data = _project_edges(scene, transform)
+    bond_data = _project_bonds(scene, transform, height)
     obstacle_rows = np.nonzero(atom_visible)[0]
     obs_xy = projected.xy[obstacle_rows]
     obs_r = projected.radius_px[obstacle_rows]
@@ -472,7 +531,11 @@ def _layout(
                 ok[len(_OUTSIDE_SLOTS):] &= contrast >= INSIDE_CONTRAST
             else:
                 ok[len(_OUTSIDE_SLOTS):] = False
-            cost = (cover.sum(axis=1) if cover.shape[1] else 0.0) + 0.02 * np.arange(len(SLOT_NAMES))
+            cost = (
+                (cover.sum(axis=1) if cover.shape[1] else 0.0)
+                + BOND_WEIGHT * _bond_cover(boxes, bond_data)
+                + 0.02 * np.arange(len(SLOT_NAMES))
+            )
             options.append((boxes, ok, cost))
         order = sorted(
             range(len(candidates)),
@@ -497,7 +560,7 @@ def _layout(
     def counts(boxes_list, owners_list):
         return _count_collisions(
             np.asarray(boxes_list, dtype=float).reshape(-1, 4),
-            np.asarray(owners_list, dtype=np.int64), obs_xy, obs_r, obs_id, edge_data,
+            np.asarray(owners_list, dtype=np.int64), obs_xy, obs_r, obs_id, edge_data, bond_data,
         )
 
     final = counts([p.box for p in placed], [p.atom_index for p in placed])
@@ -560,7 +623,7 @@ def label_report(layouts: Mapping[str, LabelLayout]) -> dict[str, Any]:
 
     values = list(layouts.values())
     total = lambda name: sum(getattr(v, name) for v in values)  # noqa: E731
-    keys = ("label_atom", "label_label", "label_edge")
+    keys = tuple(_ZERO_COUNTS)
     return {
         "placement": values[0].placement if values else None,
         "requested": total("n_labels"),

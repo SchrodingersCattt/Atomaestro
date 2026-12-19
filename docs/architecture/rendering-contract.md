@@ -107,7 +107,13 @@ slots touching the disc and five on the atom (the latter only when the text
 colour contrasts 4.5:1 with the atom colour). A slot is acceptable when the box
 is inside the frame, meets no drawn cell-edge segment (inflated by half the
 line width), overlaps no other box (1 px margin) and hides less than 10% of
-every other visible atom's disc. Choice order and tie-breaks are fixed, so
+every other visible atom's disc. Among acceptable slots the cost is the
+covered atom fraction, plus 8 times the fraction of the box lying on any drawn
+bond cylinder (the atom's own bonds and fade stubs included; sampled on an 8x4
+grid), plus 0.02 times the slot rank. The bond weight makes a single covered
+sample (1/32) outweigh the whole rank term, so bonds decide before compass
+order. Bonds are soft: they never drop a label; `label_bond` counts placed
+labels whose box is at least 10% on bonds. Choice order and tie-breaks are fixed, so
 the result is deterministic. A label with no acceptable slot is dropped and
 counted; it is never drawn over an atom, a label or an edge. Units are final
 output pixels before supersampling: `--scale` changes sampling, not the

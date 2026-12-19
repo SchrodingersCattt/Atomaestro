@@ -61,6 +61,9 @@ class SceneGeometry:
     bond_end: np.ndarray
     bond_radius: np.ndarray
     bond_atoms: np.ndarray
+    drawn_bond_start: np.ndarray
+    drawn_bond_end: np.ndarray
+    drawn_bond_radius: np.ndarray
     edges: np.ndarray
     edge_width_px: np.ndarray
     unmodelled: int
@@ -75,6 +78,7 @@ def collect_scene(viewport: ViewportPlan) -> SceneGeometry:
 
     index, centre, axes, lengths, rgb, opaque = [], [], [], [], [], []
     b_start, b_end, b_radius, b_atoms = [], [], [], []
+    d_start, d_end, d_radius = [], [], []
     edges, widths = [], []
     unmodelled = 0
     for primitive in viewport.primitives:
@@ -104,6 +108,11 @@ def collect_scene(viewport: ViewportPlan) -> SceneGeometry:
                 rgb.append(np.asarray(primitive.rgba[:3], dtype=float))
                 opaque.append(is_opaque)
             elif kind == "bond" and shape == "cylinder":
+                # every drawn bond (translucent and fade stubs included) is
+                # an obstacle for label placement, though not an occluder
+                d_start.append(np.asarray(meta["_raster_start"], dtype=float))
+                d_end.append(np.asarray(meta["_raster_end"], dtype=float))
+                d_radius.append(float(meta["_raster_radius"]))
                 if is_opaque and PERIODIC_FADE_RAMP not in meta:
                     ids = [int(v) for v in (meta.get("atom_indices") or ())][:2]
                     ids += [-1] * (2 - len(ids))
@@ -128,6 +137,9 @@ def collect_scene(viewport: ViewportPlan) -> SceneGeometry:
         bond_end=np.asarray(b_end, dtype=float).reshape(-1, 3),
         bond_radius=np.asarray(b_radius, dtype=float),
         bond_atoms=np.asarray(b_atoms, dtype=np.int64).reshape(-1, 2),
+        drawn_bond_start=np.asarray(d_start, dtype=float).reshape(-1, 3),
+        drawn_bond_end=np.asarray(d_end, dtype=float).reshape(-1, 3),
+        drawn_bond_radius=np.asarray(d_radius, dtype=float),
         edges=np.asarray(edges, dtype=float).reshape(-1, 2, 3),
         edge_width_px=np.asarray(widths, dtype=float),
         unmodelled=unmodelled,

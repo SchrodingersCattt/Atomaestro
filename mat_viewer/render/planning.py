@@ -12,12 +12,12 @@ from ..config import atom_radius as configured_atom_radius
 from ..config import element_color as configured_element_color
 from .bond_annotations import bond_annotation_primitives
 from .compass_overlay import attach_lattice_compass_metadata
+from .overlay.labels import apply_label_layout, atom_label_primitive
 from .contracts import (
     CameraSpec,
     Primitive,
     RenderPlan,
     RenderSpec,
-    TextPrimitive,
     TriangleMeshPrimitive,
     ViewSpec,
     ViewportPlan,
@@ -26,7 +26,6 @@ from .geometry import (
     aromatic_ring_primitive,
     bond_line_primitives,
     bond_primitives,
-    color_to_rgba,
     ellipsoid_axes_primitive,
     ellipsoid_hatch_primitive,
     ellipsoid_primitive,
@@ -365,14 +364,7 @@ def prepare_render(
 
         if render_spec.show_labels:
             primitives.append(
-                TextPrimitive(
-                    semantic_id=f"label:{index}:{label}",
-                    position=tuple(position),
-                    text=label,
-                    rgba=color_to_rgba(color),
-                    offset_px=(5.0, -5.0),
-                    metadata={"kind": "atom_label", "atom_index": index},
-                )
+                atom_label_primitive(index, label, position, render_spec.background)
             )
 
     if disordered_source_indices and disorder_style != "none":
@@ -641,7 +633,7 @@ def prepare_render(
     )
     if render_spec.show_axes:
         attach_lattice_compass_metadata(metadata, warnings, lattice)
-    return RenderPlan(
+    plan = RenderPlan(
         width=render_spec.width,
         height=render_spec.height,
         background=render_spec.background,
@@ -649,6 +641,9 @@ def prepare_render(
         metadata=metadata,
         warnings=tuple(warnings),
     )
+    if render_spec.show_labels:  # the camera is final: place the labels
+        plan = apply_label_layout(plan, render_spec.label_placement)
+    return plan
 
 
 def _coerce_dataclass(cls: type, value: Any):

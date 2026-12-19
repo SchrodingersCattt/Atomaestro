@@ -201,6 +201,10 @@ class RenderSpec:
     show_cell: bool = True
     show_axes: bool = False
     show_labels: bool = False
+    # "slots": place each shown label in a collision-free slot around its atom
+    # (labels without a free slot are dropped and reported); "fixed": the
+    # historical (5, -5) px offset for every visible atom, no avoidance.
+    label_placement: Literal["slots", "fixed"] = "slots"
     cell_color: str = "#333333"
     cell_width_px: float = 2.0
     aromatic_rings: Literal["bonds", "circle", "disk"] = "bonds"
@@ -254,6 +258,8 @@ class RenderSpec:
             raise ValueError(
                 "backend must be 'cpu', 'matplotlib', 'plotly', or 'gpu'"
             )
+        if self.label_placement not in ("slots", "fixed"):
+            raise ValueError("label_placement must be 'slots' or 'fixed'")
         if any(
             int(value) != value or int(value) <= 0
             for value in (self.width, self.height, self.scale)
@@ -523,10 +529,16 @@ class LinePrimitive:
 class TextPrimitive:
     """World-anchored text with optional opaque-surface anchor occlusion.
 
-    Depth testing hides the whole label when its anchor is behind nearer
-    opaque mesh or line geometry.  Transparent geometry does not hide labels,
-    and the pixel offset does not move the depth-test sample away from the
-    anchor.  Camera clipping applies regardless of ``depth_test``.
+    Generic text: depth testing hides the whole label when its anchor is
+    behind nearer opaque mesh or line geometry.  Transparent geometry does not
+    hide labels, and the pixel offset does not move the depth-test sample away
+    from the anchor.  Camera clipping applies regardless of ``depth_test``.
+
+    Atom labels (``metadata["kind"] == "atom_label"``) are annotations of
+    their atom and follow ``render.overlay.labels`` instead: visibility is
+    decided once at plan time (the atom must be visible), the position is a
+    placement slot (``offset_px`` and ``label_origin_px``), and a shown label
+    is drawn whole, so ``depth_test`` is ``False`` for them.
     """
 
     semantic_id: str

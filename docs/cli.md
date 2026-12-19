@@ -671,7 +671,8 @@ export requires `[plotly-export]`; a failure is reported without substitution.
 | `--periodic-bond-opacity ALPHA` | `0.0` | Opacity in `[0, 1]` at the outer tip of each outward periodic extension, as a fraction of the extension's core-side opacity |
 | `--include-boundary-replicas` / `--no-boundary-replicas` | periodic input on | Unit-cell fragment copies; see below |
 | `--show-cell` / `--no-cell` | auto | On for periodic input and off for nonperiodic or synthetic-cell input; explicit flags override |
-| `--show-labels` / `--no-labels` | off | Show/hide atom labels |
+| `--show-labels` / `--no-labels` | off | Show/hide atom labels; see [Atom labels](#atom-labels) |
+| `--label-placement slots\|fixed` | `slots` | Where labels go: a free slot around each atom, or the fixed `(5, -5)` px offset; see [Atom labels](#atom-labels) |
 | `--show-axes` / `--no-axes` | off | Show/hide the camera-projected crystallographic a/b/c compass |
 | `--cell-color COLOR` | `#333333` | Unit-cell edge colour |
 | `--cell-width PX` | 2.0 | Unit-cell edge width |
@@ -680,6 +681,69 @@ export requires `[plotly-export]`; a failure is reported without substitution.
 The cell and lattice compass are foreground overlays, so dense atoms, bonds,
 or polyhedra do not depth-occlude them. `--monochrome` remains a rejected
 legacy flag.
+
+### Atom labels
+
+`--show-labels` annotates atoms with their site labels. A label belongs to
+its atom, so one rule decides what is shown and another where it goes. Both
+are computed once from the render plan and the final camera and output size,
+and the CPU PNG, SVG/PDF, Matplotlib and Plotly backends draw the same result.
+
+- **Shown.** A label is drawn if and only if its atom is visible in the final
+  image. At least a quarter (`VISIBLE_DISC_FRACTION = 0.25`) of the atom's
+  projected disc must be inside the frame and not hidden by another opaque
+  atom or bond. The atom's own sphere and its own bonds never hide it.
+  Translucent atoms (disorder) are visible. A drawn label is complete and on
+  top of the structure: it is never clipped by depth.
+- **Where (`--label-placement slots`, the default).** Each label goes in one
+  of 13 slots around its atom's disc: eight compass positions touching the disc,
+  then five positions on the atom itself that are used only when the text
+  colour contrasts with the atom colour (WCAG 4.5:1). A slot is acceptable when the
+  text box is inside the frame, crosses no drawn cell edge, overlaps no other
+  label, and hides less than 10% of any other visible atom's disc. Labels with
+  the fewest acceptable slots choose first (ties by atom index), and each takes the
+  acceptable slot that hides least, then the first in the order above.
+  A label with no acceptable slot is **dropped**, never drawn on top of
+  something. Text sizes are annotation units (8 pt at 96 dpi); structural
+  geometry stays in Å.
+- **`--label-placement fixed`.** Every visible atom's label is drawn at a fixed
+  `(5, -5)` px offset with no collision handling and none dropped. Use it to
+  reproduce renders from before label placement, or when no label may be
+  omitted and overlaps are acceptable. The collision counts below show what
+  you accept.
+- **Colour.** One text colour for the whole render: near-black or white,
+  whichever has the larger contrast ratio against `--background` (at least
+  4.5:1 for every background). It does not depend on the element.
+
+`--json` reports the layout under `labels` (also in `result.metadata.labels`):
+
+```json
+"labels": {
+  "placement": "slots", "requested": 42, "placed": 34, "hidden": 2, "dropped": 6,
+  "hidden_atoms": [0, 1], "dropped_atoms": [3, 11, 12, 22, 27, 32],
+  "dropped_labels": ["C3", "..."],
+  "collisions": {"label_atom": 0, "label_label": 0, "label_edge": 0},
+  "collisions_fixed_offset": {"label_atom": 28, "label_label": 23, "label_edge": 5},
+  "unmodelled_occluders": 0
+}
+```
+
+`hidden` labels belong to atoms that are not visible; `dropped` labels belong
+to visible atoms that found no slot. `collisions` counts what remains in the
+drawn layout (label-atom pairs where a box hides at least 10% of another
+atom's disc, intersecting label pairs, and labels crossing a cell edge);
+`collisions_fixed_offset` is the same count for the `fixed` offset at this view,
+for comparison. When labels are dropped, `warnings` gets one notice naming the
+atoms. A dropped label is not an error: choose another view, a larger
+`--width`/`--height`, or `fixed`.
+`unmodelled_occluders` counts opaque meshes other than atoms and bonds
+(for example opaque polyhedron faces); they do not hide labels in this model.
+
+The `--renderer batch` kernel (selected automatically from 100,000 atom-frames)
+does not use this layout: its labels keep the earlier anchor depth test and the
+fixed offset. GPU output rejects text primitives, the standalone WebGL viewer
+draws no atom text, and the Dash viewer places its labels in world space. The
+conformance ledger lists each gap (`tests/conformance/label_conformance.py`).
 
 `--fade-periodic-bonds` applies in every `--view` (unit cell, formula unit,
 asymmetric unit, cluster) and after `--repeat`, crops and slabs. The

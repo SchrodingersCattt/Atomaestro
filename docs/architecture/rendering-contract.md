@@ -72,6 +72,64 @@ quantities at the rasterisation boundary (marker size, line width, glyph
 extent) are derived from the projection of the geometry at the current
 `s`.
 
+## Atom labels
+
+Labels are annotations: their size is screen-sized (`TextPrimitive.size_pt`,
+points at 96 dpi), their anchor is an atom centre in Å. They follow one
+contract in every backend that draws them
+(`mat_viewer/render/overlay/labels.py`, `label_visibility.py`).
+
+**Visibility, defined once.** A label is shown if and only if its atom is
+visible in the final image. For each atom the plan stage samples 32 equal-area
+points of the projected disc (the atom's bounding disc; ellipsoids use their
+longest semi-axis). A sample is *on the atom* where the view ray meets the
+atom's own sphere or ellipsoid. It is *visible* when it lies inside the canvas
+and no other opaque atom or bond cylinder has a surface nearer to the camera
+on that ray. The atom is visible when at least 25% of its on-surface samples
+are visible. The atom's own surface and the bonds that name it in
+`atom_indices` never hide it. Translucent geometry (alpha below 1, periodic
+fade stubs) never hides anything, and a translucent atom is itself visible.
+Opaque meshes other than atoms and bonds are not modelled and are counted in
+`unmodelled_occluders`. A shown label is drawn whole and on top of structure.
+`TextPrimitive.depth_test` is `False` for atom labels because the decision
+was made at plan time; the anchor depth test of the earlier renderers culled
+every label of an opaque atom, since the atom's own front surface is always
+nearer than its centre.
+
+The 25% threshold is a choice: an atom with a quarter of its disc showing is
+still identifiable by its label, while a label for an atom that is almost
+entirely behind another atom would point at the wrong thing.
+
+**Placement.** After the camera and the output size are final, each shown
+label's ink box (DejaVu Sans, the file matplotlib bundles, measured at 4x and
+scaled back) takes one slot around its atom's projected disc: eight compass
+slots touching the disc and five on the atom (the latter only when the text
+colour contrasts 4.5:1 with the atom colour). A slot is acceptable when the box
+is inside the frame, meets no drawn cell-edge segment (inflated by half the
+line width), overlaps no other box (1 px margin) and hides less than 10% of
+every other visible atom's disc. Choice order and tie-breaks are fixed, so
+the result is deterministic. A label with no acceptable slot is dropped and
+counted; it is never drawn over an atom, a label or an edge. Units are final
+output pixels before supersampling: `--scale` changes sampling, not the
+layout. The layout is stored in the plan (`offset_px`, `label_origin_px`,
+`label_slot`, `label_status`) with a key of the camera and canvas it was
+computed for; a backend recomputes when the key no longer matches. The pure
+function `label_layout(plan, camera, canvas)` returns the placed boxes and
+the counts without touching the plan.
+
+**Colour.** One text colour per render, chosen from the background by
+contrast ratio, not from the element.
+
+**Backends.** Backends take positions from the layout and do not decide
+visibility or placement themselves. CPU raster, CPU vector (SVG/PDF) and
+Matplotlib draw each label at its stored origin. Plotly places 3D text by
+compass position, so it receives the slot direction and the same size, not the
+pixel position. The conformance suite
+(`tests/conformance/test_label_conformance.py`) checks that each drawn set
+equals the shared set and that positions agree. Its ledger holds the backends
+that do not follow the layout yet: GPU (text primitives rejected), the numba
+batch kernel, the legacy Dash trace path and the standalone WebGL viewer.
+
 ## Unsupported scales
 
 A backend that cannot represent a requested scale or projection reports

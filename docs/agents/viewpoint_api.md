@@ -102,6 +102,7 @@ Labels are not part of the score.
 More than `LARGE_SCENE_ATOMS = 2000` drawn atoms take one deterministic path
 without scoring: the largest-face axis, the same vertical convention and the
 same 2 degree yaw and pitch. The JSON reports `selection: large_scene`.
+The same path is taken, with the reason in the JSON, when the estimated raster work of the drawn set exceeds `LARGE_SCENE_RASTER_WORK` (8e6 pixels; a degenerate cell with thousands of long fade stubs around two atoms, not an ordinary scene: a 1000-atom rock-salt block is about 3e6).
 
 ## Entry points
 

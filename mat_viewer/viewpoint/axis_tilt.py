@@ -60,6 +60,9 @@ SAME_DIRECTION_DEG = 0.5
 
 # More drawn atoms than this: the default skips scoring (see select_default).
 LARGE_SCENE_ATOMS = 2000
+# Estimated raster work above this also skips scoring (degenerate geometry:
+# long primitives next to tiny features). Ordinary scenes stay below 4e6.
+LARGE_SCENE_RASTER_WORK = 8.0e6
 
 # Search grid. ``COARSE`` is stage 1, ``FINE`` is stage 2 on the best combinations.
 SEARCH_ANGLES_COARSE = (0.0, 2.0, -2.0, 5.0, -5.0)
@@ -186,14 +189,21 @@ def select_default(
     matrix = np.asarray(matrix, dtype=float)
     if large_scene_atoms is None:
         large_scene_atoms = LARGE_SCENE_ATOMS
-    unscored = drawn is None or drawn.n_atoms > large_scene_atoms
+    too_costly = drawn is not None and drawn.n_atoms <= large_scene_atoms and (
+        raster.estimated_raster_work(drawn) > LARGE_SCENE_RASTER_WORK
+    )
+    unscored = drawn is None or drawn.n_atoms > large_scene_atoms or too_costly
     if unscored:
         axis = largest_face_camera_axis(matrix)
         parameters = ViewParameters(axis, 1, default_vertical(matrix, axis), yaw, pitch)
         reason = (
             "no drawn set was supplied"
             if drawn is None
-            else f"more than {large_scene_atoms} drawn atoms; used the largest-face axis"
+            else (
+                "drawn primitives too long for the scoring raster; used the largest-face axis"
+                if too_costly
+                else f"more than {large_scene_atoms} drawn atoms; used the largest-face axis"
+            )
         )
         return _selection(drawn, matrix, parameters, None, None, 0, "lattice_only" if drawn is None else "large_scene", reason=reason)
     scored: list[tuple[float, ViewParameters, object]] = []
@@ -384,6 +394,7 @@ __all__ = [
     "DEFAULT_TILT_WEIGHT",
     "DEFAULT_YAW_DEG",
     "LARGE_SCENE_ATOMS",
+    "LARGE_SCENE_RASTER_WORK",
     "Selection",
     "ViewParameters",
     "axis_candidates",

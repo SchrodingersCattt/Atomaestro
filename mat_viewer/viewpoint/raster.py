@@ -112,6 +112,37 @@ def fit_frame(
     return half, (0.5 * (x0 + x1), 0.5 * (y0 + y1)), content_fill(width, height, aspect)
 
 
+def estimated_raster_work(drawn: DrawnScene) -> float:
+    """Rough pixel count of one scored view (view independent upper bound).
+
+    Each sphere and capsule stamps its screen box. The box area is bounded by
+    the squared length of the primitive and the grid pitch comes from the
+    smallest feature and the content extent, exactly as in ``score_view``.
+    Content with very long primitives next to very small features (a handful
+    of atoms in a cell much smaller than the atoms, with thousands of fade
+    stubs) costs seconds per candidate and a lot of memory; it is far from the
+    ordinary range (about 3e6 for a 1000-atom rock-salt block, 1.6e7 for that
+    degenerate case).
+    """
+    n_atoms = drawn.n_atoms
+    n_bonds = len(drawn.bond_radius)
+    if not n_atoms and not n_bonds:
+        return 0.0
+    points = [drawn.centers] if n_atoms else []
+    if n_bonds:
+        points += [drawn.bond_start, drawn.bond_end]
+    extent = float(np.linalg.norm(np.ptp(np.vstack(points), axis=0)))
+    features = [drawn.radii.min()] if n_atoms else []
+    if n_bonds:
+        features.append(drawn.bond_radius.min())
+    pitch = max(min(features) * RASTER_FEATURE_FRACTION, extent / RASTER_MAX_SIDE, 1e-9)
+    area = float(np.sum((2.0 * drawn.radii) ** 2)) if n_atoms else 0.0
+    if n_bonds:
+        length = np.linalg.norm(drawn.bond_end - drawn.bond_start, axis=1) + 2.0 * drawn.bond_radius
+        area += float(np.sum(length**2))
+    return area / pitch**2
+
+
 def _expand_boxes(ia, ja, width, height):
     """Flat ``(owner, gx, gy)`` for every pixel of every box, chunk by chunk."""
     counts = width * height

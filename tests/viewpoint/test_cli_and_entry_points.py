@@ -291,3 +291,39 @@ def test_tui_default_camera_reports_zero_roll_not_360() -> None:
         camera = Camera.from_view_name(name, load_for_tui(str(ROOT / "docs/qa/urea-default.cif")))
         assert 0.0 <= camera.roll < 360.0
         assert 0.0 <= camera.azimuth < 360.0
+
+
+def test_degenerate_cell_takes_the_large_scene_path_not_a_slow_raster(tmp_path) -> None:
+    """Two atoms in a 0.25 A cell draw thousands of long fade stubs."""
+    from mat_viewer.loader.core import build_loaded_crystal
+
+    cif = tmp_path / "tiny.cif"
+    cif.write_text(
+        "\n".join(
+            [
+                "data_tiny",
+                "_cell_length_a 0.25",
+                "_cell_length_b 0.25",
+                "_cell_length_c 0.25",
+                "_cell_angle_alpha 90",
+                "_cell_angle_beta 90",
+                "_cell_angle_gamma 90",
+                "_space_group_name_H-M_alt 'P 1'",
+                "loop_",
+                "_space_group_symop_operation_xyz",
+                "'x, y, z'",
+                "loop_",
+                "_atom_site_label",
+                "_atom_site_type_symbol",
+                "_atom_site_fract_x",
+                "_atom_site_fract_y",
+                "_atom_site_fract_z",
+                "_atom_site_occupancy",
+                "C1 C 0.02 0.04 0.08 1",
+                "O1 O 0.70 0.80 0.90 1",
+                "",
+            ]
+        )
+    )
+    bundle = build_loaded_crystal(name="tiny", cif_path=str(cif))
+    assert bundle.scene["_view_recommendation"]["selection"] == "large_scene"

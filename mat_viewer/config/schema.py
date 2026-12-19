@@ -98,7 +98,7 @@ BUILTIN_STYLE: dict[str, Any] = {
     # strict cell. A config or preset may set True/False explicitly.
     "fade_periodic_bonds": None,
     "periodic_bond_opacity": 0.0,
-    "projection": "perspective",
+    "projection": "orthographic",
     "camera_eye_distance": 1.8,
     "background": "#FFFFFF",
     "label_color": "#111111",

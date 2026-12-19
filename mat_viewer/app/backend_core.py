@@ -439,8 +439,8 @@ class _CoreBackendMixin:
             # Plotly camera dict. ``style_for_state`` propagates this
             # to ``style["projection"]`` so the renderer picks it up.
             "projection": _coerce_projection(
-                style.get("projection", "perspective"),
-                fallback="perspective",
+                style.get("projection", "orthographic"),
+                fallback="orthographic",
             ),
             "cutoff": 10.0,
         }

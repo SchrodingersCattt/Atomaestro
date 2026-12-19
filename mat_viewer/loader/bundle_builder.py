@@ -30,7 +30,6 @@ def build_loaded_crystal_from_atoms(
     title: Optional[str] = None,
     preset: Optional[Dict[str, Any]] = None,
     source: str = "upload",
-    view_weights: Optional[Dict[str, float]] = None,
     view_strategy: Optional[str] = None,
     molcrys_analysis=None,
     bond_scale: float | None = None,
@@ -128,13 +127,9 @@ def build_loaded_crystal_from_atoms(
         recommendation = resolve_initial_view(
             name=name,
             source=source,
-            raw_atoms=raw_atoms,
             M=M,
-            cell=cell,
             preset=preset,
-            view_weights=view_weights,
             view_strategy=view_strategy,
-            molcrys_analysis=molcrys_analysis,
         )
     view_dir = np.asarray(recommendation.direction, dtype=float)
     up = np.asarray(recommendation.up, dtype=float)

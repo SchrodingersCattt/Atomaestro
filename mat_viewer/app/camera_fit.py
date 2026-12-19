@@ -317,7 +317,7 @@ def fit_target_points(
         mode = raw
     if mode is None:
         mode = style.get("projection")
-    mode = str(mode or "perspective").lower()
+    mode = str(mode or "orthographic").lower()
     points: list[np.ndarray] = []
     if style.get("show_unit_cell"):
         from .backend_camera import _displayed_cell_corners
@@ -418,7 +418,7 @@ def framed_fit_camera(backend, state: dict[str, Any], payload: dict[str, Any] | 
             spans = [hi - lo for lo, hi in ranges]
             longest = max(spans)
             aspect = {axis: spans[index] / longest for index, axis in enumerate("xyz")}
-    projection = str(style.get("projection") or "perspective")
+    projection = str(style.get("projection") or "orthographic")
     passes = PERSPECTIVE_TANGENT_PASSES if projection.lower() == "perspective" else 1
     guess = style["camera"]
     fitted, scale = guess, 1.0

@@ -12,6 +12,7 @@ from typing import Any, Dict
 
 from .cli_controls import add_disorder_arguments, add_isosurface_arguments, bond_thresholds_from_args
 from .cli_controls import add_periodic_fade_arguments, apply_periodic_fade_overrides
+from .cli_viewpoint import CameraAxisAction
 from .frame_selection import parse_frame_indices as _parse_frame_indices
 
 _DISPLAY_MODES = ("auto", "formula_unit", "unit_cell", "asymmetric_unit", "cluster")
@@ -29,7 +30,6 @@ _SHADINGS = ("smooth", "flat")
 _IMAGE_EXTENSIONS = (".png", ".pdf", ".svg")
 _ANIMATION_EXTENSIONS = (".gif", ".mp4")
 _SUPPORTED_EXTENSIONS = _IMAGE_EXTENSIONS + (".html",) + _ANIMATION_EXTENSIONS
-_CAMERA_AXES = ("a", "b", "c", "a*", "b*", "c*")
 
 
 def _build_render_parser(
@@ -198,11 +198,15 @@ def _build_render_parser(
     camera_direction = p.add_mutually_exclusive_group()
     camera_direction.add_argument(
         "--camera-axis",
-        choices=_CAMERA_AXES,
+        action=CameraAxisAction,
+        metavar="[+|-]AXIS",
         default=None,
         help=(
-            "Align the camera with a real or reciprocal lattice axis "
-            "(default: reciprocal normal of the largest lattice face)."
+            "Look along a real or reciprocal lattice axis (a, b, c, a*, b*, "
+            "c*; a leading - looks from the other side). Alone it is the "
+            "exact axis view with a real lattice vector vertical; add "
+            "--yaw, --pitch, --vertical to tilt or turn it. Default "
+            "without this flag: see --view-strategy."
         ),
     )
     camera_direction.add_argument(
@@ -374,18 +378,6 @@ def _build_render_parser(
         "--config",
         metavar="JSON",
         help="Path to a JSON file with full style overrides. CLI flags take precedence over config values.",
-    )
-
-    # View-direction scoring weights
-    p.add_argument(
-        "--view-weights",
-        metavar="JSON",
-        help=(
-            "JSON dict of auto-view scoring weight overrides. "
-            "Keys: organic_plane, organic_depth, aspect, robust_sep, "
-            "close_contact, occlusion, cluster_crowding, elev_pen. "
-            'Example: \'{"occlusion": 3.0, "elev_pen": 0.5}\''
-        ),
     )
 
     p.add_argument(
@@ -694,12 +686,8 @@ def _apply_camera_overrides(
     """Apply deterministic CLI camera controls to Plotly and flat renderers."""
     import numpy as np
 
-    from ..math.rotation import (
-        axis_camera_basis,
-        largest_face_camera_axis,
-        normalize_vector,
-        orthogonalise_up,
-    )
+    from ..math.rotation import normalize_vector, orthogonalise_up
+    from ..viewpoint.recommend import lattice_camera
 
     up_hint = np.asarray(args.camera_up or [0.0, 1.0, 0.0], dtype=float)
     if args.camera_position is not None:
@@ -712,20 +700,18 @@ def _apply_camera_overrides(
         eye = view_direction * float(args.camera_distance)
     else:
         matrix = np.asarray(scene.get("M"), dtype=float)
-        axis = args.camera_axis or largest_face_camera_axis(matrix)
-        if matrix.shape == (3, 3) and np.all(np.isfinite(matrix)):
-            basis = axis_camera_basis(matrix, axis)
-            view_direction = basis[2]
-            up = (
-                basis[1]
-                if args.camera_up is None
-                else orthogonalise_up(view_direction, up_hint)
-            )
-        elif axis == "c":
-            view_direction = np.array([0.0, 0.0, 1.0], dtype=float)
+        if matrix.shape != (3, 3) or not np.all(np.isfinite(matrix)):
+            raise ValueError("the default camera requires a valid lattice matrix")
+        view_direction, up = lattice_camera(
+            matrix,
+            args.camera_axis,
+            sense=getattr(args, "camera_sense", 1),
+            vertical=getattr(args, "vertical", None),
+            yaw=getattr(args, "yaw", None),
+            pitch=getattr(args, "pitch", None),
+        )
+        if args.camera_up is not None:
             up = orthogonalise_up(view_direction, up_hint)
-        else:
-            raise ValueError(f"camera axis {axis!r} requires a valid lattice matrix")
         eye = view_direction * float(args.camera_distance)
 
     scene["view_direction"] = np.asarray(view_direction, dtype=float)

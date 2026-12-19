@@ -657,25 +657,19 @@ def test_polyhedron_summary_reports_effective_paint_and_count() -> None:
     ]
 
 
-def test_default_camera_fits_a_large_scene() -> None:
+def test_default_camera_fits_a_large_scene(tmp_path: Path) -> None:
+    from argparse import Namespace
+
+    from _viewpoint_helpers import load, write_cif
     from mat_viewer.cli import _camera_spec
 
-    bundle = SimpleNamespace(
-        M=np.diag([100.0, 100.0, 100.0]),
-        scene={
-            "bounds": {
-                "center": [50.0, 50.0, 50.0],
-                "mins": [0.0, 0.0, 0.0],
-                "maxs": [100.0, 100.0, 100.0],
-            }
-        },
-    )
-    structure = SimpleNamespace(frames=(SimpleNamespace(bundle=bundle),))
-    args = SimpleNamespace(
+    structure = load(write_cif(tmp_path / "big.cif", abc=(100.0, 100.0, 100.0)))
+    args = Namespace(
+        output="figure.png",
         width=900,
         height=720,
-        show_hydrogen=False,
-        show_cell=True,
+        show_hydrogen=True,
+        show_unit_cell=True,
         camera_position=None,
         camera_up=None,
         view_direction=None,

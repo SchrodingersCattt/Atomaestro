@@ -23,6 +23,16 @@ class WorkloadInspection:
     lammps_dump: bool
 
 
+def _camera_options(args: argparse.Namespace) -> dict:
+    """``--camera-axis`` sense, yaw, pitch and vertical for the batch camera."""
+    return {
+        "sense": getattr(args, "camera_sense", 1),
+        "vertical": getattr(args, "vertical", None),
+        "yaw": getattr(args, "yaw", None),
+        "pitch": getattr(args, "pitch", None),
+    }
+
+
 def add_batch_render_arguments(parser: argparse.ArgumentParser) -> None:
     """Register array-renderer controls shared by static and animated output."""
 
@@ -348,6 +358,7 @@ def render_batch_if_selected(
             fps=fps,
             projection=args.projection,
             camera_axis=args.camera_axis,
+            camera_options=_camera_options(args),
             view_direction=tuple(args.view_direction) if args.view_direction else None,
             camera_position=(
                 tuple(args.camera_position) if args.camera_position else None
@@ -391,6 +402,7 @@ def render_batch_if_selected(
             fps=fps,
             projection=args.projection,
             camera_axis=args.camera_axis,
+            camera_options=_camera_options(args),
             view_direction=tuple(args.view_direction) if args.view_direction else None,
             camera_position=(
                 tuple(args.camera_position) if args.camera_position else None

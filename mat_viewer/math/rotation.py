@@ -121,30 +121,145 @@ def largest_face_camera_axis(matrix: np.ndarray) -> str:
     return axis
 
 
-def axis_camera_basis(matrix: np.ndarray, axis: str) -> np.ndarray:
-    """Return a VESTA-style camera basis aligned to a lattice axis."""
+# Real lattice vector that stands vertical on screen for each view axis. An
+# edge of the cell is therefore vertical, never a reciprocal direction.
+AXIS_VERTICAL_DEFAULT = {"a": "c", "a*": "c", "b": "c", "b*": "c", "c": "b", "c*": "b"}
+# Both in-plane real vectors per axis, default first.
+AXIS_VERTICAL_OPTIONS = {
+    "a": ("c", "b"),
+    "a*": ("c", "b"),
+    "b": ("c", "a"),
+    "b*": ("c", "a"),
+    "c": ("b", "a"),
+    "c*": ("b", "a"),
+}
+REAL_AXIS_KEYS = ("a", "b", "c")
+# A vertical within this angle of the view axis would collapse on screen.
+MIN_VERTICAL_ANGLE_DEG = 30.0
+
+_AXIS_ALIASES = {
+    "astar": "a*",
+    "a-star": "a*",
+    "areciprocal": "a*",
+    "a_reciprocal": "a*",
+    "bstar": "b*",
+    "b-star": "b*",
+    "breciprocal": "b*",
+    "b_reciprocal": "b*",
+    "cstar": "c*",
+    "c-star": "c*",
+    "creciprocal": "c*",
+    "c_reciprocal": "c*",
+}
+
+
+def canonical_axis(axis: str) -> str:
+    """Normalise an axis name (``a``, ``b*``, ``cstar`` ...) or raise."""
     key = str(axis).strip().lower().replace(" ", "")
-    aliases = {
-        "astar": "a*",
-        "a-star": "a*",
-        "areciprocal": "a*",
-        "a_reciprocal": "a*",
-        "bstar": "b*",
-        "b-star": "b*",
-        "breciprocal": "b*",
-        "b_reciprocal": "b*",
-        "cstar": "c*",
-        "c-star": "c*",
-        "creciprocal": "c*",
-        "c_reciprocal": "c*",
-    }
-    key = aliases.get(key, key)
+    key = _AXIS_ALIASES.get(key, key)
     if key not in AXIS_VIEW_KEYS:
         raise ValueError(f"unknown axis: {axis!r}; pick one of {AXIS_VIEW_KEYS}")
+    return key
 
+
+def real_lattice_vectors(matrix: np.ndarray) -> dict[str, np.ndarray]:
+    """Unit real lattice vectors ``a``, ``b``, ``c`` (rows of ``matrix``)."""
     axes = lattice_axes(matrix)
-    up_key = {"a": "c", "b": "c", "c": "b", "a*": "c*", "b*": "c*", "c*": "b*"}[key]
-    return orthonormal_camera_basis(axes[key], axes[up_key])
+    return {key: axes[key] for key in REAL_AXIS_KEYS}
+
+
+def admissible_verticals(matrix: np.ndarray, axis: str) -> tuple[str, ...]:
+    """Real lattice vectors that may stand vertical for ``axis``.
+
+    Both in-plane vectors qualify unless one lies within
+    :data:`MIN_VERTICAL_ANGLE_DEG` of the view axis (either sense). The
+    default vertical comes first.
+    """
+    key = canonical_axis(axis)
+    axes = lattice_axes(matrix)
+    limit = np.cos(np.deg2rad(MIN_VERTICAL_ANGLE_DEG))
+    return tuple(
+        vertical
+        for vertical in AXIS_VERTICAL_OPTIONS[key]
+        if abs(float(np.dot(axes[vertical], axes[key]))) <= limit
+    )
+
+
+def default_vertical(matrix: np.ndarray, axis: str) -> str:
+    """The convention vertical (a, b -> c; c -> b), or the next admissible one."""
+    key = canonical_axis(axis)
+    options = admissible_verticals(matrix, key)
+    if not options:
+        raise ValueError(
+            f"no real lattice vector is at least {MIN_VERTICAL_ANGLE_DEG:g} "
+            f"degrees from the {key} view axis; the cell is too degenerate"
+        )
+    return options[0]
+
+
+def axis_tilt_camera(
+    matrix: np.ndarray,
+    axis: str,
+    sense: int = 1,
+    vertical: str | None = None,
+    yaw: float = 0.0,
+    pitch: float = 0.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Camera ``(direction, up)`` for ``(axis, sense, vertical, yaw, pitch)``.
+
+    ``direction`` points from the scene to the camera. The base view looks
+    along ``sense * axis``. ``yaw`` rotates the camera about the unit
+    vertical ``u`` (``+yaw`` moves the camera toward the base view's
+    screen-right). ``pitch`` then rotates it about the yawed screen-right
+    (``+pitch`` moves the camera toward screen-up). The screen-up vector is
+    the projection of ``+u`` on the plane normal to ``direction``, so the
+    ``u`` cell edges are exactly vertical on screen for every yaw and
+    pitch: there is no roll.
+
+    ``vertical`` is ``a``, ``b`` or ``c`` (a real lattice vector). A
+    vertical within :data:`MIN_VERTICAL_ANGLE_DEG` of the axis raises.
+    """
+    key = canonical_axis(axis)
+    if sense not in (1, -1):
+        raise ValueError("sense must be +1 or -1")
+    if vertical is None:
+        vertical = default_vertical(matrix, key)
+    if vertical not in REAL_AXIS_KEYS:
+        raise ValueError(
+            f"vertical must be a real lattice vector {REAL_AXIS_KEYS}, got {vertical!r}"
+        )
+    if vertical not in admissible_verticals(matrix, key):
+        raise ValueError(
+            f"vertical {vertical!r} is within {MIN_VERTICAL_ANGLE_DEG:g} degrees "
+            f"of the {key} view axis and would collapse on screen; choose "
+            f"another vertical"
+        )
+    yaw, pitch = float(yaw), float(pitch)
+    if not (np.isfinite(yaw) and np.isfinite(pitch)):
+        raise ValueError("yaw and pitch must be finite angles in degrees")
+    axes = lattice_axes(matrix)
+    vertical_unit = axes[vertical]
+    base = sense * axes[key]
+    # Rodrigues rotation by +yaw about u moves d toward u x d, the base
+    # screen-right (right = up x direction for a scene-to-camera direction).
+    yawed = normalize_vector(rotate_vector(base, vertical_unit, yaw), name="direction")
+    up_yawed = orthogonalise_up(yawed, vertical_unit)
+    right = np.cross(up_yawed, yawed)
+    # Rodrigues about the screen-right by +angle moves d toward right x d =
+    # -up, so a camera-up pitch uses the negative angle.
+    direction = normalize_vector(rotate_vector(yawed, right, -pitch), name="direction")
+    return direction, orthogonalise_up(direction, vertical_unit)
+
+
+def axis_camera_basis(matrix: np.ndarray, axis: str) -> np.ndarray:
+    """Return a ``[right, up, direction]`` camera basis aligned to a lattice axis.
+
+    The up vector is the default real lattice vertical (see
+    :func:`default_vertical`), so a cell edge is vertical on screen.
+    """
+    key = canonical_axis(axis)
+    direction, up = axis_tilt_camera(matrix, key, 1, None, 0.0, 0.0)
+    return orthonormal_camera_basis(direction, up)
 
 
 def view_rotation(view_vec, up_vec=None):
@@ -165,8 +280,17 @@ def view_vec_to_elev_azim(view_vec):
 
 
 __all__ = [
+    "AXIS_VERTICAL_DEFAULT",
+    "AXIS_VERTICAL_OPTIONS",
     "AXIS_VIEW_KEYS",
+    "MIN_VERTICAL_ANGLE_DEG",
+    "REAL_AXIS_KEYS",
+    "admissible_verticals",
     "axis_camera_basis",
+    "axis_tilt_camera",
+    "canonical_axis",
+    "default_vertical",
+    "real_lattice_vectors",
     "lattice_axes",
     "largest_face_camera_axis",
     "normalize_vector",

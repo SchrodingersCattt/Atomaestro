@@ -825,11 +825,18 @@ def _camera_spec(
     *,
     display: str,
     topology_data=None,
+    plan_inputs=None,
 ):
     """Return the general-renderer camera. Implementation lives in render.cli_camera."""
     from .render.cli_camera import _camera_spec as _build
 
-    return _build(structure, args, display=display, topology_data=topology_data)
+    return _build(
+        structure,
+        args,
+        display=display,
+        topology_data=topology_data,
+        plan_inputs=plan_inputs,
+    )
 
 
 def _render_result_payload(result, structure, args: argparse.Namespace, camera) -> dict:
@@ -1043,8 +1050,24 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                     topology_data=topology_data, atom_groups=atom_groups, bond_groups=bond_groups,
                 )
             else:
+                atom_property = _atom_property_spec(args)
+                overlays = {
+                    "cell_overlays": _load_overlay_file(args.cell_overlays, "--cell-overlays"),
+                    "vector_overlays": _load_overlay_file(args.vector_overlays, "--vector-overlays"),
+                }
                 camera = _camera_spec(
-                    structure, args, display=display, topology_data=topology_data
+                    structure,
+                    args,
+                    display=display,
+                    topology_data=topology_data,
+                    plan_inputs={
+                        "view": view,
+                        "render": spec,
+                        "atom_groups": atom_groups,
+                        "bond_groups": bond_groups,
+                        "atom_property_color": atom_property,
+                        **overlays,
+                    },
                 )
                 animation_time = _animation_time_from_args(args)
                 frame_annotation = _frame_annotation_from_args(args)
@@ -1056,14 +1079,13 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                     camera=camera,
                     render_spec=spec,
                     topology_data=topology_data,
-                    cell_overlays=_load_overlay_file(args.cell_overlays, "--cell-overlays"),
-                    vector_overlays=_load_overlay_file(args.vector_overlays, "--vector-overlays"),
                     atom_groups=atom_groups,
                     bond_groups=bond_groups,
                     fps=args.fps if args.fps is not None else 12.0,
                     animation_time=animation_time,
                     frame_annotation=frame_annotation,
-                    atom_property_color=_atom_property_spec(args),
+                    atom_property_color=atom_property,
+                    **overlays,
                 )
                 payload = _render_result_payload(result, structure, args, camera)
                 payload["polyhedra"] = polyhedron_summary(topology_data)

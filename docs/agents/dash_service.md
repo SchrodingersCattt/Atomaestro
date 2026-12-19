@@ -502,17 +502,16 @@ Notes for callers:
   `{"action": "orbit", "yaw_deg": 12, "pitch_deg": -6}`,
   `{"action": "pan", "dx": 0.05, "dy": -0.03, "dz": 0.0}`,
   `{"action": "reset"}`,
-  `{"action": "recommend", "strategy": "occlusion"}`,
+  `{"action": "recommend", "strategy": "axis_search"}`,
   `{"action": "fit", "width": 939, "height": 750, "visible_height": 682}`,
   Reset restores the stored scene camera. Recommend (also the canvas
   **Recommend** button) re-runs `mat_viewer.viewpoint.recommend_view` for
-  the scene's source structure, optionally with `strategy`, `weights` and
-  `selector`, and points the eye along that direction with the current
-  look-at point, eye distance and projection. The scorer runs in the
-  request; its result is cached by content and the search is bounded by
-  the size policy in [`viewpoint_api.md`](viewpoint_api.md). The direction
-  is computed for the source structure's formula unit, not for the
-  displayed supercell, slab, crop or fragment selection. The response
+  the scene (the plan of the displayed structure, so the display mode,
+  hydrogen and representation count), optionally with `strategy`
+  (`axis_tilt` by default, `axis_search` for the opt-in free search) and
+  `tilt_weight`, and points the eye along that direction with the current
+  look-at point, eye distance and projection. The scoring runs in the
+  request; see [`viewpoint_api.md`](viewpoint_api.md). The response
   is the camera; `ViewerBackend.view_recommendation(scene_id)` returns the
   diagnostics. The search runs outside the backend lock. The camera is
   written only if the target scene, its `scene_generation`, the structure,

@@ -824,30 +824,6 @@ def build_bundle_scene(
     return transformed
 
 
-# Diagonal viewing direction used as the upload fallback when no preset
-# matches. Matches Plotly's default (1.25, 1.25, 1.25) eye direction with
-# +c as the screen-up axis, so any non-cubic cell still shows depth
-# instead of collapsing into a flat ab-plane projection. Stored as a
-# unit vector so ``view_rotation`` doesn't need to renormalise.
-_UPLOAD_DEFAULT_VIEW_DIR = np.array([1.0, 1.0, 1.0], dtype=float) / np.sqrt(3.0)
-_UPLOAD_DEFAULT_UP = np.array([0.0, 0.0, 1.0], dtype=float)
-
-
-def _upload_default_view(
-    name: str, preset: Optional[Dict[str, Any]]
-) -> tuple[np.ndarray, np.ndarray]:
-    """Pick an initial ``(view_direction, up)`` for an uploaded CIF.
-
-    Tries an exact preset entry first, then a stem match (so ``SY_3``
-    honours the ``SY`` preset), then falls back to a 3D-friendly
-    diagonal so elongated cells don't render as flat 2D projections.
-    """
-    found = _upload_preset_view(name, preset)
-    if found is not None:
-        return found
-    return _UPLOAD_DEFAULT_VIEW_DIR.copy(), _UPLOAD_DEFAULT_UP.copy()
-
-
 def _upload_preset_view(
     name: str, preset: Optional[Dict[str, Any]]
 ) -> tuple[np.ndarray, np.ndarray] | None:
@@ -892,7 +868,6 @@ def build_loaded_crystal(
     title: Optional[str] = None,
     preset: Optional[Dict[str, Any]] = None,
     source: str = "catalog",
-    view_weights: Optional[Dict[str, float]] = None,
     bond_scale: float | None = None,
     bond_thresholds: dict[tuple[str, str], float] | dict[str, float] | None = None,
     ops=None,
@@ -901,7 +876,7 @@ def build_loaded_crystal(
     """Parse CIF (or the first stored MRYX structure) into the shared pipeline.
 
     ``view_strategy`` overrides the source's default initial direction
-    (``mat_viewer.viewpoint.ENTRY_DEFAULT_STRATEGIES``); a preset camera
+    (``mat_viewer.viewpoint.VIEW_STRATEGIES``); a preset camera
     still wins.
     """
     from ..structure.cif_parse import load_cif
@@ -913,7 +888,7 @@ def build_loaded_crystal(
 
         return build_mryx_bundle(
             path=cif_path, name=name, title=title, preset=preset, source=source,
-            view_weights=view_weights, bond_scale=bond_scale,
+            bond_scale=bond_scale,
             bond_thresholds=bond_thresholds, view_strategy=view_strategy,
         )
     with perf_log.time_block(
@@ -945,7 +920,6 @@ def build_loaded_crystal(
         title=title,
         preset=preset,
         source=source,
-        view_weights=view_weights,
         view_strategy=view_strategy,
         bond_scale=bond_scale,
         bond_thresholds=bond_thresholds,

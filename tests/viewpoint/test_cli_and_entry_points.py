@@ -1,0 +1,185 @@
+"""CLI contract and shared entry points of the default view."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from mat_viewer.cli import main
+from mat_viewer.viewpoint import axis_tilt
+
+ROOT = Path(__file__).resolve().parents[2]
+TRICLINIC = ROOT / "tests/fixtures/structures/synthetic_triclinic.cif"
+MOF = ROOT / "examples/periodic_bond_fade/mof_pcu_framework.cif"
+
+
+def _render(tmp_path, capsys, *extra, source=TRICLINIC, width=240, height=200):
+    out = tmp_path / "view.png"
+    code = main(
+        ["render", str(source), "-o", str(out), "--backend", "cpu",
+         "--width", str(width), "--height", str(height), "--json", *extra]
+    )
+    assert code in (None, 0)
+    return json.loads(capsys.readouterr().out)
+
+
+def _viewpoint(payload):
+    return payload["camera_fit"]["viewpoint"]
+
+
+def test_default_reports_the_named_view(tmp_path, capsys) -> None:
+    view = _viewpoint(_render(tmp_path, capsys))
+    assert view["strategy"] == "axis_tilt"
+    assert view["axis"] in axis_tilt.AXIS_ORDER and view["sense"] in {"+", "-"}
+    assert view["vertical"] in {"b", "c"}
+    assert (view["yaw"], view["pitch"]) == (2.0, 2.0)
+    assert set(view["terms"]) == {"hA", "hE", "cE", "fill"}
+    assert view["reference_canvas"] == {"width": 420, "height": 360, "scale": 1.0}
+    assert view["defaults_version"] == 2
+    assert view["candidates_scored"] == 12
+
+
+def test_default_view_ignores_output_size_and_scale(tmp_path, capsys) -> None:
+    small = _viewpoint(_render(tmp_path, capsys, width=200, height=300))
+    large = _viewpoint(_render(tmp_path, capsys, "--scale", "2", width=640, height=360))
+    keys = ("axis", "sense", "vertical", "yaw", "pitch", "terms")
+    assert {k: small[k] for k in keys} == {k: large[k] for k in keys}
+
+
+def test_camera_axis_alone_is_the_exact_axis(tmp_path, capsys) -> None:
+    payload = _render(tmp_path, capsys, "--camera-axis", "c*")
+    view = _viewpoint(payload)
+    assert (view["axis"], view["sense"], view["yaw"], view["pitch"]) == ("c*", "+", 0.0, 0.0)
+    assert view["vertical"] == "b"
+    assert view["strategy"] == "explicit"
+    matrix = _cell_matrix(TRICLINIC)
+    normal = np.cross(matrix[0], matrix[1])
+    direction = np.asarray(view["direction"])
+    assert abs(direction @ normal / np.linalg.norm(normal)) == pytest.approx(1.0, abs=1e-9)
+
+
+def _cell_matrix(path):
+    from mat_viewer.agent import load_structure
+
+    return np.asarray(load_structure(str(path)).frames[0].bundle.M, dtype=float)
+
+
+def test_yaw_pitch_vertical_flags_combine_with_the_axis(tmp_path, capsys) -> None:
+    view = _viewpoint(
+        _render(tmp_path, capsys, "--camera-axis=-a*", "--yaw", "3", "--pitch", "1", "--vertical", "b")
+    )
+    assert (view["axis"], view["sense"], view["vertical"]) == ("a*", "-", "b")
+    assert (view["yaw"], view["pitch"]) == (3.0, 1.0)
+    matrix = _cell_matrix(TRICLINIC)
+    up = np.asarray(view["up"])
+    right = np.cross(up, np.asarray(view["direction"]))
+    assert abs(matrix[1] @ right) < 1e-8 * np.linalg.norm(matrix[1])
+
+
+def test_inadmissible_vertical_is_an_error(tmp_path, capsys) -> None:
+    with pytest.raises(SystemExit) as error:
+        _render(tmp_path, capsys, "--camera-axis", "a", "--vertical", "a")
+    assert error.value.code != 0
+    assert "vertical" in capsys.readouterr().err
+
+
+def test_tilt_flags_need_an_axis(tmp_path, capsys) -> None:
+    with pytest.raises(SystemExit):
+        _render(tmp_path, capsys, "--yaw", "3")
+    assert "--camera-axis" in capsys.readouterr().err
+
+
+def test_search_is_opt_in_and_reports_its_cost(tmp_path, capsys, monkeypatch) -> None:
+    monkeypatch.setattr(axis_tilt, "SEARCH_ANGLES_COARSE", (0.0, 2.0))
+    monkeypatch.setattr(axis_tilt, "SEARCH_ANGLES_FINE", (0.0, 2.0, -2.0))
+    monkeypatch.setattr(axis_tilt, "SEARCH_REFINED_COMBINATIONS", 1)
+    view = _viewpoint(_render(tmp_path, capsys, "--view-strategy", "axis_search"))
+    assert view["strategy"] == "axis_search"
+    assert view["tilt_weight"] == pytest.approx(axis_tilt.DEFAULT_TILT_WEIGHT)
+    assert view["candidates_scored"] > 12
+    assert view["vertical"] in {"a", "b", "c"}
+    assert abs(view["yaw"]) <= 2.0 and abs(view["pitch"]) <= 2.0
+
+
+def test_fade_stubs_and_cell_box_stay_inside_a_tilted_frame() -> None:
+    from argparse import Namespace
+
+    from _viewpoint_helpers import load
+    from mat_viewer.cli import _camera_spec
+    from mat_viewer.render.cli_camera import _drawn_plan
+    from mat_viewer.viewpoint.drawn import screen_basis
+
+    structure = load(MOF)
+    args = Namespace(
+        output="figure.png", width=420, height=360, show_hydrogen=True,
+        show_unit_cell=True, camera_axis=None, view_direction=None,
+        camera_position=None, camera_up=None, camera_distance=1.8,
+        projection="orthographic", style="ball_stick", atom_scale=1.0,
+        bond_radius=0.15, min_atom_radius=None, include_boundary_replicas=None,
+        ortho_scale=None, field_of_view=None, camera_target=None, camera_clip=None,
+    )
+    camera = _camera_spec(structure, args, display="unit_cell")
+    drawn = _drawn_plan(structure, args, "unit_cell", None, None)
+    assert len(drawn.bond_start) > 0 and len(drawn.cell_edges) == 12
+    direction = np.asarray(camera.position) - np.asarray(camera.target)
+    right, up, _ = screen_basis(direction, np.asarray(camera.up, dtype=float))
+    x0, x1, y0, y1 = drawn.support(right, up)
+    target = np.asarray(camera.target)
+    tx, ty = target @ right, target @ up
+    aspect = args.width / args.height
+    assert tx - camera.ortho_scale * aspect <= x0 and x1 <= tx + camera.ortho_scale * aspect
+    assert ty - camera.ortho_scale <= y0 and y1 <= ty + camera.ortho_scale
+    # a tilted view really: the direction is not parallel to a cartesian axis
+    assert np.max(np.abs(direction / np.linalg.norm(direction))) < 1.0 - 1e-4
+
+
+def test_lattice_camera_default_and_exact_axis() -> None:
+    from mat_viewer.viewpoint import lattice_camera
+
+    matrix = _cell_matrix(TRICLINIC)
+    direction, up = lattice_camera(matrix)
+    exact, exact_up = lattice_camera(matrix, "b")
+    assert direction @ exact < 1.0
+    assert np.degrees(np.arccos(direction @ exact)) < 180.0
+    assert exact == pytest.approx(matrix[1] / np.linalg.norm(matrix[1]), abs=1e-9) or exact == pytest.approx(
+        -matrix[1] / np.linalg.norm(matrix[1]), abs=1e-9
+    )
+    assert abs(exact @ exact_up) < 1e-9
+
+
+def test_initial_view_uses_the_shared_function_and_presets_win() -> None:
+    from mat_viewer.loader.initial_view import resolve_initial_view
+
+    matrix = _cell_matrix(TRICLINIC)
+    shared = resolve_initial_view(name="x", source="serve", M=matrix, preset=None)
+    assert shared.strategy == "axis_tilt"
+    assert (shared.yaw, shared.pitch) == (2.0, 2.0)
+    preset = {"structures": {"x": {"view_direction": [0.0, 0.0, 1.0], "up": [0.0, 1.0, 0.0]}}}
+    chosen = resolve_initial_view(name="x", source="catalog", M=matrix, preset=preset)
+    assert chosen.strategy == "preset"
+    assert tuple(chosen.direction) == pytest.approx((0.0, 0.0, 1.0))
+
+
+def test_tui_axis_keys_are_exact_lattice_axes() -> None:
+    from mat_viewer.math.camera import Camera
+    from mat_viewer.tui.loader_adapter import load_for_tui
+
+    crystal = load_for_tui(str(TRICLINIC))
+    matrix = np.asarray(crystal.lattice.matrix, dtype=float)
+    for name, vector in zip("abc", matrix):
+        camera = Camera.from_view_name(name, crystal)
+        view = np.asarray(camera.view_direction)
+        view = view / np.linalg.norm(view)
+        assert abs(abs(view @ vector) / np.linalg.norm(vector) - 1.0) < 1e-9
+    assert Camera.from_view_name("auto", crystal) is not None
+
+
+def test_projection_defaults_to_orthographic() -> None:
+    from mat_viewer.config.schema import BUILTIN_STYLE
+    from mat_viewer.presets.core import default_preset
+
+    assert BUILTIN_STYLE["projection"] == "orthographic"
+    assert default_preset()["structures"] == {}

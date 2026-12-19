@@ -196,6 +196,7 @@ def fit_shared_frame_camera(
     height: int,
     projection: str,
     camera_axis: str | None,
+    camera_options: dict | None = None,
     view_direction: tuple[float, float, float] | None,
     camera_position: tuple[float, float, float] | None,
     camera_up: tuple[float, float, float] | None,
@@ -224,15 +225,17 @@ def fit_shared_frame_camera(
     elif camera_position is not None:
         direction = np.asarray(camera_position, dtype=float) - target
     else:
-        from ..math.rotation import axis_camera_basis, largest_face_camera_axis
+        from ..viewpoint.recommend import lattice_camera
 
-        axis = camera_axis or largest_face_camera_axis(matrix)
-        direction = axis_camera_basis(matrix, axis)[2]
+        direction, camera_default_up = lattice_camera(
+            matrix, camera_axis, **(camera_options or {})
+        )
     norm = float(np.linalg.norm(direction))
     if norm <= 1.0e-12:
         raise ValueError("camera direction must be non-zero")
     direction /= norm
-    up = np.asarray(camera_up if camera_up is not None else matrix[1], dtype=float)
+    default_up = camera_default_up if view_direction is None and camera_position is None else matrix[1]
+    up = np.asarray(camera_up if camera_up is not None else default_up, dtype=float)
     if np.linalg.norm(up) <= 1.0e-12 or np.linalg.norm(np.cross(direction, up)) < 1e-10:
         up = np.asarray([0.0, 1.0, 0.0])
         if np.linalg.norm(np.cross(direction, up)) < 1e-10:
@@ -395,6 +398,7 @@ def render_array_input(
     fps: float,
     projection: str,
     camera_axis: str | None,
+    camera_options: dict | None = None,
     view_direction: tuple[float, float, float] | None,
     camera_position: tuple[float, float, float] | None,
     camera_up: tuple[float, float, float] | None,
@@ -515,6 +519,7 @@ def render_array_input(
         height=height,
         projection=projection,
         camera_axis=camera_axis,
+        camera_options=camera_options,
         view_direction=view_direction,
         camera_position=camera_position,
         camera_up=camera_up,

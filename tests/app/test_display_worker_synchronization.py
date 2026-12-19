@@ -222,7 +222,7 @@ def test_mixed_flat_ortep_projection_queues_one_image_outside_backend_lock(backe
     worker._latest_render_by_scene.clear()
     before = backend.get_state()
     patch = {"minor_opacity": before["minor_opacity"] + 0.1}
-    patch.update({"camera": {"projection": {"type": "orthographic"}}} if nested else {"projection": "orthographic"})
+    patch.update({"camera": {"projection": {"type": "perspective"}}} if nested else {"projection": "perspective"})
 
     state = backend.patch_state(patch)
 
@@ -238,7 +238,7 @@ def test_mixed_flat_ortep_projection_queues_one_image_outside_backend_lock(backe
     worker._finalize_pool.run_next()
     assert built == [state]
     event = backend.latest_figure_broadcast(state["scene_id"])
-    assert event["state"]["projection"] == "orthographic"
+    assert event["state"]["projection"] == "perspective"
     assert event["state"]["minor_opacity"] == state["minor_opacity"]
 
 

@@ -18,7 +18,7 @@ def validate_style_schema(style: dict) -> dict:
     )
     ortep_mode = style.get("ortep_mode")
     ortep_mode_minor = style.get("ortep_mode_minor")
-    projection = str(style.get("projection", "perspective"))
+    projection = str(style.get("projection", "orthographic"))
     if material not in MATERIAL_DISPATCH:
         raise ValueError(f"unknown material: {material}")
     if render_style not in REPRESENTATIONS:

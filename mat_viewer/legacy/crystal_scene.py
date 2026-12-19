@@ -152,8 +152,6 @@ def _resolve_view(
     M,
     cell,
     preset: Dict[str, Any],
-    view_weights: Optional[Dict[str, float]] = None,
-    molcrys_analysis=None,
 ):
     entry = _structure_entry(preset, name)
     camera = entry.get("camera", {})
@@ -162,10 +160,13 @@ def _resolve_view(
     if entry.get("view_direction"):
         up = entry.get("up", [0.0, 1.0, 0.0])
         return np.array(entry["view_direction"], dtype=float), np.array(up, dtype=float)
-    kwargs = {"compound_name": name, "weights": view_weights}
-    if molcrys_analysis is not None:
-        kwargs["molcrys_analysis"] = molcrys_analysis
-    return ops.auto_view_dir(atoms, M, cell, **kwargs)
+    from ..viewpoint import recommend_view
+
+    recommendation = recommend_view(None, M, entry="legacy_scene")
+    return (
+        np.asarray(recommendation.direction, dtype=float),
+        np.asarray(recommendation.up, dtype=float),
+    )
 
 
 def _camera_from_bounds(bounds, view_y, view_z):

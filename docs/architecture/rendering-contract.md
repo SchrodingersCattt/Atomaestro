@@ -43,6 +43,18 @@ Let `s` be the scale in **logical pixels per ångström**.
 - **Zoom** changes `s` uniformly for every structural length. **Reset**
   returns to the same `s` as before the zoom.
 
+## Default view
+
+A view with no explicit camera depends on the drawn geometry only. With a
+cell it is `axis_tilt`: a lattice axis and sense chosen by scoring the 12
+candidates as drawn, a real lattice vector standing vertical (`c` for
+`a`, `a*`, `b`, `b*`; `b` for `c`, `c*`), and a constant 2 degree yaw and
+pitch. The score runs on a fixed 420 x 360 reference canvas, so the choice
+does not change with the output size or `--scale`. The frame is centred on,
+and sized to, the projection of the drawn atoms, bonds, fade stubs and cell
+box (margin 1.12). Projection is orthographic by default. See
+[`../agents/viewpoint_api.md`](../agents/viewpoint_api.md).
+
 ## Sampling is not scale
 
 Device pixel ratio, export DPI, supersampling and `--scale` change how

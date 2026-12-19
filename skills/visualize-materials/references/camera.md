@@ -2,11 +2,15 @@
 
 Read this only when the default view is unsuitable or panels must be compared.
 
-Periodic default: orthographic, normal to the largest lattice face. Atomaestro
-compares the areas of `ab`, `ac`, and `bc`, chooses the corresponding
-reciprocal normal `c*`, `b*`, or `a*`, and prefers `c*` for equal-area ties.
-Use `--camera-axis` only when the evidence needs a different crystallographic
-direction. Nonperiodic inputs use automatic
+Periodic default: orthographic, along a lattice axis with a real lattice
+vector vertical and a constant 2 degree yaw and pitch (`axis_tilt`). Atomaestro
+scores the 12 axis and sense candidates as drawn and keeps the lowest score;
+ties go to `c*, a*, b*, c, a, b`. The vertical is `c` for `a`, `a*`, `b`, `b*`
+and `b` for `c`, `c*`. The `--json` receipt names the view (axis, sense,
+vertical, yaw, pitch) under `camera_fit.viewpoint`. Use `--camera-axis` only
+when the evidence needs a different crystallographic direction: alone it is the
+exact axis view with no tilt, and `--yaw`, `--pitch` and `--vertical a|b|c`
+adjust it. Nonperiodic inputs use automatic
 atom-content fitting without a crystallographic axis or cell; set an explicit
 Cartesian direction only when it clarifies the requested feature.
 
@@ -16,9 +20,9 @@ Choose exactly one direction control:
 - `--view-direction X Y Z`
 - `--camera-position X Y Z`
 
-Without one of these, `--view-strategy occlusion` (or `auto`) asks the
-shared viewpoint scorer for a less occluded direction instead of the largest
-face; the `--json` receipt records the strategy under `camera_fit.viewpoint`.
+Without one of these, `--view-strategy axis_search` is an opt-in free search
+over axis, sense, vertical, yaw and pitch (slower, several seconds); the result
+is always a nameable view recorded under `camera_fit.viewpoint`.
 
 `--camera-up X Y Z` and `--camera-distance D` are optional. Vectors must be
 finite and nonzero; distance must be positive. Reciprocal axes are for lattice
@@ -30,6 +34,6 @@ scale, aspect ratio, and canvas. Do not independently auto-fit them.
 For interactive HTML, confirm that the corner a/b/c compass changes orientation
 with a camera drag. A compass frozen at its initial projection is invalid.
 
-The static TUI `--view c` is Cartesian `+Z`, not exact lattice `c` for an
-oblique cell. Record requested and effective direction, up, projection,
+The static TUI `--view a|b|c` is the exact lattice axis (zero tilt) when the
+input has a cell; `diagonal`, `ab`, `ac`, `bc` stay Cartesian presets. Record requested and effective direction, up, projection,
 distance, and viewport.

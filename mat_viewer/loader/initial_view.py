@@ -3,9 +3,15 @@
 A preset camera or ``view_direction`` is an explicit choice and is kept as
 is. Otherwise the direction comes from
 :func:`mat_viewer.viewpoint.recommend.recommend_view`, with the strategy
-named by ``view_strategy`` or the source's default
-(``mat_viewer.viewpoint.ENTRY_DEFAULT_STRATEGIES``). Catalog, browser
-upload and ``mat-vis serve --cif`` loads therefore share one function.
+named by ``view_strategy`` (default ``axis_tilt``). Catalog, browser upload
+and ``mat-vis serve --cif`` loads therefore share one function with
+``mat-vis render``.
+
+A loader has the lattice but no render plan yet, so ``axis_tilt`` cannot
+score the candidates here: it returns the lattice default (the largest-face
+axis, the fixed vertical convention and the constant tilt) and reports
+``selection: lattice_only``. ``mat-vis render`` scores the candidates on the
+drawn set.
 """
 
 from __future__ import annotations
@@ -16,16 +22,15 @@ import numpy as np
 
 from ..legacy import crystal_scene as legacy_scene
 from ..viewpoint import recommend as viewpoint_recommend
-from .core import _UPLOAD_DEFAULT_UP, _UPLOAD_DEFAULT_VIEW_DIR, _upload_preset_view
+from .core import _upload_preset_view
 
 
 def preset_view(name: str, preset: Optional[Dict[str, Any]], *, source: str):
     """Preset ``(direction, up)`` for ``name``, or ``None``.
 
     Catalog entries match the name exactly and default ``up`` to ``+y``.
-    Other sources also match the name stem (``SY_3`` uses ``SY``) and
-    default ``up`` to ``+z``. Both rules are unchanged from before the
-    shared recommendation.
+    Other sources also match the name stem (``upload_3`` uses ``upload``)
+    and default ``up`` to ``+z``. Only presets the caller supplies match.
     """
     if source != "catalog":
         return _upload_preset_view(name, preset)
@@ -45,13 +50,9 @@ def resolve_initial_view(
     *,
     name: str,
     source: str,
-    raw_atoms,
     M,
-    cell,
     preset: Optional[Dict[str, Any]],
-    view_weights: Optional[Dict[str, float]] = None,
     view_strategy: Optional[str] = None,
-    molcrys_analysis=None,
 ):
     """Return a ``ViewRecommendation`` for a bundle about to be built."""
     explicit = preset_view(name, preset, source=source)
@@ -61,16 +62,10 @@ def resolve_initial_view(
             direction, up, entry=source, origin="preset"
         )
     return viewpoint_recommend.recommend_view(
-        raw_atoms,
+        None,
         M,
-        cell,
         strategy=view_strategy,
         entry=source,
-        compound_name=name,
-        weights=view_weights,
-        molcrys_analysis=molcrys_analysis,
-        fixed_direction=_UPLOAD_DEFAULT_VIEW_DIR,
-        fixed_up=_UPLOAD_DEFAULT_UP,
     )
 
 

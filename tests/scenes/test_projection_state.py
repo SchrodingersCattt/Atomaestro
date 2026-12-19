@@ -225,7 +225,7 @@ def test_mixed_projection_without_saved_camera_delivers_projection_only(empty_vi
     cursor = backend.latest_figure_seq()
 
     response = empty_viewer.server.test_client().post(
-        "/api/v2/state", json={"projection": "orthographic", "minor_opacity": before["minor_opacity"] + 0.1}
+        "/api/v2/state", json={"projection": "perspective", "minor_opacity": before["minor_opacity"] + 0.1}
     )
 
     assert response.status_code == 200
@@ -233,7 +233,7 @@ def test_mixed_projection_without_saved_camera_delivers_projection_only(empty_vi
     assert state["camera"] is None
     updates = backend.figure_broadcasts_since(cursor)
     assert [update["update_kind"] for update in updates] == ["display", "camera"]
-    assert updates[1]["payload"]["camera"] == {"projection": {"type": "orthographic"}}
+    assert updates[1]["payload"]["camera"] == {"projection": {"type": "perspective"}}
     assert state["geometry_version"] == before["geometry_version"]
     assert state["display_version"] == before["display_version"] + 1
     assert state["camera_revision"] == before["camera_revision"] + 1

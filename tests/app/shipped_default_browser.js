@@ -13,7 +13,10 @@ module.exports = async function shippedDefault(page, expectedJson) {
     const state = await fetch("/api/v2/state?scene_id=" + encodeURIComponent(meta.scene_id),
       {cache: "no-store"}).then((response) => response.json());
     const radio = document.querySelector("#view-projection input:checked");
-    const camera = state.camera || {};
+    // ``state.camera`` stays empty until a client stores one; the camera
+    // endpoint returns the camera the server resolves for the scene.
+    const camera = (await fetch("/api/v2/camera?scene_id=" + encodeURIComponent(meta.scene_id),
+      {cache: "no-store"}).then((response) => response.json())).camera || {};
     return {
       ortho: !!scene.camera._ortho,
       radio: radio ? radio.value : "",

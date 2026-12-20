@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 
 from .camera import CameraTransform
+from .overlay.labels import atom_label_primitives, draw_shared_labels, label_draws
 from .contracts import (
     LinePrimitive,
     RENDER_RESULT_SCHEMA,
@@ -41,7 +42,9 @@ def _line_width_points(width_px: float, dpi: float) -> float:
     return max(0.35, float(width_px) * 72.0 / float(dpi))
 
 
-def _viewport_artists(viewport, *, width: int, height: int, dpi: float):
+def _viewport_artists(
+    viewport, *, width: int, height: int, dpi: float, shared_labels: bool = False
+):
     from matplotlib.lines import Line2D
     from matplotlib.patches import Circle, Polygon
 
@@ -176,6 +179,8 @@ def _viewport_artists(viewport, *, width: int, height: int, dpi: float):
                     (depth, 0, f"{primitive.semantic_id}:{segment_index}", line)
                 )
         elif isinstance(primitive, TextPrimitive):
+            if shared_labels and primitive.metadata.get("kind") == "atom_label":
+                continue  # drawn on top from the shared label layout
             projected = transform.project_world(np.asarray([primitive.position]))
             if not bool(projected.visible[0]):
                 continue
@@ -215,9 +220,16 @@ def build_figure(plan: RenderPlan, *, dpi: float = 100.0):
         axes.set_aspect("equal")
         axes.set_facecolor(_rgba(plan.background))
         axes.axis("off")
+        draws = (
+            label_draws(plan, viewport) if atom_label_primitives(viewport) else None
+        )
         for zorder, (_, _, _, artist) in enumerate(
             _viewport_artists(
-                viewport, width=local_width, height=local_height, dpi=dpi
+                viewport,
+                width=local_width,
+                height=local_height,
+                dpi=dpi,
+                shared_labels=draws is not None,
             ),
             start=1,
         ):
@@ -234,6 +246,7 @@ def build_figure(plan: RenderPlan, *, dpi: float = 100.0):
             else:
                 artist.set_zorder(zorder)
                 axes.add_artist(artist)
+        draw_shared_labels(axes, draws, dpi=dpi)
         from .compass_overlay import draw_matplotlib_compass
 
         draw_matplotlib_compass(

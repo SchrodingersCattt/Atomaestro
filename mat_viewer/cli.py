@@ -857,7 +857,7 @@ def _render_result_payload(result, structure, args: argparse.Namespace, camera) 
         )
         if hasattr(result, name)
     }
-    return {
+    payload = {
         "schema": "mattervis.render-result/v1",
         "ok": True,
         "backend": result_payload.get("backend", args.backend),
@@ -885,6 +885,9 @@ def _render_result_payload(result, structure, args: argparse.Namespace, camera) 
             "bond": _style_groups(args)[1],
         },
     }
+    if (labels := (result_payload.get("metadata") or {}).get("labels")) is not None:
+        payload["labels"] = labels
+    return payload
 
 
 def _display_mode(structure, args: argparse.Namespace) -> str:
@@ -1020,6 +1023,7 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                 show_cell=_effective_show_cell(structure, args),
                 show_axes=bool(args.show_axes),
                 show_labels=args.show_labels,
+                label_placement=args.label_placement,
                 cell_color=args.cell_color,
                 cell_width_px=args.cell_width,
                 aromatic_rings=args.aromatic_rings,

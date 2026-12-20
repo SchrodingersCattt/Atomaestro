@@ -21,6 +21,7 @@ from ..contracts import (
     ViewportPlan,
 )
 from ..compass_overlay import draw_matplotlib_compass
+from ..overlay.labels import atom_label_primitives, draw_shared_labels, label_draws
 from ..isosurface_material import cpu_surface_from_metadata
 from ..lighting import STUDIO_SOFT_DIRECTION, lighting_id_for_cpu
 from ..property_colorbar import draw_matplotlib_colorbar
@@ -228,6 +229,7 @@ def render_vector(
             draw_lines(len(polygons))
             _draw_vector_text(
                 axes,
+                plan,
                 viewport,
                 local_width,
                 local_height,
@@ -660,6 +662,7 @@ def _polygon_depth_at(
 
 def _draw_vector_text(
     axes,
+    plan: RenderPlan,
     viewport: ViewportPlan,
     width: int,
     height: int,
@@ -667,8 +670,15 @@ def _draw_vector_text(
     *,
     dpi: int,
 ) -> None:
+    draws = label_draws(plan, viewport) if atom_label_primitives(viewport) else None
+    draw_shared_labels(axes, draws, dpi=dpi)
     texts = sorted(
-        (item for item in viewport.primitives if isinstance(item, TextPrimitive)),
+        (
+            item
+            for item in viewport.primitives
+            if isinstance(item, TextPrimitive)
+            and not (draws is not None and item.metadata.get("kind") == "atom_label")
+        ),
         key=lambda item: item.semantic_id,
     )
     if not texts:

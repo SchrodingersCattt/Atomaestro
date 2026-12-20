@@ -7,6 +7,25 @@ import math
 from pathlib import Path
 
 
+def add_label_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--label-placement",
+        dest="label_placement",
+        choices=("slots", "fixed"),
+        default="slots",
+        help=(
+            "Where atom labels go when --show-labels is on. 'slots' (default) "
+            "shows a label only if its atom is visible and puts it in a free "
+            "slot around the atom: inside the frame, clear of other atoms, "
+            "other labels and cell edges; a label with no free slot is dropped "
+            "and reported (see \"labels\" in --json). 'fixed' draws every "
+            "visible atom's label at a fixed (5, -5) px offset without "
+            "avoidance, for reproducing earlier renders or when no label may "
+            "be dropped."
+        ),
+    )
+
+
 def add_disorder_arguments(parser: argparse.ArgumentParser) -> None:
     """Add display-opacity and shell-selection options to ``mat-vis render``."""
     parser.add_argument(

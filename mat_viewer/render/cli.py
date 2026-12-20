@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict
 
-from .cli_controls import add_disorder_arguments, add_isosurface_arguments, bond_thresholds_from_args
+from .cli_controls import add_disorder_arguments, add_isosurface_arguments, add_label_arguments, bond_thresholds_from_args
 from .cli_controls import add_periodic_fade_arguments, apply_periodic_fade_overrides
 from .cli_viewpoint import CameraAxisAction
 from .frame_selection import parse_frame_indices as _parse_frame_indices
@@ -307,7 +307,7 @@ def _build_render_parser(
         dest="show_labels",
         action="store_true",
         default=False,
-        help="Show atom labels.",
+        help="Show atom labels (text colour follows --background; see --label-placement).",
     )
     p.add_argument(
         "--no-labels",
@@ -336,6 +336,7 @@ def _build_render_parser(
         help="Bond cylinder radius in Å (default: 0.15).",
     )
     add_periodic_fade_arguments(p)
+    add_label_arguments(p)
     p.add_argument(
         "--min-atom-radius",
         type=float,

@@ -1,7 +1,8 @@
 """Sidebar ORTEP displacement-size controls.
 
 ``fixed_hydrogen_radius`` draws H/D at a display radius, not a measured ADP.
-An empty field uses the historical 0.15 Å default. The other modes clear a
+It is also what an unset mode resolves to. An empty field uses the 0.15 Å
+display default. The other modes clear a
 stored radius so it cannot be applied on the next figure.
 """
 
@@ -11,7 +12,7 @@ import math
 
 from dash import Input, Output
 
-from ..render.ortep_policy import resolve_adp_mode
+from ..render.ortep_policy import normalize_adp_selection
 from .scene_controls import DEFAULT_FIXED_HYDROGEN_RADIUS
 
 _ORTEP_SIZE_TRIGGERS = frozenset({"ortep-adp-selector", "ortep-radius-input"})
@@ -64,9 +65,12 @@ def ortep_size_patch(triggered_props, previous, mode, radius) -> dict:
     if not _ORTEP_SIZE_TRIGGERS.intersection(triggered_props or ()):
         return {}
     resolved = display_hydrogen_radius(mode, radius)
-    saved_radius = previous.get("ortep_hydrogen_radius")
-    saved_mode = resolve_adp_mode(previous.get("ortep_adp_mode"), saved_radius)
-    if (mode, resolved) == (saved_mode, saved_radius):
+    # Compare drawn policies: an unset saved mode and fixed H/D at the
+    # default radius are the same figure and need no patch.
+    saved = normalize_adp_selection(
+        previous.get("ortep_adp_mode"), previous.get("ortep_hydrogen_radius"), warn=False
+    )
+    if (mode, resolved) == saved:
         return {}
     return {"ortep_adp_mode": mode, "ortep_hydrogen_radius": resolved}
 

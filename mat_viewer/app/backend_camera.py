@@ -77,7 +77,7 @@ def _with_state_projection(
         return camera
     stamped = copy.deepcopy(camera)
     stamped["projection"] = {
-        "type": _coerce_projection(state.get("projection") or "perspective")
+        "type": _coerce_projection(state.get("projection") or "orthographic")
     }
     return stamped
 
@@ -233,7 +233,7 @@ class _CameraBackendMixin:
                 cache_key = None
         # Cache stores plain JSON-style dicts (``fig.to_plotly_json()``)
         # NOT ``go.Figure`` instances. Profiling: ``copy.deepcopy(fig)``
-        # is ~225 ms for an HPEP scene with 25 traces because Plotly's
+        # is ~225 ms for a scene with 25 traces because Plotly's
         # validator mixin walks every property on every nested object;
         # ``copy.deepcopy(fig.to_plotly_json())`` of the same payload is
         # ~25 ms (10x cheaper). The ``go.Figure`` is reconstructed from
@@ -946,7 +946,7 @@ class _CameraBackendMixin:
         next ``style_for_state`` reflects the choice and so the REST
         ``GET /state`` echoes back what was set.
         """
-        normalized = _coerce_projection(projection, fallback="perspective")
+        normalized = _coerce_projection(projection, fallback="orthographic")
         state = self.get_state(scene_id)
         camera = dict(self.get_camera(scene_id))
         camera["projection"] = {"type": normalized}

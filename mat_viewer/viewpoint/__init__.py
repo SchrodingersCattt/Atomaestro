@@ -1,66 +1,70 @@
 """Automatic viewpoint selection for crystal structure visualization.
 
-This module scores candidate camera directions by projecting atoms onto
-the screen plane and evaluating occlusion, organic-plane coverage, depth
-spread, cluster separation, and other heuristics.
+A view is named by five numbers: a lattice axis and sense, the real lattice
+vector that stands vertical on screen, a yaw and a pitch in degrees. The cell
+edges parallel to the vertical stay exactly vertical for every yaw and
+pitch. The view depends on geometry only: the lattice, the drawn primitives
+and the cell edges.
 
 Public API
 ----------
 recommend_view
-    The single entry point used by catalog loads, uploads, ``mat-vis serve
-    --cif``, the ``mat-vis render`` default camera and the ``recommend``
-    camera action. Returns a :class:`ViewRecommendation` with diagnostics.
-ViewRecommendation
-    Direction, up vector, strategy and diagnostics; ``camera_spec()``
-    builds a ``CameraSpec``.
-VIEW_STRATEGIES, ENTRY_DEFAULT_STRATEGIES, VIEWPOINT_DEFAULTS_VERSION
-    Strategy names and the versioned per-entry defaults.
-auto_view_dir
-    Pick the best viewing direction for a crystal. Supports custom scoring
-    weights via the *weights* kwarg or through pre-registered profiles.
-search_view_direction
-    The occlusion search behind ``auto_view_dir``, with diagnostics.
-register_view_score_weights
-    Register a new named weight profile (or override an existing one).
-list_view_score_weights
-    List all available weight profile names.
-VIEW_SCORE_WEIGHTS
-    Built-in weight profiles (default, MPEP, HPEP).
-VIEW_GROUP_SELECTORS
-    Named group selectors for the occlusion scorer.
+    The single entry point used by ``mat-vis render``, HTML export,
+    ``mat-vis serve``, the WebGL viewer, the TUI and the ``recommend``
+    camera action. Returns a :class:`ViewRecommendation`.
+DrawnScene, drawn_from_plan
+    The drawn set (atom spheres, bond cylinders, cell edges) a view is
+    scored on, read from a prepared render plan.
+select_default, select_search, select_molecule
+    The default for a cell (``axis_tilt``), the opt-in search
+    (``axis_search``) and the rule for a finite molecule.
+VIEW_STRATEGIES, VIEWPOINT_DEFAULTS_VERSION
+    Strategy names and the version of the defaults.
 """
 from __future__ import annotations
 
-from .core import (
-    VIEW_GROUP_SELECTORS,
-    VIEW_SCORE_WEIGHTS,
-    auto_view_dir,
-    clear_view_cache,
-    list_view_score_weights,
-    register_view_score_weights,
-    search_view_direction,
+from .axis_tilt import (
+    DEFAULT_PITCH_DEG,
+    DEFAULT_TILT_WEIGHT,
+    DEFAULT_YAW_DEG,
+    Selection,
+    ViewParameters,
+    select_default,
+    select_molecule,
+    select_search,
 )
+from .drawn import DrawnScene, drawn_from_plan, drawn_from_primitives
 from .recommend import (
-    ENTRY_DEFAULT_STRATEGIES,
+    DEFAULT_VIEW_STRATEGY,
     VIEW_STRATEGIES,
     VIEWPOINT_DEFAULTS_VERSION,
     ViewRecommendation,
     default_view_strategy,
+    explicit_view,
+    lattice_camera,
     recommend_view,
+    view_from_parameters,
 )
 
 __all__ = [
-    "ENTRY_DEFAULT_STRATEGIES",
-    "VIEW_GROUP_SELECTORS",
-    "VIEW_SCORE_WEIGHTS",
+    "DEFAULT_PITCH_DEG",
+    "DEFAULT_TILT_WEIGHT",
+    "DEFAULT_VIEW_STRATEGY",
+    "DEFAULT_YAW_DEG",
+    "DrawnScene",
+    "Selection",
     "VIEW_STRATEGIES",
     "VIEWPOINT_DEFAULTS_VERSION",
+    "ViewParameters",
     "ViewRecommendation",
-    "auto_view_dir",
-    "clear_view_cache",
     "default_view_strategy",
-    "list_view_score_weights",
+    "drawn_from_plan",
+    "drawn_from_primitives",
+    "explicit_view",
+    "lattice_camera",
     "recommend_view",
-    "register_view_score_weights",
-    "search_view_direction",
+    "select_default",
+    "select_molecule",
+    "select_search",
+    "view_from_parameters",
 ]

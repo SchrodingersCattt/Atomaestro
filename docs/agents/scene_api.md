@@ -206,8 +206,8 @@ Builds a scene from the CIF loader used by Dash uploads, the catalog,
 `mat-vis render` and `agent.load_structure`. The resulting dict is consumable by
 `mat_viewer.renderer.build_figure`. When the preset does not supply a
 camera or `view_direction`, `mat_viewer.viewpoint.recommend_view` chooses
-the initial direction with the source's default strategy (`occlusion`,
-that is `auto_view_dir`, for catalog, upload and `serve --cif` loads); see
+the initial direction with `axis_tilt`, scored on the plan of the bundle's
+initial display state like `mat-vis render`; see
 [`viewpoint_api.md`](viewpoint_api.md). A scored coordinate set with fewer than three
 singular vectors, including one point, keeps the vectors that exist and
 fills the missing axes with the coordinate axes so scoring can finish.
@@ -260,16 +260,10 @@ limit of the decomposition, not an element rule. Honours `display_mode`:
   centres instead of an ambiguous minimum-image end outside the cell.
   `scene["connectivity_regime"]` is `"molecular"` or `"extended"`, and
   `scene["connectivity_rank"]` is the report's `max_rank`. Ball,
-  space-filling, and `vdw` styles do not stroke the bond list. `ball` and
-  `space_filling` size those spheres from the compact display table
-  (`colors.ATOM_RADIUS`, carbon 0.18 Å before atom scale). `vdw` sizes them
-  from MolCrysKit's van der Waals table (Bondi for the usual organic
-  elements, carbon 1.70 Å) and is not an alias of either compact style.
-  Trace radii and camera bounds share `display_sphere_radius`: one table
-  read and one `atom_scale`, with no second 0.46 factor.
+  space-filling, and `vdw` styles do not stroke the bond list. Sphere sizes
+  follow the [atom radius policy](#atom-radius-policy).
   `flat_illustration` draws filled atoms and stroke bonds. It does not
-  select `material="flat"` or `shading="flat"`. Coordination endpoints
-  in ball-and-stick use a sphere at least twice the bond-cylinder radius.
+  select `material="flat"` or `shading="flat"`.
   `include_boundary_replicas=True` (the default) places each finite molecule
   so its anchor site lies in the home cell, then adds the near-face fragment
   copies described above. A finite molecule inside an extended or mixed cell
@@ -418,11 +412,12 @@ PBC unwrapping and visible bonds cannot disagree. `bond_radius` and
 `scatter_bond_scale` affect appearance only, not connectivity.
 
 For ORTEP figures, `ortep_adp_mode="crystallographic"` draws the measured ADP
-at the requested probability. The default `visual_clamped` policy limits
-display dimensions with visual caps, not by changing the stored ADP. An
-explicit `ortep_hydrogen_radius` selects fixed-size H/D spheres. A flat
-publication figure that sets neither field keeps the historical 0.15 Å H/D
-display radius. See the [ORTEP rendering contract](ortep_api.md).
+at the requested probability. With neither `ortep_adp_mode` nor
+`ortep_hydrogen_radius` set, H/D are drawn as plain 0.15 Å display spheres
+(`fixed_hydrogen_radius`) and other atoms are limited by visual caps, not by
+changing the stored ADP. `visual_clamped` applies the visual caps to H/D
+ellipsoid symbols as well. An explicit `ortep_hydrogen_radius` sets the
+fixed H/D display radius. See the [ORTEP rendering contract](ortep_api.md).
 
 For uniformly compressed or expanded structures, try and validate one global
 `bond_scale` first. Use `bond_thresholds=` only when no global coefficient can
@@ -538,14 +533,15 @@ honours:
 - `material` — `mesh` for real Mesh3d atoms/bonds, or `flat` for
   billboard-style traces.
 - `style` — `ball`, `ball_stick`, `space_filling`, `stick`, `ortep`,
-  `wireframe`, `vdw`, or `flat_illustration`. `vdw` uses MolCrysKit van der
-  Waals radii. `ball` and `space_filling` use the compact display table.
-  `flat_illustration` does not set `material` to `flat`.
+  `wireframe`, `vdw`, or `flat_illustration`. Sphere sizes follow the
+  [atom radius policy](#atom-radius-policy). `flat_illustration` does not
+  set `material` to `flat`.
 - `scatter_atom_scale` — multiplier for fixed-pixel atom markers in the
   explicitly selected fast Scatter3d mode (default `0.45`).
-- `min_atom_radius` — optional Angstrom floor for rendered H/D atoms. When
-  omitted, the floor is `1.5 * bond_radius`; non-hydrogen caller radii are
-  preserved.
+- `min_atom_radius` — optional element-agnostic floor in Å for every drawn
+  atom sphere. When omitted, the floor is `bond_radius`. (Before the van der
+  Waals radius rule it was an H/D-only floor defaulting to
+  `1.5 * bond_radius`.)
 - `scatter_bond_scale` — multiplier for fast Scatter3d bond-line width
   (default `1.0`).
 - `scatter_bond_contrast_color` — optional replacement for a fast bond half
@@ -865,3 +861,55 @@ eager: MolCrysKit materializes the whole document before the first yield.
 selects only the first structure. Source labels, raw metadata and import
 diagnostics remain on the bundle. This does not expand symmetry or
 restore Mercury UI state; see [MRYX contract](../mryx.md).
+
+## Atom radius policy
+
+One element table and one rule size every drawn atom sphere, in every
+pipeline: RenderPlan (CPU raster/vector, Matplotlib, GPU, the Plotly plan
+adapter), the legacy `build_figure` traces and Dash camera fit, the array
+batch kernel (`fast_cli`, GPU frame batches), the ORTEP missing-ADP
+placeholder, isosurface framing, and the standalone WebGL viewer (which
+receives each atom's drawn radius and the bond radius from
+`viewport_model`). The rule lives in `mat_viewer.render.radius`.
+
+- **Reference radius.** `mat_viewer.config.atom_radius(symbol)` returns
+  MolCrysKit's van der Waals radius (Bondi for the usual organic elements;
+  H 1.20, C 1.70 Å). `D`/`T` use hydrogen's value. Elements the table lacks
+  (heavy actinides and beyond) use `UNTABULATED_REFERENCE_RADIUS_A` = 2.0 Å.
+  A user-config `colors.atom_radius` entry replaces the value for the
+  elements it names. A scene atom's `atom_radius` stores its reference
+  radius; a per-atom style override `radius` replaces it for that atom.
+- **Representation scale.** drawn = `scale × reference × atom_scale`, with
+  `BALL_STICK_REFERENCE_SCALE` 0.20 (`ball_stick`, `flat_illustration`, the
+  ORTEP placeholder), `BALL_REFERENCE_SCALE` 0.35 (`ball`: the largest round
+  fraction at which bonded spheres of common covalent bonds do not
+  intersect), and `SPACE_FILLING_REFERENCE_SCALE` 1.0 (`space_filling` and
+  `vdw`: the full van der Waals sphere). `stick` and `wireframe` draw every
+  atom at `bond_radius`.
+- **Floor.** The only floor is element-agnostic: `bond_radius`, so no atom
+  is thinner than its bonds. `min_atom_radius`, when set, replaces it for
+  every element. There is no hydrogen-only factor and no coordination-only
+  factor: within a representation the drawn radius is monotone in the
+  reference radius, so hydrogen is never drawn larger than a heavier atom,
+  and ionic, coordination, and molecular structures use the same rule.
+
+Drawn radii at the defaults (`atom_scale` 1.0, `bond_radius` 0.15 Å):
+
+| representation | H | C | N | O | S | Cl | Na | Fe | Pb | I |
+|---|---|---|---|---|---|---|---|---|---|---|
+| reference | 1.20 | 1.70 | 1.55 | 1.52 | 1.80 | 1.75 | 2.27 | 2.04 | 2.02 | 1.98 |
+| `ball_stick` | 0.240 | 0.340 | 0.310 | 0.304 | 0.360 | 0.350 | 0.454 | 0.408 | 0.404 | 0.396 |
+| `ball` | 0.420 | 0.595 | 0.542 | 0.532 | 0.630 | 0.612 | 0.794 | 0.714 | 0.707 | 0.693 |
+| `space_filling`, `vdw` | 1.200 | 1.700 | 1.550 | 1.520 | 1.800 | 1.750 | 2.270 | 2.040 | 2.020 | 1.980 |
+| `stick`, `wireframe` | 0.150 | 0.150 | 0.150 | 0.150 | 0.150 | 0.150 | 0.150 | 0.150 | 0.150 | 0.150 |
+
+Before this rule, `ball_stick` drew 0.46 × a compact display table with a
+0.16 Å floor in RenderPlan (every heavy atom 0.16 Å, H 0.225 Å from a
+1.5 × bond H/D floor, coordination endpoints 2 × bond) while the legacy
+traces drew the same stored value at 1.0×; `ball` and `space_filling`
+were the same compact spheres. A preset that sets none of `atom_scale`,
+`min_atom_radius`, or radius overrides now shows larger, element-ordered
+ball-and-stick atoms and van der Waals `space_filling` spheres. Presets
+that set these keys keep their meaning, except that `min_atom_radius` now
+applies to every element.
+

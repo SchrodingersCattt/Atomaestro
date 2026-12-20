@@ -43,6 +43,18 @@ Let `s` be the scale in **logical pixels per ångström**.
 - **Zoom** changes `s` uniformly for every structural length. **Reset**
   returns to the same `s` as before the zoom.
 
+## Default view
+
+A view with no explicit camera depends on the drawn geometry only. With a
+cell it is `axis_tilt`: a lattice axis and sense chosen by scoring the 12
+candidates as drawn, a real lattice vector standing vertical (`c` for
+`a`, `a*`, `b`, `b*`; `b` for `c`, `c*`), and a constant 2 degree yaw and
+pitch (candidates within a 0.05 score margin of the best are taken in the order `c*, a*, b*, c, a, b`). The score runs on a fixed 420 x 360 reference canvas, so the choice
+does not change with the output size or `--scale`. The frame is centred on,
+and sized to, the projection of the drawn atoms, bonds, fade stubs and cell
+box (margin 1.12). Projection is orthographic by default. See
+[`../agents/viewpoint_api.md`](../agents/viewpoint_api.md).
+
 ## Sampling is not scale
 
 Device pixel ratio, export DPI, supersampling and `--scale` change how
@@ -156,7 +168,7 @@ or `$MATTERVIS_CONFORMANCE_REPORT`). Status is at the time of writing.
 | `cpu_vector_svg` | `render/cpu/vector.py` (SVG) | projected mesh polygons in Å | meets the contract (path geometry) |
 | `cpu_vector_pdf` | `render/cpu/vector.py` (PDF) | same scene as SVG | no adapter yet |
 | `matplotlib` | `render/matplotlib.py` | circles and cylinder strokes from the camera; `max(0.35 pt)` line floor | meets the contract at the tested scales; linked panels of different size fail |
-| `cpu_batch` | `render/cpu/batch.py` (`fast_cli`, `fast_animation`) | element radius × `atom_scale`; bond half-width `max(0.5 px, …)` | meets the contract at the tested scales |
+| `cpu_batch` | `render/cpu/batch.py` (`fast_cli`, `fast_animation`) | drawn radius from `render/radius.py` (the rule every path uses); bond half-width `max(0.5 px, …)` | meets the contract at the tested scales |
 | `gpu_packets` | `render/gpu_packets.py` | sphere and cylinder packets in Å; lines `_GPU_LINE_WIDTH_PX = 1` | meets the contract (packets) |
 | `gpu_raster` | `render/gpu.py` | instanced analytic shapes | measured only where a WebGPU adapter exists |
 | `plotly_plan` | `render/plotly.py` | Mesh3d in Å; lines as Scatter3d `line.width = width_px` | meets the contract (trace geometry) |
@@ -164,7 +176,7 @@ or `$MATTERVIS_CONFORMANCE_REPORT`). Status is at the time of writing.
 | `plotly_legacy_flat` | `render/figures.py`, `material="flat"` | atoms are Scatter3d markers at `flat_visual_pixel_scale` (30 px/Å, 3 px floor) | fails: fixed marker size |
 | `plotly_legacy_fast` | `render/figures.py`, `fast_rendering` | Scatter3d markers and lines sized from the fitted viewport, 1.5 px bond floor | fails: fixed marker and line size under zoom |
 | `terminal` | `tui/` | centres at `columns_per_angstrom` (0.25–32); atoms are single glyphs | centres and cell meet the contract; atom size fails; 50 columns/Å is rejected |
-| `webgl` | `render/webgl.py`, `assets/crystal_gl.js` | radii hard-coded in JS (H 0.21, Cl 0.47, others 0.36, bonds 0.087, cell 0.025 Å); scale fitted to each scene | browser test in CI; radii and px/Å cannot be requested |
+| `webgl` | `render/webgl.py`, `assets/crystal_gl.js` | per-atom drawn radius and bond radius shipped by `viewport_model` (`render/radius.py`); cell tube 0.025 Å; scale fitted to each scene | browser test in CI; atom and bond sizes meet the contract; px/Å is reached through the viewer's own zoom |
 | `flat_ortep` | `ortep/flat_render.py` | ADP ellipses in Å; bond width `max(1.0, 12·bond_radius)` pt | no adapter yet |
 | `ortep_orbit` | `frontend/assets/ortep_orbit.js` | line widths with `max(1, …)` px floors | no adapter yet |
 | `preview` | `render/preview*.py` | routes plans to the CPU or GPU backend | no adapter yet |

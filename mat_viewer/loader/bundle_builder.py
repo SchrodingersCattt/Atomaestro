@@ -17,7 +17,7 @@ from .core import (
     _fragment_table_from_atoms,
     _unwrapped_atoms_from_atoms,
 )
-from .initial_view import resolve_initial_view
+from .initial_view import refine_initial_view, resolve_initial_view
 
 
 def build_loaded_crystal_from_atoms(
@@ -30,7 +30,6 @@ def build_loaded_crystal_from_atoms(
     title: Optional[str] = None,
     preset: Optional[Dict[str, Any]] = None,
     source: str = "upload",
-    view_weights: Optional[Dict[str, float]] = None,
     view_strategy: Optional[str] = None,
     molcrys_analysis=None,
     bond_scale: float | None = None,
@@ -128,134 +127,138 @@ def build_loaded_crystal_from_atoms(
         recommendation = resolve_initial_view(
             name=name,
             source=source,
-            raw_atoms=raw_atoms,
             M=M,
-            cell=cell,
             preset=preset,
-            view_weights=view_weights,
             view_strategy=view_strategy,
-            molcrys_analysis=molcrys_analysis,
-        )
-    view_dir = np.asarray(recommendation.direction, dtype=float)
-    up = np.asarray(recommendation.up, dtype=float)
-
-    R = ops.view_rotation(view_dir, up)
-    final_title = title or name
-    with perf_log.time_block(
-        "loader:build_scene_from_atoms",
-        kind="event",
-        structure=name,
-        n_atoms=n_atoms,
-    ):
-        initial_scene = build_scene_from_atoms(
-            name=name,
-            title=final_title,
-            atoms=raw_atoms,
-            cell=cell,
-            M=M,
-            R=R,
-            preset=preset,
-            display_mode="formula_unit",
-            ops=ops,
-            formula_unit_atoms=formula_unit_atoms,
-            unwrapped_atoms=unwrapped_atoms,
-            bond_scale=bond_scale,
-            bond_thresholds=bond_thresholds,
-            molcrys_analysis=molcrys_analysis,
-        )
-    initial_scene["cif_path"] = source_path
-    initial_scene["source_path"] = source_path
-    initial_scene["view_direction"] = np.asarray(view_dir, dtype=float)
-    initial_scene["up"] = np.asarray(up, dtype=float)
-    # Internal (underscore) key: scene_json does not serialize it.
-    initial_scene["_view_recommendation"] = recommendation.to_dict()
-    initial_scene["unwrap_overflow"] = copy.deepcopy(unwrap_overflow)
-    initial_scene["rings"] = copy.deepcopy(
-        getattr(molcrys_analysis, "ring_records", ())
-    )
-    if scene_metadata_extra:
-        initial_scene.update(copy.deepcopy(scene_metadata_extra))
-
-    with perf_log.time_block(
-        "loader:fragment_table_scene",
-        kind="event",
-        structure=name,
-    ):
-        fragment_table, atom_fragment_labels = _fragment_table_from_atoms(
-            name,
-            initial_scene["draw_atoms"],
-            initial_scene["cell"],
-            initial_scene["M"],
-            molcrys_analysis=molcrys_analysis,
-            use_source_indices=False,
-            include_minor=True,
-        )
-    initial_scene["fragment_table"] = fragment_table
-    initial_scene["atom_fragment_labels"] = atom_fragment_labels
-    resolved_show_hydrogen = bool(initial_scene.get("show_hydrogen"))
-
-    with perf_log.time_block(
-        "loader:fragment_table_topology",
-        kind="event",
-        structure=name,
-    ):
-        topology_fragment_table, _ = _fragment_table_from_atoms(
-            name,
-            raw_atoms,
-            cell,
-            M,
-            molcrys_analysis=molcrys_analysis,
-            use_source_indices=True,
-            include_minor=False,
         )
 
-    fragment_table_cache = {
-        fragment_table_cache_key(
-            display_mode="formula_unit",
-            show_hydrogen=resolved_show_hydrogen,
-            include_boundary_replicas=True,
-            include_cross_boundary_bond_endpoints=True,
-            include_minor=True,
-        ): (
-            copy.deepcopy(fragment_table),
-            list(atom_fragment_labels),
-        ),
-        ("topology",): (
-            copy.deepcopy(topology_fragment_table),
-            [],
-        ),
-    }
-    bundle = LoadedCrystal(
-        name=name,
-        title=final_title,
-        cif_path=source_path,
-        scene=initial_scene,
-        raw_atoms=raw_atoms,
-        cell=cell,
-        M=M,
-        view_direction=np.asarray(view_dir, dtype=float).tolist(),
-        up=np.asarray(up, dtype=float).tolist(),
-        crystal=molcrys_analysis.crystal,
-        molcrys_analysis=molcrys_analysis,
-        formula_unit_atoms=[dict(atom) for atom in formula_unit_atoms],
-        unwrapped_atoms=[dict(atom) for atom in unwrapped_atoms],
-        unwrap_overflow=[list(component) for component in unwrap_overflow],
-        scene_cache={
-            scene_cache_key(
+    def assemble(recommendation):
+        view_dir = np.asarray(recommendation.direction, dtype=float)
+        up = np.asarray(recommendation.up, dtype=float)
+
+        R = ops.view_rotation(view_dir, up)
+        final_title = title or name
+        with perf_log.time_block(
+            "loader:build_scene_from_atoms",
+            kind="event",
+            structure=name,
+            n_atoms=n_atoms,
+        ):
+            initial_scene = build_scene_from_atoms(
+                name=name,
+                title=final_title,
+                atoms=raw_atoms,
+                cell=cell,
+                M=M,
+                R=R,
+                preset=preset,
                 display_mode="formula_unit",
-                show_hydrogen=resolved_show_hydrogen,
+                ops=ops,
+                formula_unit_atoms=formula_unit_atoms,
+                unwrapped_atoms=unwrapped_atoms,
                 bond_scale=bond_scale,
                 bond_thresholds=bond_thresholds,
-            ): initial_scene
-        },
-        fragment_table=fragment_table,
-        topology_fragment_table=topology_fragment_table,
-        fragment_table_cache=fragment_table_cache,
-        atom_fragment_labels=atom_fragment_labels,
-        source=source,
-        bond_scale=bond_scale,
-        bond_thresholds=copy.deepcopy(bond_thresholds),
-    )
+                molcrys_analysis=molcrys_analysis,
+            )
+        initial_scene["cif_path"] = source_path
+        initial_scene["source_path"] = source_path
+        initial_scene["view_direction"] = np.asarray(view_dir, dtype=float)
+        initial_scene["up"] = np.asarray(up, dtype=float)
+        # Internal (underscore) key: scene_json does not serialize it.
+        initial_scene["_view_recommendation"] = recommendation.to_dict()
+        initial_scene["unwrap_overflow"] = copy.deepcopy(unwrap_overflow)
+        initial_scene["rings"] = copy.deepcopy(
+            getattr(molcrys_analysis, "ring_records", ())
+        )
+        if scene_metadata_extra:
+            initial_scene.update(copy.deepcopy(scene_metadata_extra))
+
+        with perf_log.time_block(
+            "loader:fragment_table_scene",
+            kind="event",
+            structure=name,
+        ):
+            fragment_table, atom_fragment_labels = _fragment_table_from_atoms(
+                name,
+                initial_scene["draw_atoms"],
+                initial_scene["cell"],
+                initial_scene["M"],
+                molcrys_analysis=molcrys_analysis,
+                use_source_indices=False,
+                include_minor=True,
+            )
+        initial_scene["fragment_table"] = fragment_table
+        initial_scene["atom_fragment_labels"] = atom_fragment_labels
+        resolved_show_hydrogen = bool(initial_scene.get("show_hydrogen"))
+
+        with perf_log.time_block(
+            "loader:fragment_table_topology",
+            kind="event",
+            structure=name,
+        ):
+            topology_fragment_table, _ = _fragment_table_from_atoms(
+                name,
+                raw_atoms,
+                cell,
+                M,
+                molcrys_analysis=molcrys_analysis,
+                use_source_indices=True,
+                include_minor=False,
+            )
+
+        fragment_table_cache = {
+            fragment_table_cache_key(
+                display_mode="formula_unit",
+                show_hydrogen=resolved_show_hydrogen,
+                include_boundary_replicas=True,
+                include_cross_boundary_bond_endpoints=True,
+                include_minor=True,
+            ): (
+                copy.deepcopy(fragment_table),
+                list(atom_fragment_labels),
+            ),
+            ("topology",): (
+                copy.deepcopy(topology_fragment_table),
+                [],
+            ),
+        }
+        bundle = LoadedCrystal(
+            name=name,
+            title=final_title,
+            cif_path=source_path,
+            scene=initial_scene,
+            raw_atoms=raw_atoms,
+            cell=cell,
+            M=M,
+            view_direction=np.asarray(view_dir, dtype=float).tolist(),
+            up=np.asarray(up, dtype=float).tolist(),
+            crystal=molcrys_analysis.crystal,
+            molcrys_analysis=molcrys_analysis,
+            formula_unit_atoms=[dict(atom) for atom in formula_unit_atoms],
+            unwrapped_atoms=[dict(atom) for atom in unwrapped_atoms],
+            unwrap_overflow=[list(component) for component in unwrap_overflow],
+            scene_cache={
+                scene_cache_key(
+                    display_mode="formula_unit",
+                    show_hydrogen=resolved_show_hydrogen,
+                    bond_scale=bond_scale,
+                    bond_thresholds=bond_thresholds,
+                ): initial_scene
+            },
+            fragment_table=fragment_table,
+            topology_fragment_table=topology_fragment_table,
+            fragment_table_cache=fragment_table_cache,
+            atom_fragment_labels=atom_fragment_labels,
+            source=source,
+            bond_scale=bond_scale,
+            bond_thresholds=copy.deepcopy(bond_thresholds),
+        )
+        return bundle
+
+    bundle = assemble(recommendation)
+    refined = refine_initial_view(bundle, recommendation, entry=source, view_strategy=view_strategy)
+    if refined is not None:
+        bundle = assemble(refined)
     return bundle
 
 

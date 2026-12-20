@@ -126,8 +126,8 @@ def test_normalize_axis_key_accepts_aliases():
 def test_coerce_projection_clamps_to_known_values():
     assert _coerce_projection("perspective") == "perspective"
     assert _coerce_projection("orthographic") == "orthographic"
-    assert _coerce_projection("garbage") == "perspective"
-    assert _coerce_projection("garbage", fallback="orthographic") == "orthographic"
+    assert _coerce_projection("garbage") == "orthographic"
+    assert _coerce_projection("garbage", fallback="perspective") == "perspective"
 
 
 # ---- backend wrappers --------------------------------------------------
@@ -189,8 +189,8 @@ def test_set_projection_via_camera_action(tmp_path: Path):
 def test_set_projection_clamps_unknown_values(tmp_path: Path):
     backend = _backend(tmp_path)
     backend.set_projection("perspective")
-    backend.set_projection("garbage")  # should silently fall back, not raise
-    assert backend.get_state()["projection"] == "perspective"
+    backend.set_projection("garbage")  # falls back to the default, does not raise
+    assert backend.get_state()["projection"] == "orthographic"
 
 
 def test_align_preserves_projection(tmp_path: Path):

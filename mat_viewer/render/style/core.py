@@ -18,7 +18,7 @@ def validate_style_schema(style: dict) -> dict:
     )
     ortep_mode = style.get("ortep_mode")
     ortep_mode_minor = style.get("ortep_mode_minor")
-    projection = str(style.get("projection", "perspective"))
+    projection = str(style.get("projection", "orthographic"))
     if material not in MATERIAL_DISPATCH:
         raise ValueError(f"unknown material: {material}")
     if render_style not in REPRESENTATIONS:
@@ -92,14 +92,9 @@ def validate_style_schema(style: dict) -> dict:
         normalized["ortep_atom_fill"] = True
         normalized["force_bond_color"] = normalized.get("force_bond_color") or "#000000"
         normalized["projection"] = "orthographic"
-        # Historical H/D circle. A display radius, not a measured ADP.
-        # Explicit visual_clamped or crystallographic modes are not rewritten.
-        from ..ortep_policy import FLAT_DISPLAY_HYDROGEN_RADIUS_A
-
-        if normalized.get("ortep_adp_mode") in (None, "fixed_hydrogen_radius") and not normalized.get(
-            "ortep_hydrogen_radius"
-        ):
-            normalized["ortep_hydrogen_radius"] = FLAT_DISPLAY_HYDROGEN_RADIUS_A
+        # The H/D size policy is not rewritten here. An unset mode resolves to
+        # the fixed H/D display radius in ``ortep_policy.resolve_adp_mode``,
+        # the same rule every ORTEP path uses.
 
     # surface_material is the Blinn–Phong preset. material stays mesh/flat.
     # Historical ambient 0.68 / diffuse 0.32 do not conflict with a preset.

@@ -609,7 +609,7 @@ with `c*` winning equal-area ties. Nonperiodic inputs fit the atomic
 coordinates and do not treat an ASE padding box as crystallographic data.
 Camera direction options are mutually exclusive. When `--no-cell` hides a real
 periodic cell, automatic framing likewise fits the visible atoms rather than
-hidden cell edges or vacuum padding. Orthographic auto-fit includes each atom's rendered sphere radius, so `--style vdw` frames the van der Waals spheres and `--style ball` / `--style ball_stick` keep the compact display spheres.
+hidden cell edges or vacuum padding. Orthographic auto-fit includes each atom's drawn sphere radius from the [atom radius policy](agents/scene_api.md#atom-radius-policy), so `--style vdw` and `--style space_filling` frame the full van der Waals spheres.
 
 Cube and other isosurface renders use a different automatic fit. The frame is
 the displayed atom spheres plus the isosurface vertices stored for drawing,
@@ -644,10 +644,14 @@ one recorded direction, up vector, projection, and viewport
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--camera-axis a|b|c|a*|b*|c*` | auto | Override automatic orientation with a real or reciprocal lattice axis. Structure auto-view uses the largest face; isosurface auto-view does not |
+| `--camera-axis [+\|-]a\|b\|c\|a*\|b*\|c*` | default view | Exact view along a real or reciprocal lattice axis (a leading `-` looks from the other side, for example `--camera-axis=-c*`; `--camera-axis -c*` also works). Alone it has zero tilt and a real lattice vector vertical (`c` for `a`, `a*`, `b`, `b*`; `b` for `c`, `c*`). Combine with `--yaw`, `--pitch`, `--vertical`. See [`agents/viewpoint_api.md`](agents/viewpoint_api.md) |
 | `--view-direction X Y Z` | — | Cartesian direction from scene toward camera |
 | `--camera-position X Y Z` | — | Explicit absolute Cartesian camera position in Å |
-| `--view-strategy occlusion\|largest_face\|content_pca\|auto` | `largest_face` (`content_pca` for an isosurface) | Default-camera strategy from the shared recommendation ([`agents/viewpoint_api.md`](agents/viewpoint_api.md)). Cannot be combined with the three flags above. `--view-weights JSON` reaches the occlusion scorer only with `occlusion` or `auto` and is rejected otherwise. A strategy other than `largest_face` uses the general renderer. `--json` reports the choice under `camera_fit.viewpoint` |
+| `--view-strategy axis_tilt\|axis_search\|largest_face\|molecule\|content_pca` | `axis_tilt` for a scene with a cell, `molecule` without one, `content_pca` for an isosurface | Default-camera strategy ([`agents/viewpoint_api.md`](agents/viewpoint_api.md)). `axis_tilt` scores the 12 axis and sense candidates as drawn, with a locked real vertical and a constant 2 degree yaw and pitch. `axis_search` is an opt-in free search over axis, sense, vertical, yaw and pitch. `largest_face` is the exact largest-face normal. Cannot be combined with `--camera-axis`, `--view-direction` or `--camera-position`. `--json` reports the named view (`strategy`, `axis`, `sense`, `vertical`, `yaw`, `pitch`, score terms, reference canvas) under `camera_fit.viewpoint`. |
+| `--view-tilt-weight LAMBDA` | `0.1` | With `axis_search`: weight of the tilt penalty `score + LAMBDA * tilt / 5 deg` |
+| `--yaw DEG` | `0` | With `--camera-axis`: rotate the camera about the vertical lattice vector (positive toward screen-right) |
+| `--pitch DEG` | `0` | With `--camera-axis`: rotate the camera up (positive) about the screen-right |
+| `--vertical a\|b\|c` | convention | With `--camera-axis`: the real lattice vector that stands vertical. A vertical within 30 degrees of the view axis is rejected |
 | `--camera-up X Y Z` | `+b` / `+Y`, or the long content axis for an isosurface | Preferred screen-up direction |
 | `--camera-target X Y Z` | content or scene centre | Explicit Cartesian look-at target in scene angstroms, not the cube-file origin |
 | `--camera-distance D` | `1.8` | Positive scene-fit multiplier for axis/direction views. Not a distance in Å |
@@ -805,17 +809,17 @@ extended lattice, ball-and-stick, stick, wireframe, and ORTEP still draw
 the periodic images required for a MolCrysKit bond that crosses a cell face,
 and every such stick ends on a displayed atom. An extended component does
 not grow that bonded-image shell. `--style ball`, `--style space_filling`, and `--style vdw`
-do not add those bond-context images. `vdw` is its own representation. Its
-sphere radii come from MolCrysKit's van der Waals table, whose usual organic
-values are Bondi radii (A. Bondi, J. Phys. Chem. 1964, 68, 441; carbon is
-1.70 Å). `ball` and `space_filling` keep the compact display table in
-`colors.ATOM_RADIUS` (carbon is 0.18 Å before `--atom-scale`). `vdw` is not
-an alias of either. An element missing from the MolCrysKit table is an error.
-It is not replaced with a covalent radius or a compact display radius.
-`mck_overrides.vdw_radius_overrides` is a bond-perception setting. It is not
-how `--style vdw` chooses radii. Traces, both viewport fitters, and the
-oblique camera fit read that table once per sphere and multiply by
-`--atom-scale` once. `flat_illustration` is a representation: unlit
+do not add those bond-context images. Every sphere representation reads one
+element table, MolCrysKit's van der Waals radii (Bondi for the usual organic
+elements; A. Bondi, J. Phys. Chem. 1964, 68, 441; carbon is 1.70 Å), and
+draws a fixed multiple of it: `ball_stick` 0.20×, `ball` 0.35×,
+`space_filling` and `vdw` 1.0× (the full van der Waals sphere), always times
+`--atom-scale` and never thinner than `--bond-radius`. `stick` draws every
+atom at the bond radius. `D` uses hydrogen's value; an element the table
+lacks uses a documented 2.0 Å fallback. `mck_overrides.vdw_radius_overrides`
+is a bond-perception setting, not a radius override; `colors.atom_radius` in
+the user config is. See the [atom radius policy](agents/scene_api.md#atom-radius-policy)
+for the table of drawn radii. `flat_illustration` is a representation: unlit
 filled atoms and stroke bonds, drawn with the default `material=mesh` and
 `--shading smooth`. It does not select `material=flat` (the billboard
 technique) or `--shading flat`. Those flags stay available on `ball_stick`.
@@ -829,8 +833,9 @@ coordinates, bond identity, or the stored periodic shifts.
 
 | Flag | Default | Range | Description |
 |------|---------|-------|-------------|
-| `--atom-scale` | 1.0 | 0.3–1.8 | Atom radius scale factor |
-| `--bond-radius` | 0.15 | 0.05–0.40 | Bond cylinder radius (Å) |
+| `--atom-scale` | 1.0 | 0.3–1.8 | Multiplies each atom's drawn radius (representation scale × van der Waals radius) before the floor |
+| `--bond-radius` | 0.15 | 0.05–0.40 | Bond cylinder radius (Å); also the floor of every drawn atom radius |
+| `--min-atom-radius` | unset | ≥ 0 | Element-agnostic floor in Å that replaces the bond-radius floor for every atom (was an H/D-only floor defaulting to 1.5 × bond radius) |
 | `--bond-scale` | loader default | > 0 | MolCrysKit bond-perception coefficient; does not change visual bond radius |
 | `--bond-threshold ELEMENT1,ELEMENT2=CUTOFF` | none | CUTOFF > 0 | Pair-specific MolCrysKit cutoff; repeat for multiple element pairs |
 | `--camera-distance` | 1.8 | > 0 | Scene-fit multiplier (not Å) |
@@ -912,8 +917,8 @@ separate contract.
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--background` | `#FFFFFF` | Background hex colour |
-| `--ortep-adp-mode` | `visual_clamped` | Size policy: `visual_clamped` (display ceilings), `crystallographic` (measured ADPs), or `fixed_hydrogen_radius` (H/D display radius; other atoms stay capped). |
-| `--ortep-hydrogen-radius` | unset | H/D display radius in Å for `fixed_hydrogen_radius`. Not a measured ADP. The flag alone selects that mode. The mode without a number uses 0.15 Å. CPU fixed-radius H/D spheres omit hatch and axis marks. With visible ORTEP H/D and an implicit policy, check the output warning and confirm the refinement model before interpreting the figure. |
+| `--ortep-adp-mode` | unset (H/D as `fixed_hydrogen_radius`) | Size policy. Unset draws H/D as plain spheres at the fixed display radius and caps other atoms at the 0.08 Å² display ceiling, which is `fixed_hydrogen_radius`. `visual_clamped` draws display-capped ellipsoid symbols for every atom, H/D included. `crystallographic` draws measured ADPs for every atom. |
+| `--ortep-hydrogen-radius` | 0.15 | H/D display radius in Å for `fixed_hydrogen_radius`, the unset default. Not a measured ADP. Fixed-radius H/D spheres carry no hatch, section, octant, or axis marks on any ORTEP path. When the size mode is unset and visible H/D sites declare anisotropic tensors in the input, the output warnings carry one notice that names `--ortep-adp-mode crystallographic`. Other modes ignore this radius. |
 | `--ortep-probability` | 0.5 | Ellipsoid probability (0.0–1.0) |
 | `--ortep-mode` | `ortep_axes` | ORTEP decoration: `ortep_solid`, `ortep_axes`, or `ortep_hatch` |
 | `--aromatic-rings` | `bonds` | `bonds`, `circle`, or `disk` |
@@ -921,10 +926,15 @@ separate contract.
 
 `--style ortep` selects the representation. `--shading smooth|flat` selects
 smooth or flat surface shading independently. `--ortep-mode` independently
-adds no marks, principal axes, or hatch marks. A flat publication figure
-that sets neither `--ortep-adp-mode` nor `--ortep-hydrogen-radius` draws
-H/D at the historical 0.15 Å display radius, including sites with no ADP.
-Its outline uses the two-dimensional probability factor unless
+adds no marks, principal axes, or hatch marks. A figure that sets neither
+`--ortep-adp-mode` nor `--ortep-hydrogen-radius` draws H/D as plain spheres
+at the 0.15 Å display radius, including sites with no ADP, because riding
+H/D sites have no measured displacement parameters. The CPU/RenderPlan,
+Plotly, mesh, flat publication, and standalone WebGL paths resolve the unset
+mode the same way. Heavy atoms are drawn as under `visual_clamped`. To draw
+hatched H/D symbols select `--ortep-adp-mode visual_clamped`; to draw
+measured H/D ellipsoids select `--ortep-adp-mode crystallographic`.
+A flat figure's outline uses the two-dimensional probability factor unless
 `ortep_outline_contour` is `ellipsoid_silhouette`. The 0.025 Å² and
 0.08 Å² ceilings are visual caps, not measured ADPs.
 
@@ -942,7 +952,7 @@ two-dimensional probability factor of the flat ellipse. Mesh, CPU, and
 Plotly figures use the three-dimensional probability factor of the
 ellipsoid body. Neither scale is an ADP display cap.
 
-Legacy `--config`, `--view-weights`, `--publication-*`, `--title`, and
+Legacy `--config`, `--publication-*`, `--title`, and
 `--subtitle` options are rejected by this agent-facing path instead of being
 silently ignored. Polyhedron overlays remain available through repeatable
 `--polyhedron` JSON objects plus `--polyhedron-site` and
@@ -1117,20 +1127,26 @@ as `:select C12`, `:inspect`, `:stereo`, `:name`, and `:why`.
 ```bash
 mat-vis render mol.cif -o fig.png \
   --view formula_unit \
-  --no-hydrogen --show-cell \
+  --show-cell \
   --atom-scale 0.9 --bond-radius 0.14 \
   --background "#FFFFFF" \
   --width 1200 --height 900 --scale 3
 ```
+
+Hydrogen atoms present in the input are drawn. To hide them add
+`--no-hydrogen`.
 
 ### Full unit cell overview
 
 ```bash
 mat-vis render crystal.cif -o cell.png \
   --backend cpu --view unit_cell \
-  --no-hydrogen --show-cell \
+  --show-cell \
   --atom-scale 0.7 --bond-radius 0.12
 ```
+
+Hydrogen atoms are drawn here too. For a dense cell where they hide the
+framework, hide them explicitly with `--no-hydrogen`.
 
 ### ORTEP for crystallographic papers
 
@@ -1140,6 +1156,11 @@ mat-vis render crystal.cif -o ortep.pdf \
   --ortep-mode ortep_hatch --show-labels \
   --ortep-probability 0.5 --ortep-adp-mode crystallographic --missing-adp-policy error
 ```
+
+`crystallographic` draws the stored ADP of every atom, so riding H/D are drawn
+as Uiso ellipsoids with the same marks as measured sites. Omit
+`--ortep-adp-mode` to draw H/D as plain 0.15 Å spheres; heavy atoms then use
+the 0.08 Å² display ceiling instead of their measured size.
 
 ### Orthographic projection (no foreshortening)
 

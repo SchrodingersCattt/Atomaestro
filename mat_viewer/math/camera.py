@@ -27,9 +27,21 @@ if TYPE_CHECKING:
     from ..tui.crystal_ir import CrystalIR
 
 
+# Drawn radius (angstrom) the TUI assumes for a molecule's atoms when the shared
+# molecule rule needs a drawn set; the terminal grid has no per-atom radii.
+TUI_MOLECULE_ATOM_RADIUS = 0.5
+
+
 class ProjectionMode(Enum):
     ORTHOGRAPHIC = "orthographic"
     PERSPECTIVE = "perspective"
+
+
+
+def _wrap_degrees(angle: float) -> float:
+    """``angle`` in [0, 360); a rounding-level negative angle is 0.0, not 360.0."""
+    wrapped = float(angle) % 360.0
+    return 0.0 if wrapped >= 360.0 - 1e-9 else wrapped
 
 
 @dataclass
@@ -121,7 +133,9 @@ class Camera:
         Parameters
         ----------
         name : str
-            One of: "auto", "a", "b", "c", "diagonal", "ab", "ac", "bc"
+            One of: "auto" (the shared default view), "a", "b", "c" (lattice
+            axes when there is a cell, exact view), "diagonal", "ab", "ac",
+            "bc" (Cartesian presets)
         crystal : CrystalIR
             Used to compute center and appropriate distance.
         """
@@ -136,27 +150,67 @@ class Camera:
             distance = 5.0
 
         presets = {
-            "a": (0.0, 0.0),      # Looking along +a
-            "b": (90.0, 0.0),     # Looking along +b
-            "c": (0.0, 90.0),     # Looking along +c (top-down)
             "diagonal": (30.0, 20.0),
             "ab": (45.0, 0.0),
             "ac": (0.0, 45.0),
             "bc": (90.0, 45.0),
         }
-
-        if name == "auto":
-            name = "diagonal"
-
-        azim, elev = presets.get(name, (30.0, 20.0))
-
-        return cls(
-            azimuth=azim,
-            elevation=elev,
+        base = cls(
+            azimuth=30.0,
+            elevation=20.0,
             distance=distance,
             target=target,
             projection=ProjectionMode.ORTHOGRAPHIC,
         )
+        lattice = getattr(crystal, "lattice", None)
+        matrix = None if lattice is None else np.asarray(lattice.matrix, dtype=float)
+        if name in ("a", "b", "c") and matrix is not None:
+            # Lattice axes, exact (zero tilt), a real lattice vector vertical.
+            return base.align_lattice_axis(matrix, name)
+        if name == "auto":
+            return base._align_default_view(matrix, coords, crystal)
+        if name in ("a", "b", "c"):
+            # No lattice: the Cartesian axes.
+            presets = {"a": (0.0, 0.0), "b": (90.0, 0.0), "c": (0.0, 90.0)}
+        azim, elev = presets.get(name, (30.0, 20.0))
+        return replace(base, azimuth=azim, elevation=elev)
+
+    def _align_default_view(self, matrix, coords, crystal=None) -> "Camera":
+        """The shared default view: the lattice default, or the molecule rule."""
+        from ..viewpoint.drawn import DrawnScene
+        from ..viewpoint.recommend import lattice_camera, recommend_view
+
+        if matrix is not None and crystal is not None and len(coords) > 0:
+            # Same function and the same drawn set as ``mat-vis render``.
+            from ..render.planning import prepare_render
+            from ..viewpoint.drawn import drawn_from_plan
+
+            plan = prepare_render(
+                crystal,
+                view={"display": "formula_unit"},
+                render={"show_cell": True, "show_hydrogen": True, "representation": "ball_stick"},
+            )
+            chosen = recommend_view(drawn_from_plan(plan), matrix, entry="tui")
+            direction, up = np.asarray(chosen.direction), np.asarray(chosen.up)
+        elif matrix is not None:
+            direction, up = lattice_camera(matrix)
+        else:
+            atoms = np.asarray(coords, dtype=float).reshape(-1, 3)
+            if len(atoms) < 2:
+                return self
+            empty = np.empty((0, 3))
+            drawn = DrawnScene(
+                centers=atoms,
+                radii=np.full(len(atoms), TUI_MOLECULE_ATOM_RADIUS),
+                bond_start=empty,
+                bond_end=empty,
+                bond_radius=np.empty(0),
+                bond_atoms=np.empty((0, 2), dtype=np.int64),
+                cell_edges=np.empty((0, 2, 3)),
+            )
+            chosen = recommend_view(drawn, None, entry="tui")
+            direction, up = np.asarray(chosen.direction), np.asarray(chosen.up)
+        return self._with_basis(orthonormal_camera_basis(direction, up))
 
     # ── Transforms ──────────────────────────────────────────────────────
 
@@ -248,13 +302,13 @@ class Camera:
         basis = orthonormal_camera_basis(forward, up)
         elevation, azimuth = view_vec_to_elev_azim(basis[2])
         base_basis = view_rotation(basis[2])
-        roll = np.degrees(np.arctan2(
+        roll = _wrap_degrees(np.degrees(np.arctan2(
             float(np.dot(basis[0], base_basis[1])),
             float(np.dot(basis[0], base_basis[0])),
-        )) % 360.0
+        )))
         return replace(
             self,
-            azimuth=float(azimuth % 360.0),
+            azimuth=float(_wrap_degrees(azimuth)),
             elevation=float(elevation),
             roll=float(roll),
             basis=basis,
@@ -262,16 +316,18 @@ class Camera:
 
     def align_lattice_axis(self, matrix: np.ndarray, axis: str) -> "Camera":
         """Orient this camera along a real or reciprocal lattice axis."""
-        basis = axis_camera_basis(matrix, axis)
+        return self._with_basis(axis_camera_basis(matrix, axis))
+
+    def _with_basis(self, basis: np.ndarray) -> "Camera":
         elevation, azimuth = view_vec_to_elev_azim(basis[2])
         base_basis = view_rotation(basis[2])
-        roll = np.degrees(np.arctan2(
+        roll = _wrap_degrees(np.degrees(np.arctan2(
             float(np.dot(basis[0], base_basis[1])),
             float(np.dot(basis[0], base_basis[0])),
-        )) % 360.0
+        )))
         return replace(
             self,
-            azimuth=float(azimuth % 360.0),
+            azimuth=float(_wrap_degrees(azimuth)),
             elevation=float(elevation),
             roll=float(roll),
             basis=basis,

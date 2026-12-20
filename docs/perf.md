@@ -174,6 +174,10 @@ spots:
 
 ## After Phase 2 (auto_view + label cache, 2026-05-11)
 
+> Historical. `auto_view_dir`, its cache and the occlusion scorer were removed;
+> the default view is now `axis_tilt` ([`agents/viewpoint_api.md`](agents/viewpoint_api.md)).
+> Its selection cost is listed under "Default view selection" at the end of this file.
+
 The single biggest user-facing latency was ``loader.build_loaded_crystal``
 on a *cold* CIF: ~9.85 s on DAP-4. ``cProfile`` showed
 ``plot_crystal.auto_view_dir`` accounting for ~9.0 s of that, with the
@@ -248,3 +252,23 @@ All three outputs decode to 161 frames at 1200x900 and 10 fps. The bonded run
 rebuilt its Verlet candidate list on all 161 frames because the displacement
 between saved frames exceeded half the 0.5 Angstrom skin. Its summed worker CPU
 time was 868.14 s for bond inference versus 78.88 s for bonded rasterization,
+
+## Default view selection
+
+`axis_tilt` scores the 12 axis and sense candidates from one prepared render
+plan (vectorised orthographic depth buffer, no rebuild per candidate).
+Measured on an aarch64 VM with 4 cores, drawn atoms include boundary
+replicas, plan time is the existing `prepare_render` cost:
+
+| Structure | Drawn atoms | Plan (s) | Selection (s) |
+|---|---|---|---|
+| urea, caffeine, mof, nacl (27-64) | 27-64 | 0.04-0.05 | 0.11-0.17 |
+| petn | 319 | 0.21 | 0.13 |
+| dap4 | 581 | 0.65 | 0.26 |
+| NaCl 64 atoms | 125 | 0.14 | 0.21 |
+| NaCl 1000 atoms | 1331 | 2.0 | 0.50 |
+| NaCl 10648 atoms | 12167 | 17.4 | 0.00 (large-scene path) |
+
+More than 2000 drawn atoms take the large-scene path: largest-face axis, the
+same vertical, the same 2 degree tilt, no scoring. `--view-strategy axis_search`
+scores several hundred candidates (urea unit cell: 372, about 6-8 s).

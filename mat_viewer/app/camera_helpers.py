@@ -916,7 +916,7 @@ def camera_for_axis(
 _VALID_PROJECTIONS = ("perspective", "orthographic")
 
 
-def _coerce_projection(value: Any, *, fallback: str = "perspective") -> str:
+def _coerce_projection(value: Any, *, fallback: str = "orthographic") -> str:
     text = str(value or "").strip().lower()
     if text in _VALID_PROJECTIONS:
         return text

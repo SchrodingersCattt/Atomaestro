@@ -315,7 +315,7 @@ def build_left_panel(
                     {"label": "Perspective", "value": "perspective"},
                     {"label": "Orthographic", "value": "orthographic"},
                 ],
-                value=str(first_state.get("projection", "perspective")),
+                value=str(first_state.get("projection", "orthographic")),
                 inline=True,
                 className="view-projection-row",
             ),
@@ -398,23 +398,24 @@ def build_left_panel(
             dcc.Dropdown(
                 id="ortep-adp-selector",
                 options=[
-                    {"label": "Capped for display (not true ADPs)", "value": "visual_clamped"},
-                    {"label": "Crystallographic ADPs", "value": "crystallographic"},
                     {
-                        "label": "Fixed H/D radius (other atoms stay capped)",
+                        "label": "Fixed H/D radius, other atoms capped (default)",
                         "value": "fixed_hydrogen_radius",
                     },
+                    {"label": "Capped for display (not true ADPs)", "value": "visual_clamped"},
+                    {"label": "Crystallographic ADPs", "value": "crystallographic"},
                 ],
                 value=resolve_adp_mode(first_state.get("ortep_adp_mode"), first_state.get("ortep_hydrogen_radius")),
                 clearable=False,
             ),
             html.Div(
-                "Capped for display limits the drawn size and is not a measured ADP: "
-                "H/D eigenvalues stop at 0.025 Å², other atoms at 0.08 Å², and small "
-                "H/D ellipsoids are raised to a display floor. Crystallographic ADPs "
-                "use the measured tensor. Fixed H/D radius draws hydrogen at the "
-                "number below (0.15 Å when it is empty); other atoms still use the "
-                "0.08 Å² display ceiling.",
+                "Fixed H/D radius (the default) draws hydrogen as a plain sphere at "
+                "the number below (0.15 Å when it is empty), because riding H/D "
+                "sites have no measured ADP; other atoms use the 0.08 Å² display "
+                "ceiling. Capped for display limits the drawn size and is not a "
+                "measured ADP: H/D eigenvalues stop at 0.025 Å², other atoms at "
+                "0.08 Å², and small H/D ellipsoids are raised to a display floor. "
+                "Crystallographic ADPs use the measured tensor for every atom.",
                 style={"fontSize": "12px", "color": "#555", "margin": "6px 0 8px"},
             ),
             html.Label("Fixed H/D radius (Å)", htmlFor="ortep-radius-input"),

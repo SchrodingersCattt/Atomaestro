@@ -61,9 +61,11 @@ ORTEP, `vdw`, and `flat_illustration` are representations. `shading="flat"`
 is per-face triangle shading. `material="flat"` is the billboard technique
 (and, with ORTEP, the 2D publication path). Neither flag is
 `flat_illustration`. `cpu`/`plotly`/`gpu` are backends. Those choices remain
-independent in both the Python contracts and the CLI. `vdw` radii come from
-MolCrysKit's van der Waals table (Bondi for the usual organic elements).
-`ball` and `space_filling` keep the compact display-radius table.
+independent in both the Python contracts and the CLI. Every sphere
+representation draws a fixed multiple of MolCrysKit's van der Waals radius
+(`ball_stick` 0.20×, `ball` 0.35×, `space_filling`/`vdw` 1.0×) with the bond
+radius as the only floor; see the
+[atom radius policy](agents/scene_api.md#atom-radius-policy).
 
 ## Static rendering
 

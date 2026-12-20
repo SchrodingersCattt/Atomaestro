@@ -381,7 +381,7 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         if "projection" in patch and patch["projection"] is not None:
             state["projection"] = _coerce_projection(
                 patch["projection"],
-                fallback=str(state.get("projection", "perspective")),
+                fallback=str(state.get("projection", "orthographic")),
             )
             projection_specified = True
         elif isinstance(patch.get("camera"), dict):
@@ -389,7 +389,7 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
             if isinstance(cam_proj, dict) and "type" in cam_proj:
                 state["projection"] = _coerce_projection(
                     cam_proj["type"],
-                    fallback=str(state.get("projection", "perspective")),
+                    fallback=str(state.get("projection", "orthographic")),
                 )
                 projection_specified = True
         if projection_specified and isinstance(state.get("camera"), dict):
@@ -956,8 +956,8 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         if aspect_scale == aspect_scale and aspect_scale > 0.0:
             style["camera_aspect_scale"] = aspect_scale
         style["projection"] = _coerce_projection(
-            state.get("projection", style.get("projection", "perspective")),
-            fallback=str(style.get("projection", "perspective")),
+            state.get("projection", style.get("projection", "orthographic")),
+            fallback=str(style.get("projection", "orthographic")),
         )
         style["bfdh_morphology_color"] = str(
             state.get("bfdh_morphology_color", "#4f7cff")

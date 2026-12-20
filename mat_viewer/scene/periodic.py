@@ -15,7 +15,6 @@ from ..structure.formula_unit import select_formula_unit
 from ..structure.geometry import _nearest_pbc_cart, view_rotation
 from ..style.disorder import disorder_alpha, is_minor
 from ..style.palette import atom_r, elem_color, elem_color_light
-from ..viewpoint import auto_view_dir
 from .drawing_identity import (
     INSTANCE_BONDED_IMAGE,
     INSTANCE_FRAMEWORK_CONTEXT,
@@ -28,7 +27,6 @@ def scene_ops():
     return SimpleNamespace(
         parse_asu=parse_asu,
         select_formula_unit=select_formula_unit,
-        auto_view_dir=auto_view_dir,
         view_rotation=view_rotation,
         disorder_alpha=disorder_alpha,
         is_minor=is_minor,
@@ -166,40 +164,6 @@ def note_incomplete_finite_bonds(count: int, *, where: str) -> None:
         DisplayBondImageWarning,
         stacklevel=2,
     )
-
-
-def stamp_coordination_sites(
-    draw_atoms: list[dict[str, Any]],
-    bonds: list[dict[str, Any]],
-    canonical_bond_records: list[dict[str, Any]] | None,
-) -> None:
-    """Mark display atoms that belong to a MolCrysKit coordination edge.
-
-    A boundary copy can have no stick of its own when its neighbour image
-    is outside the view. The source atom's role still decides the sphere,
-    so every image of a coordination site stays larger than the cylinder.
-    """
-    endpoints = {
-        index
-        for bond in bonds
-        if bond.get("role") == "coordination"
-        for index in (int(bond["i"]), int(bond["j"]))
-    }
-    sources: set[int] = set()
-    for record in canonical_bond_records or []:
-        if str(record.get("role") or "") != "coordination":
-            continue
-        for key in ("left", "right"):
-            try:
-                sources.add(int(record[key]))
-            except (KeyError, TypeError, ValueError):
-                continue
-    for index, atom in enumerate(draw_atoms):
-        try:
-            source = int(atom.get("_source_index", index))
-        except (TypeError, ValueError):
-            source = index
-        atom["_coordination_site"] = index in endpoints or source in sources
 
 
 def _display_pair_fields(record: dict[str, Any]) -> dict[str, Any]:

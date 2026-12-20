@@ -155,7 +155,7 @@ class DisplayService:
             # ``transforms`` is already the post-replace list, so a 3×3×3
             # preset that replaces 2×2×2 is counted from the home cell.
             # Counting the expanded draw list rejects a legal replacement
-            # (DAP-4 2× is 2688 atoms; 2688×27 exceeds the cap).
+            # (a 2× cell of 2688 atoms; 2688×27 exceeds the cap).
             estimate_state = dict(state)
             estimate_state["transforms"] = list(transforms)
             scene = self.backend.scene_for_state(estimate_state)

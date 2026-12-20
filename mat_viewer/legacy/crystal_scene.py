@@ -9,10 +9,10 @@ import numpy as np
 
 try:
     from ..style.disorder import atom_is_minor, bond_is_minor
-    from ..render.radius import atom_visual_radius
+    from ..render.radius import atom_visual_radius, stored_reference_radius
 except ImportError:  # pragma: no cover - allows direct script execution
     from mat_viewer.style.disorder import atom_is_minor, bond_is_minor  # type: ignore
-    from mat_viewer.render.radius import atom_visual_radius  # type: ignore
+    from mat_viewer.render.radius import atom_visual_radius, stored_reference_radius  # type: ignore
 
 
 DEFAULT_STYLE = {
@@ -152,8 +152,6 @@ def _resolve_view(
     M,
     cell,
     preset: Dict[str, Any],
-    view_weights: Optional[Dict[str, float]] = None,
-    molcrys_analysis=None,
 ):
     entry = _structure_entry(preset, name)
     camera = entry.get("camera", {})
@@ -162,10 +160,13 @@ def _resolve_view(
     if entry.get("view_direction"):
         up = entry.get("up", [0.0, 1.0, 0.0])
         return np.array(entry["view_direction"], dtype=float), np.array(up, dtype=float)
-    kwargs = {"compound_name": name, "weights": view_weights}
-    if molcrys_analysis is not None:
-        kwargs["molcrys_analysis"] = molcrys_analysis
-    return ops.auto_view_dir(atoms, M, cell, **kwargs)
+    from ..viewpoint import recommend_view
+
+    recommendation = recommend_view(None, M, entry="legacy_scene")
+    return (
+        np.asarray(recommendation.direction, dtype=float),
+        np.asarray(recommendation.up, dtype=float),
+    )
 
 
 def _camera_from_bounds(bounds, view_y, view_z):
@@ -192,6 +193,7 @@ def _compute_bounds(
     bond_radius=0.15,
     min_atom_radius=None,
     extra_pad=0.35,
+    representation="ball_stick",
 ):
     """Compute the world-space bounds used to size the Matplotlib Axes3D
     viewport. The box is inflated by each atom's visual radius so large
@@ -205,7 +207,7 @@ def _compute_bounds(
     view_x, view_y, view_z
         Orthonormal screen-space basis vectors.
     atom_scale
-        Multiplies each atom's ``atom_radius`` when computing padding. Matches
+        Multiplies each atom's drawn radius when computing padding. Matches
         ``style["atom_scale"]`` so the bounds stay correct when callers scale
         the rendered spheres.
     extra_pad
@@ -226,9 +228,9 @@ def _compute_bounds(
     radii = np.array(
         [
             atom_visual_radius(
-                max(float(at.get("atom_radius", 0.18)), 0.05),
+                stored_reference_radius(at),
                 element=str(at.get("elem", "C")),
-                representation="ball",
+                representation=representation,
                 atom_scale=float(atom_scale),
                 bond_radius=float(bond_radius),
                 min_atom_radius=min_atom_radius,

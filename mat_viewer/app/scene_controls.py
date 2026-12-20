@@ -15,7 +15,7 @@ from ..render.ortep_policy import (
     resolve_adp_mode,
 )
 
-# Offered when a user explicitly switches to fixed-radius H/D.
+# Drawn when the size mode is unset or fixed-radius H/D is chosen.
 # The same historical display radius the flat figure uses. Not a measured ADP.
 DEFAULT_FIXED_HYDROGEN_RADIUS = FLAT_DISPLAY_HYDROGEN_RADIUS_A
 

@@ -114,18 +114,16 @@ def _path_camera(board, manifest, mode, frame):
     if mode == "cell":
         return _shared_camera([_plan(_input(board, manifest, i)[0]) for i in range(len(manifest["inputs"]))])
     import numpy as np
-    from ..config import atom_radius
     from ..render.contracts import LinePrimitive, RenderSpec
     from ..render.isosurface_framing import fit_primitives
     from ..render.radius import rendered_atom_radius
 
-    # Atom identity is pinned across path images. Both coordination choices
-    # bound the renderer's atom envelopes even along a reactive path.
+    # Atom identity is pinned across path images, so the largest drawn
+    # ball-and-stick sphere bounds the atom envelopes along the path.
     symbols = {site.symbol for site in frame.get_site_records()}
     bond_radius = RenderSpec().bond_radius
-    padding = max(rendered_atom_radius(element=s, stored_radius=atom_radius(s), representation="ball_stick",
-                                       bond_radius=bond_radius, coordination=coordinated)
-                  for s in symbols for coordinated in (True, False))
+    padding = max(rendered_atom_radius(element=s, representation="ball_stick", bond_radius=bond_radius)
+                  for s in symbols)
     bounds = np.asarray([row["bounds_A"] for row in manifest["data"]["frames"]], dtype=float)
     if bounds.ndim != 3 or bounds.shape[1:] != (2, 3) or not np.all(np.isfinite(bounds)):
         raise ValidationError("invalid Cartesian path bounds")

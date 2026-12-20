@@ -9,7 +9,6 @@ import pytest
 import mat_viewer.scene as scene_api
 from mat_viewer.scene import build_scene_from_atoms, build_scene_from_cif
 from mat_viewer.structure import molcrys_bridge
-from mat_viewer.viewpoint import auto_view_dir
 
 
 def _atom() -> dict:
@@ -57,20 +56,6 @@ def test_scene_missing_bond_records_is_fatal() -> None:
             M=np.eye(3) * 10.0,
             R=np.eye(3),
             display_mode="unit_cell",
-            molcrys_analysis=analysis,
-        )
-
-
-def test_auto_view_does_not_swallow_missing_formula_selection() -> None:
-    analysis = SimpleNamespace(site_records=(_site(),), bond_records=[])
-    with pytest.raises(
-        molcrys_bridge.StructureContractError,
-        match="FormulaUnitSelection",
-    ):
-        auto_view_dir(
-            [_atom()],
-            np.eye(3) * 10.0,
-            gemmi.UnitCell(10, 10, 10, 90, 90, 90),
             molcrys_analysis=analysis,
         )
 

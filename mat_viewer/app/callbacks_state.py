@@ -951,7 +951,7 @@ def register_state_callbacks(app, backend):
         if display_changed:
             # Scope changes install the structure default. The previous
             # look-at belongs to a different frustum; leaving it in place
-            # clips DAP-4 and hides a checked cell boundary.
+            # clips the structure and hides a checked cell boundary.
             try:
                 backend.refit_scene_camera(scene_id, force=True)
             except (KeyError, ValueError, OSError, TypeError):

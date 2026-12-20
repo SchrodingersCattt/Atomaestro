@@ -522,8 +522,10 @@ def test_frame_batch_hydrogen_uses_the_bond_radius_floor() -> None:
         bonded=False,
         tracker=None,
     )
-    _colors, radii = element_style_tables(1.0, bond_radius=0.2)
+    # Unbonded frames draw the ``ball`` representation from the shared rule.
+    _colors, radii = element_style_tables(1.0, representation="ball", bond_radius=0.2)
     assert lowered.packets[0].metadata["radius"] == pytest.approx(float(radii[1]))
+    assert float(radii[1]) == pytest.approx(0.35 * 1.20, rel=1e-6)
 
 
 def test_empty_group_lists_keep_the_frame_batch_path() -> None:

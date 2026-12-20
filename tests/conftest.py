@@ -105,7 +105,6 @@ def catalog_bundle_factory():
             kwargs.get("title"),
             str(kwargs.get("source", "catalog")),
             canonical_json(kwargs.get("preset")),
-            canonical_json(kwargs.get("view_weights")),
         )
         with lock:
             template = templates.get(key)

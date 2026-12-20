@@ -30,6 +30,7 @@ import argparse
 from contextlib import redirect_stdout
 from dataclasses import asdict, is_dataclass
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Optional, TYPE_CHECKING
@@ -825,11 +826,18 @@ def _camera_spec(
     *,
     display: str,
     topology_data=None,
+    plan_inputs=None,
 ):
     """Return the general-renderer camera. Implementation lives in render.cli_camera."""
     from .render.cli_camera import _camera_spec as _build
 
-    return _build(structure, args, display=display, topology_data=topology_data)
+    return _build(
+        structure,
+        args,
+        display=display,
+        topology_data=topology_data,
+        plan_inputs=plan_inputs,
+    )
 
 
 def _render_result_payload(result, structure, args: argparse.Namespace, camera) -> dict:
@@ -1043,8 +1051,24 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                     topology_data=topology_data, atom_groups=atom_groups, bond_groups=bond_groups,
                 )
             else:
+                atom_property = _atom_property_spec(args)
+                overlays = {
+                    "cell_overlays": _load_overlay_file(args.cell_overlays, "--cell-overlays"),
+                    "vector_overlays": _load_overlay_file(args.vector_overlays, "--vector-overlays"),
+                }
                 camera = _camera_spec(
-                    structure, args, display=display, topology_data=topology_data
+                    structure,
+                    args,
+                    display=display,
+                    topology_data=topology_data,
+                    plan_inputs={
+                        "view": view,
+                        "render": spec,
+                        "atom_groups": atom_groups,
+                        "bond_groups": bond_groups,
+                        "atom_property_color": atom_property,
+                        **overlays,
+                    },
                 )
                 animation_time = _animation_time_from_args(args)
                 frame_annotation = _frame_annotation_from_args(args)
@@ -1056,14 +1080,13 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                     camera=camera,
                     render_spec=spec,
                     topology_data=topology_data,
-                    cell_overlays=_load_overlay_file(args.cell_overlays, "--cell-overlays"),
-                    vector_overlays=_load_overlay_file(args.vector_overlays, "--vector-overlays"),
                     atom_groups=atom_groups,
                     bond_groups=bond_groups,
                     fps=args.fps if args.fps is not None else 12.0,
                     animation_time=animation_time,
                     frame_annotation=frame_annotation,
-                    atom_property_color=_atom_property_spec(args),
+                    atom_property_color=atom_property,
+                    **overlays,
                 )
                 payload = _render_result_payload(result, structure, args, camera)
                 payload["polyhedra"] = polyhedron_summary(topology_data)
@@ -1150,9 +1173,38 @@ def _register_command_summaries(
             builder(subparsers)
 
 
+_NEGATIVE_AXIS = re.compile(r"-[abc]\*?")
+
+
+def join_negative_camera_axis(argv: list[str]) -> list[str]:
+    """Rewrite ``--camera-axis -c*`` as ``--camera-axis=-c*``.
+
+    argparse reads a value that starts with ``-`` as an option. Only the one
+    token that follows ``--camera-axis`` and is exactly a negative lattice
+    axis is joined; nothing else in ``argv`` changes.
+    """
+    out: list[str] = []
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        if (
+            token == "--camera-axis"
+            and index + 1 < len(argv)
+            and _NEGATIVE_AXIS.fullmatch(argv[index + 1])
+        ):
+            out.append(f"--camera-axis={argv[index + 1]}")
+            index += 2
+            continue
+        out.append(token)
+        index += 1
+    return out
+
+
 def main(argv: Optional[list[str]] = None) -> None:
     """MatterVis CLI entry point."""
     raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] != ["skills"]:
+        raw = join_negative_camera_axis(raw)
     if raw[:1] == ["skills"]:
         from .skill_viewer import main as skills_main
 
@@ -1174,7 +1226,7 @@ def main(argv: Optional[list[str]] = None) -> None:
         else:
             builder(subparsers)
 
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw)
 
     if args.command is None:
         parser.print_help()

@@ -89,9 +89,10 @@ BUILTIN_STYLE: dict[str, Any] = {
     "show_axes": True,
     "show_title": True,
     "show_hydrogen": True,
-    # A compact formula-unit image is not the contents of one conventional
-    # cell. Callers that select ``unit_cell`` can enable the cell box.
-    "show_unit_cell": False,
+    # None means automatic: the cell box is on for a periodic structure and
+    # off for a non-periodic one (``structure.inspect.default_show_unit_cell``).
+    # ``mat-vis render``, serve and the default view selection share it.
+    "show_unit_cell": None,
     "show_minor_only": False,
     "depth_cue_enabled": False,
     # Display-only: add outward periodic bond extensions that fade toward the
@@ -99,7 +100,7 @@ BUILTIN_STYLE: dict[str, Any] = {
     # strict cell. A config or preset may set True/False explicitly.
     "fade_periodic_bonds": None,
     "periodic_bond_opacity": 0.0,
-    "projection": "perspective",
+    "projection": "orthographic",
     "camera_eye_distance": 1.8,
     "background": "#FFFFFF",
     "label_color": "#111111",

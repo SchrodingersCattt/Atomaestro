@@ -599,9 +599,9 @@ def load_structure_input(
                 source="upload",
                 bond_scale=bond_scale,
                 bond_thresholds=bond_thresholds,
-                # ``mat-vis render`` picks its camera through
-                # ``--view-strategy``; scoring here would be discarded.
-                view_strategy="fixed",
+                # ``mat-vis render`` picks its camera from the drawn set; the
+                # loader's own recommendation would be discarded.
+                view_strategy="largest_face",
             )
         elif resolved_format == "native":
             from .bundle_builder import native_bundle

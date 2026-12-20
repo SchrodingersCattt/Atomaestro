@@ -568,7 +568,7 @@ def reduce_state(state: Mapping[str, Any], operation: Operation | Mapping[str, A
         after["camera"] = None
         after["camera_revision"] = int(after.get("camera_revision", 0) or 0) + 1
     elif kind == OperationKind.SET_PROJECTION.value:
-        projection = str(payload.get("projection") or "perspective")
+        projection = str(payload.get("projection") or "orthographic")
         after["projection"] = projection
         camera = copy.deepcopy(after.get("camera")) if isinstance(after.get("camera"), Mapping) else {}
         camera["projection"] = {"type": projection}

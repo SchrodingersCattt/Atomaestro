@@ -302,6 +302,10 @@ class _CoreBackendMixin:
             and str(style.get("style", "ball_stick")) == "ball_stick"
         ):
             default_style = "ball"
+        if style.get("show_unit_cell") is None:
+            from ..structure.inspect import default_show_unit_cell
+
+            style["show_unit_cell"] = default_show_unit_cell(scene)
         display_options = _display_options_from_style(style)
         if lattice_default and "unit_cell_box" not in display_options:
             display_options.append("unit_cell_box")
@@ -439,8 +443,8 @@ class _CoreBackendMixin:
             # Plotly camera dict. ``style_for_state`` propagates this
             # to ``style["projection"]`` so the renderer picks it up.
             "projection": _coerce_projection(
-                style.get("projection", "perspective"),
-                fallback="perspective",
+                style.get("projection", "orthographic"),
+                fallback="orthographic",
             ),
             "cutoff": 10.0,
         }

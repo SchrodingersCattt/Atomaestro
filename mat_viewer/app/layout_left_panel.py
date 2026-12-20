@@ -315,7 +315,7 @@ def build_left_panel(
                     {"label": "Perspective", "value": "perspective"},
                     {"label": "Orthographic", "value": "orthographic"},
                 ],
-                value=str(first_state.get("projection", "perspective")),
+                value=str(first_state.get("projection", "orthographic")),
                 inline=True,
                 className="view-projection-row",
             ),

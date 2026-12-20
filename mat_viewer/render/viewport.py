@@ -205,7 +205,7 @@ def _plotly_camera_from_scene(scene: dict, style: dict) -> dict:
             "center": center,
             "up": up,
             "projection": {
-                "type": str(projection_type or style.get("projection", "perspective"))
+                "type": str(projection_type or style.get("projection", "orthographic"))
             },
         }
 
@@ -219,7 +219,7 @@ def _plotly_camera_from_scene(scene: dict, style: dict) -> dict:
         "eye": {"x": float(eye[0]), "y": float(eye[1]), "z": float(eye[2])},
         "center": {"x": 0.0, "y": 0.0, "z": 0.0},
         "up": {"x": float(up[0]), "y": float(up[1]), "z": float(up[2])},
-        "projection": {"type": str(style.get("projection", "perspective"))},
+        "projection": {"type": str(style.get("projection", "orthographic"))},
     }
 
 
@@ -779,7 +779,7 @@ def _auto_camera_fit_ranges(
     projection = explicit.get("projection")
     if isinstance(projection, dict):
         projection = projection.get("type")
-    if str(projection or style.get("projection", "perspective")).lower() in {
+    if str(projection or style.get("projection", "orthographic")).lower() in {
         "orthographic",
         "ortho",
     }:

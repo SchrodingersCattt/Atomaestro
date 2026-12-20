@@ -644,10 +644,14 @@ one recorded direction, up vector, projection, and viewport
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--camera-axis a|b|c|a*|b*|c*` | auto | Override automatic orientation with a real or reciprocal lattice axis. Structure auto-view uses the largest face; isosurface auto-view does not |
+| `--camera-axis [+\|-]a\|b\|c\|a*\|b*\|c*` | default view | Exact view along a real or reciprocal lattice axis (a leading `-` looks from the other side, for example `--camera-axis=-c*`; `--camera-axis -c*` also works). Alone it has zero tilt and a real lattice vector vertical (`c` for `a`, `a*`, `b`, `b*`; `b` for `c`, `c*`). Combine with `--yaw`, `--pitch`, `--vertical`. See [`agents/viewpoint_api.md`](agents/viewpoint_api.md) |
 | `--view-direction X Y Z` | — | Cartesian direction from scene toward camera |
 | `--camera-position X Y Z` | — | Explicit absolute Cartesian camera position in Å |
-| `--view-strategy occlusion\|largest_face\|content_pca\|auto` | `largest_face` (`content_pca` for an isosurface) | Default-camera strategy from the shared recommendation ([`agents/viewpoint_api.md`](agents/viewpoint_api.md)). Cannot be combined with the three flags above. `--view-weights JSON` reaches the occlusion scorer only with `occlusion` or `auto` and is rejected otherwise. A strategy other than `largest_face` uses the general renderer. `--json` reports the choice under `camera_fit.viewpoint` |
+| `--view-strategy axis_tilt\|axis_search\|largest_face\|molecule\|content_pca` | `axis_tilt` for a scene with a cell, `molecule` without one, `content_pca` for an isosurface | Default-camera strategy ([`agents/viewpoint_api.md`](agents/viewpoint_api.md)). `axis_tilt` scores the 12 axis and sense candidates as drawn, with a locked real vertical and a constant 2 degree yaw and pitch. `axis_search` is an opt-in free search over axis, sense, vertical, yaw and pitch. `largest_face` is the exact largest-face normal. Cannot be combined with `--camera-axis`, `--view-direction` or `--camera-position`. `--json` reports the named view (`strategy`, `axis`, `sense`, `vertical`, `yaw`, `pitch`, score terms, reference canvas) under `camera_fit.viewpoint`. |
+| `--view-tilt-weight LAMBDA` | `0.1` | With `axis_search`: weight of the tilt penalty `score + LAMBDA * tilt / 5 deg` |
+| `--yaw DEG` | `0` | With `--camera-axis`: rotate the camera about the vertical lattice vector (positive toward screen-right) |
+| `--pitch DEG` | `0` | With `--camera-axis`: rotate the camera up (positive) about the screen-right |
+| `--vertical a\|b\|c` | convention | With `--camera-axis`: the real lattice vector that stands vertical. A vertical within 30 degrees of the view axis is rejected |
 | `--camera-up X Y Z` | `+b` / `+Y`, or the long content axis for an isosurface | Preferred screen-up direction |
 | `--camera-target X Y Z` | content or scene centre | Explicit Cartesian look-at target in scene angstroms, not the cube-file origin |
 | `--camera-distance D` | `1.8` | Positive scene-fit multiplier for axis/direction views. Not a distance in Å |
@@ -882,7 +886,7 @@ two-dimensional probability factor of the flat ellipse. Mesh, CPU, and
 Plotly figures use the three-dimensional probability factor of the
 ellipsoid body. Neither scale is an ADP display cap.
 
-Legacy `--config`, `--view-weights`, `--publication-*`, `--title`, and
+Legacy `--config`, `--publication-*`, `--title`, and
 `--subtitle` options are rejected by this agent-facing path instead of being
 silently ignored. Polyhedron overlays remain available through repeatable
 `--polyhedron` JSON objects plus `--polyhedron-site` and

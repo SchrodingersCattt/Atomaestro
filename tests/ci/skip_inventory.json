@@ -745,6 +745,11 @@
     "reason": "plotly"
   },
   {
+    "file": "tests/render/test_batch_default_view.py",
+    "kind": "skipif",
+    "reason": "batch renderer requires numba"
+  },
+  {
     "file": "tests/render/test_cpu_backend.py",
     "kind": "skip",
     "reason": "requires the pinned MolCrysKit structure-contract commit"
@@ -1078,16 +1083,6 @@
     "file": "tests/structure/test_chemistry_bridge_integration.py",
     "kind": "skipif",
     "reason": "shared gate: requires the MolCrysKit #143 chemistry contract"
-  },
-  {
-    "file": "tests/structure/test_viewpoint_scale.py",
-    "kind": "importorskip",
-    "reason": "scipy.spatial"
-  },
-  {
-    "file": "tests/structure/test_viewpoint_scale.py",
-    "kind": "importorskip",
-    "reason": "scipy.spatial"
   },
   {
     "file": "tests/test_bundled_skills_packaging.py",

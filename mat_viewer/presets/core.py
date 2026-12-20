@@ -27,14 +27,14 @@ DEFAULT_STYLE = {
     "show_axes": True,
     "show_title": True,
     "show_hydrogen": True,
-    # ``formula_unit`` is a compact molecular selection, not a conventional
-    # cell slice. Keep the box off until ``unit_cell`` is requested.
-    "show_unit_cell": False,
+    # None: automatic, on for a periodic structure
+    # (``structure.inspect.default_show_unit_cell``).
+    "show_unit_cell": None,
     "show_minor_only": False,
     "depth_cue_enabled": False,
     "fade_periodic_bonds": None,  # unset: resolved per scene
     "periodic_bond_opacity": 0.0,
-    "projection": "perspective",
+    "projection": "orthographic",
     "camera_eye_distance": 1.8,
     "background": "#FFFFFF",
     "label_color": "#111111",
@@ -170,18 +170,6 @@ LOCAL_CATALOG_FILENAMES = (
     "catalog.local.json",
     os.path.join(LOCAL_STATE_DIRNAME, "catalog.local.json"),
 )
-
-DEFAULT_STRUCTURE_PRESETS = {
-    "DAP-4": {
-        "view_direction": [1.0, 0.0, 0.0],
-        "up": [0.0, 0.0, 1.0],
-    },
-    "SY": {
-        "view_direction": [1.0, 1.0, 1.0],
-        "up": [0.0, 0.0, 1.0],
-    },
-}
-
 
 def _json_safe(value: Any) -> Any:
     if isinstance(value, np.ndarray):
@@ -331,7 +319,7 @@ def default_preset() -> Dict[str, Any]:
     return {
         "version": 1,
         "style": copy.deepcopy(DEFAULT_STYLE),
-        "structures": copy.deepcopy(DEFAULT_STRUCTURE_PRESETS),
+        "structures": {},
     }
 
 

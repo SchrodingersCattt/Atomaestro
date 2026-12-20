@@ -34,7 +34,6 @@ from ..presets import (  # noqa: F401
     resolved_show_hydrogen,
     workspace_root,
 )
-from ..viewpoint import auto_view_dir as auto_view_dir
 from ..legacy.plot_crystal import _compute_label_positions as _compute_label_positions
 
 # ── New layered modules ──────────────────────────────────────────────

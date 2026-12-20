@@ -605,7 +605,7 @@ def test_asset_cli_resolves_reciprocal_axis_after_slab(tmp_path, monkeypatch):
 
 def test_asset_cli_rejects_strategy_with_indexed_view(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit) as error:
-        _cli_render(tmp_path, monkeypatch, "--view-strategy", "occlusion", "--hkl", "1", "0", "0")
+        _cli_render(tmp_path, monkeypatch, "--view-strategy", "largest_face", "--hkl", "1", "0", "0")
     assert error.value.code == 2
     assert "--view-strategy cannot be combined with --hkl" in capsys.readouterr().err
 
@@ -618,7 +618,7 @@ def test_asset_cli_merges_view_and_reports_the_recommendation(tmp_path, monkeypa
     # each axis (a = 5.64 A), centre a/4 = 1.41. (With an explicit
     # --fade-periodic-bonds the a/2 stubs on both sides give [-a/2, a],
     # the same centre.)
-    flags = ("--no-boundary-replicas", "--view-strategy", "occlusion", "--bare-asset")
+    flags = ("--no-boundary-replicas", "--view-strategy", "largest_face", "--bare-asset")
     _cli_render(tmp_path, monkeypatch, *flags)
     expected = json.loads(capsys.readouterr().out)
     _, _, sidecar = _cli_render(tmp_path, monkeypatch, *flags, "--asset-config", str(config))
@@ -632,5 +632,5 @@ def test_asset_cli_merges_view_and_reports_the_recommendation(tmp_path, monkeypa
     from mat_viewer.render.periodic_fade import STRICT_CELL_FADE_NOTICE
 
     assert actual["warnings"].count(STRICT_CELL_FADE_NOTICE) == 1
-    assert actual["camera_fit"]["viewpoint"]["requested_strategy"] == "occlusion"
+    assert actual["camera_fit"]["viewpoint"]["requested_strategy"] == "largest_face"
     assert actual["camera_fit"]["target"] == json.loads(sidecar.read_text())["camera"]["target"]

@@ -13,13 +13,13 @@ FRAMED = {
     "eye": {"x": 1.3, "y": 1.2, "z": 1.1},
     "center": {"x": 0.02, "y": -0.01, "z": 0.0},
     "up": {"x": 0.0, "y": 0.0, "z": 1.0},
-    "projection": {"type": "perspective"},
+    "projection": {"type": "orthographic"},
 }
 OFFSCREEN = {
     "eye": {"x": 0.04, "y": 0.02, "z": 0.01},
     "center": {"x": 0.0, "y": 1.6, "z": 0.0},
     "up": {"x": 0.0, "y": 0.0, "z": 1.0},
-    "projection": {"type": "perspective"},
+    "projection": {"type": "orthographic"},
 }
 
 

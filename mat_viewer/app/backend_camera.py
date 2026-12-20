@@ -77,7 +77,7 @@ def _with_state_projection(
         return camera
     stamped = copy.deepcopy(camera)
     stamped["projection"] = {
-        "type": _coerce_projection(state.get("projection") or "perspective")
+        "type": _coerce_projection(state.get("projection") or "orthographic")
     }
     return stamped
 
@@ -946,7 +946,7 @@ class _CameraBackendMixin:
         next ``style_for_state`` reflects the choice and so the REST
         ``GET /state`` echoes back what was set.
         """
-        normalized = _coerce_projection(projection, fallback="perspective")
+        normalized = _coerce_projection(projection, fallback="orthographic")
         state = self.get_state(scene_id)
         camera = dict(self.get_camera(scene_id))
         camera["projection"] = {"type": normalized}

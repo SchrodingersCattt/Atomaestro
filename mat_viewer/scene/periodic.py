@@ -15,7 +15,6 @@ from ..structure.formula_unit import select_formula_unit
 from ..structure.geometry import _nearest_pbc_cart, view_rotation
 from ..style.disorder import disorder_alpha, is_minor
 from ..style.palette import atom_r, elem_color, elem_color_light
-from ..viewpoint import auto_view_dir
 from .drawing_identity import (
     INSTANCE_BONDED_IMAGE,
     INSTANCE_FRAMEWORK_CONTEXT,
@@ -28,7 +27,6 @@ def scene_ops():
     return SimpleNamespace(
         parse_asu=parse_asu,
         select_formula_unit=select_formula_unit,
-        auto_view_dir=auto_view_dir,
         view_rotation=view_rotation,
         disorder_alpha=disorder_alpha,
         is_minor=is_minor,

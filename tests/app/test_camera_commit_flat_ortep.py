@@ -18,19 +18,19 @@ FINAL_POSE = {
     "eye": {"x": 1.3, "y": 1.2, "z": 1.1},
     "center": {"x": 0.0, "y": 0.0, "z": 0.0},
     "up": {"x": 0.0, "y": 0.0, "z": 1.0},
-    "projection": {"type": "perspective"},
+    "projection": {"type": "orthographic"},
 }
 HELD_POSE = {
     "eye": {"x": 0.4, "y": 1.9, "z": 0.7},
     "center": {"x": 0.0, "y": 0.0, "z": 0.0},
     "up": {"x": 0.0, "y": 0.0, "z": 1.0},
-    "projection": {"type": "perspective"},
+    "projection": {"type": "orthographic"},
 }
 RESET_POSE = {
     "eye": {"x": 1.6, "y": 1.6, "z": 1.6},
     "center": {"x": 0.0, "y": 0.0, "z": 0.0},
     "up": {"x": 0.0, "y": 0.0, "z": 1.0},
-    "projection": {"type": "perspective"},
+    "projection": {"type": "orthographic"},
 }
 
 

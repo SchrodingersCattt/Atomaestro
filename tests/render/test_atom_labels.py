@@ -621,3 +621,30 @@ def test_fade_stubs_and_translucent_bonds_count_as_obstacles():
     )
     layout = label_layout(replace(plan, viewports=(replace(viewport, primitives=faded),)))
     assert layout.placed[0].slot != "NE"
+
+
+def test_layout_accepts_cameras_built_from_viewpoint_parameters_without_re_preparing():
+    """The hook for a label-aware view search: (axis, sense, vertical, yaw, pitch) -> layout."""
+    from mat_viewer.viewpoint.recommend import lattice_camera
+
+    plan = crowded_plan()
+    before = plan.fingerprint()
+    base = plan.viewports[0].camera
+    distance = float(np.linalg.norm(np.asarray(base.position) - np.asarray(base.target)))
+    cube = np.diag([10.0, 10.0, 10.0])
+
+    def trial(**view):
+        direction, up = lattice_camera(cube, "c", sense=1, vertical="a", **view)
+        direction = np.asarray(direction, dtype=float)
+        return replace(
+            base,
+            position=tuple(np.asarray(base.target) + distance * direction / np.linalg.norm(direction)),
+            up=tuple(up),
+        )
+
+    near, far = trial(yaw=2.0, pitch=2.0), trial(yaw=25.0, pitch=-15.0)
+    first, second = label_layout(plan, camera=near), label_layout(plan, camera=far)
+    assert [p.box for p in first.placed] != [p.box for p in second.placed]
+    assert first == label_layout(plan, camera=near) and second == label_layout(plan, camera=far)
+    assert first.key != second.key
+    assert plan.fingerprint() == before  # the plan was not re-prepared or changed

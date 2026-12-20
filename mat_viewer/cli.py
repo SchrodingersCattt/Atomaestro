@@ -885,8 +885,7 @@ def _render_result_payload(result, structure, args: argparse.Namespace, camera) 
             "bond": _style_groups(args)[1],
         },
     }
-    labels = (result_payload.get("metadata") or {}).get("labels")
-    if labels is not None:
+    if (labels := (result_payload.get("metadata") or {}).get("labels")) is not None:
         payload["labels"] = labels
     return payload
 

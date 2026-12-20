@@ -23,7 +23,7 @@ module.exports = async function shippedDefault(page, expectedJson) {
         center: vec(scene.camera.center || (gd._fullLayout.scene.camera || {}).center) || [0, 0, 0],
         up: vec(scene.camera.up || (gd._fullLayout.scene.camera || {}).up),
       },
-      server: {eye: vec(camera.eye), center: vec(camera.center), up: vec(camera.up)},
+      server: {eye: vec(camera.eye), center: vec(camera.center) || [0, 0, 0], up: vec(camera.up)},
     };
   });
   const unit = (v) => {

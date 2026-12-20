@@ -38,9 +38,10 @@ def batch_default_view(args: argparse.Namespace, workload) -> tuple | None:
 
     The default view is one function of the drawn content for both renderers:
     the general plan of the first selected frame is built once, for view
-    selection only. A scene with more than ``LARGE_SCENE_ATOMS`` atoms (counted
-    before periodic replicas, so the count is a lower bound of the drawn set)
-    takes the documented large-scene path without building the plan. Explicit
+    selection only. A scene whose first frame draws more than
+    ``LARGE_SCENE_ATOMS`` atoms takes
+    the documented large-scene path; ``select_default`` decides, and the plan is
+    skipped only when the source atom count already proves it. Explicit
     camera flags keep their own meaning and return ``None``.
     """
     if (
@@ -58,11 +59,21 @@ def batch_default_view(args: argparse.Namespace, workload) -> tuple | None:
     from .cli_viewpoint import render_view_recommendation
 
     frames = max(len(workload.frame_indices), 1)
-    # ``atom_frames`` already includes the repeat factor.
-    if workload.atom_frames // frames > axis_tilt.LARGE_SCENE_ATOMS:
-        # More drawn atoms than the threshold: the large-scene path (largest
-        # face, same vertical, same tilt) is what the renderer's own lattice
-        # default computes, so no plan is built.
+    repeat = int(np.prod(getattr(args, "repeat", None) or (1,)))
+    # Source atoms of one frame, repeat factor removed: the quantity the
+    # shortcut compares. The general renderer compares the drawn atoms of the
+    # first frame. In a unit cell or cluster view with hydrogens shown the
+    # drawn set holds every source atom, so a count above the threshold is
+    # above it for the drawn set too and the plan can be skipped. In any other
+    # case the plan is built and ``select_default`` itself decides.
+    per_frame = workload.atom_frames // (frames * max(repeat, 1))
+    shortcut = (
+        getattr(args, "view", "auto") in ("auto", "unit_cell", "cluster")
+        and bool(getattr(args, "show_hydrogen", True))
+    )
+    if shortcut and per_frame > axis_tilt.LARGE_SCENE_ATOMS:
+        # The large-scene path (largest face, same vertical, same tilt) is
+        # what the renderer's own lattice default computes.
         return None
     first = int(workload.frame_indices[0]) if workload.frame_indices else 0
     try:

@@ -77,6 +77,7 @@ def test_batch_default_view_skips_the_plan_above_the_threshold() -> None:
 
     args = Namespace(camera_axis=None, view_direction=None, camera_position=None)
     huge = Namespace(frame_indices=(0,), atom_frames=axis_tilt.LARGE_SCENE_ATOMS + 1)
+    args.repeat = (1, 1, 1)
     assert batch_default_view(args, huge) is None
     explicit = Namespace(camera_axis="c", view_direction=None, camera_position=None)
     assert batch_default_view(explicit, huge) is None
@@ -94,7 +95,8 @@ def test_batch_png_camera_equals_the_general_default(tmp_path, capsys, source) -
 
 @needs_numba
 def test_batch_above_the_threshold_uses_the_large_scene_path(tmp_path, capsys, monkeypatch) -> None:
-    monkeypatch.setattr(axis_tilt, "LARGE_SCENE_ATOMS", 4)
+    # The triclinic fixture draws 2 atoms; the threshold is read at call time.
+    monkeypatch.setattr(axis_tilt, "LARGE_SCENE_ATOMS", 1)
     direction, up, view = _general(tmp_path, capsys, SMALL)
     assert view["selection"] == "large_scene"
     got_direction, got_up, _ = _batch(tmp_path, capsys, SMALL)

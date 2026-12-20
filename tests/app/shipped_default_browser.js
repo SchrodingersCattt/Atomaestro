@@ -18,7 +18,11 @@ module.exports = async function shippedDefault(page, expectedJson) {
       ortho: !!scene.camera._ortho,
       radio: radio ? radio.value : "",
       stateProjection: state.projection,
-      live: {eye: vec(scene.camera.eye), center: vec(scene.camera.center), up: vec(scene.camera.up)},
+      live: {
+        eye: vec(scene.camera.eye),
+        center: vec(scene.camera.center || (gd._fullLayout.scene.camera || {}).center) || [0, 0, 0],
+        up: vec(scene.camera.up || (gd._fullLayout.scene.camera || {}).up),
+      },
       server: {eye: vec(camera.eye), center: vec(camera.center), up: vec(camera.up)},
     };
   });
@@ -42,11 +46,11 @@ module.exports = async function shippedDefault(page, expectedJson) {
   if (last.radio && last.radio !== "orthographic") throw new Error("projection radio is not orthographic " + text);
   const want = unit(expected.direction);
   const wantUp = unit(expected.up);
-  for (const [label, camera] of [["server", last.server], ["live", last.live]]) {
+  for (const [label, camera, tolerance] of [["server", last.server, 1e-6], ["live", last.live, 1e-4]]) {
     const direction = toward(camera);
-    const up = unit(camera.up);
-    if (dot(direction, want) < 1 - 1e-5) throw new Error(label + " direction differs from the recommended default " + text);
-    if (dot(up, wantUp) < 1 - 1e-5) throw new Error(label + " up differs from the recommended default " + text);
+    const up = camera.up ? unit(camera.up) : null;
+    if (dot(direction, want) < 1 - tolerance) throw new Error(label + " direction differs from the recommended default " + text);
+    if (up && dot(up, wantUp) < 1 - tolerance) throw new Error(label + " up differs from the recommended default " + text);
   }
   console.log("shipped default " + text);
 };

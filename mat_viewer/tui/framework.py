@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from .. import disorder
 from .braille import BrailleCanvas
 from .projection import Viewport
 
@@ -310,8 +311,8 @@ def compose_framework_frame(
             )
             color = _c._BACK_TIER_COLOR if tier == _c._TIER_BACK else _c.BOND_COLOR
             partial = (
-                crystal.atoms[bond.i].is_disordered
-                or crystal.atoms[bond.j].is_disordered
+                disorder.is_disordered(crystal.atoms[bond.i])
+                or disorder.is_disordered(crystal.atoms[bond.j])
             )
             if partial:
                 canvas.draw_dashed_line(*p0, *p1, dash=2, gap=2, color=color)
@@ -327,7 +328,7 @@ def compose_framework_frame(
         )
         radius = _c._atom_radius(atom.element, tier, detail_scale=0.55)
         px = viewport.to_px(float(pts_2d[index][0]), float(pts_2d[index][1]))
-        if atom.is_disordered:
+        if disorder.is_disordered(atom):
             _c._draw_dashed_circle(canvas, px[0], px[1], radius, color=color)
         else:
             _c._draw_circle(canvas, px[0], px[1], radius, color=color)

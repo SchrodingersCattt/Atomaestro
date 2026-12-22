@@ -11,6 +11,11 @@ from mat_viewer.transforms import apply_transforms
 
 from ._cases import CASES, hydroxyl_rows, write_cif
 
+# MCK says so when it loads any disordered file.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:Structure contains disorder:UserWarning"
+)
+
 _MODES = ("asymmetric_unit", "formula_unit", "unit_cell", "cluster")
 
 

@@ -9,7 +9,7 @@ and semantic outputs.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 
@@ -100,7 +100,7 @@ class AtomIR:
     # "major", "minor", or "unresolved". Read from the loader, never inferred.
     loader_disorder: str = ""
     # Resolved by ``mat_viewer.disorder``; 1.0 for every ordered site.
-    is_disordered: bool = False
+    is_disordered: Optional[bool] = None  # None: judge from the fields above
     opacity: float = 1.0
 
     @property

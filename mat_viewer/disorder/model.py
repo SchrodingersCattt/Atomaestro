@@ -152,8 +152,9 @@ def is_minor(atom: Any) -> bool:
 
 def is_disordered(atom: Any) -> bool:
     """Whether the atom was recognised as one of competing alternatives."""
-    if _has(atom, "is_disordered"):
-        return bool(_field(atom, "is_disordered"))
+    stated = _field(atom, "is_disordered")
+    if stated is not None:
+        return bool(stated)
     if _has(atom, "_is_minor"):
         return True
     if bool(_field(atom, "is_minor", False)):

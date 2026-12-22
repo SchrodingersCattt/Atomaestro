@@ -11,6 +11,11 @@ from mat_viewer.tui.loader_adapter import load_for_tui
 
 from ._cases import hydroxyl_rows, write_cif
 
+# MCK says so when it loads any disordered file.
+pytestmark = pytest.mark.filterwarnings(
+    "ignore:Structure contains disorder:UserWarning"
+)
+
 _STYLES = ("ball_stick", "stick", "wireframe", "ortep")
 
 

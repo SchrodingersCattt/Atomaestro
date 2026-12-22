@@ -5,6 +5,7 @@ from __future__ import annotations
 from hashlib import sha256
 from pathlib import Path
 
+from .. import disorder
 from ..operations.disorder import confirmed_disorder_sites
 from ..properties import catalog_from_arrays, catalog_from_columns, merge_catalogs
 
@@ -59,6 +60,39 @@ def asymmetric_unit_notices(bundle, display_mode: str, *, cell_view: str = "unit
         lead = "The asymmetric unit of this file is every atom of the cell."
     message = f"{lead} Use the {cell_view} view for the complete cell."
     return [{"code": ASYMMETRIC_UNIT_IS_FULL_CELL, "message": message}]
+
+
+_DISORDER_NOTICES = {
+    "inferred": (
+        "disorder_inferred",
+        "This file gives partial occupancies without PART numbers: the disorder "
+        "alternatives drawn here were inferred from geometry and occupancy. Add "
+        "_atom_site_disorder_group (PART) numbers to the CIF to fix them.",
+    ),
+    "ambiguous": (
+        "disorder_inferred_ambiguous",
+        "The disorder alternatives of this file could not be inferred reliably, "
+        "so some bonds or groups drawn here may be wrong. Add "
+        "_atom_site_disorder_group (PART) numbers to the CIF.",
+    ),
+}
+
+
+def disorder_notices(bundle) -> list[dict]:
+    """Say when the drawn alternatives are a guess, not what the file states."""
+    state = disorder.inference_state(getattr(bundle, "raw_atoms", None) or ())
+    if state is None:
+        return []
+    code, message = _DISORDER_NOTICES[state]
+    return [{"code": code, "message": message}]
+
+
+def structure_notices(bundle, display_mode: str, *, cell_view: str = "unit_cell") -> list[dict]:
+    """Every notice a caller with a user channel should pass on."""
+    return [
+        *asymmetric_unit_notices(bundle, display_mode, cell_view=cell_view),
+        *disorder_notices(bundle),
+    ]
 
 
 def scene_is_nonperiodic(scene) -> bool:

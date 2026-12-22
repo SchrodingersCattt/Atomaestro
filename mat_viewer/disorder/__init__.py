@@ -2,9 +2,10 @@
 
 The loader calls :func:`resolve` once. Every other module asks
 :func:`may_bond`, :func:`atom_opacity` and :func:`bond_opacity`, or reads the
-resolved record through the accessors here. Raw ``dg``/``da``/``occ`` and the
-private loader flags are not read anywhere else outside the loaders and
-exporters (``tests/test_disorder_boundary.py``).
+resolved record through the accessors here. PART tags (``dg``/``da``) and the
+private loader flags are not read anywhere else outside the loaders and the
+perf oracle (``tests/test_disorder_boundary.py``). ``occ`` is also read as data
+(tables, status text, formula counting), never to decide bonds or opacity.
 """
 
 from .model import (
@@ -13,6 +14,7 @@ from .model import (
     bond_opacity,
     bond_state,
     explicit_opacity,
+    inference_state,
     is_classified,
     is_disordered,
     is_minor,
@@ -32,6 +34,7 @@ __all__ = [
     "bond_opacity",
     "bond_state",
     "explicit_opacity",
+    "inference_state",
     "is_classified",
     "is_disordered",
     "is_minor",

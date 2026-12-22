@@ -6,7 +6,7 @@ from typing import Any
 
 from ..scene.drawing_identity import INSTANCE_SOURCE, drawing_identity
 from .. import disorder
-from ..structure.inspect import asymmetric_unit_notices
+from ..structure.inspect import structure_notices
 
 DISPLAY_MODE_LABELS = {
     "formula_unit": "Formula unit",
@@ -221,7 +221,7 @@ def register_workbench_status(app, backend) -> None:
         except (KeyError, TypeError, ValueError, AttributeError):
             return "No structure", "", "", render_atom_list(None), "", ""
         label, mode, counts = status_bar_parts(state, scene)
-        notices = asymmetric_unit_notices(
+        notices = structure_notices(
             backend.get_bundle(state["structure"]),
             str(state.get("display_mode") or ""),
             cell_view=DISPLAY_MODE_LABELS["unit_cell"],

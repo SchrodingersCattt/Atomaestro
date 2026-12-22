@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import matplotlib.pyplot as plt
 import pytest
 
 import mat_viewer.agent as agent
+from mat_viewer.render import webgl
 from mat_viewer.render.figures import build_figure
+from mat_viewer.render.gpu_errors import GPUUnsupportedError
+from mat_viewer.render.gpu_packets import lower_to_draw_packets
 from mat_viewer.tui.loader_adapter import load_for_tui
 
 from ._cases import hydroxyl_rows, write_cif
@@ -103,3 +108,35 @@ def test_tui_record(path):
     for atom in crystal.atoms:
         assert atom.opacity == pytest.approx(atom.occupancy, abs=1e-6)
         assert atom.is_disordered == (atom.occupancy < 1)
+
+
+def test_standalone_webgl_model(path):
+    scene = agent.load_structure(path).frames[0].bundle.scene
+    backend = SimpleNamespace(
+        get_state=lambda key: {"style": "ball_stick", "structure": "s", "display_options": []},
+        scene_for_state=lambda state: scene,
+        style_for_state=lambda state, scene=None: dict(scene.get("style") or {}),
+        get_camera=lambda key: {},
+    )
+    model = webgl.viewport_model(backend, "a")
+    for atom, site in zip(scene["draw_atoms"], model["atoms"]):
+        assert site[8] == pytest.approx(atom["occ"], abs=1e-6)
+    assert {round(site[8], 6) for site in model["atoms"]} == {0.4, 0.6, 1.0}
+    for link in model["bonds"]:
+        ends = [scene["draw_atoms"][link[k]]["occ"] for k in (6, 7)]
+        assert link[8] == pytest.approx(min(ends), abs=1e-6)
+
+
+def test_gpu_packets_refuse_what_they_cannot_fade(path):
+    """The GPU backend has no blending; it says so instead of drawing opaque."""
+    plan = agent.prepare_render(
+        agent.load_structure(path), view={"display": "unit_cell"},
+        render_spec={"show_cell": False},
+    )
+    with pytest.raises(GPUUnsupportedError, match="transparent"):
+        lower_to_draw_packets(plan)
+    opaque = agent.prepare_render(
+        agent.load_structure(path), view={"display": "unit_cell"},
+        render_spec={"show_cell": False, "disorder": "none"},
+    )
+    assert {p.rgba[3] for p in lower_to_draw_packets(opaque).packets} == {1.0}

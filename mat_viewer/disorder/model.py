@@ -118,6 +118,22 @@ def record(atom: Any) -> DisorderRecord:
     return DisorderRecord(assembly, alternative, occupancy(atom), provenance)
 
 
+def inference_state(atoms) -> str | None:
+    """How the grouping of ``atoms`` was obtained.
+
+    ``None`` when nothing was inferred, ``"ambiguous"`` when any inferred
+    group is a compromise, else ``"inferred"``.
+    """
+    flags = [
+        entry["ambiguous"]
+        for entry in (_field(atom, RECORD_KEY) for atom in atoms)
+        if entry and "ambiguous" in entry
+    ]
+    if not flags:
+        return None
+    return "ambiguous" if any(flags) else "inferred"
+
+
 def is_classified(atom: Any) -> bool:
     """Whether the loader decided major/minor for this site."""
     return _has(atom, "_is_minor")

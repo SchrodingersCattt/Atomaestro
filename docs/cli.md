@@ -691,8 +691,10 @@ Atoms of one disorder alternative are bonded to each other and never to
 another alternative of the same assembly. Disordered atoms and their bonds
 take their opacity from the occupancy. This holds for CIF PART tags
 (including negative PARTs) and for files that only give partial occupancies,
-where the alternatives are inferred from the geometry; check such a file's
-grouping before relying on it. A partial site with nothing competing for it
+where the alternatives are inferred from the geometry. `render --json` and the
+viewer status bar then carry a `disorder_inferred` notice, or
+`disorder_inferred_ambiguous` when the grouping is a compromise; add PART
+numbers to the CIF to settle it. A partial site with nothing competing for it
 stays opaque. `--disorder none` draws everything opaque and keeps the bonds.
 
 ### Visibility toggles

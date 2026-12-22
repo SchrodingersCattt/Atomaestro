@@ -160,7 +160,9 @@ batch kernel, the legacy Dash trace path and the standalone WebGL viewer.
 load, into one record per atom: assembly, alternative (none for an ordered
 site), occupancy and provenance (`cif_part`, `symmetry` or `inferred`).
 CIF PART tags come first; partial sites without them are grouped from
-geometry and occupancy. No element, compound or label rule decides, and
+geometry and occupancy, including rotors on a fully occupied non-metal
+centre. An inferred grouping is reported (`disorder_inferred`, or
+`disorder_inferred_ambiguous` when it is a compromise). No element, compound or label rule decides, and
 labels only break ties. Backends and the TUI ask three questions and do not
 read `occ`, PART tags or loader flags for the answer:
 
@@ -172,7 +174,10 @@ read `occ`, PART tags or loader flags for the answer:
   ends, and opaque between ordered atoms.
 
 Explicit atom-group and bond-group opacity take precedence, and the
-`disorder` render modes are applied by the same functions.
+`disorder` render modes are applied by the same functions. The standalone
+WebGL viewer carries the same alpha per atom and bond. The GPU backend has no
+blending: it refuses a plan with faded primitives with `GPUUnsupportedError`
+instead of drawing them opaque. Terminal glyphs do not fade.
 
 ## Unsupported scales
 

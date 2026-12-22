@@ -52,7 +52,13 @@ candidates as drawn, a real lattice vector standing vertical (`c` for
 pitch (candidates within a 0.05 score margin of the best are taken in the order `c*, a*, b*, c, a, b`). The score runs on a fixed 420 x 360 reference canvas, so the choice
 does not change with the output size or `--scale`. The frame is centred on,
 and sized to, the projection of the drawn atoms, bonds, fade stubs and cell
-box (margin 1.12). Projection is orthographic by default. See
+box (margin 1.12). Projection is orthographic by default. A periodic crystal
+is scored with its cell edges even when the box is not drawn, so the display
+toggle never turns the structure; the frame fits only what is drawn. The box is
+on by default only for a periodic `unit_cell` view, because a box around a
+formula or asymmetric unit reads as the content of the cell (use
+`unit_cell` for cell contents, or `--show-cell` / `show_cell=True` to force
+it). See
 [`../agents/viewpoint_api.md`](../agents/viewpoint_api.md).
 
 ## Sampling is not scale

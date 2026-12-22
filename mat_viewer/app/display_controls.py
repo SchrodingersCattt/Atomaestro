@@ -1,14 +1,63 @@
-"""Describe view controls without changing scientific or display state."""
+"""Describe view controls and the display defaults that follow the scope."""
+
+from ..structure.inspect import default_show_unit_cell
 
 _HIDDEN_DISPLAY_TOKENS = frozenset({"monochrome"})
 _SCOPE_LIMITED_OPTIONS = ("unit_cell_box", "wrap_into_cell")
 
 
+def _scope_disabled(mode) -> set[str]:
+    """Scope-limited options that ``mode`` cannot show."""
+    if mode == "unit_cell":
+        return set()
+    if mode == "cluster":
+        return set(_SCOPE_LIMITED_OPTIONS)
+    return {"wrap_into_cell"}
+
+
+def request_cell_box_choice(payload: dict) -> dict:
+    """A REST write naming a mode and a full checklist also names the box."""
+    options = payload.get("display_options")
+    if "show_unit_cell" in payload or options is None:
+        return payload
+    if payload.get("display_mode") in (None, "cluster"):
+        return payload
+    return {**payload, "show_unit_cell": "unit_cell_box" in options}
+
+
+def apply_cell_box_default(state, patch, previous_options, scene) -> None:
+    """Keep the Cell boundary choice and its checkbox token in step.
+
+    ``state["show_unit_cell"]`` is None until the user (or a caller) chooses:
+    an explicit value in ``patch``, or a checklist edit that turns the box on
+    or off. While it is None the token follows the display mode's default.
+    """
+    token = "unit_cell_box"
+    options = list(state.get("display_options") or [])
+    if "show_unit_cell" in patch:
+        choice = patch["show_unit_cell"]
+    elif patch.get("display_options") is not None and (token in options) != (token in previous_options):
+        choice = token in options
+    else:
+        choice = state.get("show_unit_cell")
+    if choice is None:
+        visible = default_show_unit_cell(scene, str(state.get("display_mode") or "formula_unit"))
+    else:
+        choice = visible = bool(choice)
+    state["show_unit_cell"] = choice
+    if visible and token not in options:
+        options.append(token)
+    elif not visible and state.get("display_mode") != "cluster":
+        # A cluster never draws the token (``style_for_state``), so keep it.
+        options = [option for option in options if option != token]
+    state["display_options"] = options
+
+
 def display_option_items(mode, selected=()):
     """Checklist options for the Display pane.
 
-    Cell boundary and wrap into cell are interactive only in Unit cell scope.
-    Outside that scope both options are disabled. Callers must also pass
+    Wrap into cell is interactive only in Unit cell scope, and Cell boundary
+    in every scope but Cluster. Callers must also pass
     :func:`visible_display_options` as the checklist value so a disabled row
     is not left looking checked. ``selected`` is retained for callers that
     still pass the current value.
@@ -22,7 +71,7 @@ def display_option_items(mode, selected=()):
         {
             "label": "Cell boundary",
             "value": "unit_cell_box",
-            "disabled": mode != "unit_cell",
+            "disabled": "unit_cell_box" in _scope_disabled(mode),
         },
         {
             "label": "Wrap into cell",
@@ -35,14 +84,16 @@ def display_option_items(mode, selected=()):
 def display_option_hint(mode):
     if mode == "unit_cell":
         return ""
-    return "Cell boundary and wrap into cell are available in Unit cell scope."
+    if mode == "cluster":
+        return "A cluster has no cell: Cell boundary and wrap into cell are unavailable."
+    return "Wrap into cell is available in Unit cell scope."
 
 
 def visible_display_options(mode, selected):
     """Checklist value for ``mode``.
 
     The stored option list can keep ``unit_cell_box`` and ``wrap_into_cell``
-    while another scope is active so returning to Unit cell restores the
+    while a scope that disables them is active so leaving it restores the
     choice. The checkbox itself must be unchecked whenever it is disabled.
     """
     visible = [
@@ -50,19 +101,17 @@ def visible_display_options(mode, selected):
         for opt in (selected or [])
         if opt and opt not in _HIDDEN_DISPLAY_TOKENS
     ]
-    if mode != "unit_cell":
-        hidden = set(_SCOPE_LIMITED_OPTIONS)
-        visible = [opt for opt in visible if opt not in hidden]
-    return visible
+    hidden = _scope_disabled(mode)
+    return [opt for opt in visible if opt not in hidden]
 
 
 def reconcile_display_options(mode, incoming, previous_mode, previous_options):
     """Persist display options without letting a disabled checkbox drop a preference.
 
-    Outside Unit cell, Cell boundary and wrap into cell are disabled and shown
-    unchecked. A checklist echo that simply omits either token must not forget
-    a choice the user turned on. Switching back into Unit cell reveals those
-    stored choices. Unchecking while Unit cell is active clears that token.
+    A scope that disables an option shows it unchecked. A checklist echo that
+    simply omits the token must not forget a choice the user turned on.
+    Switching to a scope that enables it reveals the stored choice, and
+    unchecking it there clears the token.
     """
     incoming = [
         opt
@@ -77,7 +126,7 @@ def reconcile_display_options(mode, incoming, previous_mode, previous_options):
     result = list(incoming)
     for token in _SCOPE_LIMITED_OPTIONS:
         stored = token in previous
-        if mode != "unit_cell":
+        if token in _scope_disabled(mode):
             # An explicit token (API, or the checklist before the scope change
             # strips it) is a real preference. A value that merely omits the
             # token is the disabled checkbox reporting itself unchecked.
@@ -85,7 +134,7 @@ def reconcile_display_options(mode, incoming, previous_mode, previous_options):
                 continue
             result.append(token)
             continue
-        if previous_mode != "unit_cell" and stored and token not in incoming:
+        if token in _scope_disabled(previous_mode) and stored and token not in incoming:
             result.append(token)
     return result
 

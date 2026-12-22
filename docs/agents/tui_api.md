@@ -26,6 +26,8 @@ payload = observation.as_dict()
 
 - `TerminalViewController(crystal, ...)` accepts an already loaded terminal
   `CrystalIR`.
+- `show_cell=None` (default) draws the cell only for the `unit_cell` display of a
+  periodic structure; pass `True`/`False` (CLI `--show-cell` / `--no-cell`) to force it.
 - `TerminalViewController.from_file(path, display_mode="auto", ...)` loads via
   the canonical terminal loader.
 - `load_for_tui(path, repeat=(na, nb, nc), grow_radius=R, grow_seeds=selector,

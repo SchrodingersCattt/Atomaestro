@@ -17,14 +17,16 @@ def file_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def default_show_unit_cell(scene) -> bool:
-    """The one default for the cell box: on for a periodic scene.
+def default_show_unit_cell(scene, display_mode: str) -> bool:
+    """The one default for the cell box: on only when a full cell is drawn.
 
-    ``mat-vis render``, ``mat-vis serve``/Dash (the checkbox's initial state)
-    and the default view selection all use this definition. An explicit
-    request (a flag, a preset, a user config value) overrides it.
+    A box claims that what it encloses is the content of the cell, so it is
+    on only for a periodic scene in the ``unit_cell`` display (supercells
+    included) and off for a formula unit, asymmetric unit, cluster or
+    molecule. ``display_mode`` is the resolved mode, never ``auto``. An
+    explicit request (flag, API value, preset, config, checkbox) overrides it.
     """
-    return not scene_is_nonperiodic(scene)
+    return display_mode == "unit_cell" and not scene_is_nonperiodic(scene)
 
 
 def scene_is_nonperiodic(scene) -> bool:

@@ -116,7 +116,11 @@ def _build_render_parser(
         "--view",
         choices=_DISPLAY_MODES,
         default="auto",
-        help="Display mode (default: CIF formula_unit; other inputs unit_cell).",
+        help=(
+            "Display mode (default: periodic input unit_cell, otherwise cluster). "
+            "asymmetric_unit draws only the listed atoms, also for P1. The cell box is on "
+            "by default only for unit_cell; use unit_cell to show the full cell contents."
+        ),
     )
 
     # Rendering style
@@ -252,8 +256,11 @@ def _build_render_parser(
         "--show-cell",
         dest="show_unit_cell",
         action="store_true",
-        default=True,
-        help="Show unit cell edges (default).",
+        default=None,
+        help=(
+            "Draw the cell edges. Default: only for --view unit_cell of a periodic input, "
+            "because a box around an asymmetric or formula unit reads as the cell's content."
+        ),
     )
     p.add_argument(
         "--no-cell",

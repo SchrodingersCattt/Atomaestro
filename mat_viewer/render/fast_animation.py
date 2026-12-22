@@ -28,6 +28,7 @@ from ..loader.lammps_batch import (
     read_lammps_frame,
     repeat_frame,
 )
+from ..structure.inspect import default_show_unit_cell
 from .contracts import CameraSpec
 from .cpu.batch import (
     NUMBA_AVAILABLE,
@@ -649,7 +650,7 @@ def render_lammps_animation(
     atom_scale: float = 1.0,
     background: tuple[int, int, int, int] = (255, 255, 255, 255),
     show_hydrogen: bool = True,
-    show_cell: bool = True,
+    show_cell: bool | None = None,
     cell_color: tuple[int, int, int] = (51, 51, 51),
     cell_width_px: float = 2.0,
     bonded: bool = False,
@@ -690,6 +691,8 @@ def render_lammps_animation(
     if len(frame_indices) < 2:
         raise ValueError("animation requires at least two selected frames")
     selected_records = tuple(dump_index.records[index] for index in frame_indices)
+    if show_cell is None:  # dump frames are drawn whole
+        show_cell = default_show_unit_cell({"pbc": selected_records[0].pbc}, "unit_cell")
     property_spec = None
     property_scale = None
     property_manifest = None

@@ -115,10 +115,12 @@ The same path is taken, with the reason in the JSON, when the estimated raster w
 | Batch and animation renderers | With at most `LARGE_SCENE_ATOMS` drawn atoms in the first frame, the view is selected from the general plan of that first frame (built once, for view selection only) with the same function as `render`, and every frame uses that camera. Above it, the large-scene path applies: `lattice_camera` on the cell (times `--repeat`), largest-face axis, same vertical and tilt. The batch camera fit itself stays point-based. |
 
 The cell box default is one definition,
-`mat_viewer.structure.inspect.default_show_unit_cell`: on for a periodic
-structure, off for a molecule. `render`, the loader scoring, the Dash
-initial checkbox (`style.show_unit_cell` unset means automatic) and the TUI
-all use it, so the same structure is scored with the same drawn set.
+`mat_viewer.structure.inspect.default_show_unit_cell`: on only for a periodic
+`unit_cell` view, because a box around a formula or asymmetric unit reads as
+the content of the cell. `render`, the Python API (`RenderSpec.show_cell=None`),
+Dash (`style.show_unit_cell` unset means automatic) and the TUI all use it.
+View selection is separate: a periodic crystal is scored with its cell edges
+whether or not the box is drawn.
 
 Projection is orthographic by default at every entry point; perspective is
 an explicit option.

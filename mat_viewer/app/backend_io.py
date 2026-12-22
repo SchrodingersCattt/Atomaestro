@@ -670,12 +670,14 @@ class _IOBackendMixin:
         source = preset_read_path(target)  # legacy preset until its copy exists
         preset_data = load_preset(source) if os.path.exists(source) else default_preset()
         preset_data["version"] = max(int(preset_data.get("version", 1) or 1), 2)
-        preset_data["style"].update(self.style_for_state(state))
+        # Save the choice, not today's drawn value: None stays automatic.
+        style = {**self.style_for_state(state), "show_unit_cell": state.get("show_unit_cell")}
+        preset_data["style"].update(style)
         preset_data.setdefault("structures", {})
         preset_data["structures"][bundle.name] = {
             "camera": state.get("camera") or scene.get("camera"),
             "show_hydrogen": self.show_hydrogen_for_state(state),
-            "style": self.style_for_state(state),
+            "style": copy.deepcopy(style),
         }
         preset_data["scenes"] = [item for item in self.scene_store.list()]
         preset_data["active_id"] = self.scene_store.active_id

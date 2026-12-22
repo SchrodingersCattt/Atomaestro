@@ -2,7 +2,8 @@
 
 The default camera of ``mat-vis render`` (static and HTML export) comes from
 :func:`mat_viewer.viewpoint.recommend.recommend_view` with the ``render``
-entry, scored on the scene exactly as it will be drawn:
+entry, scored on the scene as it will be drawn (plus the cell edges of a
+periodic crystal when its box is hidden):
 
 * a scene with a cell uses ``axis_tilt``: a lattice axis with a real lattice
   vector vertical and a constant 2 degree yaw and pitch, the axis and sense
@@ -19,11 +20,15 @@ vertical, yaw and pitch. Explicit ``--camera-axis`` (with optional
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import math
 from typing import Any
 
+import numpy as np
+
 from ..math.rotation import REAL_AXIS_KEYS, canonical_axis
 from ..viewpoint.recommend import DEFAULT_VIEW_STRATEGY, VIEW_STRATEGIES
+from .geometry import unit_cell_primitive
 
 RENDER_VIEW_STRATEGIES = VIEW_STRATEGIES
 _EXPLICIT_CAMERA_FLAGS = (
@@ -207,8 +212,16 @@ def explicit_axis_recommendation(matrix, args: argparse.Namespace):
 def render_view_recommendation(
     args: argparse.Namespace, *, matrix, drawn, has_cell: bool, content_points, aspect: float
 ):
-    """Default render direction from the shared recommendation entry."""
+    """Default render direction from the shared recommendation entry.
+
+    A periodic crystal is scored with its cell edges whether or not the box is
+    drawn, so hiding the box never turns the structure.
+    """
     from ..viewpoint import recommend as viewpoint_recommend
+
+    if has_cell and drawn is not None and not drawn.has_cell:
+        edges = unit_cell_primitive("unit-cell", matrix).segments
+        drawn = replace(drawn, cell_edges=np.asarray(edges, dtype=float).reshape(-1, 2, 3))
 
     has_content = content_points is not None and len(content_points) > 0
     return viewpoint_recommend.recommend_view(

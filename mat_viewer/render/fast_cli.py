@@ -445,9 +445,7 @@ def render_batch_if_selected(
             atom_scale=args.atom_scale,
             background=background,
             show_hydrogen=args.show_hydrogen,
-            show_cell=(
-                True if args.show_unit_cell is None else bool(args.show_unit_cell)
-            ),
+            show_cell=args.show_unit_cell,
             cell_color=cell_color,
             cell_width_px=args.cell_width,
             bonded=args.style == "ball_stick",

@@ -64,13 +64,15 @@ class _ViewpointBackendMixin:
     def _drawn_scene(bundle, state: dict[str, Any]):
         """The drawn set of ``bundle`` in the scene's display mode."""
         from ..render.planning import prepare_render
+        from ..structure.inspect import scene_is_nonperiodic
         from ..viewpoint import drawn_from_plan
 
         plan = prepare_render(
             bundle,
             view={"display": str(state.get("display_mode") or "formula_unit")},
             render={
-                "show_cell": "unit_cell_box" in (state.get("display_options") or []),
+                # Scored with the cell edges of a periodic crystal, drawn or not.
+                "show_cell": not scene_is_nonperiodic(bundle.scene),
                 "show_hydrogen": bool(state.get("show_hydrogen", True)),
                 "representation": "ball_stick",
             },

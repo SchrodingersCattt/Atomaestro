@@ -11,7 +11,9 @@ If a documented input format fails to load, report an application failure.
 Do not convert it to another format to bypass the error.
 
 Atomaestro auto-selects a periodic unit cell with visible cell edges, or a fitted
-nonperiodic/synthetic-cell object with no cell. Its automatic camera faces the
+nonperiodic/synthetic-cell object with no cell. Other views (`formula_unit`,
+`asymmetric_unit`) have no box by default, since it would read as the cell's
+content; use `--view unit_cell` for cell contents or `--show-cell` to force it. Its automatic camera faces the
 largest lattice face. Do not add a camera direction, replication, or cell
 override unless the requested evidence needs one.
 

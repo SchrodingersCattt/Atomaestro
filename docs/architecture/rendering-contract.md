@@ -161,9 +161,16 @@ load, into one record per atom: assembly, alternative (none for an ordered
 site), occupancy and provenance (`cif_part`, `symmetry` or `inferred`).
 CIF PART tags come first; partial sites without them are grouped from
 geometry and occupancy, including rotors on a fully occupied non-metal
-centre. An inferred grouping is reported (`disorder_inferred`, or
-`disorder_inferred_ambiguous` when it is a compromise). No element, compound or label rule decides, and
-labels only break ties. Backends and the TUI ask three questions and do not
+centre. No element, compound or label rule decides, and labels only break
+ties.
+
+Inferred groupings are ranked by: fewest narrow angles; then the bonds kept,
+less the local strain (neighbour directions at each centre away from the most
+spread arrangement for their number, and unequal lengths among bonds between
+the same two elements); then element balance and crowding. The grouping is
+reported as `disorder_inferred`, or `disorder_inferred_ambiguous` when it is a
+compromise, when the search ran out of budget, or when a grouping that draws
+different bonds scores within one ideal bond of it. Backends and the TUI ask three questions and do not
 read `occ`, PART tags or loader flags for the answer:
 
 - `may_bond(a, b)` is false only for two different alternatives of one

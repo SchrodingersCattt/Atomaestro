@@ -62,8 +62,28 @@ def _rotor(element, radius, height, angles, occupancies):
     return atoms
 
 
+def _noisy(atoms, seed):
+    """A copy with every site moved by 0.03 angstrom per axis."""
+    random = np.random.default_rng(seed)
+    moved = []
+    for atom in atoms:
+        step = random.normal(0.0, 0.03, 3)
+        moved.append(dict(atom, cart=atom["cart"] + step, frac=atom["frac"] + step / _CELL))
+    return moved
+
+
 def _assert_orientations(atoms, count):
+    """Pure orientations as written; with noise, pure or flagged."""
+    for seed in (0, 1, 2):
+        noisy = _noisy(atoms, seed)
+        disorder.resolve(noisy, np.eye(3) * _CELL)
+        if disorder.inference_state(noisy) != "ambiguous":
+            _assert_pure(noisy, count)
     disorder.resolve(atoms, np.eye(3) * _CELL)
+    _assert_pure(atoms, count)
+
+
+def _assert_pure(atoms, count):
     split = [a for a in atoms if a["orientation"] is not None]
     records = [disorder.record(a) for a in split]
     assert all(r.alternative is not None for r in records)

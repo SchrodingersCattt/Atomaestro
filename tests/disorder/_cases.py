@@ -13,6 +13,9 @@ from pathlib import Path
 import numpy as np
 from ase.build import molecule
 
+import mat_viewer.agent as agent
+from mat_viewer.structure.inspect import disorder_notices
+
 _CELL = 14.0
 _ETHANOL = molecule("CH3CH2OH")
 _SYMBOLS = _ETHANOL.get_chemical_symbols()
@@ -30,14 +33,18 @@ _SECOND = _BASE @ _rotation(70).T + (0.25, 0.15, 0.2)
 _THIRD = _BASE @ _rotation(145).T + (-0.2, 0.25, -0.25)
 
 
-def write_cif(path: Path, rows, *, inversion: bool = False) -> Path:
+def write_cif(
+    path: Path, rows, *, inversion: bool = False, mirror: bool = False
+) -> Path:
     """``rows`` are ``(label, element, frac, occupancy, assembly, group)``."""
     ops = ["x,y,z"] + (["-x,-y,-z"] if inversion else [])
+    ops += ["x,-y,z"] if mirror else []
+    group_name = "P -1" if inversion else "P m" if mirror else "P 1"
     head = [
         "data_disorder",
         *(f"_cell_length_{axis} {_CELL}" for axis in "abc"),
         *(f"_cell_angle_{axis} 90" for axis in ("alpha", "beta", "gamma")),
-        f"_space_group_name_H-M_alt '{'P -1' if inversion else 'P 1'}'",
+        f"_space_group_name_H-M_alt '{group_name}'",
         "loop_",
         "_space_group_symop_operation_xyz",
         *(f"'{op}'" for op in ops),
@@ -132,3 +139,44 @@ def hydroxyl_rows(groups=(1, 2), occupancies=(.6, .4)):
                 occupancy, ".", group,
             ))
     return rows
+
+
+def judge(structure, truth) -> tuple[int, int, bool]:
+    """Judge drawn bonds by which true copy each end belongs to.
+
+    ``truth`` lists ``(frac, copy)`` for every site, images included, with
+    ``copy`` ``None`` for ordered atoms. Returns the bonds joining two
+    different copies, all bonds drawn, and whether a grouping was flagged.
+    """
+    atoms = structure.frames[0].bundle.raw_atoms
+    points = np.array([frac for frac, _copy in truth])
+    copy_of = []
+    for atom in atoms:
+        offset = points - np.asarray(atom["frac"])
+        offset -= np.round(offset)
+        nearest = int(np.argmin(np.abs(offset).max(axis=1)))
+        assert np.abs(offset[nearest]).max() < 2e-4
+        copy_of.append(truth[nearest][1])
+    plan = agent.prepare_render(
+        structure, view={"display": "unit_cell"},
+        render_spec={"fade_periodic_bonds": False},
+    )
+    source = {
+        p.metadata["atom_index"]: p.metadata.get("source_index", p.metadata["atom_index"])
+        for p in plan.primitives if p.metadata["kind"] == "atom"
+    }
+    pairs = {
+        tuple(sorted(p.metadata["atom_indices"]))
+        for p in plan.primitives if p.metadata["kind"] == "bond"
+    }
+    cross = 0
+    for i, j in pairs:
+        ends = {copy_of[source[i]], copy_of[source[j]]} - {None}
+        cross += len(ends) > 1
+    codes = [n["code"] for n in disorder_notices(structure.frames[0].bundle)]
+    return cross, len(pairs), "disorder_inferred_ambiguous" in codes
+
+
+def jitter(position, random):
+    """``position`` in angstrom, moved by 0.03 per axis unless noise is off."""
+    return position if random is None else position + random.normal(0.0, 0.03, 3)

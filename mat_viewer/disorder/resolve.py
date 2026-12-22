@@ -13,6 +13,7 @@ from typing import Any, Sequence
 import numpy as np
 
 from .model import RECORD_KEY, occupancy, part_number, tag_record
+from .score import Lengths, strain_terms
 
 _OCC_TOLERANCE = 0.02
 # Below this fraction of the covalent-radius sum two sites are one site.
@@ -38,6 +39,13 @@ _TOTAL_NODE_LIMIT = 600_000
 _TRIAL_LIMIT = 1_500
 _MAX_ALTERNATIVES = 6
 _SAME_PLACE_A = 0.1
+# Two groupings that draw different bonds and score closer than this (in units
+# of one ideal bond) are reported as ambiguous.
+_TIE_MARGIN = 1.0
+# Bonds within this fraction of the covalent-radius sum are equally credible.
+_BOND_TOLERANCE = 0.15
+# Inside that band a gentle preference for the ideal length settles ties.
+_BOND_SLOPE = 0.5
 
 
 def resolve(atoms: Sequence[dict[str, Any]], lattice) -> int:
@@ -224,7 +232,12 @@ class _Geometry:
                 ]
                 if max(self.radius[i], self.radius[j]) < _LIGHT_RADIUS_A:
                     if centres:
-                        if any(self._angle(k, i, j) < _MIN_ANGLE_LIGHT_DEG for k in centres):
+                        # The centre they are closest to is the one that holds
+                        # both; a farther one only looks bonded.
+                        for k in centres:
+                            self._neighbours(k)
+                        k = min(centres, key=lambda k: self.near[k][i][1] + self.near[k][j][1])
+                        if self._angle(k, i, j) < _MIN_ANGLE_LIGHT_DEG:
                             self._exclude(i, j)
                     elif distance < _LIGHT_CONTACT_A:
                         self._exclude(i, j)
@@ -299,7 +312,8 @@ class _Geometry:
     def weight(self, i: int, j: int) -> float:
         """How much a bond argues for keeping two sites together."""
         ratio = self.near[i][j][1] / (self.radius[i] + self.radius[j])
-        return 1.0 - 4.0 * abs(ratio - 1.0)
+        off = abs(ratio - 1.0)
+        return 1.0 - 4.0 * max(0.0, off - _BOND_TOLERANCE) - _BOND_SLOPE * off
 
     def assemblies(self) -> list[list[int]]:
         """Partial sites linked by a clash, an equal-occupancy bond or a centre."""
@@ -454,11 +468,12 @@ def _order(geometry, group, inside) -> list[int]:
 
 
 def _search(atoms, geometry, group, inside, k, budget):
-    """Best clash-free ``k``-colouring as ``(colours, acute count, complete)``.
+    """Best clash-free ``k``-colouring as ``(colours, acute count, certain)``.
 
-    Ranked by: fewest narrow angles, most bond weight kept, most even element
-    content, least crowding around shared centres, then the label suffix as a
-    fixed tie-break. ``complete`` is false when the search ran out of budget.
+    Ranked by: fewest narrow angles; bond weight kept minus the angular strain
+    at every centre; most even element content; least crowding around shared
+    centres; then the label suffix as a fixed tie-break. ``certain`` is false
+    when the search ran out of budget or another picture scores nearly as well.
     """
     order = _order(geometry, group, inside)
     bonds = {
@@ -510,9 +525,17 @@ def _search(atoms, geometry, group, inside, k, budget):
     def crowding(colours) -> float:
         return sum(w for (i, j), w in pairs.items() if colours[i] == colours[j])
 
+    strain_at = strain_terms(geometry, inside, position, k)
+    lengths = Lengths(geometry, inside, position)
+
+    def picture(colours) -> frozenset:
+        """The bonds this colouring draws: blind to renaming the colours."""
+        return frozenset((i, j) for i in colours for j in bonds[i] if i < j and colours[i] == colours[j])
+
     def evaluate(colours):
         bad = 0
-        gain = 0.0
+        gain = -sum(term(colours) for n in range(len(order)) for term in strain_at.get(n, ()))
+        gain -= lengths.total(colours, len(order))
         for i in order:
             bad += violations(colours, i)
             gain += sum(
@@ -548,11 +571,12 @@ def _search(atoms, geometry, group, inside, k, budget):
             best = (score, dict(seed))
 
     complete = True
+    tied = False
     if len(order) <= _EXACT_LIMIT:
         allowed = max(0, min(_NODE_LIMIT, budget[0]))
-        best, spent = _exact(
+        best, spent, tied = _exact(
             geometry, order, bonds, k, remaining,
-            (violations, imbalance, added_crowding), best, allowed,
+            (violations, imbalance, added_crowding, strain_at, lengths, picture), best, allowed,
         )
         budget[0] -= spent
         complete = spent < allowed
@@ -566,31 +590,55 @@ def _search(atoms, geometry, group, inside, k, budget):
                 best = improved
     if best is None:
         return None
-    return best[1], best[0][0], complete
+    return best[1], best[0][0], complete and not tied
 
 
 def _exact(geometry, order, bonds, k, remaining, measures, best, limit):
-    """Branch and bound that never visits more than ``limit`` nodes."""
-    violations, imbalance, added_crowding = measures
+    """Branch and bound that never visits more than ``limit`` nodes.
+
+    Returns the best colouring, the nodes spent, and whether a colouring that
+    draws different bonds comes within ``_TIE_MARGIN`` of it.
+    """
+    violations, imbalance, added_crowding, strain_at, lengths, picture = measures
     colours: dict[int, int] = {}
     nodes = 0
+    drawn = picture(best[1]) if best is not None else None
+    # Score of the best credible colouring that draws something else.
+    other: tuple | None = None
+
+    def rivals(score) -> bool:
+        return (
+            score[0] == best[0][0]
+            and score[2] <= best[0][2]
+            and score[1] - best[0][1] < _TIE_MARGIN
+        )
 
     def visit(n: int, used: int, bad: int, gain: float, crowd: float) -> None:
-        nonlocal best, nodes
+        nonlocal best, nodes, drawn, other
         if nodes >= limit:
             return
         nodes += 1
         if best is not None:
+            tied = other is not None and rivals(other)
+            # Until a rival is known, keep looking within the margin of the best.
             floor = (bad, -round(gain + remaining[n], 6))
-            if floor > best[0][:2]:
+            reach = (best[0][0], best[0][1] + (0.0 if tied else _TIE_MARGIN))
+            if floor > reach:
                 return
             # Crowding only grows; an even split cannot be improved on.
-            if floor == best[0][:2] and best[0][2] == 0 and crowd > best[0][3] + 1e-6:
+            if tied and floor == best[0][:2] and best[0][2] == 0 and crowd > best[0][3] + 1e-6:
                 return
         if n == len(order):
+            if used != k:
+                return
             score = (bad, -round(gain, 6), imbalance(colours), round(crowd, 6))
-            if used == k and (best is None or score < best[0]):
-                best = (score, dict(colours))
+            here = picture(colours)
+            if best is None or score < best[0]:
+                if best is not None and here != drawn:
+                    other = best[0]
+                best, drawn = (score, dict(colours)), here
+            elif here != drawn and (other is None or not rivals(other) and rivals(score)):
+                other = score
             return
         i = order[n]
         taken = {colours[j] for j in geometry.clash[i] if j in colours}
@@ -600,18 +648,24 @@ def _exact(geometry, order, bonds, k, remaining, measures, best, limit):
                 continue
             extra = sum(w for j, w in bonds[i].items() if colours.get(j) == colour)
             colours[i] = colour
+            extra -= sum(term(colours) for term in strain_at.get(n, ()))
+            cost, undo = lengths.add(colours, n)
+            lengths.undo(undo)
+            extra -= cost
             options.append((-extra, added_crowding(colours, i), colour))
             del colours[i]
         for negative, added, colour in sorted(options):
             colours[i] = colour
+            _cost, undo = lengths.add(colours, n)
             visit(
                 n + 1, max(used, colour + 1), bad + violations(colours, i),
                 gain - negative, crowd + added,
             )
+            lengths.undo(undo)
             del colours[i]
 
     visit(0, 0, 0, 0.0, 0.0)
-    return best, nodes
+    return best, nodes, other is not None and rivals(other)
 
 
 def _greedy(geometry, order, bonds, k):

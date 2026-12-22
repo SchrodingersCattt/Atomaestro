@@ -13,6 +13,8 @@ from pathlib import Path
 
 import pytest
 
+from mat_viewer import disorder
+
 CIF = Path(__file__).resolve().parent.parent / "_tmp" / "GAGCIF01.cif"
 pytestmark = pytest.mark.skipif(not CIF.exists(), reason="GAGCIF01.cif not available")
 
@@ -45,7 +47,7 @@ def _isolated_non_h(scene: dict) -> list[dict]:
                     "label": a.get("label", "?"),
                     "elem": a.get("elem", "?"),
                     "is_minor": a.get("is_minor", False),
-                    "dg": a.get("_mv_auto_disorder_group", ""),
+                    "alternative": disorder.record(a).alternative,
                 }
             )
     return isolated
@@ -57,7 +59,7 @@ def test_no_isolated_non_h_atoms(mode: str):
     scene = _load_scene(mode)
     isolated = _isolated_non_h(scene)
     if isolated:
-        lines = [f"  {a['label']} ({a['elem']}) minor={a['is_minor']} dg={a['dg']}" for a in isolated]
+        lines = [f"  {a['label']} ({a['elem']}) minor={a['is_minor']} alternative={a['alternative']}" for a in isolated]
         pytest.fail(
             f"{len(isolated)} isolated non-H atoms in display_mode={mode}:\n"
             + "\n".join(lines)
@@ -73,15 +75,8 @@ def test_disorder_parts_bond_within_not_across():
     cross_part_bonds = []
     for b in bonds:
         ai, aj = atoms[b["i"]], atoms[b["j"]]
-        dg_i = ai.get("_mv_auto_disorder_group", "")
-        dg_j = aj.get("_mv_auto_disorder_group", "")
-        da_i = ai.get("_mv_auto_disorder_assembly", "")
-        da_j = aj.get("_mv_auto_disorder_assembly", "")
-        # Both disordered in the same assembly but different groups → cross-part
-        if dg_i and dg_j and da_i == da_j and dg_i != dg_j:
-            cross_part_bonds.append(
-                f"  {ai.get('label')}(dg={dg_i}) — {aj.get('label')}(dg={dg_j})"
-            )
+        if not disorder.may_bond(ai, aj):
+            cross_part_bonds.append(f"  {ai.get('label')} — {aj.get('label')}")
 
     if cross_part_bonds:
         pytest.fail(
@@ -97,7 +92,7 @@ def test_disorder_atoms_are_tagged():
     n_minor = sum(1 for a in atoms if a.get("is_minor"))
     n_major_dg = sum(
         1 for a in atoms
-        if not a.get("is_minor") and a.get("_mv_auto_disorder_group")
+        if not a.get("is_minor") and disorder.record(a).alternative is not None
     )
     assert n_minor > 0, "GAGCIF01 has disorder — expected minor atoms"
     assert n_major_dg > 0, "GAGCIF01 has disorder — expected major-tagged atoms"

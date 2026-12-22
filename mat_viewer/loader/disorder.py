@@ -459,8 +459,8 @@ generate_ordered_replicas_from_disordered_sites` for the optimal
     rotamer choice and tag every non-chosen disorder image with
     ``_is_minor=True``.
 
-    The renderer continues to draw every atom; minor images are just
-    faded to ``disorder_alpha=0.22`` and the fragment-table builder
+    The renderer continues to draw every atom; opacity comes from
+    occupancy (``mat_viewer.disorder``) and the fragment-table builder
     drops them so the stoichiometry / coordination polyhedron analysis
     sees a single chemically sensible structure.
 

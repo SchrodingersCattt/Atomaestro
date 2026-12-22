@@ -154,6 +154,26 @@ equals the shared set and that positions agree. Its ledger holds the backends
 that do not follow the layout yet: GPU (text primitives rejected), the numba
 batch kernel, the legacy Dash trace path and the standalone WebGL viewer.
 
+## Disorder
+
+`mat_viewer.disorder` owns disorder. It resolves each structure once, at
+load, into one record per atom: assembly, alternative (none for an ordered
+site), occupancy and provenance (`cif_part`, `symmetry` or `inferred`).
+CIF PART tags come first; partial sites without them are grouped from
+geometry and occupancy. No element, compound or label rule decides, and
+labels only break ties. Backends and the TUI ask three questions and do not
+read `occ`, PART tags or loader flags for the answer:
+
+- `may_bond(a, b)` is false only for two different alternatives of one
+  assembly. Alternatives of a site bond to the ordered atoms around it.
+- `atom_opacity(atom, policy)` is the occupancy of a disordered atom and
+  opaque for an ordered one. A lone partially occupied site is ordered.
+- `bond_opacity(a, b, policy)` is the lower occupancy of the disordered
+  ends, and opaque between ordered atoms.
+
+Explicit atom-group and bond-group opacity take precedence, and the
+`disorder` render modes are applied by the same functions.
+
 ## Unsupported scales
 
 A backend that cannot represent a requested scale or projection reports

@@ -555,7 +555,8 @@ honours:
   `style`.
 - Legacy aliases: `fast_rendering=True` maps to `material="flat"`;
   `minor_wireframe=True` maps to `disorder="outline_rings"`; and
-  `minor_opacity` only changes visibility when `disorder="opacity"`.
+  `minor_opacity` only applies to a minor record that carries no
+  occupancy, and only when `disorder="opacity"`.
 - Explicit `fast_rendering=True` preserves every manifested scene bond and draws
   its endpoint-coloured bond halves after the fixed-pixel atom markers. This
   ordering keeps short N-H/O-H bonds visible in fitted unit-cell overviews;

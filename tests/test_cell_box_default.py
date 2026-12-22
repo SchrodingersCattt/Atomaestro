@@ -243,3 +243,65 @@ def test_rest_write_naming_mode_and_checklist_keeps_the_box_off(dash_backend) ->
     assert response.status_code == 200
     assert not _drawn(backend)
     assert backend.get_state()["show_unit_cell"] is False
+
+
+def _extxyz(tmp_path) -> str:
+    from ase.build import bulk
+    from ase.io import write
+
+    path = tmp_path / "nacl.extxyz"
+    write(path, bulk("NaCl", "rocksalt", a=5.64, cubic=True))
+    return str(path)
+
+
+NACL = str(ROOT / "tests/fixtures/structures/synthetic_nacl.cif")
+
+
+@pytest.mark.parametrize(
+    ("source", "view", "lead"),
+    [
+        ("nacl", "asymmetric_unit", "This file is P1:"),
+        ("extxyz", "asymmetric_unit", "This input carries no symmetry:"),
+        ("urea", "asymmetric_unit", None),
+        ("nacl", "unit_cell", None),
+        ("nacl", "formula_unit", None),
+    ],
+)
+def test_render_reports_an_asymmetric_unit_that_is_the_whole_cell(
+    source, view, lead, tmp_path, capsys, recwarn
+) -> None:
+    path = {"nacl": NACL, "urea": UREA, "extxyz": _extxyz(tmp_path)}[source]
+    payload = _cli(tmp_path, capsys, "--view", view, source=path)
+    assert not [w for w in recwarn if "asymmetric" in str(w.message)]
+    if lead is None:
+        assert "notices" not in payload
+        return
+    (notice,) = payload["notices"]
+    assert notice["code"] == "asymmetric_unit_is_full_cell"
+    assert notice["message"].startswith(lead)
+    assert "Use the unit_cell view" in notice["message"]
+
+
+def test_dash_status_bar_shows_and_clears_the_full_cell_notice(tmp_path) -> None:
+    app = create_app(
+        preset_path=str(tmp_path / "preset.json"), root_dir=str(tmp_path), cif_paths=[NACL]
+    )
+    backend = app.crystal_backend
+    try:
+        refresh = next(
+            item["callback"].__wrapped__
+            for key, item in app.callback_map.items()
+            if "mv-status-notice" in key
+        )
+
+        def notice(mode):
+            _set(backend, "set_style", display_mode=mode)
+            state = backend.get_state()
+            return refresh(state, None, None)[4]
+
+        assert notice("asymmetric_unit").startswith("This file is P1:")
+        assert "Use the Unit cell view" in notice("asymmetric_unit")
+        assert notice("unit_cell") == ""
+        assert notice("formula_unit") == ""
+    finally:
+        backend.close(wait=False)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..scene.drawing_identity import INSTANCE_SOURCE, drawing_identity
+from ..structure.inspect import asymmetric_unit_notices
 
 DISPLAY_MODE_LABELS = {
     "formula_unit": "Formula unit",
@@ -166,6 +167,7 @@ def canvas_status_bar(structure: str, scope: str, counts: str):
             ),
             html.Span(scope, id="mv-status-scope", className="mv-status-bar__item"),
             html.Span(counts, id="mv-status-counts", className="mv-status-bar__item"),
+            html.Span(id="mv-status-notice", className="mv-status-bar__notice"),
             html.Span(
                 [
                     html.Span(className="mv-status-spinner"),
@@ -200,6 +202,8 @@ def register_workbench_status(app, backend) -> None:
         Output("mv-status-scope", "children"),
         Output("mv-status-counts", "children"),
         Output("atom-list", "children"),
+        Output("mv-status-notice", "children"),
+        Output("mv-status-notice", "title"),
         Input("agent-state-store", "data"),
         # update_view builds the summary from this same state. Waiting
         # for that downstream callback adds a full graph round trip.
@@ -214,6 +218,12 @@ def register_workbench_status(app, backend) -> None:
             state = backend.get_state(scene_id)
             scene = backend.scene_for_state(state)
         except (KeyError, TypeError, ValueError, AttributeError):
-            return "No structure", "", "", render_atom_list(None)
+            return "No structure", "", "", render_atom_list(None), "", ""
         label, mode, counts = status_bar_parts(state, scene)
-        return label, mode, counts, render_atom_list(scene)
+        notices = asymmetric_unit_notices(
+            backend.get_bundle(state["structure"]),
+            str(state.get("display_mode") or ""),
+            cell_view=DISPLAY_MODE_LABELS["unit_cell"],
+        )
+        notice = " ".join(item["message"] for item in notices)
+        return label, mode, counts, render_atom_list(scene), notice, notice

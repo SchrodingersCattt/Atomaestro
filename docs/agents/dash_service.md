@@ -1056,7 +1056,7 @@ The full list (authoritative; the diagram only groups them):
   many displayed atoms are repeated drawings rather than extra source
   sites.
 - `mv-status-bar`, `mv-status-structure`, `mv-status-scope`,
-  `mv-status-counts`, `mv-status-busy`: canvas status bar and the
+  `mv-status-counts`, `mv-status-notice`, `mv-status-busy`: canvas status bar and the
   working/rendering indicator. Counts follow the scene drawn for the
   current display mode and transforms. Counts use
   `(source_site_id, image_shift, instance_kind)`. When that scene

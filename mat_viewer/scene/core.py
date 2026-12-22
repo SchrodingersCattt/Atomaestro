@@ -349,7 +349,7 @@ def build_scene_from_atoms(
             atom["is_minor"] = disorder.is_minor(atom)
             atom["is_disordered"] = disorder.is_disordered(atom)
             atom["disorder_resolved"] = bool(
-                atom.get("disorder_resolved", "_is_minor" in atom)
+                atom.get("disorder_resolved", disorder.is_classified(atom))
             )
             atom["disorder_alpha"] = disorder.atom_opacity(atom, {})
             atom["color"] = ops.elem_color(atom["elem"])

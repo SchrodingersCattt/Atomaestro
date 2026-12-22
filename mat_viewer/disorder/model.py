@@ -118,6 +118,11 @@ def record(atom: Any) -> DisorderRecord:
     return DisorderRecord(assembly, alternative, occupancy(atom), provenance)
 
 
+def is_classified(atom: Any) -> bool:
+    """Whether the loader decided major/minor for this site."""
+    return _has(atom, "_is_minor")
+
+
 def is_resolved(atom: Any) -> bool:
     """Whether :func:`mat_viewer.disorder.resolve` gave the atom an alternative."""
     return bool(_field(atom, RECORD_KEY))

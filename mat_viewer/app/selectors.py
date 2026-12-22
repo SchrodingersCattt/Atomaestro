@@ -409,7 +409,9 @@ def viewport_signature(
             # selected structure is unchanged.
             "atom_scale": state.get("atom_scale", 1.0),
             "bond_radius": state.get("bond_radius", 0.1),
-            "fade_periodic_bonds": bool(state.get("fade_periodic_bonds", False)),
+            # Tri-state; the strict-cell default also depends on the display
+            # options already in this key.
+            "fade_periodic_bonds": state.get("fade_periodic_bonds"),
             "periodic_bond_opacity": float(state.get("periodic_bond_opacity") or 0.0),
             # Topology overlays and vector geometry can extend the viewport.
             # Include the complete geometry inputs rather than only the

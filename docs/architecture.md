@@ -61,9 +61,11 @@ ORTEP, `vdw`, and `flat_illustration` are representations. `shading="flat"`
 is per-face triangle shading. `material="flat"` is the billboard technique
 (and, with ORTEP, the 2D publication path). Neither flag is
 `flat_illustration`. `cpu`/`plotly`/`gpu` are backends. Those choices remain
-independent in both the Python contracts and the CLI. `vdw` radii come from
-MolCrysKit's van der Waals table (Bondi for the usual organic elements).
-`ball` and `space_filling` keep the compact display-radius table.
+independent in both the Python contracts and the CLI. Every sphere
+representation draws a fixed multiple of MolCrysKit's van der Waals radius
+(`ball_stick` 0.20×, `ball` 0.35×, `space_filling`/`vdw` 1.0×) with the bond
+radius as the only floor; see the
+[atom radius policy](agents/scene_api.md#atom-radius-policy).
 
 ## Static rendering
 
@@ -77,6 +79,13 @@ transparent fragments. The PDF/SVG renderer clips and triangulates surfaces,
 splits intersecting polygons with a BSP, and splits strokes at projected
 occlusion boundaries before writing vector paths. An embedded full-page PNG
 is not a vector backend.
+
+Structural sizes follow the physical-scale contract in
+[rendering-contract.md](architecture/rendering-contract.md): radii, bond
+radii and cell edges are in Å and scale with the camera, and sampling
+(DPR, export scale) never changes px/Å. The conformance suite in
+`tests/conformance/` measures every backend against it. Its ledger lists
+the backends that do not meet the contract yet.
 
 ## Embedded previews
 

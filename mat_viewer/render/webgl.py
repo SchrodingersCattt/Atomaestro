@@ -7,17 +7,17 @@ import numpy as np
 
 from ..ortep.core import _atom_color
 from ..ortep.flat_render import _orbit_payload
+from .radius import DEFAULT_BOND_RADIUS_A, display_sphere_radius
 from .ortep_policy import (
     OrtepPolicy,
     outline_projects_ellipsoid,
-    with_flat_ortep_defaults,
 )
 
 
 def viewport_model(backend, scene_id):
     state = backend.get_state(scene_id)
     scene = backend.scene_for_state(state)
-    style = with_flat_ortep_defaults(backend.style_for_state(state, scene=scene))
+    style = dict(backend.style_for_state(state, scene=scene))
     atoms = scene["draw_atoms"]
     bonds = scene.get("bonds", [])
     style["show_hydrogen"] = True
@@ -57,6 +57,8 @@ def viewport_model(backend, scene_id):
                 str(atom.get("elem", "")),
                 str(atom.get("label", "")),
                 matrix,
+                # Drawn sphere radius, from the rule every Python renderer uses.
+                display_sphere_radius(atom, style),
             ]
         )
     opts = state.get("display_options", [])
@@ -92,6 +94,7 @@ def viewport_model(backend, scene_id):
         box="unit_cell_box" in opts,
         hydrogen="hydrogens" in opts,
         ellipsoids=ellipsoids,
+        bond_radius=float(style.get("bond_radius") or DEFAULT_BOND_RADIUS_A),
     )
 
 

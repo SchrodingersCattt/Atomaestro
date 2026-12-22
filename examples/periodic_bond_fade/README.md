@@ -1,18 +1,27 @@
 # Periodic bond fade (display-only)
 
-With `--fade-periodic-bonds`, the structure drawn by `main` (the in-cell core,
-including boundary replicas on the cell faces) is left unchanged and fully
-opaque. The renderer adds only the outward periodic continuations: canonical
-MolCrysKit bonds from a drawn atom to an image partner that lies outside the
-reference cell `[0, 1]^3` and is not already drawn. Each added continuation
-("outward stub") is opaque where it leaves the drawn core and fades along the
-bond toward the outside.
+With `--fade-periodic-bonds` (on by default; off by default for a strict
+cell, see below), the structure drawn by `main`
+(including boundary replicas on the cell faces) is left unchanged and fully
+opaque. The renderer adds only the outward periodic continuations: one per
+canonical MolCrysKit bond from a drawn atom to a periodic image partner that
+is not drawn (a *cut* of the drawn set, resolved by
+`mat_viewer.scene.boundary`). There is no cell-face test, so the same rule
+holds in every view and after `--repeat`: a closed supercell block is cut
+on all of its outer faces. A strict cell (`--no-boundary-replicas`) omits
+the sites at fractional 1, so its cuts would fade inside the cell box; the
+fade is therefore off there unless `--fade-periodic-bonds` is given
+explicitly (then both sides of each periodic axis are cut), and the result
+reports one notice. Each added continuation ("outward stub") is opaque where it leaves the
+drawn atom and fades along the bond toward the outside.
 
 The same rule is used in every periodic dimension:
 
 - 1D chain: `-(fade left outward)-A-B-A-B-(fade right outward)-`
 - 3D framework / MOF: outward stubs leave each cell face at the face-crossing
-  termini (for the pcu mock, three stubs per corner node).
+  termini (for the pcu mock, three stubs per corner node: 24 for the closed
+  cell; a formula unit, or a strict cell with an explicit
+  `--fade-periodic-bonds`, one node and three linkers, gets 6).
 
 No existing bond is dimmed. MolCrysKit chemistry, connectivity, BondRecord
 semantics, and scene site selection are unchanged.
@@ -28,9 +37,10 @@ that opacity.
 
 ## Toggle
 
-Style / API keys (defaults keep today's look):
+Style / API keys:
 
-- `fade_periodic_bonds` (bool, default `false`) — add the outward extensions
+- `fade_periodic_bonds` (`true`, `false`, or unset) — add the outward
+  extensions; unset is on, except off for a strict cell (with a notice)
 - `periodic_bond_opacity` (float in `[0, 1]`, default `0.0`) — opacity at the
   outer tip of each outward extension; the core-side end is opaque
 

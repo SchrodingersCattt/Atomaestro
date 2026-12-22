@@ -53,15 +53,26 @@ def _atom_primitives(plan):
     return [item for item in plan.primitives if item.metadata.get("kind") == "atom"]
 
 
-def test_hydrogen_radius_has_bond_relative_floor_and_override():
+def _radii(plan) -> dict:
+    out = {}
+    for primitive in _atom_primitives(plan):
+        center = np.mean(primitive.vertices, axis=0)
+        out[primitive.metadata["element"]] = float(np.max(np.linalg.norm(primitive.vertices - center, axis=1)))
+    return out
+
+
+def test_every_atom_has_the_bond_radius_floor_and_min_atom_radius_replaces_it():
+    # Issue 176 asked that a thin bond cannot hide H. The floor is now the
+    # bond radius for every element (was 1.5 x bond for H/D only), and
+    # min_atom_radius is an element-agnostic floor (was H/D only).
     scene = _scene()
     plan = prepare_render(
         scene,
         render={"representation": "ball_stick", "bond_radius": 0.2, "show_cell": False},
     )
-    primitive = _atom_primitives(plan)[0]
-    center = np.mean(primitive.vertices, axis=0)
-    assert np.max(np.linalg.norm(primitive.vertices - center, axis=1)) >= 0.3
+    radii = _radii(plan)
+    assert radii["H"] == pytest.approx(0.2, abs=1e-6)
+    assert radii["O"] == pytest.approx(0.2, abs=1e-6)
 
     overridden = prepare_render(
         scene,
@@ -72,9 +83,9 @@ def test_hydrogen_radius_has_bond_relative_floor_and_override():
             "show_cell": False,
         },
     )
-    primitive = _atom_primitives(overridden)[0]
-    center = np.mean(primitive.vertices, axis=0)
-    assert np.max(np.linalg.norm(primitive.vertices - center, axis=1)) >= 0.42
+    radii = _radii(overridden)
+    assert radii["H"] == pytest.approx(0.42, abs=1e-6)
+    assert radii["O"] == pytest.approx(0.42, abs=1e-6)
 
 
 def test_ball_style_omits_bonds_while_ball_stick_keeps_them():

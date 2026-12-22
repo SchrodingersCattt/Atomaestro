@@ -679,6 +679,9 @@ def slab_atoms_from_bundle(
         _raw_atoms_from_crystal(slab),
         analysis,
     )
+    from ..scene.periodic import stamp_stored_frame_sources
+
+    stamp_stored_frame_sources(out, analysis.bond_records)
     return out, slab_M, analysis
 
 
@@ -716,7 +719,6 @@ def rebuild_scene_with_atoms(
     from ..scene.periodic import (
         note_rejected_display_bonds,
         rendered_bond_keeps_record,
-        stamp_coordination_sites,
     )
     from ..render.retention import SCENE_GEOMETRY_SKIP_KEYS
 
@@ -805,7 +807,6 @@ def rebuild_scene_with_atoms(
                 "depth_t": float((ai["_depth_t"] + aj["_depth_t"]) / 2.0),
             }
         )
-    stamp_coordination_sites(draw_atoms, bonds, contract_bonds)
 
     fragment_table, atom_fragment_labels = _fragment_table_from_current_bonds(draw_atoms, bonds)
 

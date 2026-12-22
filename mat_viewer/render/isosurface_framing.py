@@ -460,7 +460,7 @@ def atom_sphere_samples(
     min_atom_radius: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return atom centres and rendered radii for the automatic fit."""
-    from .radius import atom_visual_radius
+    from .radius import atom_visual_radius, reference_radius, stored_reference_radius
 
     centers: list[np.ndarray] = []
     radii: list[float] = []
@@ -473,22 +473,17 @@ def atom_sphere_samples(
         cart = np.asarray(atom.get("cart", atom.get("position")), dtype=float)
         if cart.shape != (3,) or not np.all(np.isfinite(cart)):
             continue
-        raw = atom.get("atom_radius", atom.get("radius", 0.5))
         try:
-            raw_radius = float(raw)
+            reference = stored_reference_radius(atom)
         except (TypeError, ValueError):
-            raw_radius = 0.5
+            reference = reference_radius(element)
         rendered = atom_visual_radius(
-            raw_radius,
+            reference,
             element=element,
-            representation=representation,
+            representation=atom.get("_render_style") or representation,
             atom_scale=atom_scale,
             bond_radius=bond_radius,
             min_atom_radius=min_atom_radius,
-            coordination=(
-                str(representation).lower().replace("-", "_") == "ball_stick"
-                and bool(atom.get("_coordination_site", False))
-            ),
         )
         centers.append(cart)
         radii.append(float(rendered))

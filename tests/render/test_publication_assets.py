@@ -556,12 +556,18 @@ def test_asset_respects_explicit_strict_unit_cell():
 
 
 def test_asset_cli_frames_repeated_primitives(tmp_path, monkeypatch):
-    _, output, sidecar = _cli_render(tmp_path, monkeypatch, "--bare-asset", "--repeat", "4", "1", "1")
+    # Default fade on. The closed 4x1x1 block spans [0, 4a] x [0, a] x [0, a]
+    # (a = 5.64 A) and gets one stub of a/2 on every face, so the drawn
+    # geometry is symmetric about the block centre (2a, a/2, a/2).
+    _, output, sidecar = _cli_render(
+        tmp_path, monkeypatch, "--bare-asset", "--repeat", "4", "1", "1",
+    )
     with Image.open(output) as image:
         x0, y0, x1, y1 = image.getbbox()
         assert 0 < x0 < x1 < image.width
         assert 0 < y0 < y1 < image.height
-    assert json.loads(sidecar.read_text())["camera"]["target"][0] == pytest.approx(9.87, abs=0.1)
+    target = json.loads(sidecar.read_text())["camera"]["target"]
+    assert target == pytest.approx([11.28, 2.82, 2.82], abs=0.1)
 
 
 def test_asset_cli_rejects_projection_collision_before_writing(tmp_path, monkeypatch, capsys):
@@ -599,7 +605,7 @@ def test_asset_cli_resolves_reciprocal_axis_after_slab(tmp_path, monkeypatch):
 
 def test_asset_cli_rejects_strategy_with_indexed_view(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit) as error:
-        _cli_render(tmp_path, monkeypatch, "--view-strategy", "occlusion", "--hkl", "1", "0", "0")
+        _cli_render(tmp_path, monkeypatch, "--view-strategy", "largest_face", "--hkl", "1", "0", "0")
     assert error.value.code == 2
     assert "--view-strategy cannot be combined with --hkl" in capsys.readouterr().err
 
@@ -607,13 +613,24 @@ def test_asset_cli_rejects_strategy_with_indexed_view(tmp_path, monkeypatch, cap
 def test_asset_cli_merges_view_and_reports_the_recommendation(tmp_path, monkeypatch, capsys):
     config = tmp_path / "strict.json"
     config.write_text(json.dumps({"view": {"display": "unit_cell"}}))
-    flags = ("--no-boundary-replicas", "--view-strategy", "occlusion", "--bare-asset")
+    # Default fade switch (unset). A strict cell resolves it to off and
+    # reports one notice, so only the core is drawn: sites at 0 and a/2 on
+    # each axis (a = 5.64 A), centre a/4 = 1.41. (With an explicit
+    # --fade-periodic-bonds the a/2 stubs on both sides give [-a/2, a],
+    # the same centre.)
+    flags = ("--no-boundary-replicas", "--view-strategy", "largest_face", "--bare-asset")
     _cli_render(tmp_path, monkeypatch, *flags)
     expected = json.loads(capsys.readouterr().out)
     _, _, sidecar = _cli_render(tmp_path, monkeypatch, *flags, "--asset-config", str(config))
     actual = json.loads(capsys.readouterr().out)
     assert actual["output_sha256"] == expected["output_sha256"]
     assert actual["plan_sha256"] == expected["plan_sha256"]
-    assert np.allclose(actual["camera_fit"]["target"], [1.41] * 3)
-    assert actual["camera_fit"]["viewpoint"]["requested_strategy"] == "occlusion"
+    assert np.allclose(actual["camera_fit"]["target"], expected["camera_fit"]["target"])
+    # Na and Cl are drawn at different radii (0.20 x vdW: 0.454 and 0.35 Å;
+    # both were 0.30 Å), so the box centre sits within 0.1 Å of a/4.
+    assert np.allclose(actual["camera_fit"]["target"], [1.41] * 3, atol=0.1)
+    from mat_viewer.render.periodic_fade import STRICT_CELL_FADE_NOTICE
+
+    assert actual["warnings"].count(STRICT_CELL_FADE_NOTICE) == 1
+    assert actual["camera_fit"]["viewpoint"]["requested_strategy"] == "largest_face"
     assert actual["camera_fit"]["target"] == json.loads(sidecar.read_text())["camera"]["target"]

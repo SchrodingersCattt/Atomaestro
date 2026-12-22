@@ -139,17 +139,23 @@ class DisplayService:
                     "set display_mode=unit_cell before rendering."
                 )
         if transform["kind"] == "slab":
-            fragments = (self.backend.get_bundle(state["structure"]).fragment_table or [])
-            if len(fragments) > 1:
+            # MolCrysKit's topological slab keeps finite molecules whole; only
+            # chains, layers and frameworks lose bonds at the slab surfaces.
+            analysis = getattr(
+                self.backend.get_bundle(state["structure"]), "molcrys_analysis", None
+            )
+            rank = getattr(analysis, "connectivity_rank", None)
+            if rank is not None and int(rank) >= 1:
                 warnings.append(
-                    "slab transform on a molecular crystal can cut covalent fragments; "
-                    "validate the result before using it as a surface model."
+                    "slab transform cuts the bonds of extended (periodic) components "
+                    "at the slab surfaces; finite molecules are kept whole. Validate "
+                    "the result before using it as a surface model."
                 )
         if transform["kind"] == "repeat":
             # ``transforms`` is already the post-replace list, so a 3×3×3
             # preset that replaces 2×2×2 is counted from the home cell.
             # Counting the expanded draw list rejects a legal replacement
-            # (DAP-4 2× is 2688 atoms; 2688×27 exceeds the cap).
+            # (a 2× cell of 2688 atoms; 2688×27 exceeds the cap).
             estimate_state = dict(state)
             estimate_state["transforms"] = list(transforms)
             scene = self.backend.scene_for_state(estimate_state)

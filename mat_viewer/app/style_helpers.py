@@ -38,7 +38,7 @@ def _fast_view_metadata(backend: "ViewerBackend", state: dict[str, Any], camera_
         "M": _json_safe(scene.get("M")),
         "camera": _json_safe(_plotly_camera(camera) or backend.default_camera(state)),
         "default_camera": _json_safe(backend.default_camera(state)),
-        "projection": _coerce_projection(state.get("projection", "perspective")),
+        "projection": _coerce_projection(state.get("projection", "orthographic")),
         "camera_revision": int(state.get("camera_revision", 0) or 0),
         "display_options": display_options,
         "axis_scale": axis_scale,

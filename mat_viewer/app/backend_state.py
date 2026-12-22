@@ -381,7 +381,7 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         if "projection" in patch and patch["projection"] is not None:
             state["projection"] = _coerce_projection(
                 patch["projection"],
-                fallback=str(state.get("projection", "perspective")),
+                fallback=str(state.get("projection", "orthographic")),
             )
             projection_specified = True
         elif isinstance(patch.get("camera"), dict):
@@ -389,7 +389,7 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
             if isinstance(cam_proj, dict) and "type" in cam_proj:
                 state["projection"] = _coerce_projection(
                     cam_proj["type"],
-                    fallback=str(state.get("projection", "perspective")),
+                    fallback=str(state.get("projection", "orthographic")),
                 )
                 projection_specified = True
         if projection_specified and isinstance(state.get("camera"), dict):
@@ -748,10 +748,9 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         # ``wrap_into_cell`` is display-only. Both flags stay at their
         # historical defaults unless the token is on in unit-cell scope,
         # so a strict cell does not also sprout bonded images outside it.
-        wrap_into_cell = (
-            display_mode == "unit_cell"
-            and "wrap_into_cell" in set(state.get("display_options") or [])
-        )
+        from .display_controls import state_draws_strict_cell
+
+        wrap_into_cell = state_draws_strict_cell(state)
         scene = scene_builder(
             bundle,
             display_mode=display_mode,
@@ -906,7 +905,10 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         )
         style["fast_rendering"] = bool(state.get("fast_rendering", False))
         if "fade_periodic_bonds" in state:
-            style["fade_periodic_bonds"] = bool(state["fade_periodic_bonds"])
+            # None is unset: the figure resolves it per scene (off for a
+            # strict cell). True/False were chosen explicitly.
+            value = state["fade_periodic_bonds"]
+            style["fade_periodic_bonds"] = None if value is None else bool(value)
         if state.get("periodic_bond_opacity") is not None:
             style["periodic_bond_opacity"] = float(state["periodic_bond_opacity"])
         style["topology_enabled"] = bool(state.get("topology_enabled", False))
@@ -954,8 +956,8 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         if aspect_scale == aspect_scale and aspect_scale > 0.0:
             style["camera_aspect_scale"] = aspect_scale
         style["projection"] = _coerce_projection(
-            state.get("projection", style.get("projection", "perspective")),
-            fallback=str(style.get("projection", "perspective")),
+            state.get("projection", style.get("projection", "orthographic")),
+            fallback=str(style.get("projection", "orthographic")),
         )
         style["bfdh_morphology_color"] = str(
             state.get("bfdh_morphology_color", "#4f7cff")

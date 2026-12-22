@@ -442,7 +442,7 @@ def paper_vector_label_annotations(
     projection_type = (
         projection.get("type") if isinstance(projection, dict) else projection
     )
-    if str(projection_type or "perspective") != "orthographic":
+    if str(projection_type or "orthographic") != "orthographic":
         raise ValueError(
             "paper vector labels currently require orthographic projection"
         )

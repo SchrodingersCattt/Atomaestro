@@ -410,7 +410,11 @@ def test_cached_stub_traces_follow_minor_opacity():
 def test_fade_cache_key_is_empty_when_fade_is_off():
     from mat_viewer.render.periodic_fade_cache import periodic_fade_cache_key
 
-    assert periodic_fade_cache_key({"periodic_bond_opacity": 0.3}) == ()
+    # The fade is on by default, so "off" must be requested explicitly.
+    assert periodic_fade_cache_key(
+        {"fade_periodic_bonds": False, "periodic_bond_opacity": 0.3}
+    ) == ()
+    assert periodic_fade_cache_key({"periodic_bond_opacity": 0.3}) != ()
     on = periodic_fade_cache_key({"fade_periodic_bonds": True})
     assert on != periodic_fade_cache_key(
         {"fade_periodic_bonds": True, "periodic_bond_opacity": 0.5}
@@ -418,3 +422,15 @@ def test_fade_cache_key_is_empty_when_fade_is_off():
     assert on != periodic_fade_cache_key(
         {"fade_periodic_bonds": True, "atom_groups": [{"id": "g", "opacity": 0.0}]}
     )
+
+
+def test_fade_cache_key_is_empty_for_scenes_that_cannot_draw_stubs():
+    from mat_viewer.loader import build_empty_bundle
+    from mat_viewer.render.periodic_fade_cache import periodic_fade_cache_key
+
+    style = {"fade_periodic_bonds": True, "minor_opacity": 0.3}
+    finite = build_empty_bundle().scene
+    assert periodic_fade_cache_key(style, finite) == ()
+    framework = _scene(MOF)
+    assert periodic_fade_cache_key(style, framework) == periodic_fade_cache_key(style)
+    assert periodic_fade_cache_key(style, framework) != ()

@@ -371,7 +371,14 @@ shorten those bounds in tests.
   replay. Stub traces bake their opacity, so `periodic_fade_cache_key` adds
   every input the stub builder reads (fade flag, tip opacity, disorder and
   major/minor opacity, endpoint visibility, atom-group opacity). Add a field
-  there whenever the stub builder starts reading a new style input.
+  there whenever the stub builder starts reading a new style input. The key is
+  empty for a scene that `periodic_fade_scene_eligible` rejects (no extended
+  component, no lattice or periodic axis, no canonical bond records): such a
+  scene draws no stubs, so the default-on fade must not make its opacity
+  controls rebuild meshes. The key follows the resolved switch
+  (`resolve_periodic_fade`), so a strict cell with an unset switch also has
+  an empty key. The gate has no display-mode test; cluster and
+  asymmetric-unit views of a framework do draw stubs.
 
 ## MolCrysKit 0.9.0 compensations
 
@@ -443,7 +450,8 @@ second indices first makes MolCrysKit's simple graph choose opposite images
 for different half-cell contacts. Its supercell copies that embedding without
 the parallel contact records. In the 4×1×1 NaCl fixture this placed centres
 at both −2.82 and 25.38 Å. Both fit the 15% cell slack. Adding two 0.30 Å
-sphere radii and the 6% pad on each side gives
+sphere radii (the ball-and-stick radius at the time; see the atom radius
+policy in `docs/agents/scene_api.md` for today's sizes) and the 6% pad on each side gives
 `(25.38 + 2.82 + 0.60) × 1.12 = 32.256` Å, even with the cell box enabled.
 Consistent home images give `(25.38 + 0.60) × 1.12 = 29.0976` Å. Fit supplies
 an eye camera, so the legacy perspective expansion does not run. The

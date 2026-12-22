@@ -15,7 +15,6 @@ from ..structure.formula_unit import select_formula_unit
 from ..structure.geometry import _nearest_pbc_cart, view_rotation
 from ..style.disorder import disorder_alpha, is_minor
 from ..style.palette import atom_r, elem_color, elem_color_light
-from ..viewpoint import auto_view_dir
 from .drawing_identity import (
     INSTANCE_BONDED_IMAGE,
     INSTANCE_FRAMEWORK_CONTEXT,
@@ -28,7 +27,6 @@ def scene_ops():
     return SimpleNamespace(
         parse_asu=parse_asu,
         select_formula_unit=select_formula_unit,
-        auto_view_dir=auto_view_dir,
         view_rotation=view_rotation,
         disorder_alpha=disorder_alpha,
         is_minor=is_minor,
@@ -140,38 +138,32 @@ def note_rejected_display_bonds(count: int) -> None:
     )
 
 
-def stamp_coordination_sites(
-    draw_atoms: list[dict[str, Any]],
-    bonds: list[dict[str, Any]],
-    canonical_bond_records: list[dict[str, Any]] | None,
-) -> None:
-    """Mark display atoms that belong to a MolCrysKit coordination edge.
+class DisplayBondImageWarning(UserWarning):
+    """A finite molecule's bond ends on an image of its partner that is not drawn.
 
-    A boundary copy can have no stick of its own when its neighbour image
-    is outside the view. The source atom's role still decides the sphere,
-    so every image of a coordination site stays larger than the cylinder.
+    Display modes and transforms that promise whole molecules (MolCrysKit's
+    topological slab, for example) should never produce one. It usually
+    means a bond image shift and the drawn site identities disagree.
     """
-    endpoints = {
-        index
-        for bond in bonds
-        if bond.get("role") == "coordination"
-        for index in (int(bond["i"]), int(bond["j"]))
-    }
-    sources: set[int] = set()
-    for record in canonical_bond_records or []:
-        if str(record.get("role") or "") != "coordination":
-            continue
-        for key in ("left", "right"):
-            try:
-                sources.add(int(record[key]))
-            except (KeyError, TypeError, ValueError):
-                continue
-    for index, atom in enumerate(draw_atoms):
-        try:
-            source = int(atom.get("_source_index", index))
-        except (TypeError, ValueError):
-            source = index
-        atom["_coordination_site"] = index in endpoints or source in sources
+
+
+def note_incomplete_finite_bonds(count: int, *, where: str) -> None:
+    """Warn about oriented finite-molecule bonds whose partner is not drawn.
+
+    ``count`` is ``len(resolve_scene_boundary(scene).diagnostics.
+    incomplete_finite_bonds)`` for a scene that should hold whole
+    molecules. Zero is silent.
+    """
+
+    missing = int(count)
+    if missing <= 0:
+        return
+    warnings.warn(
+        f"{missing} bond end(s) of finite molecules in the {where} point at "
+        "atoms that are not drawn; those bonds are missing from the display",
+        DisplayBondImageWarning,
+        stacklevel=2,
+    )
 
 
 def _display_pair_fields(record: dict[str, Any]) -> dict[str, Any]:
@@ -257,6 +249,22 @@ def _periodic_component_ranks(
         for source_index in component:
             ranks[source_index] = rank
     return ranks
+
+def stamp_stored_frame_sources(source_atoms, canonical_bond_records) -> None:
+    """Prepare sources built outside scene assembly (a MolCrysKit slab).
+
+    Stamps each site's periodic component rank, as ``build_scene_from_atoms``
+    does for bulk sources, so the boundary resolver knows finite molecules.
+    The records are in the stored-site frame (MolCrysKit keeps slab molecules
+    whole, so some stored positions lie just outside the cell), so image
+    identities are anchored on the wrapped site as for stored-frame bulk
+    analyses.
+    """
+    ranks = _periodic_component_ranks(len(source_atoms), list(canonical_bond_records))
+    for atom, rank in zip(source_atoms, ranks):
+        atom["_periodic_component_rank"] = rank
+        atom["_bond_image_origin"] = _wrap_fractional(atom["frac"])
+
 
 def _stored_cell_index(atom: dict[str, Any]) -> tuple[int, int, int] | None:
     """Integer cell of a source site relative to its strict-cell home image.

@@ -49,19 +49,26 @@ def test_rocksalt_supercell_preserves_edges_and_frames_each_display(tmp_path, sh
         "style": "ball_stick", "bond_radius": 0.15, "atom_scale": 1.0,
         "show_unit_cell": True, "camera": {"eye": {"x": 1, "y": 1, "z": 1}},
     }
-    for one_hop, count, expected in [(False, 81, 25.9392), (True, 104, 29.0976), (False, 81, 25.9392)]:
+    # Ball-and-stick radii follow the van der Waals rule: Na 0.20 x 2.27 and
+    # Cl 0.20 x 1.75 Å (both were drawn at the 0.30 Å coordination floor).
+    radius = {"Na": 0.454, "Cl": 0.35}
+    for one_hop, count in [(False, 81), (True, 104), (False, 81)]:
         scene = build_bundle_scene(bundle, display_mode="unit_cell", one_hop_bond_context=one_hop)
         atoms = scene["draw_atoms"]
-        np.testing.assert_allclose(display_atom_radii(atoms, style), 0.30, atol=1e-8)
+        drawn = display_atom_radii(atoms, style)
+        np.testing.assert_allclose(drawn, [radius[atom["elem"]] for atom in atoms], atol=1e-8)
         coords = np.asarray([atom["cart"] for atom in atoms])
         assert len(coords) == count
         np.testing.assert_allclose(coords.min(axis=0), [-2.82] * 3 if one_hop else [0] * 3, atol=1e-8)
         np.testing.assert_allclose(coords.max(axis=0), [22.56, 5.64, 5.64], atol=1e-8)
         viewport = resolve_viewport(scene, style)
-        assert viewport.x_range[1] - viewport.x_range[0] == pytest.approx(expected)
+        low = (coords - drawn[:, None]).min(axis=0)
+        high = (coords + drawn[:, None]).max(axis=0)
+        # The 6 % pad on each side of the drawn spheres (12 % of the extent).
+        assert viewport.x_range[1] - viewport.x_range[0] == pytest.approx((high[0] - low[0]) * 1.12)
         box = np.asarray(viewport.ranges)
-        assert np.all(box[:, 0] < coords.min(axis=0) - 0.30 + 1e-8)
-        assert np.all(box[:, 1] > coords.max(axis=0) + 0.30 - 1e-8)
+        assert np.all(box[:, 0] < low + 1e-8)
+        assert np.all(box[:, 1] > high - 1e-8)
         assert all(np.linalg.norm(b["end"] - b["start"]) == pytest.approx(2.82) for b in scene["bonds"])
     assert result.get_bond_records() == after
 

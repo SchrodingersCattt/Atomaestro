@@ -7,6 +7,25 @@ import math
 from pathlib import Path
 
 
+def add_label_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--label-placement",
+        dest="label_placement",
+        choices=("slots", "fixed"),
+        default="slots",
+        help=(
+            "Where atom labels go when --show-labels is on. 'slots' (default) "
+            "shows a label only if its atom is visible and puts it in a free "
+            "slot around the atom: inside the frame, clear of other atoms, "
+            "other labels and cell edges; a label with no free slot is dropped "
+            "and reported (see \"labels\" in --json). 'fixed' draws every "
+            "visible atom's label at a fixed (5, -5) px offset without "
+            "avoidance, for reproducing earlier renders or when no label may "
+            "be dropped."
+        ),
+    )
+
+
 def add_disorder_arguments(parser: argparse.ArgumentParser) -> None:
     """Add display-opacity and shell-selection options to ``mat-vis render``."""
     parser.add_argument(
@@ -239,10 +258,11 @@ def add_ortep_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--ortep-adp-mode", choices=ADP_MODES,
         help=(
-            "ORTEP size policy: visual_clamped (display ceilings; the default), "
-            "crystallographic (measured ADPs), or fixed_hydrogen_radius "
-            "(H/D at a display radius; other atoms keep the 0.08 Å² display ceiling). "
-            "A hydrogen radius without this flag selects fixed_hydrogen_radius."
+            "ORTEP size policy: fixed_hydrogen_radius (the default: H/D as plain "
+            "spheres at a display radius; other atoms keep the 0.08 Å² display "
+            "ceiling), visual_clamped (display ceilings and ellipsoid symbols for "
+            "every atom, H/D included), or crystallographic (measured ADPs for "
+            "every atom)."
         ),
     )
     parser.add_argument(
@@ -252,8 +272,7 @@ def add_ortep_arguments(parser: argparse.ArgumentParser) -> None:
         metavar="ANGSTROM",
         help=(
             "H/D display radius in angstroms for fixed_hydrogen_radius. "
-            "Not a measured ADP. Defaults to 0.15 when that mode is selected "
-            "without a number. The other size modes ignore it."
+            "Not a measured ADP. Defaults to 0.15. The other size modes ignore it."
         ),
     )
     parser.add_argument(
@@ -787,14 +806,15 @@ def add_periodic_fade_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--fade-periodic-bonds",
         dest="fade_periodic_bonds",
-        action="store_true",
-        default=False,
+        action=argparse.BooleanOptionalAction,
+        default=None,
         help=(
-            "Display-only: keep the drawn in-cell core unchanged and add the "
-            "outward periodic bond continuations that leave each cell face, "
-            "fading along the bond toward the outside. Only bonds of periodic "
-            "components (chains, layers, frameworks) extend; discrete "
-            "molecules do not. Uses the general renderer."
+            "Display-only: keep the drawn structure unchanged and add one "
+            "outward continuation for every bond of a chain, layer or "
+            "framework that leaves it, fading along the bond toward the "
+            "outside; discrete molecules do not extend. Default: on, except "
+            "off for a strict cell (--no-boundary-replicas), where a notice "
+            "is reported. Uses the general renderer."
         ),
     )
     parser.add_argument(
@@ -823,7 +843,9 @@ def periodic_fade_render_fields(args: argparse.Namespace) -> dict[str, object]:
         name="--periodic-bond-opacity",
     )
     return {
-        "fade_periodic_bonds": bool(getattr(args, "fade_periodic_bonds", False)),
+        # Tri-state: None (flag absent) is resolved per scene by
+        # ``resolve_periodic_fade`` (off for a strict cell, else on).
+        "fade_periodic_bonds": getattr(args, "fade_periodic_bonds", None),
         "periodic_bond_opacity": value,
     }
 

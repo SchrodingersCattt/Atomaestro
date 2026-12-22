@@ -174,7 +174,22 @@ def test_load_for_tui_repeat_and_grow_radius_add_distinct_copies() -> None:
     def positions(crystal):
         return {tuple(np.round(atom.cart, 3)) for atom in crystal.atoms}
 
-    assert len(larger.atoms) == 2 * len(supercell.atoms)
+    # Fluorite, closed like a single cell: Ca on the fcc points of the
+    # N x M x 1 block, i.e. grid points (i, j, k) of [0, 2N] x [0, 2M] x [0, 2]
+    # with i + j + k even, and 8 interior F per cell.
+    def closed_fluorite(n, m):
+        ca = sum(
+            (i + j + k) % 2 == 0
+            for i in range(2 * n + 1)
+            for j in range(2 * m + 1)
+            for k in range(3)
+        )
+        return ca + 8 * n * m
+
+    assert len(supercell.atoms) == closed_fluorite(2, 1) == 39
+    assert len(larger.atoms) == closed_fluorite(2, 2) == 70
+    assert len(positions(supercell)) == len(supercell.atoms)
+    assert len(positions(larger)) == len(larger.atoms)
     assert len(positions(shell)) == len(shell.atoms) > len(base.atoms)
     shifts = {atom.image_shift for atom in supercell.atoms}
     assert (1, 0, 0) in shifts

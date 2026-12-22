@@ -614,7 +614,7 @@ class _SceneBackendMixin:
         currently displayed scene. Each entry's ``value`` is the formula
         string (used as a stable group key) and the ``label`` shows the
         formula together with how many sites it covers, so the user sees
-        e.g. ``C8N1 \u00d72`` for the DABCO rings of DAP-4.
+        e.g. ``C8N1 \u00d72`` for an eight-carbon, one-nitrogen ring that occurs twice.
         """
         target = structure or (
             self.structure_names[0] if self.structure_names else None

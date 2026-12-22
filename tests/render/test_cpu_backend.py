@@ -1251,7 +1251,7 @@ def test_aromatic_ring_arc_is_split_and_hidden_by_a_foreground_atom():
         "elem": "O",
         "label": "O-front",
         "cart": [0.62, 0.0, 0.55],
-        "atom_radius": 0.38,
+        # Table O radius: 0.20 x 1.52 Å drawn (was a stored 0.38, drawn 0.175).
         "_source_index": 999,
         "_source_molecule_index": 99,
         "_image_shift": (0, 0, 0),

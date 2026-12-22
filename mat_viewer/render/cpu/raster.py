@@ -15,16 +15,16 @@ from ..contracts import (
     RENDER_RESULT_SCHEMA,
     RenderPlan,
     RenderResult,
-    TextPrimitive,
     TriangleMeshPrimitive,
     ViewportPlan,
 )
 from ..isosurface_material import cpu_surface_from_metadata
 from ..lighting import STUDIO_SOFT_DIRECTION, lighting_id_for_cpu
 from ..periodic_fade import cylinder_fade_scale
+from .raster_text import _draw_text, _viewport_bounds
 from ..surface_material import preserves_legacy_cylinder_shade, shade_blinn_phong
 from .fragments import (
-    _DEPTH_EPSILON,
+    _DEPTH_EPSILON as _DEPTH_EPSILON,  # re-exported: raster_lines imports it from here
     _Fragment,
     _append_fragment as _append_fragment,
     _composite_fragments,
@@ -922,78 +922,6 @@ def _rasterize_mesh(
                 phong=surface if np.shape(vertex_rgb)[-1] == 9 else None,
                 orthographic=orthographic,
             )
-
-
-
-def _draw_text(
-    canvas: np.ndarray,
-    plan: RenderPlan,
-    depth_buffers: dict[str, np.ndarray],
-    *,
-    scale: int,
-) -> None:
-    texts: list[tuple[ViewportPlan, TextPrimitive]] = []
-    for viewport in plan.viewports:
-        texts.extend(
-            (viewport, primitive)
-            for primitive in viewport.primitives
-            if isinstance(primitive, TextPrimitive)
-        )
-    if not texts:
-        return
-    from PIL import Image, ImageDraw, ImageFont
-
-    image = Image.fromarray(canvas)
-    full_width, full_height = image.size
-    for viewport, primitive in sorted(texts, key=lambda item: item[1].semantic_id):
-        left, top, right, bottom = _viewport_bounds(viewport, full_width, full_height)
-        local_width = max(1, right - left)
-        local_height = max(1, bottom - top)
-        transform = CameraTransform(viewport.camera, local_width, local_height)
-        projected = transform.project_world(np.asarray([primitive.position]))
-        if not bool(projected.visible[0]):
-            continue
-        anchor = projected.xy[0]
-        if not (0.0 <= anchor[0] < local_width and 0.0 <= anchor[1] < local_height):
-            continue
-        if primitive.depth_test:
-            pixel_x, pixel_y = np.floor(anchor).astype(int)
-            opaque_depth = depth_buffers[viewport.semantic_id][pixel_y, pixel_x]
-            if opaque_depth < float(projected.depth[0]) - _DEPTH_EPSILON:
-                continue
-        screen = anchor + np.asarray(primitive.offset_px) * scale
-        size_px = max(1, int(round(primitive.size_pt * scale * 96.0 / 72.0)))
-        try:
-            font = ImageFont.truetype("DejaVuSans.ttf", size_px)
-        except OSError:  # pragma: no cover - platform font fallback
-            font = ImageFont.load_default()
-        rgba = tuple(int(round(channel * 255.0)) for channel in primitive.rgba)
-        label_layer = Image.new("RGBA", (local_width, local_height), (0, 0, 0, 0))
-        draw = ImageDraw.Draw(label_layer)
-        draw.text(tuple(screen), primitive.text, fill=rgba, font=font, anchor="ls")
-        image.alpha_composite(label_layer, dest=(left, top))
-    canvas[:] = np.asarray(image)
-
-
-def _viewport_bounds(
-    viewport: ViewportPlan,
-    width: int,
-    height: int,
-) -> tuple[int, int, int, int]:
-    x, y, viewport_width, viewport_height = viewport.rect
-    return (
-        int(round(x * width)),
-        int(round(y * height)),
-        int(round((x + viewport_width) * width)),
-        int(round((y + viewport_height) * height)),
-    )
-
-
-
-
-
-
-
 
 
 

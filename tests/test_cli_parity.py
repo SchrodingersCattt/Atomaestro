@@ -48,6 +48,7 @@ def test_backend_neutral_spec_fields_have_cli_destinations() -> None:
             "show_cell": "show_unit_cell",
             "show_axes": "show_axes",
             "show_labels": "show_labels",
+            "label_placement": "label_placement",
             "cell_color": "cell_color",
             "cell_width_px": "cell_width",
             "aromatic_rings": "aromatic_rings",

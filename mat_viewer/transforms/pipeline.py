@@ -98,6 +98,117 @@ def _repeat_home_atoms(
     return wrapped_atoms
 
 
+def _closes_extended_copy(
+    atom: Dict[str, Any], source_atoms: Sequence[Dict[str, Any]]
+) -> bool:
+    """A visual copy of an extended (rank >= 1) site in a non-strict cell.
+
+    The rank is the drawn atom's ``_periodic_component_rank`` stamp, else
+    the stamp scene assembly put on its canonical source atom.
+    """
+    from ..scene.drawing_identity import atom_is_visual_copy
+
+    if not atom_is_visual_copy(atom) or atom.get("_strict_unit_cell"):
+        return False
+    if atom.get("_cell_spanning_component"):
+        return True
+    rank = atom.get("_periodic_component_rank")
+    if rank is None:
+        try:
+            rank = source_atoms[int(atom["_source_index"])].get(
+                "_periodic_component_rank"
+            )
+        except (KeyError, IndexError, TypeError, ValueError):
+            rank = None
+    try:
+        return int(rank or 0) >= 1
+    except (TypeError, ValueError):
+        return False
+
+
+def _closing_block_replicas(
+    scene: Dict[str, Any],
+    repeated: Sequence[Dict[str, Any]],
+    M: np.ndarray,
+    counts: Tuple[int, int, int],
+    source_atoms: Optional[Sequence[Dict[str, Any]]],
+) -> List[Dict[str, Any]]:
+    """Close the outer faces of a repeated block like a single cell is closed.
+
+    The repeated scene drew a set ``D0`` of ``(site, image)`` nodes: home
+    sites plus the visual copies that close the cell (face, edge and corner
+    images, or one-hop framework context). The closed block is the union of
+    ``D0`` translated by every block offset. Home sites are already
+    replicated by :func:`replicate_atoms`; this returns the translated
+    visual copies of extended (rank >= 1) sites whose node is not drawn
+    yet, so interior copies coincide with replicated home nodes and drop
+    out, and only the block's outer faces, edges and corners gain sites.
+
+    A strict cell (``unit_cell_boundary_replicas`` false or
+    ``_strict_unit_cell`` copies) stays strict. Rank-0 copies keep the
+    existing whole-fragment repeat (``_atoms_for_repeat`` drops them).
+    """
+    from ..scene.drawing_identity import (
+        drawing_identity,
+        indexed_source_site_id,
+        stamp_drawing_identity,
+    )
+    from .core import _atom_copy, _contract_identity, _shift_cart
+
+    if not source_atoms or not bool(scene.get("unit_cell_boundary_replicas", True)):
+        return []
+    copies = [
+        atom
+        for atom in scene.get("draw_atoms") or []
+        if _closes_extended_copy(atom, source_atoms)
+    ]
+    if not copies:
+        return []
+    seen = set()
+    for index, atom in enumerate(repeated):
+        identity = _contract_identity(atom, source_atoms, index)
+        if identity is not None:
+            seen.add(identity)
+    matrix = np.asarray(M, dtype=float)
+    na, nb, nc = counts
+    out: List[Dict[str, Any]] = []
+    for ia in range(na):
+        for ib in range(nb):
+            for ic in range(nc):
+                offset = (ia, ib, ic)
+                offset_cart = _shift_cart(matrix, offset)
+                for atom in copies:
+                    moved = dict(atom)
+                    moved["cart"] = np.asarray(atom["cart"], dtype=float) + offset_cart
+                    frac = atom.get("frac")
+                    if frac is None:
+                        continue
+                    moved["frac"] = np.asarray(frac, dtype=float) + np.asarray(
+                        offset, dtype=float
+                    )
+                    identity = _contract_identity(moved, source_atoms, len(out))
+                    if identity is None or identity in seen:
+                        continue
+                    seen.add(identity)
+                    image = identity[1]
+                    closing = _atom_copy(
+                        moved,
+                        image_shift=image,
+                        new_label_suffix=None if image != (0, 0, 0) else "",
+                    )
+                    closing["_origin_label"] = atom.get(
+                        "_origin_label", atom.get("label")
+                    )
+                    stamp_drawing_identity(
+                        closing,
+                        source_site_id=indexed_source_site_id(closing),
+                        image_shift=image,
+                        instance_kind=drawing_identity(atom)[2],
+                    )
+                    out.append(closing)
+    return out
+
+
 def apply_one_transform(
     scene: Dict[str, Any],
     transform: Dict[str, Any],
@@ -127,6 +238,11 @@ def apply_one_transform(
             na=na,
             nb=nb,
             nc=nc,
+        )
+        new_atoms.extend(
+            _closing_block_replicas(
+                scene, new_atoms, M, (na, nb, nc), contract_sources
+            )
         )
         return rebuild_scene_with_atoms(scene, new_atoms, style=style)
 
@@ -213,7 +329,7 @@ def apply_one_transform(
             gamma=90.0,
             volume=abs(float(np.linalg.det(slab_M))),
         )
-        return rebuild_scene_with_atoms(
+        slab_scene = rebuild_scene_with_atoms(
             scene,
             slab_atoms,
             style=style,
@@ -233,6 +349,15 @@ def apply_one_transform(
             ],
             canonical_bond_records=slab_analysis.bond_records,
         )
+        # MolCrysKit's topological slab keeps molecules whole, so a finite
+        # molecule with an undrawn bonded partner is a projection error.
+        from ..scene.boundary import resolve_scene_boundary
+        from ..scene.periodic import note_incomplete_finite_bonds
+
+        incomplete = resolve_scene_boundary(slab_scene).diagnostics.incomplete_finite_bonds
+        slab_scene["_incomplete_finite_bond_count"] = len(incomplete)
+        note_incomplete_finite_bonds(len(incomplete), where="slab")
+        return slab_scene
 
     raise ValueError(f"unknown transform kind: {kind!r}")
 

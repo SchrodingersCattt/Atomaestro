@@ -610,6 +610,11 @@
     "reason": "symlinks are not available"
   },
   {
+    "file": "tests/conformance/test_scale_gpu.py",
+    "kind": "skip",
+    "reason": "no wgpu adapter for the GPU pixel conformance checks"
+  },
+  {
     "file": "tests/cube/test_cpu_cube_adapter.py",
     "kind": "importorskip",
     "reason": "plotly"
@@ -738,6 +743,11 @@
     "file": "tests/render/test_atom_property_coloring.py",
     "kind": "importorskip",
     "reason": "plotly"
+  },
+  {
+    "file": "tests/render/test_batch_default_view.py",
+    "kind": "skipif",
+    "reason": "batch renderer requires numba"
   },
   {
     "file": "tests/render/test_cpu_backend.py",
@@ -1073,16 +1083,6 @@
     "file": "tests/structure/test_chemistry_bridge_integration.py",
     "kind": "skipif",
     "reason": "shared gate: requires the MolCrysKit #143 chemistry contract"
-  },
-  {
-    "file": "tests/structure/test_viewpoint_scale.py",
-    "kind": "importorskip",
-    "reason": "scipy.spatial"
-  },
-  {
-    "file": "tests/structure/test_viewpoint_scale.py",
-    "kind": "importorskip",
-    "reason": "scipy.spatial"
   },
   {
     "file": "tests/test_bundled_skills_packaging.py",

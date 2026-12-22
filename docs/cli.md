@@ -609,7 +609,7 @@ with `c*` winning equal-area ties. Nonperiodic inputs fit the atomic
 coordinates and do not treat an ASE padding box as crystallographic data.
 Camera direction options are mutually exclusive. When `--no-cell` hides a real
 periodic cell, automatic framing likewise fits the visible atoms rather than
-hidden cell edges or vacuum padding. Orthographic auto-fit includes each atom's rendered sphere radius, so `--style vdw` frames the van der Waals spheres and `--style ball` / `--style ball_stick` keep the compact display spheres.
+hidden cell edges or vacuum padding. Orthographic auto-fit includes each atom's drawn sphere radius from the [atom radius policy](agents/scene_api.md#atom-radius-policy), so `--style vdw` and `--style space_filling` frame the full van der Waals spheres.
 
 Cube and other isosurface renders use a different automatic fit. The frame is
 the displayed atom spheres plus the isosurface vertices stored for drawing,
@@ -644,10 +644,14 @@ one recorded direction, up vector, projection, and viewport
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `--camera-axis a|b|c|a*|b*|c*` | auto | Override automatic orientation with a real or reciprocal lattice axis. Structure auto-view uses the largest face; isosurface auto-view does not |
+| `--camera-axis [+\|-]a\|b\|c\|a*\|b*\|c*` | default view | Exact view along a real or reciprocal lattice axis (a leading `-` looks from the other side, for example `--camera-axis=-c*`; `--camera-axis -c*` also works). Alone it has zero tilt and a real lattice vector vertical (`c` for `a`, `a*`, `b`, `b*`; `b` for `c`, `c*`). Combine with `--yaw`, `--pitch`, `--vertical`. See [`agents/viewpoint_api.md`](agents/viewpoint_api.md) |
 | `--view-direction X Y Z` | — | Cartesian direction from scene toward camera |
 | `--camera-position X Y Z` | — | Explicit absolute Cartesian camera position in Å |
-| `--view-strategy occlusion\|largest_face\|content_pca\|auto` | `largest_face` (`content_pca` for an isosurface) | Default-camera strategy from the shared recommendation ([`agents/viewpoint_api.md`](agents/viewpoint_api.md)). Cannot be combined with the three flags above. `--view-weights JSON` reaches the occlusion scorer only with `occlusion` or `auto` and is rejected otherwise. A strategy other than `largest_face` uses the general renderer. `--json` reports the choice under `camera_fit.viewpoint` |
+| `--view-strategy axis_tilt\|axis_search\|largest_face\|molecule\|content_pca` | `axis_tilt` for a scene with a cell, `molecule` without one, `content_pca` for an isosurface | Default-camera strategy ([`agents/viewpoint_api.md`](agents/viewpoint_api.md)). `axis_tilt` scores the 12 axis and sense candidates as drawn, with a locked real vertical and a constant 2 degree yaw and pitch. `axis_search` is an opt-in free search over axis, sense, vertical, yaw and pitch. `largest_face` is the exact largest-face normal. Cannot be combined with `--camera-axis`, `--view-direction` or `--camera-position`. `--json` reports the named view (`strategy`, `axis`, `sense`, `vertical`, `yaw`, `pitch`, score terms, reference canvas) under `camera_fit.viewpoint`. |
+| `--view-tilt-weight LAMBDA` | `0.1` | With `axis_search`: weight of the tilt penalty `score + LAMBDA * tilt / 5 deg` |
+| `--yaw DEG` | `0` | With `--camera-axis`: rotate the camera about the vertical lattice vector (positive toward screen-right) |
+| `--pitch DEG` | `0` | With `--camera-axis`: rotate the camera up (positive) about the screen-right |
+| `--vertical a\|b\|c` | convention | With `--camera-axis`: the real lattice vector that stands vertical. A vertical within 30 degrees of the view axis is rejected |
 | `--camera-up X Y Z` | `+b` / `+Y`, or the long content axis for an isosurface | Preferred screen-up direction |
 | `--camera-target X Y Z` | content or scene centre | Explicit Cartesian look-at target in scene angstroms, not the cube-file origin |
 | `--camera-distance D` | `1.8` | Positive scene-fit multiplier for axis/direction views. Not a distance in Å |
@@ -667,11 +671,12 @@ export requires `[plotly-export]`; a failure is reported without substitution.
 |------|---------|-------------|
 | `--show-hydrogen` / `--no-hydrogen` | on | Show/hide hydrogen atoms |
 | `--disorder opacity\|none` | scene style | Use occupancy opacity for confirmed disorder, or draw those atoms and bonds opaque |
-| `--fade-periodic-bonds` | off | Display-only: add outward periodic bond extensions leaving each cell face, fading along the bond toward the outside; the drawn in-cell core is unchanged. See below |
+| `--fade-periodic-bonds` / `--no-fade-periodic-bonds` | unset: on, off for a strict cell (`--no-boundary-replicas`) with a notice (general renderer) | Display-only: add one outward bond extension for every bond of a chain, layer or framework that leaves the drawn structure, fading along the bond toward the outside; what is drawn is unchanged. See below |
 | `--periodic-bond-opacity ALPHA` | `0.0` | Opacity in `[0, 1]` at the outer tip of each outward periodic extension, as a fraction of the extension's core-side opacity |
 | `--include-boundary-replicas` / `--no-boundary-replicas` | periodic input on | Unit-cell fragment copies; see below |
 | `--show-cell` / `--no-cell` | auto | On for periodic input and off for nonperiodic or synthetic-cell input; explicit flags override |
-| `--show-labels` / `--no-labels` | off | Show/hide atom labels |
+| `--show-labels` / `--no-labels` | off | Show/hide atom labels; see [Atom labels](#atom-labels) |
+| `--label-placement slots\|fixed` | `slots` | Where labels go: a free slot around each atom, or the fixed `(5, -5)` px offset; see [Atom labels](#atom-labels) |
 | `--show-axes` / `--no-axes` | off | Show/hide the camera-projected crystallographic a/b/c compass |
 | `--cell-color COLOR` | `#333333` | Unit-cell edge colour |
 | `--cell-width PX` | 2.0 | Unit-cell edge width |
@@ -681,11 +686,90 @@ The cell and lattice compass are foreground overlays, so dense atoms, bonds,
 or polyhedra do not depth-occlude them. `--monochrome` remains a rejected
 legacy flag.
 
-`--fade-periodic-bonds` applies to `--view unit_cell` and `formula_unit`. Only
-MolCrysKit bonds of a periodic component (scene `_periodic_component_rank` of
-at least 1: a chain, layer, or framework) extend. A finite molecule or ion
-in the same cell (rank 0) never extends, even when one of its bonds crosses
-a cell face. An extension is a bond between two atoms and follows the
+### Atom labels
+
+`--show-labels` annotates atoms with their site labels. A label belongs to
+its atom, so one rule decides what is shown and another where it goes. Both
+are computed once from the render plan and the final camera and output size,
+and the CPU PNG, SVG/PDF, Matplotlib and Plotly backends draw the same result.
+
+- **Shown.** A label is drawn if and only if its atom is visible in the final
+  image. At least a quarter (`VISIBLE_DISC_FRACTION = 0.25`) of the atom's
+  projected disc must be inside the frame and not hidden by another opaque
+  atom or bond. The atom's own sphere and its own bonds never hide it.
+  Translucent atoms (disorder) are visible. A drawn label is complete and on
+  top of the structure: it is never clipped by depth.
+- **Where (`--label-placement slots`, the default).** Each label goes in one
+  of 13 slots around its atom's disc: eight compass positions touching the disc,
+  then five positions on the atom itself that are used only when the text
+  colour contrasts with the atom colour (WCAG 4.5:1). A slot is acceptable when the
+  text box is inside the frame, crosses no drawn cell edge, overlaps no other
+  label, and hides less than 10% of any other visible atom's disc. Labels with
+  the fewest acceptable slots choose first (ties by atom index), and each takes the
+  acceptable slot that hides least, with a heavier penalty for lying on drawn
+  bonds (a soft term: bonds never make a label drop), then the first in the order above.
+  A label with no acceptable slot is **dropped**, never drawn on top of
+  something. Text sizes are annotation units (8 pt at 96 dpi); structural
+  geometry stays in Å.
+- **`--label-placement fixed`.** Every visible atom's label is drawn at a fixed
+  `(5, -5)` px offset with no collision handling and none dropped. Use it to
+  reproduce renders from before label placement, or when no label may be
+  omitted and overlaps are acceptable. The collision counts below show what
+  you accept.
+- **Colour.** One text colour for the whole render: near-black or white,
+  whichever has the larger contrast ratio against `--background` (at least
+  4.5:1 for every background). It does not depend on the element.
+
+`--json` reports the layout under `labels` (also in `result.metadata.labels`):
+
+```json
+"labels": {
+  "placement": "slots", "requested": 42, "placed": 34, "hidden": 2, "dropped": 6,
+  "hidden_atoms": [0, 1], "dropped_atoms": [3, 11, 12, 22, 27, 32],
+  "dropped_labels": ["C3", "..."],
+  "collisions": {"label_atom": 0, "label_label": 0, "label_edge": 0, "label_bond": 0},
+  "collisions_fixed_offset": {"label_atom": 28, "label_label": 23, "label_edge": 5, "label_bond": 0},
+  "unmodelled_occluders": 0
+}
+```
+
+`hidden` labels belong to atoms that are not visible; `dropped` labels belong
+to visible atoms that found no slot. `collisions` counts what remains in the
+drawn layout (label-atom pairs where a box hides at least 10% of another
+atom's disc, intersecting label pairs, labels crossing a cell edge, and `label_bond`:
+placed labels whose box is at least 10% covered by drawn bonds, a soft criterion that is minimised but never drops a label);
+`collisions_fixed_offset` is the same count for the `fixed` offset at this view,
+for comparison. When labels are dropped, `warnings` gets one notice naming the
+atoms. A dropped label is not an error: choose another view, a larger
+`--width`/`--height`, or `fixed`.
+`unmodelled_occluders` counts opaque meshes other than atoms and bonds
+(for example opaque polyhedron faces); they do not hide labels in this model.
+
+The `--renderer batch` kernel (selected automatically from 100,000 atom-frames)
+does not use this layout: its labels keep the earlier anchor depth test and the
+fixed offset. GPU output rejects text primitives, the standalone WebGL viewer
+draws no atom text, and the Dash viewer places its labels in world space. The
+conformance ledger lists each gap (`tests/conformance/label_conformance.py`).
+
+`--fade-periodic-bonds` applies in every `--view` (unit cell, formula unit,
+asymmetric unit, cluster) and after `--repeat`, crops and slabs. The
+extensions are the cuts of the drawn set: one per MolCrysKit bond from a
+drawn atom to a periodic image that is not drawn
+(`mat_viewer.scene.boundary`, see
+[periodic boundary of the drawn set](agents/scene_api.md#periodic-boundary-of-the-drawn-set)).
+There is no cell-face test, so a closed `--repeat` block gets extensions on
+all of its outer faces. Without either flag the fade is on, except for a
+strict cell (`--no-boundary-replicas`, or an asset with
+`complete_molecules: false`): its cuts lead to the omitted face sites and
+would fade inside the drawn cell box, so the default there is off and the
+result's `warnings` carry one notice naming `--fade-periodic-bonds`
+(`fade_periodic_bonds=True`). With an explicit `--fade-periodic-bonds` a
+strict cell gets extensions on both sides of each periodic axis. An explicit
+flag never produces the notice. No extension leaves
+along a non-periodic axis. Only MolCrysKit bonds of a periodic component
+(scene `_periodic_component_rank` of at least 1: a chain, layer, or
+framework) extend. A finite molecule or ion in the same cell (rank 0) never
+extends, even when one of its bonds crosses a cell face. An extension is a bond between two atoms and follows the
 ordinary bond rules: it is not drawn when either endpoint is hidden
 (`--no-hydrogen`, an `--atom-group` rule with `visible: false`). Its core-side
 opacity is the opacity an ordinary bond between the same two atoms would
@@ -725,17 +809,17 @@ extended lattice, ball-and-stick, stick, wireframe, and ORTEP still draw
 the periodic images required for a MolCrysKit bond that crosses a cell face,
 and every such stick ends on a displayed atom. An extended component does
 not grow that bonded-image shell. `--style ball`, `--style space_filling`, and `--style vdw`
-do not add those bond-context images. `vdw` is its own representation. Its
-sphere radii come from MolCrysKit's van der Waals table, whose usual organic
-values are Bondi radii (A. Bondi, J. Phys. Chem. 1964, 68, 441; carbon is
-1.70 Å). `ball` and `space_filling` keep the compact display table in
-`colors.ATOM_RADIUS` (carbon is 0.18 Å before `--atom-scale`). `vdw` is not
-an alias of either. An element missing from the MolCrysKit table is an error.
-It is not replaced with a covalent radius or a compact display radius.
-`mck_overrides.vdw_radius_overrides` is a bond-perception setting. It is not
-how `--style vdw` chooses radii. Traces, both viewport fitters, and the
-oblique camera fit read that table once per sphere and multiply by
-`--atom-scale` once. `flat_illustration` is a representation: unlit
+do not add those bond-context images. Every sphere representation reads one
+element table, MolCrysKit's van der Waals radii (Bondi for the usual organic
+elements; A. Bondi, J. Phys. Chem. 1964, 68, 441; carbon is 1.70 Å), and
+draws a fixed multiple of it: `ball_stick` 0.20×, `ball` 0.35×,
+`space_filling` and `vdw` 1.0× (the full van der Waals sphere), always times
+`--atom-scale` and never thinner than `--bond-radius`. `stick` draws every
+atom at the bond radius. `D` uses hydrogen's value; an element the table
+lacks uses a documented 2.0 Å fallback. `mck_overrides.vdw_radius_overrides`
+is a bond-perception setting, not a radius override; `colors.atom_radius` in
+the user config is. See the [atom radius policy](agents/scene_api.md#atom-radius-policy)
+for the table of drawn radii. `flat_illustration` is a representation: unlit
 filled atoms and stroke bonds, drawn with the default `material=mesh` and
 `--shading smooth`. It does not select `material=flat` (the billboard
 technique) or `--shading flat`. Those flags stay available on `ball_stick`.
@@ -749,8 +833,9 @@ coordinates, bond identity, or the stored periodic shifts.
 
 | Flag | Default | Range | Description |
 |------|---------|-------|-------------|
-| `--atom-scale` | 1.0 | 0.3–1.8 | Atom radius scale factor |
-| `--bond-radius` | 0.15 | 0.05–0.40 | Bond cylinder radius (Å) |
+| `--atom-scale` | 1.0 | 0.3–1.8 | Multiplies each atom's drawn radius (representation scale × van der Waals radius) before the floor |
+| `--bond-radius` | 0.15 | 0.05–0.40 | Bond cylinder radius (Å); also the floor of every drawn atom radius |
+| `--min-atom-radius` | unset | ≥ 0 | Element-agnostic floor in Å that replaces the bond-radius floor for every atom (was an H/D-only floor defaulting to 1.5 × bond radius) |
 | `--bond-scale` | loader default | > 0 | MolCrysKit bond-perception coefficient; does not change visual bond radius |
 | `--bond-threshold ELEMENT1,ELEMENT2=CUTOFF` | none | CUTOFF > 0 | Pair-specific MolCrysKit cutoff; repeat for multiple element pairs |
 | `--camera-distance` | 1.8 | > 0 | Scene-fit multiplier (not Å) |
@@ -832,8 +917,8 @@ separate contract.
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--background` | `#FFFFFF` | Background hex colour |
-| `--ortep-adp-mode` | `visual_clamped` | Size policy: `visual_clamped` (display ceilings), `crystallographic` (measured ADPs), or `fixed_hydrogen_radius` (H/D display radius; other atoms stay capped). |
-| `--ortep-hydrogen-radius` | unset | H/D display radius in Å for `fixed_hydrogen_radius`. Not a measured ADP. The flag alone selects that mode. The mode without a number uses 0.15 Å. CPU fixed-radius H/D spheres omit hatch and axis marks. With visible ORTEP H/D and an implicit policy, check the output warning and confirm the refinement model before interpreting the figure. |
+| `--ortep-adp-mode` | unset (H/D as `fixed_hydrogen_radius`) | Size policy. Unset draws H/D as plain spheres at the fixed display radius and caps other atoms at the 0.08 Å² display ceiling, which is `fixed_hydrogen_radius`. `visual_clamped` draws display-capped ellipsoid symbols for every atom, H/D included. `crystallographic` draws measured ADPs for every atom. |
+| `--ortep-hydrogen-radius` | 0.15 | H/D display radius in Å for `fixed_hydrogen_radius`, the unset default. Not a measured ADP. Fixed-radius H/D spheres carry no hatch, section, octant, or axis marks on any ORTEP path. When the size mode is unset and visible H/D sites declare anisotropic tensors in the input, the output warnings carry one notice that names `--ortep-adp-mode crystallographic`. Other modes ignore this radius. |
 | `--ortep-probability` | 0.5 | Ellipsoid probability (0.0–1.0) |
 | `--ortep-mode` | `ortep_axes` | ORTEP decoration: `ortep_solid`, `ortep_axes`, or `ortep_hatch` |
 | `--aromatic-rings` | `bonds` | `bonds`, `circle`, or `disk` |
@@ -841,10 +926,15 @@ separate contract.
 
 `--style ortep` selects the representation. `--shading smooth|flat` selects
 smooth or flat surface shading independently. `--ortep-mode` independently
-adds no marks, principal axes, or hatch marks. A flat publication figure
-that sets neither `--ortep-adp-mode` nor `--ortep-hydrogen-radius` draws
-H/D at the historical 0.15 Å display radius, including sites with no ADP.
-Its outline uses the two-dimensional probability factor unless
+adds no marks, principal axes, or hatch marks. A figure that sets neither
+`--ortep-adp-mode` nor `--ortep-hydrogen-radius` draws H/D as plain spheres
+at the 0.15 Å display radius, including sites with no ADP, because riding
+H/D sites have no measured displacement parameters. The CPU/RenderPlan,
+Plotly, mesh, flat publication, and standalone WebGL paths resolve the unset
+mode the same way. Heavy atoms are drawn as under `visual_clamped`. To draw
+hatched H/D symbols select `--ortep-adp-mode visual_clamped`; to draw
+measured H/D ellipsoids select `--ortep-adp-mode crystallographic`.
+A flat figure's outline uses the two-dimensional probability factor unless
 `ortep_outline_contour` is `ellipsoid_silhouette`. The 0.025 Å² and
 0.08 Å² ceilings are visual caps, not measured ADPs.
 
@@ -862,7 +952,7 @@ two-dimensional probability factor of the flat ellipse. Mesh, CPU, and
 Plotly figures use the three-dimensional probability factor of the
 ellipsoid body. Neither scale is an ADP display cap.
 
-Legacy `--config`, `--view-weights`, `--publication-*`, `--title`, and
+Legacy `--config`, `--publication-*`, `--title`, and
 `--subtitle` options are rejected by this agent-facing path instead of being
 silently ignored. Polyhedron overlays remain available through repeatable
 `--polyhedron` JSON objects plus `--polyhedron-site` and
@@ -1037,20 +1127,26 @@ as `:select C12`, `:inspect`, `:stereo`, `:name`, and `:why`.
 ```bash
 mat-vis render mol.cif -o fig.png \
   --view formula_unit \
-  --no-hydrogen --show-cell \
+  --show-cell \
   --atom-scale 0.9 --bond-radius 0.14 \
   --background "#FFFFFF" \
   --width 1200 --height 900 --scale 3
 ```
+
+Hydrogen atoms present in the input are drawn. To hide them add
+`--no-hydrogen`.
 
 ### Full unit cell overview
 
 ```bash
 mat-vis render crystal.cif -o cell.png \
   --backend cpu --view unit_cell \
-  --no-hydrogen --show-cell \
+  --show-cell \
   --atom-scale 0.7 --bond-radius 0.12
 ```
+
+Hydrogen atoms are drawn here too. For a dense cell where they hide the
+framework, hide them explicitly with `--no-hydrogen`.
 
 ### ORTEP for crystallographic papers
 
@@ -1060,6 +1156,11 @@ mat-vis render crystal.cif -o ortep.pdf \
   --ortep-mode ortep_hatch --show-labels \
   --ortep-probability 0.5 --ortep-adp-mode crystallographic --missing-adp-policy error
 ```
+
+`crystallographic` draws the stored ADP of every atom, so riding H/D are drawn
+as Uiso ellipsoids with the same marks as measured sites. Omit
+`--ortep-adp-mode` to draw H/D as plain 0.15 Å spheres; heavy atoms then use
+the 0.08 Å² display ceiling instead of their measured size.
 
 ### Orthographic projection (no foreshortening)
 

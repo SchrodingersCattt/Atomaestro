@@ -7,6 +7,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
+from .. import disorder
 
 from ..mck_compat.registry import (
     MolCrysKitCompatibilityError,
@@ -406,13 +407,14 @@ def _source_disorder_detected(bundle: Any) -> tuple[bool | None, dict[str, str] 
     for atom in raw_atoms:
         if not isinstance(atom, dict):
             continue
-        try:
-            if float(atom.get("occ", 1.0)) < 0.999:
-                return True, scanner_warning
-        except (TypeError, ValueError):
-            pass
-        for key in ("dg", "da", "_atom_site_disorder_group", "_atom_site_disorder_assembly"):
-            value = str(atom.get(key) or "").strip()
+        if disorder.occupancy(atom) < 0.999:
+            return True, scanner_warning
+        for value in (
+            *disorder.site_tags(atom),
+            atom.get("_atom_site_disorder_group"),
+            atom.get("_atom_site_disorder_assembly"),
+        ):
+            value = str(value or "").strip()
             if value and value not in {".", "?", "0"}:
                 return True, scanner_warning
     if scanner_status is not None:
@@ -431,11 +433,7 @@ def _disorder_raw_indices(raw_atoms: list[dict[str, Any]]) -> set[int]:
     for idx, atom in enumerate(raw_atoms):
         if not isinstance(atom, dict):
             continue
-        try:
-            occ = float(atom.get("occ", 1.0))
-        except (TypeError, ValueError):
-            occ = 1.0
-        if occ < 0.999:
+        if disorder.occupancy(atom) < 0.999:
             out.add(idx)
     return out
 

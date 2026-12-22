@@ -1085,9 +1085,9 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                 )
                 payload = _render_result_payload(result, structure, args, camera)
                 payload["polyhedra"] = polyhedron_summary(topology_data)
-            from .structure.inspect import asymmetric_unit_notices
+            from .structure.inspect import structure_notices
 
-            if notices := asymmetric_unit_notices(structure.frames[0].bundle, display):
+            if notices := structure_notices(structure.frames[0].bundle, display):
                 payload["notices"] = notices
     except Exception as exc:
         _fail_exception(exc, json_output=args.json_output)

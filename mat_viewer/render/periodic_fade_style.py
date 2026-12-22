@@ -11,6 +11,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from .. import disorder
+
 import numpy as np
 
 if TYPE_CHECKING:
@@ -83,8 +85,6 @@ def resolve_stub_style(
     ``bond_groups`` are not applied: a stub is not a drawn bond.
     ``style['force_bond_color']`` paints both ends.
     """
-    from .periodic_fade import _public_atom_minor
-
     style = dict(style or {})
     atom, partner = stub_endpoints(scene, stub, atoms)
     forced = style.get("force_bond_color")
@@ -93,10 +93,10 @@ def resolve_stub_style(
     else:
         start_color = _endpoint_color(atom, stub.start_atom_index, atom_colors)
         end_color = _endpoint_color(partner, stub.partner_atom_index, atom_colors)
-    disorder = style.get("disorder")
-    if not disorder:
-        disorder = (scene.get("style") or {}).get("disorder", "opacity")
-    base_alpha = stub_base_opacity(atom, partner, {"disorder": disorder})
+    disorder_mode = style.get("disorder")
+    if not disorder_mode:
+        disorder_mode = (scene.get("style") or {}).get("disorder", "opacity")
+    base_alpha = stub_base_opacity(atom, partner, {"disorder": disorder_mode})
     try:
         scale = float(atom.get("_render_radius_scale", 1.0) or 1.0)
     except (TypeError, ValueError):
@@ -106,7 +106,7 @@ def resolve_stub_style(
         end_color=end_color,
         base_alpha=base_alpha,
         radius=float(bond_radius) * scale,
-        is_minor=_public_atom_minor(atom) or _public_atom_minor(partner),
+        is_minor=disorder.is_minor(atom) or disorder.is_minor(partner),
     )
 
 
@@ -128,24 +128,6 @@ def stub_endpoints(
     return atoms[stub.start_atom_index], {}
 
 
-def _explicit_atom_opacity(atom: Mapping[str, Any]) -> float | None:
-    """Atom-group opacity override on an endpoint, if one was applied."""
-    try:
-        value = max(0.0, min(1.0, float(atom.get("_render_opacity_scale", 1.0))))
-    except (TypeError, ValueError):
-        return None
-    if value < 0.999 or atom.get("_render_opacity_group_id") is not None:
-        return value
-    return None
-
-
-def _occupancy(atom: Mapping[str, Any]) -> float:
-    try:
-        return float(atom.get("occ", atom.get("occupancy", 1.0)))
-    except (TypeError, ValueError):
-        return 1.0
-
-
 def stub_base_opacity(
     start: Mapping[str, Any],
     partner: Mapping[str, Any],
@@ -153,25 +135,9 @@ def stub_base_opacity(
 ) -> float:
     """Core-side stub opacity: the ordinary two-endpoint bond policy.
 
-    The synthetic bond record carries the fields scene assembly copies onto a
-    drawn bond, so ``bond_effective_opacity`` resolves it as it would a drawn
-    bond between the same two atoms. An atom-group opacity on either endpoint
-    can only lower the result. The along-bond fade multiplies this value.
+    The along-bond fade multiplies this value.
     """
-    from ..style.disorder import atom_is_disordered, bond_effective_opacity
-    from .periodic_fade import _public_atom_minor
-
-    bond = {
-        "is_minor": _public_atom_minor(start) or _public_atom_minor(partner),
-        "is_disordered": atom_is_disordered(start) or atom_is_disordered(partner),
-        "occ": min(_occupancy(start), _occupancy(partner)),
-    }
-    alpha = float(bond_effective_opacity(bond, style, atom_i=start, atom_j=partner))
-    for endpoint in (start, partner):
-        explicit = _explicit_atom_opacity(endpoint)
-        if explicit is not None:
-            alpha = min(alpha, explicit)
-    return alpha
+    return disorder.bond_opacity(start, partner, style)
 
 
 def stub_is_minor(
@@ -180,10 +146,8 @@ def stub_is_minor(
     atoms: Sequence[Mapping[str, Any]] | None = None,
 ) -> bool:
     """A stub is minor when either endpoint is minor (as ordinary bonds)."""
-    from .periodic_fade import _public_atom_minor
-
     start, partner = stub_endpoints(scene, stub, atoms)
-    return _public_atom_minor(start) or _public_atom_minor(partner)
+    return disorder.is_minor(start) or disorder.is_minor(partner)
 
 
 def _same_rgb(left: Any, right: Any) -> bool:

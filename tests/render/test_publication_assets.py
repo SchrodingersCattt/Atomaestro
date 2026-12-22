@@ -581,14 +581,14 @@ def test_asset_cli_rejects_projection_collision_before_writing(tmp_path, monkeyp
 
 
 def test_endpoint_group_cannot_brighten_disordered_bond():
-    from mat_viewer.style.disorder import bond_effective_opacity
+    from mat_viewer.disorder import bond_opacity
 
     atom = {"_render_opacity_group_id": "context", "_render_opacity_scale": 0.6}
     bond = {"is_disordered": True, "occ": 0.3}
-    assert bond_effective_opacity(bond, {"disorder": "opacity"}, atom_i=atom) == 0.3
-    assert bond_effective_opacity(bond, {"disorder": "none"}, atom_i=atom) == 0.6
+    assert bond_opacity(atom, None, {"disorder": "opacity"}, bond=bond) == 0.3
+    assert bond_opacity(atom, None, {"disorder": "none"}, bond=bond) == 0.6
     bond.update(_render_opacity_group_id="override", _render_opacity_scale=0.8)
-    assert bond_effective_opacity(bond, {"disorder": "opacity"}, atom_i=atom) == 0.8
+    assert bond_opacity(atom, None, {"disorder": "opacity"}, bond=bond) == 0.8
 
 
 @pytest.mark.filterwarnings("ignore:Slab construction omits attached chemistry:UserWarning")

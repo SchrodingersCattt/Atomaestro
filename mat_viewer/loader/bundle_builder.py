@@ -70,13 +70,9 @@ def build_loaded_crystal_from_atoms(
         bond_thresholds = normalize_bond_thresholds(bond_thresholds)
 
     if source_crystal is not None and bond_scale in (None, 1.0) and not bond_thresholds:
-        # A group-zero rotamer recognized by the loader needs the existing
-        # synthetic PART adapter for MCK molecule identification.
-        needs_parts = any(
-            "_is_minor" in atom and str(atom.get("dg")) in ("0", ".", "?", "")
-            for atom in raw_atoms
-        )
-        if not needs_parts:
+        # The crystal's molecules follow MCK's PART rule; reuse them only
+        # where that rule and ``disorder.may_bond`` cannot disagree.
+        if molcrys_bridge.crystal_parts_suffice(raw_atoms):
             molcrys_analysis = molcrys_bridge.analyze_crystal(
                 source_crystal, source_atoms=raw_atoms
             )

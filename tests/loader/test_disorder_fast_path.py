@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from mat_viewer import disorder
 from mat_viewer.loader import core as loader_core
 
 
@@ -30,8 +31,8 @@ def test_simple_explicit_assembly_uses_occupancy_fast_path():
     assert "_is_minor" not in raw_atoms[0]
     assert out[0]["_is_minor"] is False
     assert out[1]["_is_minor"] is True
-    assert out[0]["_mv_auto_disorder_assembly"] == "A"
-    assert out[1]["_mv_auto_disorder_group"] == "2"
+    assert disorder.record(out[0]).assembly == "A"
+    assert disorder.record(out[1]).alternative == "2"
 
 
 def test_equal_occupancy_explicit_assembly_falls_back():

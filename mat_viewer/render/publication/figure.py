@@ -25,6 +25,7 @@ from .geometry import (
 from .materials import _axis_camera_basis, _polyhedron_facecolors
 from .style import _deep_merge, publication_config
 from ..topology import _hull_simplices, representative_polyhedron_overlay
+from ... import disorder
 from .primitives import (
     _draw_sphere,
     _front_face_mask,
@@ -211,7 +212,7 @@ def _site_colors(
         if element not in unique:
             unique[element] = (
                 str(atom.get("_render_color") or atom.get("color") or "#808080"),
-                float(atom.get("occ", 1.0)),
+                disorder.occupancy(atom),
             )
     return (
         [value[0] for value in unique.values()],

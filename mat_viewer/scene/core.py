@@ -10,19 +10,11 @@ from molcrys_kit.utils.geometry import frac_to_cart  # noqa: F401
 
 from .. import perf_log
 from ..structure.bonds import (
-    bonds_conflict,
     inorganic_solid_profile,
 )
 from ..structure.cif_parse import parse_asu as parse_asu
 from ..structure import molcrys_bridge
-from ..style.disorder import (
-    atom_is_disordered,
-    atom_is_minor,
-    bond_is_disordered,
-    bond_is_minor,
-    disorder_alpha as disorder_alpha,
-    is_minor as is_minor,
-)
+from .. import disorder
 from ..structure.formula_unit import select_formula_unit as select_formula_unit
 from ..structure.geometry import _nearest_pbc_cart as _nearest_pbc_cart, view_rotation as view_rotation
 from ..style.palette import atom_r as atom_r, elem_color as elem_color, elem_color_light as elem_color_light
@@ -297,7 +289,7 @@ def build_scene_from_atoms(
     )
     draw_atoms = [dict(atom) for atom in sel_atoms if show_h or atom["elem"] != "H"]
     if not include_minor:
-        draw_atoms = [atom for atom in draw_atoms if not ops.is_minor(atom)]
+        draw_atoms = [atom for atom in draw_atoms if not disorder.is_minor(atom)]
 
     strict_cell = display_mode == "unit_cell" and not include_boundary_replicas
     stored_frame = getattr(molcrys_analysis, "bond_images_from_stored_sites", False)
@@ -354,12 +346,12 @@ def build_scene_from_atoms(
         z_span = max(z_max - z_min, 1e-6)
         for atom, depth in zip(draw_atoms, depths):
             atom["_depth_t"] = float((depth - z_min) / z_span)
-            atom["is_minor"] = atom_is_minor(atom)
-            atom["is_disordered"] = atom_is_disordered(atom)
+            atom["is_minor"] = disorder.is_minor(atom)
+            atom["is_disordered"] = disorder.is_disordered(atom)
             atom["disorder_resolved"] = bool(
-                atom.get("disorder_resolved", "_is_minor" in atom)
+                atom.get("disorder_resolved", disorder.is_classified(atom))
             )
-            atom["disorder_alpha"] = float(ops.disorder_alpha(atom))
+            atom["disorder_alpha"] = disorder.atom_opacity(atom, {})
             atom["color"] = ops.elem_color(atom["elem"])
             atom["color_light"] = ops.elem_color_light(atom["elem"])
             atom["atom_radius"] = float(ops.atom_r(atom["elem"]))
@@ -380,7 +372,7 @@ def build_scene_from_atoms(
     for i, j in bond_pairs:
         ai = draw_atoms[i]
         aj = draw_atoms[j]
-        if bonds_conflict(ai, aj):
+        if not disorder.may_bond(ai, aj):
             if telemetry_enabled:
                 conflict_drops += 1
             continue
@@ -416,13 +408,13 @@ def build_scene_from_atoms(
                 "color_j": aj["color"],
                 "alpha_i": ai["disorder_alpha"],
                 "alpha_j": aj["disorder_alpha"],
-                "is_minor": bond_is_minor(ai, aj),
-                "is_disordered": bond_is_disordered(ai, aj),
+                "is_minor": disorder.is_minor(ai) or disorder.is_minor(aj),
+                "is_disordered": disorder.is_disordered(ai) or disorder.is_disordered(aj),
                 "disorder_resolved": bool(
                     ai.get("disorder_resolved", False)
                     and aj.get("disorder_resolved", False)
                 ),
-                "occ": min(float(ai.get("occ", 1.0)), float(aj.get("occ", 1.0))),
+                "occ": disorder.bond_state({}, ai, aj)[2],
                 "depth_t": float((ai["_depth_t"] + aj["_depth_t"]) / 2.0),
             }
         )

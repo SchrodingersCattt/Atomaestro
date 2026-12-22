@@ -5,6 +5,8 @@ from typing import Iterable
 
 import numpy as np
 
+from .. import disorder
+
 from ..presets import ORTEP_MODES
 from ..render.ellipsoid_sections import visible_principal_hatch
 from ..render.ortep_policy import (
@@ -256,8 +258,17 @@ def _atom_color(atom: dict, style: dict) -> str:
         return "#808080"
 
 
-def _atom_is_minor(atom: dict) -> bool:
-    return bool(atom.get("is_minor"))
+def _decoration_opacity(atom: dict, style: dict, ordered: float) -> float:
+    """``ordered`` for an opaque atom's strokes, else the atom's own opacity."""
+    opacity = disorder.atom_opacity(atom, style)
+    return ordered if opacity >= 1.0 else opacity
+
+
+def _decoration_key(atom: dict, style: dict, ordered: float) -> tuple[bool, float]:
+    opacity = disorder.atom_opacity(atom, style)
+    if opacity >= 1.0:
+        return False, ordered
+    return disorder.is_minor(atom), opacity
 
 
 def _atom_render_visible(atom: dict) -> bool:
@@ -271,7 +282,7 @@ def _atom_render_visible(atom: dict) -> bool:
 
 
 def _mode_for_atom(atom: dict, style: dict) -> str | None:
-    if _atom_is_minor(atom) and style.get("ortep_mode_minor") is not None:
+    if disorder.is_minor(atom) and style.get("ortep_mode_minor") is not None:
         return str(style.get("ortep_mode_minor"))
     mode = style.get("ortep_mode")
     return str(mode) if mode is not None else None
@@ -287,9 +298,7 @@ def _mode_flag(atom: dict, style: dict, key: str, default: bool) -> bool:
 def _minor_axes_outline_only(atom: dict, style: dict) -> bool:
     # Keep historic ortep_axes behaviour for normal calls. Only the explicit
     # per-minor mode gets the publication convention of unfilled minor sites.
-    # Trigger on occ < 1 OR legacy is_minor flag (for test fixtures without occ).
-    occ = float(atom.get("occ", 1.0))
-    is_disorder = occ < 0.999 or _atom_is_minor(atom)
+    is_disorder = disorder.is_disordered(atom) or disorder.is_minor(atom)
     return is_disorder and style.get("ortep_mode_minor") == "ortep_axes"
 
 
@@ -338,13 +347,6 @@ def ortep_atom_mesh_traces(scene: dict, style: dict):
     policy = OrtepPolicy.from_style(style)
     probability = policy.probability
     show_minor_only = bool(style.get("show_minor_only", False))
-    major_opacity = float(style.get("major_opacity", 1.0))
-    # ``force_minor_fade`` lets callers combine dashed-bond disorder with
-    # translucent minor ellipsoids (the default ``disorder == "opacity"``
-    # behaviour is otherwise mutually exclusive with dashed bonds).
-    fade_minor = style.get("disorder") == "opacity" or bool(
-        style.get("force_minor_fade", False)
-    )
 
     # Subdivision budget mirrors ``_atom_mesh_traces``. ORTEP scenes
     # are typically denser than ball-stick (every atom carries an
@@ -384,7 +386,6 @@ def ortep_atom_mesh_traces(scene: dict, style: dict):
             continue
         if not _atom_render_visible(atom):
             continue
-        is_minor = _atom_is_minor(atom)
         U, uiso = _atom_u(atom, policy)
         if _minor_axes_outline_only(atom, style):
             ring, _, _ = ortep_billboard_polygon(
@@ -392,9 +393,7 @@ def ortep_atom_mesh_traces(scene: dict, style: dict):
             )
             outline_segments.append(ring)
             continue
-        occ = float(atom.get("occ", 1.0))
-        is_partial = occ < 0.999 or is_minor
-        opacity = occ if (is_partial and fade_minor) else major_opacity
+        opacity = disorder.atom_opacity(atom, style)
         color = _atom_color(atom, style)
         key = (color, opacity)
         bucket = groups.setdefault(key, {"verts": [], "tris": [], "vert_offset": 0})
@@ -474,7 +473,7 @@ def ortep_atom_billboard_traces(scene: dict, style: dict):
                 j=tris[:, 1],
                 k=tris[:, 2],
                 color=_atom_color(atom, style),
-                opacity=1.0,
+                opacity=disorder.atom_opacity(atom, style),
                 hoverinfo="skip",
                 showlegend=False,
                 flatshading=True,
@@ -492,7 +491,7 @@ def ortep_atom_billboard_traces(scene: dict, style: dict):
 
 
 def ortep_axis_dash_traces(scene: dict, style: dict):
-    xs, ys, zs = [], [], []
+    buckets: dict[float, tuple[list, list, list]] = {}
     policy = OrtepPolicy.from_style(style)
     probability = policy.probability
     for atom in scene.get("draw_atoms", []):
@@ -511,14 +510,15 @@ def ortep_axis_dash_traces(scene: dict, style: dict):
             # A fixed-radius H/D sphere carries no measured tensor to mark.
             continue
         U, uiso = _atom_u(atom, policy)
+        xs, ys, zs = buckets.setdefault(
+            _decoration_opacity(atom, style, 0.8), ([], [], [])
+        )
         for start, end in ortep_principal_axis_segments(
             atom["cart"], U, probability=probability, uiso=uiso
         ):
             xs.extend([float(start[0]), float(end[0]), None])
             ys.extend([float(start[1]), float(end[1]), None])
             zs.extend([float(start[2]), float(end[2]), None])
-    if not xs:
-        return []
     return [
         _plotly_go().Scatter3d(
             x=xs,
@@ -529,11 +529,13 @@ def ortep_axis_dash_traces(scene: dict, style: dict):
                 color=style.get("ortep_axis_color", "#222222"),
                 width=float(style.get("ortep_axis_linewidth", 1.6)),
             ),
-            opacity=0.8,
+            opacity=opacity,
             hoverinfo="skip",
             showlegend=False,
             name="ortep-principal-axes",
         )
+        for opacity, (xs, ys, zs) in buckets.items()
+        if xs
     ]
 
 
@@ -551,8 +553,7 @@ def ortep_octant_shade_traces(scene: dict, style: dict):
         if sx * sy * sz > 0.0
     ]
 
-    vertices: list[np.ndarray] = []
-    triangles: list[list[int]] = []
+    buckets: dict[float, tuple[list, list]] = {}
     for atom in scene.get("draw_atoms", []):
         if style.get("show_minor_only", False) and not atom.get("is_minor"):
             continue
@@ -571,6 +572,9 @@ def ortep_octant_shade_traces(scene: dict, style: dict):
         center = np.asarray(atom["cart"], dtype=float)
         U, uiso = _atom_u(atom, policy)
         lengths, axes = ellipsoid_principal_axes(U, probability=probability, uiso=uiso)
+        vertices, triangles = buckets.setdefault(
+            opacity * min(1.0, disorder.atom_opacity(atom, style)), ([], [])
+        )
         for sx, sy, sz in selected_octants:
             base = len(vertices)
             for ti in range(steps + 1):
@@ -595,26 +599,27 @@ def ortep_octant_shade_traces(scene: dict, style: dict):
                     d = c + 1
                     triangles.extend([[a, c, b], [b, c, d]])
 
-    if not vertices:
-        return []
-    verts = np.asarray(vertices, dtype=float)
-    tris = np.asarray(triangles, dtype=int)
-    return [
-        _plotly_go().Mesh3d(
-            x=verts[:, 0],
-            y=verts[:, 1],
-            z=verts[:, 2],
-            i=tris[:, 0],
-            j=tris[:, 1],
-            k=tris[:, 2],
-            color=color,
-            opacity=opacity,
-            hoverinfo="skip",
-            showlegend=False,
-            flatshading=True,
-            name="ortep-octant-shading",
+    traces = []
+    for alpha, (vertices, triangles) in buckets.items():
+        verts = np.asarray(vertices, dtype=float)
+        tris = np.asarray(triangles, dtype=int)
+        traces.append(
+            _plotly_go().Mesh3d(
+                x=verts[:, 0],
+                y=verts[:, 1],
+                z=verts[:, 2],
+                i=tris[:, 0],
+                j=tris[:, 1],
+                k=tris[:, 2],
+                color=color,
+                opacity=alpha,
+                hoverinfo="skip",
+                showlegend=False,
+                flatshading=True,
+                name="ortep-octant-shading",
+            )
         )
-    ]
+    return traces
 
 
 def ortep_octant_hatch_traces(scene: dict, style: dict):
@@ -647,10 +652,6 @@ def ortep_octant_hatch_traces(scene: dict, style: dict):
     edge_color = style.get("ortep_octant_edge_color", color)
     edge_width = float(style.get("ortep_octant_edge_linewidth", width * 1.4))
     show_minor_only = bool(style.get("show_minor_only", False))
-    fade_minor = style.get("disorder") == "opacity" or bool(
-        style.get("force_minor_fade", False)
-    )
-    minor_opacity = max(0.05, float(style.get("minor_opacity", 0.35)))
 
     view_dir = np.asarray(
         scene.get("view_direction", scene.get("view_z", [1.0, 0.0, 0.0])),
@@ -665,10 +666,10 @@ def ortep_octant_hatch_traces(scene: dict, style: dict):
     hatch_lift = view_dir * float(style.get("ortep_z_lift_hatch", 0.06))
 
     # Each list-of-three is (xs, ys, zs) for a separate trace bucket so that
-    # the major/minor atoms can be drawn at different opacities without
-    # dropping back to one trace per atom.
-    hatch_buckets = {"major": ([], [], []), "minor": ([], [], [])}
-    edge_buckets = {"major": ([], [], []), "minor": ([], [], [])}
+    # atoms of different opacity can be drawn without dropping back to one
+    # trace per atom. Ordered atoms come first.
+    hatch_buckets: dict[tuple[bool, float], tuple[list, list, list]] = {}
+    edge_buckets: dict[tuple[bool, float], tuple[list, list, list]] = {}
 
     def _extend(xs, ys, zs, polylines) -> None:
         for polyline in polylines:
@@ -698,9 +699,9 @@ def ortep_octant_hatch_traces(scene: dict, style: dict):
             # A fixed-radius H/D sphere carries no measured tensor to mark.
             continue
 
-        bucket_key = "minor" if (_atom_is_minor(atom) and fade_minor) else "major"
-        hatch_xs, hatch_ys, hatch_zs = hatch_buckets[bucket_key]
-        edge_xs, edge_ys, edge_zs = edge_buckets[bucket_key]
+        key = _decoration_key(atom, style, 1.0)
+        hatch_xs, hatch_ys, hatch_zs = hatch_buckets.setdefault(key, ([], [], []))
+        edge_xs, edge_ys, edge_zs = edge_buckets.setdefault(key, ([], [], []))
 
         center = np.asarray(atom["cart"], dtype=float)
         U, uiso = _atom_u(atom, policy)
@@ -723,10 +724,9 @@ def ortep_octant_hatch_traces(scene: dict, style: dict):
         _extend(edge_xs, edge_ys, edge_zs, curves.sections)
 
     traces = []
-    for key, opacity, suffix in (
-        ("major", 0.95, ""),
-        ("minor", minor_opacity, "-minor"),
-    ):
+    for key in sorted(hatch_buckets, key=lambda item: (item[0], item[1] < 1.0)):
+        minor, opacity = key
+        suffix = "-minor" if minor else ""
         hxs, hys, hzs = hatch_buckets[key]
         if hxs:
             traces.append(
@@ -736,7 +736,7 @@ def ortep_octant_hatch_traces(scene: dict, style: dict):
                     z=hzs,
                     mode="lines",
                     line=dict(color=color, width=width),
-                    opacity=opacity,
+                    opacity=0.95 if opacity >= 1.0 else opacity,
                     hoverinfo="skip",
                     showlegend=False,
                     name=f"ortep-octant-hatch{suffix}",
@@ -751,7 +751,7 @@ def ortep_octant_hatch_traces(scene: dict, style: dict):
                     z=ezs,
                     mode="lines",
                     line=dict(color=edge_color, width=edge_width),
-                    opacity=opacity if key == "minor" else 0.98,
+                    opacity=0.98 if opacity >= 1.0 else opacity,
                     hoverinfo="skip",
                     showlegend=False,
                     name=f"ortep-octant-edges{suffix}",
@@ -779,10 +779,6 @@ def ortep_atom_fill_traces(scene: dict, style: dict):
     probability = policy.probability
     fill_color = style.get("ortep_atom_fill_color", "#FFFFFF")
     show_minor_only = bool(style.get("show_minor_only", False))
-    fade_minor = style.get("disorder") == "opacity" or bool(
-        style.get("force_minor_fade", False)
-    )
-    minor_opacity = max(0.05, float(style.get("minor_opacity", 0.35)))
     z_lift = float(style.get("ortep_z_lift_fill", 0.04))
     view_x = np.asarray(scene.get("view_x", [1.0, 0.0, 0.0]), dtype=float)
     view_y = np.asarray(scene.get("view_y", [0.0, 1.0, 0.0]), dtype=float)
@@ -798,10 +794,7 @@ def ortep_atom_fill_traces(scene: dict, style: dict):
     # Each tuple: (xs, ys, zs, tris, vert_offset).  Lists are mutable; we
     # track the offset separately so triangle indices stay correct as we
     # concatenate per-atom triangle fans into one mesh.
-    buckets_dict = {
-        "major": {"x": [], "y": [], "z": [], "tris": [], "off": 0},
-        "minor": {"x": [], "y": [], "z": [], "tris": [], "off": 0},
-    }
+    buckets_dict: dict[tuple[bool, float], dict] = {}
 
     for atom in scene.get("draw_atoms", []):
         if show_minor_only and not atom.get("is_minor"):
@@ -812,8 +805,10 @@ def ortep_atom_fill_traces(scene: dict, style: dict):
             continue
         if _minor_axes_outline_only(atom, style):
             continue
-        bucket_key = "minor" if (_atom_is_minor(atom) and fade_minor) else "major"
-        b = buckets_dict[bucket_key]
+        b = buckets_dict.setdefault(
+            _decoration_key(atom, style, 1.0),
+            {"x": [], "y": [], "z": [], "tris": [], "off": 0},
+        )
 
         U, uiso = _atom_u(atom, policy)
         ring, _, _ = ortep_billboard_polygon(
@@ -844,10 +839,13 @@ def ortep_atom_fill_traces(scene: dict, style: dict):
         b["off"] += 1 + n
 
     traces = []
-    for key, opacity in (("major", 1.0), ("minor", minor_opacity)):
-        b = buckets_dict[key]
+    for minor, opacity in sorted(
+        buckets_dict, key=lambda item: (item[0], item[1] < 1.0)
+    ):
+        b = buckets_dict[minor, opacity]
         if not b["tris"]:
             continue
+        key = "minor" if minor else "major"
         tris = np.asarray(b["tris"], dtype=int)
         traces.append(
             _plotly_go().Mesh3d(
@@ -890,10 +888,6 @@ def ortep_silhouette_outline_traces(scene: dict, style: dict):
     color = style.get("ortep_silhouette_color", "#1A1A1A")
     width = float(style.get("ortep_silhouette_linewidth", 1.4))
     show_minor_only = bool(style.get("show_minor_only", False))
-    fade_minor = style.get("disorder") == "opacity" or bool(
-        style.get("force_minor_fade", False)
-    )
-    minor_opacity = float(style.get("minor_opacity", 0.35))
     view_x = np.asarray(scene.get("view_x", [1.0, 0.0, 0.0]), dtype=float)
     view_y = np.asarray(scene.get("view_y", [0.0, 1.0, 0.0]), dtype=float)
 
@@ -912,8 +906,7 @@ def ortep_silhouette_outline_traces(scene: dict, style: dict):
     view_dir = view_dir / nrm if nrm > 1e-9 else np.array([0.0, 0.0, 1.0])
     camera_offset = view_dir * z_lift  # +view_dir = toward camera
 
-    rings_major: list = []
-    rings_minor: list = []
+    rings: dict[tuple[bool, float], list] = {}
     for atom in scene.get("draw_atoms", []):
         if show_minor_only and not atom.get("is_minor"):
             continue
@@ -934,30 +927,19 @@ def ortep_silhouette_outline_traces(scene: dict, style: dict):
             uiso=uiso,
         )
         ring = np.asarray(ring, dtype=float) + camera_offset[None, :]
-        if _atom_is_minor(atom) and fade_minor:
-            rings_minor.append(ring)
-        else:
-            rings_major.append(ring)
+        rings.setdefault(_decoration_key(atom, style, 0.95), []).append(ring)
 
     traces = []
-    major_trace = _ortep_outline_trace(
-        rings_major,
-        color=color,
-        width=width,
-        name="ortep-silhouette",
-    )
-    if major_trace is not None:
-        traces.append(major_trace)
-    minor_trace = _ortep_outline_trace(
-        rings_minor,
-        color=color,
-        width=width,
-        name="ortep-silhouette-minor",
-    )
-    if minor_trace is not None:
-        # Reduce opacity in-place since _ortep_outline_trace fixes it at 0.95
-        minor_trace.opacity = max(0.05, minor_opacity)
-        traces.append(minor_trace)
+    for minor, opacity in sorted(rings, key=lambda item: (item[0], item[1] != 0.95)):
+        trace = _ortep_outline_trace(
+            rings[minor, opacity],
+            color=color,
+            width=width,
+            name="ortep-silhouette-minor" if minor else "ortep-silhouette",
+        )
+        if trace is not None:
+            trace.opacity = opacity
+            traces.append(trace)
     return traces
 
 

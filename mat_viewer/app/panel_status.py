@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from ..scene.drawing_identity import INSTANCE_SOURCE, drawing_identity
-from ..structure.inspect import asymmetric_unit_notices
+from .. import disorder
+from ..structure.inspect import structure_notices
 
 DISPLAY_MODE_LABELS = {
     "formula_unit": "Formula unit",
@@ -100,7 +101,7 @@ def atom_list_model(scene: dict[str, Any] | None, *, limit: int = ATOM_LIST_LIMI
             continue
         element = str(atom.get("elem") or atom.get("species") or "")
         label = str(atom.get("label") or element or "?")
-        occupancy = atom.get("occupancy", atom.get("occ"))
+        occupancy = disorder.occupancy(atom)
         rows.append({"label": label, "element": element, "occupancy": occupancy})
     copies = sum(1 for atom in atoms if atom_is_visual_copy(atom))
     return {
@@ -220,7 +221,7 @@ def register_workbench_status(app, backend) -> None:
         except (KeyError, TypeError, ValueError, AttributeError):
             return "No structure", "", "", render_atom_list(None), "", ""
         label, mode, counts = status_bar_parts(state, scene)
-        notices = asymmetric_unit_notices(
+        notices = structure_notices(
             backend.get_bundle(state["structure"]),
             str(state.get("display_mode") or ""),
             cell_view=DISPLAY_MODE_LABELS["unit_cell"],

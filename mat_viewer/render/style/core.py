@@ -5,7 +5,8 @@ from ..common import *
 from ..representations import REPRESENTATIONS
 from ..picking import pick_trace_metadata
 from ...config import element_color as configured_element_color
-from ...style.disorder import _field
+from ... import disorder
+from ...disorder.model import _field
 
 def validate_style_schema(style: dict) -> dict:
     material = str(style.get("material", "mesh"))
@@ -106,10 +107,6 @@ def validate_style_schema(style: dict) -> dict:
     return normalized
 
 
-def _minor_opacity_for(style: dict, is_minor: bool) -> float:
-    return minor_opacity_for(style, is_minor)
-
-
 def _stamp_trace(
     trace,
     *,
@@ -194,48 +191,6 @@ def _atom_render_opacity_scale(atom: dict) -> float:
         return max(0.0, min(1.0, float(_field(atom, "_render_opacity_scale", 1.0))))
     except (TypeError, ValueError):
         return 1.0
-
-
-def _atom_effective_opacity(atom: dict, style: dict) -> float:
-    """Resolve an atom's final opacity after Phase 2 atom_groups overrides.
-
-    Replace semantics: when an atom_group rule supplies an explicit
-    opacity, we use that value directly and IGNORE the
-    disorder/minor fade for this atom. Otherwise we fall back to the
-    legacy per-style fade (``_minor_opacity_for``).
-
-    Stacking semantics (multiplicative) caused minor + group=0.5 atoms
-    to drift to ~0.18, which read as "disappearing" rather than
-    "halved" -- and a user setting opacity=0 expects an invisible atom,
-    not "0 × something".
-
-    Only loader-confirmed disordered atoms participate in occupancy fading.
-    A partial occupancy can also describe an ordered special-position atom
-    and must not by itself make the atom translucent.
-    """
-    # Explicit atom_group override takes priority over everything.
-    scale = _field(atom, "_render_opacity_scale", 1.0)
-    try:
-        scale_f = max(0.0, min(1.0, float(scale)))
-    except (TypeError, ValueError):
-        scale_f = 1.0
-    if scale_f < 0.999 or _field(atom, "_render_opacity_group_id") is not None:
-        return scale_f
-
-    is_minor = bool(_field(atom, "is_minor", False))
-    is_disordered = bool(_field(atom, "is_disordered", is_minor))
-    # Every loader-confirmed disorder component uses its crystallographic
-    # occupancy as visual weight unless disorder rendering is disabled.
-    if is_disordered and _field(atom, "occ", None) is not None and style.get("disorder") != "none":
-        occ = _field(atom, "occ", 1.0)
-        try:
-            occ_f = float(occ)
-        except (TypeError, ValueError):
-            occ_f = 1.0
-        return max(0.0, min(1.0, occ_f))
-
-    # Major atoms or non-opacity disorder modes.
-    return _minor_opacity_for(style, is_minor)
 
 
 def _atom_opacity_group_id(atom: dict) -> str | None:
@@ -364,7 +319,7 @@ def _style_trace_dicts(trace_dicts: list[dict], style: dict) -> list[dict]:
                 opacity = (
                     existing_opacity
                     if existing_opacity is not None
-                    else _minor_opacity_for(style, is_minor)
+                    else disorder.atom_opacity({"is_minor": is_minor}, style)
                 )
             if marker is not None:
                 marker["opacity"] = opacity
@@ -378,7 +333,7 @@ def _style_trace_dicts(trace_dicts: list[dict], style: dict) -> list[dict]:
                     "_render_opacity_scale": bond_group_opacity[str(group_id)],
                     "_render_opacity_group_id": group_id,
                 }
-                opacity = bond_effective_opacity(pseudo_bond, style)
+                opacity = disorder.bond_opacity(None, None, style, bond=pseudo_bond)
                 copied["opacity"] = opacity
                 # Cached traces can predate a style-only opacity update.  A
                 # zero-opacity group must therefore also flip Plotly's
@@ -388,12 +343,14 @@ def _style_trace_dicts(trace_dicts: list[dict], style: dict) -> list[dict]:
                     copied["visible"] = False
             else:
                 # Preserve the trace's existing opacity (set by
-                # _bond_mesh_traces using bond_effective_opacity with occ).
+                # _bond_mesh_traces using disorder.bond_opacity).
                 if copied.get("opacity") is None:
                     pseudo_bond = {"is_minor": is_minor}
                     if "mv_opacity_scale" in meta:
                         pseudo_bond["_render_opacity_scale"] = meta.get("mv_opacity_scale")
-                    copied["opacity"] = bond_effective_opacity(pseudo_bond, style)
+                    copied["opacity"] = disorder.bond_opacity(
+                        None, None, style, bond=pseudo_bond
+                    )
         out.append(copied)
     return out
 

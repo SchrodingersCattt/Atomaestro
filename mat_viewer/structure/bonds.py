@@ -7,24 +7,9 @@ from functools import lru_cache
 from collections.abc import Mapping
 
 from .. import perf_log
-from ..style.disorder import _disorder_group_id
+from .. import disorder
 from .geometry import _nearest_pbc_cart, bond_vector_mic
 from ..style.palette import cov_r
-
-def bonds_conflict(ai, aj):
-    """
-    Return True if ai and aj are in conflicting disorder groups
-    (same assembly, different group — like PART 1 vs PART 2 in SHELX).
-    """
-    gi = _disorder_group_id(ai)
-    gj = _disorder_group_id(aj)
-    if gi is None or gj is None:
-        return False
-    da_i, dg_i = gi
-    da_j, dg_j = gj
-    if da_i in ('.', '?', '') and da_j in ('.', '?', ''):
-        return dg_i != dg_j
-    return da_i == da_j and dg_i != dg_j
 
 _MAX_CANDIDATE_CUTOFF = 12.0
 
@@ -262,18 +247,14 @@ def _bond_allowed_by_table(ai, aj):
     # ── Disorder fallback ───────────────────────────────────────────
     # Symmetry-expanded disorder atoms (labels like "C6B?") are absent
     # from the CIF _geom_bond table which only lists ASU labels ("C6A").
-    # Fall back to distance-based bonding when BOTH atoms carry a
-    # synthetic disorder group but neither lists the other as a partner.
-    if ai.get('_mv_auto_disorder_group') and aj.get('_mv_auto_disorder_group'):
-        if not partners_i and not partners_j:
-            return True
-    # Allow bonding within the same disorder orientation regardless of
-    # bond table — atoms in the same PART must always be able to bond.
-    dg_i = ai.get('_mv_auto_disorder_group')
-    dg_j = aj.get('_mv_auto_disorder_group')
-    if dg_i and dg_j and dg_i == dg_j:
+    # Atoms of one alternative must always be able to bond; two disordered
+    # atoms with no listed partners fall back to distance.
+    ri, rj = disorder.record(ai), disorder.record(aj)
+    if ri.alternative is None or rj.alternative is None:
+        return False
+    if not partners_i and not partners_j:
         return True
-    return False
+    return (ri.assembly, ri.alternative) == (rj.assembly, rj.alternative)
 
 
 def _bond_matches_table_distance(ai, aj, distance):
@@ -582,7 +563,7 @@ def find_bonds(atoms, M=None, cell=None, *, bond_scale=None, bond_thresholds=Non
         aj = atoms[j]
         if not _bond_allowed_by_table(ai, aj):
             continue
-        if bonds_conflict(ai, aj):
+        if not disorder.may_bond(ai, aj):
             continue
         cutoff = _bond_cutoff(
             ai,
@@ -625,4 +606,4 @@ def find_bonds(atoms, M=None, cell=None, *, bond_scale=None, bond_thresholds=Non
 
 # ``find_bonds`` remains as an internal benchmark/legacy helper. Public scene,
 # transform and agent paths consume MolCrysKit BondRecord instead.
-__all__ = ["bonds_conflict"]
+__all__: list[str] = []

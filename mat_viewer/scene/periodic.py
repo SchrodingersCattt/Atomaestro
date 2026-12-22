@@ -9,11 +9,10 @@ from molcrys_kit.utils.geometry import frac_to_cart
 
 from ..legacy.plot_crystal import _compute_label_positions
 from ..render.display_modes import _wrap_fractional
-from ..structure.bonds import bonds_conflict
 from ..structure.cif_parse import parse_asu
 from ..structure.formula_unit import select_formula_unit
 from ..structure.geometry import _nearest_pbc_cart, view_rotation
-from ..style.disorder import disorder_alpha, is_minor
+from .. import disorder
 from ..style.palette import atom_r, elem_color, elem_color_light
 from .drawing_identity import (
     INSTANCE_BONDED_IMAGE,
@@ -28,8 +27,6 @@ def scene_ops():
         parse_asu=parse_asu,
         select_formula_unit=select_formula_unit,
         view_rotation=view_rotation,
-        disorder_alpha=disorder_alpha,
-        is_minor=is_minor,
         elem_color=elem_color,
         elem_color_light=elem_color_light,
         atom_r=atom_r,
@@ -433,7 +430,7 @@ def _manifest_strict_bonded_images(
             ) + np.asarray(shift, dtype=float)
             candidate["frac"] = candidate_frac
             candidate["cart"] = frac_to_cart(candidate_frac, M_arr)
-            if bonds_conflict(source_atom, candidate):
+            if not disorder.may_bond(source_atom, candidate):
                 continue
             distance = float(np.linalg.norm(candidate["cart"] - np.asarray(source_atom["cart"])))
             if one_hop:

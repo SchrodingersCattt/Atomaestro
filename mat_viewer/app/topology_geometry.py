@@ -6,6 +6,7 @@ from collections import OrderedDict
 from .shared import *
 from .normalizers import *
 from .rightclick import _normalize_polyhedron_specs
+from .. import disorder
 from ..topology import (
     atom_overlay as _atom_overlay,
     display_atom_centers_for_spec as _display_atom_centers_for_spec,
@@ -100,7 +101,7 @@ def _fragment_minor_score(scene: dict[str, Any], fragment: dict[str, Any]) -> tu
             atom = atoms[int(site_idx)]
         except (TypeError, ValueError, IndexError):
             continue
-        flags.append(bool(atom.get("is_minor", atom.get("_is_minor", False))))
+        flags.append(disorder.is_minor(atom))
     minor_count = sum(1 for flag in flags if flag)
     return (
         bool(flags) and minor_count == len(flags),

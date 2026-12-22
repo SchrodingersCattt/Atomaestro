@@ -1,0 +1,42 @@
+"""The one disorder model: who may bond, and how faded it is drawn.
+
+The loader calls :func:`resolve` once. Every other module asks
+:func:`may_bond`, :func:`atom_opacity` and :func:`bond_opacity`, or reads the
+resolved record through the accessors here. Raw ``dg``/``da``/``occ`` and the
+private loader flags are not read anywhere else outside the loaders and
+exporters (``tests/test_disorder_boundary.py``).
+"""
+
+from .model import (
+    DisorderRecord,
+    atom_opacity,
+    bond_opacity,
+    bond_state,
+    explicit_opacity,
+    is_disordered,
+    is_minor,
+    may_bond,
+    occupancy,
+    part_token,
+    record,
+    site_tags,
+    tag_values,
+)
+from .resolve import resolve
+
+__all__ = [
+    "DisorderRecord",
+    "atom_opacity",
+    "bond_opacity",
+    "bond_state",
+    "explicit_opacity",
+    "is_disordered",
+    "is_minor",
+    "may_bond",
+    "occupancy",
+    "part_token",
+    "record",
+    "resolve",
+    "site_tags",
+    "tag_values",
+]

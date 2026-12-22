@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from ..capabilities import requirements_for_tui, resolve_requirements
+from .. import disorder
 from .crystal_ir import (
     AtomIR,
     BondIR,
@@ -437,10 +438,8 @@ def _crystal_ir_from_scene(
 
 def _loader_disorder(atom: dict) -> str:
     """Copy the loader's disorder flags; occupancy alone is not read here."""
-    if "_is_minor" in atom:
-        minor = bool(atom.get("_is_minor"))
-    elif atom.get("is_minor"):
-        minor = True
+    if "_is_minor" in atom or disorder.is_minor(atom):
+        minor = disorder.is_minor(atom)
     elif atom.get("is_disordered"):
         return "major" if atom.get("disorder_resolved") else "unresolved"
     else:

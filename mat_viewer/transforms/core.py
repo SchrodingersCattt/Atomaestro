@@ -99,10 +99,11 @@ from collections.abc import Mapping
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+
+from .. import disorder
 from molcrys_kit.utils.geometry import cart_to_frac, frac_to_cart
 
 from ..scene.periodic import display_bond_records
-from ..style.disorder import atom_is_minor, bond_is_disordered, bond_is_minor
 from ..structure import molcrys_bridge
 
 
@@ -763,8 +764,8 @@ def rebuild_scene_with_atoms(
         z_span = max(z_max - z_min, 1e-6)
         for atom, depth in zip(draw_atoms, depths):
             atom["_depth_t"] = float((depth - z_min) / z_span)
-            atom["is_minor"] = atom_is_minor(atom)
-            atom["disorder_alpha"] = float(ops.disorder_alpha(atom))
+            atom["is_minor"] = disorder.is_minor(atom)
+            atom["disorder_alpha"] = disorder.atom_opacity(atom, {})
             atom.setdefault("color", ops.elem_color(atom["elem"]))
             atom.setdefault("color_light", ops.elem_color_light(atom["elem"]))
             atom.setdefault("atom_radius", float(ops.atom_r(atom["elem"])))
@@ -801,9 +802,9 @@ def rebuild_scene_with_atoms(
                 "alpha_i": ai["disorder_alpha"],
                 "alpha_j": aj["disorder_alpha"],
                 # Derived only from loader-authored atom ``_is_minor`` flags.
-                "is_minor": bond_is_minor(ai, aj),
-                "is_disordered": bond_is_disordered(ai, aj),
-                "occ": min(float(ai.get("occ", 1.0)), float(aj.get("occ", 1.0))),
+                "is_minor": disorder.is_minor(ai) or disorder.is_minor(aj),
+                "is_disordered": disorder.is_disordered(ai) or disorder.is_disordered(aj),
+                "occ": disorder.bond_state({}, ai, aj)[2],
                 "depth_t": float((ai["_depth_t"] + aj["_depth_t"]) / 2.0),
             }
         )

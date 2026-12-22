@@ -12,7 +12,7 @@ from mat_viewer.app.camera_helpers import _structure_summary
 from mat_viewer.app.panel_status import atom_is_visual_copy, status_bar_parts
 from mat_viewer.loader import build_bundle_scene, build_loaded_crystal
 from mat_viewer.scene.drawing_identity import drawing_identity, stamp_drawing_identity
-from mat_viewer.style.disorder import atom_is_disordered
+from mat_viewer.disorder import is_disordered as atom_is_disordered
 
 SCOPE_DISORDER = Path(__file__).parents[1] / "fixtures" / "synthetic_scope_disorder.cif"
 

@@ -30,6 +30,7 @@ from ..render.retention import (
     scene_geometry_nbytes,
     touch_plain_lru,
 )
+from .. import disorder
 from ..structure.disorder_status import copy_resolutions
 # Preserve the original loader.core exports used by crystal loaders and callers.
 from .disorder import (  # noqa: F401
@@ -295,8 +296,7 @@ def _unwrapped_atoms_from_molcrys(
     out = unwrap_from_bond_records(atoms, M, molcrys_analysis)
 
     if not include_minor:
-        ops = scene_ops()
-        out = [atom for atom in out if not ops.is_minor(atom)]
+        out = [atom for atom in out if not disorder.is_minor(atom)]
 
     # MolCrysKit handles oversize fragments internally (it never returns
     # a partial molecule); there is no overflow component to surface.
@@ -354,7 +354,7 @@ def _fragment_table_from_atoms(
     pool_source_idx: list[int] = []
     pool_image_shift: list[tuple[int, int, int]] = []
     for local_idx, atom in enumerate(atoms):
-        if ops.is_minor(atom) and not include_minor:
+        if disorder.is_minor(atom) and not include_minor:
             continue
         raw_idx = int(atom.get("_source_index", local_idx))
         shift = atom.get("_image_shift") or (0, 0, 0)
@@ -421,13 +421,12 @@ def _fragment_table_from_atoms(
         assemblies: dict[tuple[str, str], dict[str, int]] = {}
         for atom in heavy_atoms:
             elem = atom["elem"]
-            da = str(atom.get("da") or ".").strip()
-            dg = str(atom.get("dg") or ".").strip()
-            if da in ("", ".", "?"):
+            entry = disorder.record(atom)
+            if not entry.assembly or entry.alternative is None:
                 elem_counts[elem] = elem_counts.get(elem, 0) + 1
                 continue
-            bucket = assemblies.setdefault((elem, da), {})
-            bucket[dg] = bucket.get(dg, 0) + 1
+            bucket = assemblies.setdefault((elem, entry.assembly), {})
+            bucket[entry.alternative] = bucket.get(entry.alternative, 0) + 1
         for (elem, _da), bucket in assemblies.items():
             elem_counts[elem] = elem_counts.get(elem, 0) + max(bucket.values())
         # Hill-ish ordering for the public formula: C, N, then alphabetical.

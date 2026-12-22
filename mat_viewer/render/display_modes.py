@@ -12,6 +12,8 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
+
+from .. import disorder
 from molcrys_kit.utils.geometry import frac_to_cart
 
 from ..scene.drawing_identity import ensure_source_identity
@@ -85,8 +87,7 @@ def _asymmetric_unit_atoms(atoms: list[dict[str, Any]]) -> list[dict[str, Any]]:
         key = (
             atom.get("label"),
             atom.get("elem"),
-            str(atom.get("dg", "")).strip(),
-            str(atom.get("da", "")).strip(),
+            *disorder.site_tags(atom),
         )
         if key in seen:
             continue

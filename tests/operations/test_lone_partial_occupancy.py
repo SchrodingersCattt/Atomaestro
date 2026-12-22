@@ -20,7 +20,7 @@ from mat_viewer.operations.disorder import (
     resolve_disorder_with_crystals,
 )
 from mat_viewer.structure.inspect import inspect_payload
-from mat_viewer.style.disorder import atom_is_disordered
+from mat_viewer.disorder import is_disordered as atom_is_disordered
 
 pytestmark = [
     pytest.mark.filterwarnings("ignore::UserWarning"),

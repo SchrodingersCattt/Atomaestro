@@ -1,0 +1,19 @@
+# TEMPORARY. molcrys-kit 0.11.0 is not released yet, so CI builds it from the
+# head of MolCrysKit #316. Revert the commit that added this before merging.
+name: Temporary molcrys-kit 0.11.0 wheel
+description: Build molcrys-kit 0.11.0 from MolCrysKit #316 and point pip at the wheel.
+runs:
+  using: composite
+  steps:
+    - name: Build the wheel
+      shell: bash
+      env:
+        MOLCRYSKIT_COMMIT: 532d270837adfdb5d98bd3cefc1bea708d82da56
+        # Scoped to this step, so it cannot set the Atomaestro version.
+        SETUPTOOLS_SCM_PRETEND_VERSION: "0.11.0"
+      run: |
+        wheels="${RUNNER_TEMP}/molcryskit-wheels"
+        python -m pip wheel --no-deps --wheel-dir "$wheels" \
+          "git+https://github.com/SchrodingersCattt/MolCrysKit@${MOLCRYSKIT_COMMIT}"
+        uri="$(python -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).resolve().as_uri())' "$wheels")"
+        echo "PIP_FIND_LINKS=${uri}" >> "$GITHUB_ENV"

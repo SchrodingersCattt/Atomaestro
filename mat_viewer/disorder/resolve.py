@@ -17,10 +17,12 @@ from .model import RECORD_KEY, occupancy, part_number, tag_record
 _OCC_TOLERANCE = 0.02
 # Below this fraction of the covalent-radius sum two sites are one site.
 _CLASH_FRACTION = 0.7
-# Two hydrogens with no common bonded neighbour cannot be closer than this.
-_H_H_CONTACT_A = 1.6
+# Sites this small (by covalent radius) make wide angles, and two of them with
+# no common bonded neighbour cannot be closer than the contact distance.
+_LIGHT_RADIUS_A = 0.5
+_LIGHT_CONTACT_A = 1.6
 # Narrowest angle two simultaneous neighbours of a non-metal centre make.
-_MIN_ANGLE_H_DEG = 80.0
+_MIN_ANGLE_LIGHT_DEG = 80.0
 _MIN_ANGLE_DEG = 70.0
 _EXACT_LIMIT = 24
 _NODE_LIMIT = 400_000
@@ -196,12 +198,11 @@ class _Geometry:
                     for k in self.bonded[i] & self.bonded[j]
                     if not self.metal[k]
                 ]
-                hydrogens = self.elem[i] == "H" and self.elem[j] == "H"
-                if hydrogens:
+                if max(self.radius[i], self.radius[j]) < _LIGHT_RADIUS_A:
                     if centres:
-                        if any(self._angle(k, i, j) < _MIN_ANGLE_H_DEG for k in centres):
+                        if any(self._angle(k, i, j) < _MIN_ANGLE_LIGHT_DEG for k in centres):
                             self._exclude(i, j)
-                    elif distance < _H_H_CONTACT_A:
+                    elif distance < _LIGHT_CONTACT_A:
                         self._exclude(i, j)
                     continue
                 for k in centres:

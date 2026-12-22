@@ -242,21 +242,21 @@ def test_status_counts_follow_the_drawn_display_mode(tmp_path):
         assert len(backend.get_bundle(backend.get_state()["structure"]).scene.get("draw_atoms") or []) == load_atoms
 
         backend.patch_state({"display_mode": "unit_cell"}, broadcast=False)
-        _label, scope, counts, atoms = refresh(backend.get_state(), "")
+        _label, scope, counts, atoms, *_ = refresh(backend.get_state(), "")
         assert scope == "Unit cell"
         cell_atoms = _status_drawn_atoms(str(counts))
         assert cell_atoms != formula_atoms
         assert _listed_atom_total(atoms) == cell_atoms
 
         backend.patch_state({"display_mode": "formula_unit"}, broadcast=False)
-        _label, scope, counts, atoms = refresh(backend.get_state(), "")
+        _label, scope, counts, atoms, *_ = refresh(backend.get_state(), "")
         assert scope == "Formula unit"
         assert int(str(counts).split(" ", 1)[0]) == formula_atoms
         assert _listed_atom_total(atoms) == formula_atoms
 
         stale = dict(backend.get_state())
         backend.update_scene(stale["scene_id"], {"label": "QA Scene B"})
-        label, scope, counts, _atoms = refresh(
+        label, scope, counts, _atoms, *_ = refresh(
             stale, "summary", {"action": "scene-rename-btn"}
         )
         assert label == "QA Scene B"

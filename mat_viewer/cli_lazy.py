@@ -148,6 +148,19 @@ def add_bond_policy_arguments(parser: argparse.ArgumentParser) -> None:
 
 def add_session_arguments(parser: argparse.ArgumentParser) -> None:
     """Add machine-readable terminal rendering and session options."""
+    cell = parser.add_mutually_exclusive_group()
+    cell.add_argument(
+        "--show-cell",
+        action="store_true",
+        default=None,
+        help=(
+            "Draw the cell edges. Default: only for a periodic unit_cell display, "
+            "because a box around an asymmetric or formula unit reads as the cell's content."
+        ),
+    )
+    cell.add_argument(
+        "--no-cell", dest="show_cell", action="store_false", help="Hide the cell edges."
+    )
     parser.add_argument(
         "--hydrogen",
         action=argparse.BooleanOptionalAction,

@@ -198,7 +198,9 @@ class RenderSpec:
     bond_radius: float = 0.15
     min_atom_radius: float | None = None
     show_hydrogen: bool = True
-    show_cell: bool = True
+    # None: the default for the drawn display mode, resolved in planning
+    # (``structure.inspect.default_show_unit_cell``).
+    show_cell: bool | None = None
     show_axes: bool = False
     show_labels: bool = False
     # "slots": place each shown label in a collision-free slot around its atom

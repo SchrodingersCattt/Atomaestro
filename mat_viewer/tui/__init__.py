@@ -120,7 +120,7 @@ def run_tui(
     show_minor : bool
         Show minor disorder alternatives. Hidden by default.
     """
-    from .loader_adapter import load_for_tui
+    from .loader_adapter import default_show_cell, load_for_tui
 
     crystal = load_for_tui(path, display_mode=display_mode)
 
@@ -155,7 +155,7 @@ def run_tui(
                 display_level=level,
                 label_mode="auto",
                 show_bonds=True,
-                show_cell=True,
+                show_cell=default_show_cell(crystal),
                 show_minor=show_minor,
                 mono=mono,
                 width=width or 80,

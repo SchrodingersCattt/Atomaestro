@@ -13,7 +13,6 @@ from typing import Any
 
 import numpy as np
 
-from .. import disorder
 from molcrys_kit.utils.geometry import frac_to_cart
 
 from ..scene.drawing_identity import ensure_source_identity
@@ -80,15 +79,25 @@ def _independent_wrapped_sites(
 
 
 def _asymmetric_unit_atoms(atoms: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Deduplicate atoms by label + element + disorder tags."""
-    selected: list[dict[str, Any]] = []
-    seen: set[tuple[Any, ...]] = set()
+    """Keep one atom per crystallographic site, by symmetry provenance.
+
+    Labels need not be unique, so they never decide. An atom without an
+    ``_asym_index`` carries no symmetry and only its own copies merge. One
+    site has one element, so provenance that gives an index to two elements
+    (seen on hydrogens added by another tool) is not used at all.
+    """
+    elements: dict[Any, set] = {}
     for atom in atoms:
-        key = (
-            atom.get("label"),
-            atom.get("elem"),
-            *disorder.site_tags(atom),
-        )
+        elements.setdefault(atom.get("_asym_index"), set()).add(atom.get("elem"))
+    elements.pop(None, None)
+    trusted = all(len(found) == 1 for found in elements.values())
+    selected: list[dict[str, Any]] = []
+    seen: set[tuple[str, int]] = set()
+    for position, atom in enumerate(atoms):
+        if trusted and atom.get("_asym_index") is not None:
+            key = ("asym", int(atom["_asym_index"]))
+        else:
+            key = ("source", int(atom.get("_source_index", position)))
         if key in seen:
             continue
         seen.add(key)

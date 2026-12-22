@@ -59,6 +59,9 @@ STORED_STATE_KEYS = frozenset(
         "structure",
         "display_mode",
         "display_options",
+        # The Cell boundary choice; None is automatic. ``derived_state``
+        # reports the drawn value under the same name.
+        "show_unit_cell",
         "atom_scale",
         "bond_radius",
         "minor_opacity",

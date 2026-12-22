@@ -471,7 +471,7 @@ def test_static_frame_uses_the_same_dispatch() -> None:
         charset="ascii7",
         mono=False,
         no_bonds=False,
-        no_cell=False,
+        show_cell=None,
         show_minor=False,
         hydrogen=False,
         boundary=False,

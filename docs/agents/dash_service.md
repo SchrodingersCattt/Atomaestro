@@ -447,7 +447,7 @@ Notes for callers:
   `ball`, `ball_stick`, `stick`, `ortep`, and `wireframe` styles. `disorder` is `opacity`, `dashed_bonds`,
   `outline_rings`, `color_shift`, or `none`. Fresh scenes default to
   occupancy-based disorder opacity (`disorder="opacity"`, `minor_opacity=0.35`),
-  hydrogens already present in the input + unit-cell box visible for a periodic structure (`show_unit_cell` unset = automatic, the same default as `mat-vis render`), labels hidden, and
+  hydrogens already present in the input, the unit-cell box only in Unit cell scope of a periodic structure (`show_unit_cell` unset = automatic: the box follows the scope until the Cell boundary checkbox or an API value sets it; the checkbox works in every scope except Cluster; a `POST /api/v2/state` naming both `display_mode` and `display_options` sets it from that list), labels hidden, and
   `label_mode="unique_sites"`. A structure entry's top-level `show_hydrogen`
   starts that checkbox and wins over a conflicting style value. Style is
   used only when the entry omits the key.
@@ -1056,7 +1056,7 @@ The full list (authoritative; the diagram only groups them):
   many displayed atoms are repeated drawings rather than extra source
   sites.
 - `mv-status-bar`, `mv-status-structure`, `mv-status-scope`,
-  `mv-status-counts`, `mv-status-busy`: canvas status bar and the
+  `mv-status-counts`, `mv-status-notice`, `mv-status-busy`: canvas status bar and the
   working/rendering indicator. Counts follow the scene drawn for the
   current display mode and transforms. Counts use
   `(source_site_id, image_shift, instance_kind)`. When that scene

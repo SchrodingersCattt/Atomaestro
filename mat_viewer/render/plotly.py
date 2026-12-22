@@ -22,6 +22,7 @@ from .contracts import (
     TextPrimitive,
     TriangleMeshPrimitive,
 )
+from .atom_marks import MARK_KIND
 from .isosurface_material import material_from_record, plotly_surface_kwargs
 from .trace_ids import plotly_trace_uid
 
@@ -91,6 +92,10 @@ def _primitive_trace(primitive, *, scene: str):
             "showscale": False,
             "scene": scene,
         }
+        if primitive.metadata.get("kind") == MARK_KIND:
+            payload["lighting"] = {
+                "ambient": 1.0, "diffuse": 0.0, "specular": 0.0, "fresnel": 0.0,
+            }
         if primitive.metadata.get("kind") == "isosurface":
             payload.update(
                 plotly_surface_kwargs(

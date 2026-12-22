@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable, Literal, Sequence
 
+from .atom_marks import ATOM_MARK_KEYS, BOND_MARK_KEYS, validate_mark_style
+
 GroupKind = Literal["atom", "bond"]
 
 _ATOM_STYLES = {
@@ -124,6 +126,26 @@ def _color(value: str, *, name: str) -> str:
     return value
 
 
+def _mark_value(key: str, value: str) -> Any:
+    """Parse one outline, halo, dash or depth-fade override."""
+    if key.endswith("color"):
+        return _color(value, name=key)
+    if key == "depth_fade":
+        return _boolean(value, name=key)
+    if key == "halo_layer":
+        parsed: Any = value.lower()
+    else:
+        try:
+            numbers = [float(item) for item in _csv(value, name=key)]
+        except ValueError as exc:
+            raise ValueError(f"{key} must be given in angstrom") from exc
+        parsed = numbers if key in {"dash", "outline_dash"} else numbers[0]
+        if parsed is not numbers and len(numbers) != 1:
+            raise ValueError(f"{key} takes one number")
+    validate_mark_style({key: parsed}, (key,))
+    return parsed
+
+
 def _overrides(tokens: Iterable[str], *, kind: GroupKind) -> dict[str, Any]:
     overrides: dict[str, Any] = {}
     for token in tokens:
@@ -158,6 +180,8 @@ def _overrides(tokens: Iterable[str], *, kind: GroupKind) -> dict[str, Any]:
             overrides[key] = normalized
         elif key == "radius_scale" and kind == "bond":
             overrides[key] = _positive(value, name=key)
+        elif key in (ATOM_MARK_KEYS if kind == "atom" else BOND_MARK_KEYS):
+            overrides[key] = _mark_value(key, value)
         else:
             raise ValueError(f"unsupported {kind} group override {key!r}")
     if not overrides:

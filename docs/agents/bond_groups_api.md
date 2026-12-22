@@ -20,6 +20,18 @@ order with later-wins semantics for overlapping bonds.
 | `style` | str / null | `"stick"`, `"ball_stick"`, or `"wireframe"`; `ball_stick` normalizes to stick bonds. |
 | `enabled` | bool | `false` rules persist but do not paint. |
 
+`prepare_render(..., bond_groups=...)` and `mat-vis render --bond-group` also
+accept these keys, with lengths in Å. The stored rules of the interactive
+viewer do not carry them.
+
+| Field | Type | Notes |
+|---|---|---|
+| `dash` | `[on, off]` | Draw the bond as separate short sticks between the two atom surfaces, each in the colour of the nearer atom. The spacing is adjusted so that the bond starts and ends on a dash. The CPU raster rounds stick ends, which lengthens a dash by one bond radius at each end. |
+| `outline_width`, `outline_color` | float, string | Line along both edges of the stick. The default colour is the bond colour, darkened. |
+| `depth_fade` | bool | `false` keeps the bonds out of `RenderSpec.depth_fade`. |
+
+See [outlines, halos and depth fading](atom_groups_api.md#outlines-halos-and-depth-fading).
+
 Empty `bond_groups` is the default and means "no overrides".
 Without an override, each bond is split at its midpoint and both halves inherit
 the final colors of their endpoint atoms. The endpoint precedence is atom-group

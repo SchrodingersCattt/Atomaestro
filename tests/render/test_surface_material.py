@@ -75,6 +75,7 @@ def test_preset_lookup_matches_the_agreed_coefficients() -> None:
     assert metal_like.specular_color is None
     assert MATERIAL_LIBRARY.ids() == (
         "matte",
+        "clay",
         "hard_plastic",
         "metal_like",
         "glass_like",

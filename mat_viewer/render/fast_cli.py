@@ -374,6 +374,8 @@ def render_batch_if_selected(
                 "--surface-material",
                 getattr(args, "surface_material", None) not in {None, "matte"},
             ),
+            ("--depth-fade", bool(getattr(args, "depth_fade", 0.0))),
+            ("--disorder sector", getattr(args, "disorder", None) == "sector"),
             (
                 "--isosurface-density-mask",
                 bool(getattr(args, "isosurface_density_mask", False)),

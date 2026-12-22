@@ -154,6 +154,18 @@ equals the shared set and that positions agree. Its ledger holds the backends
 that do not follow the layout yet: GPU (text primitives rejected), the numba
 batch kernel, the legacy Dash trace path and the standalone WebGL viewer.
 
+## Marks and depth fading
+
+Outlines, halos, occupancy sectors and dashed bonds have sizes in Å, like the
+atoms they belong to. `render/atom_marks.py` compiles them once, after the
+camera is known, into unlit camera-facing meshes in the plan. The CPU raster,
+SVG/PDF and Matplotlib backends draw those meshes without mark-specific code.
+An outline lies inside the silhouette, so it does not change the drawn size of
+an atom. Under perspective a mark follows the tangent circle of the sphere. A
+backend that turns the camera (Plotly) shows the marks of the initial view and
+the plan warns; the GPU backend rejects them. `RenderSpec.depth_fade` changes
+colours only and is resolved in the plan as well.
+
 ## Disorder
 
 `mat_viewer.disorder` owns disorder. It resolves each structure once, at
@@ -181,7 +193,8 @@ read `occ`, PART tags or loader flags for the answer:
   ends, and opaque between ordered atoms.
 
 Explicit atom-group and bond-group opacity take precedence, and the
-`disorder` render modes are applied by the same functions. The standalone
+`disorder` render modes are applied by the same functions. `sector` draws the
+sites opaque and shows `1 - occupancy` as an empty sector. The standalone
 WebGL viewer carries the same alpha per atom and bond. The GPU backend has no
 blending: it refuses a plan with faded primitives with `GPUUnsupportedError`
 instead of drawing them opaque. Terminal glyphs do not fade.

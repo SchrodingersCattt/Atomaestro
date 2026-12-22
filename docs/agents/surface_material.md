@@ -1,7 +1,7 @@
 # Surface materials
 
 Appearance is representation plus surface material plus lighting. This slice
-adds the Blinn–Phong surface record and three presets. It does not add a
+adds the Blinn–Phong surface record and its presets. It does not add a
 second renderer, a material manager, or per-atom material objects.
 
 `style["material"]` is still the draw technique: `mesh` or `flat`. Flat is
@@ -12,6 +12,7 @@ the billboard/scatter path. The new field is `surface_material`.
 | id | ambient | diffuse | specular | shininess | specular color |
 |---|---:|---:|---:|---:|---|
 | `matte` | 0.68 | 0.32 | 0 | 32 | none |
+| `clay` | 0.45 | 0.55 | 0 | 32 | none |
 | `hard_plastic` | 0.30 | 0.60 | 0.35 | 48 | white |
 | `metal_like` | 0.22 | 0.38 | 0.75 | 96 | tinted by the base color |
 | `glass_like` | 0.36 | 0.54 | 0.32 | 112 | white |
@@ -20,7 +21,10 @@ the billboard/scatter path. The new field is `surface_material`.
 become `metal_like`. `glass` is reserved the same way: this rasterizer does
 not raytrace a refractive index. Use `glass_like`.
 
-`glass_like` is the only preset with a Fresnel rim. The other three leave
+`clay` is `matte` with stronger form shading and no highlight, for
+ball-and-stick pictures printed small.
+
+`glass_like` is the only preset with a Fresnel rim. The others leave
 these fields neutral (`fresnel_power` 0, center 1, rim 1):
 
 | field | `glass_like` | effect on a translucent surface |
@@ -110,7 +114,7 @@ the CPU PNG path.
 
 `mat-vis render --backend plotly` can draw the Taubin mesh from
 `prepare_render`, but `render.plotly` does not apply this Blinn–Phong preset
-to Mesh3d lighting. `hard_plastic`, `metal_like`, and `glass_like` are
+to Mesh3d lighting. `clay`, `hard_plastic`, `metal_like`, and `glass_like` are
 rejected for `--backend plotly` and `--backend gpu` rather than attached and
 ignored. `matte` and an omitted preset stay allowed. `build_cube_figure` does
 not use that mesh and does not evaluate the rim. Do not treat a Plotly image
@@ -119,7 +123,7 @@ as a match for the CPU preset.
 The array batch renderer does not evaluate these presets. `mat-vis render`
 keeps the batch path for `matte` and for the omitted default. Any other
 preset uses the general CPU renderer. `--renderer batch` together with
-`hard_plastic`, `metal_like`, or `glass_like` is an error.
+`clay`, `hard_plastic`, `metal_like`, or `glass_like` is an error.
 
 ## Lighting names
 

@@ -369,7 +369,11 @@ UNIT_CELL_TUBE_RADIUS_A = 0.04
 
 
 def _unit_cell_traces(scene: dict, style: dict):
-    if scene.get("M") is None or style.get("display_mode") != "unit_cell":
+    # Unit cell always carries the trace (hidden when the box is off); other
+    # scopes only when the box is on. A cluster has no cell.
+    mode = style.get("display_mode")
+    wanted = mode == "unit_cell" or (mode != "cluster" and style.get("show_unit_cell"))
+    if scene.get("M") is None or not wanted:
         return []
     na, nb, nc = _supercell_counts(scene)
     origin = np.zeros(3, dtype=float)

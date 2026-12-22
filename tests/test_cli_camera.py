@@ -13,11 +13,11 @@ from mat_viewer.agent_topology import build_topology_data, parse_polyhedron_spec
 from mat_viewer.cli import (
     _camera_spec,
     _display_mode,
-    _effective_show_cell,
     _inspect_payload,
     main,
 )
 from mat_viewer.capabilities import resolve_requirements
+from mat_viewer.render.cli_camera import effective_show_cell
 from _viewpoint_helpers import load, write_cif
 
 
@@ -74,9 +74,11 @@ def test_auto_display_uses_periodic_unit_cell_context() -> None:
 
     assert _display_mode(periodic, args) == "unit_cell"
     assert _display_mode(nonperiodic, args) == "cluster"
-    assert _effective_show_cell(periodic, Namespace(show_unit_cell=None)) is True
-    assert _effective_show_cell(nonperiodic, Namespace(show_unit_cell=None)) is False
-    assert _effective_show_cell(nonperiodic, Namespace(show_unit_cell=True)) is True
+    unset = Namespace(show_unit_cell=None)
+    assert effective_show_cell(periodic, unset, "unit_cell") is True
+    assert effective_show_cell(periodic, unset, "formula_unit") is False
+    assert effective_show_cell(nonperiodic, unset, "unit_cell") is False
+    assert effective_show_cell(nonperiodic, Namespace(show_unit_cell=True), "cluster") is True
     assert _display_mode(nonperiodic, Namespace(view="formula_unit")) == "formula_unit"
 
 

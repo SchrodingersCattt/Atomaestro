@@ -15,6 +15,7 @@ from .compositor import (
     structure_is_framework_like,
 )
 from .controller_depth import DepthControls
+from .loader_adapter import default_show_cell
 from .controller_validate import (
     copy_camera,
     copy_viewport,
@@ -106,7 +107,7 @@ class TerminalViewController(DepthControls, ViewportControls):
         height: int = 24,
         mono: bool = False,
         show_bonds: bool = True,
-        show_cell: bool = True,
+        show_cell: bool | None = None,
         label_mode: str = "auto",
         show_minor: bool = False,
         show_hydrogen: bool = True,
@@ -128,7 +129,7 @@ class TerminalViewController(DepthControls, ViewportControls):
         self._width, self._height = validate_dimensions(width, height)
         self._mono = bool(mono)
         self._show_bonds = bool(show_bonds)
-        self._show_cell = bool(show_cell)
+        self._show_cell = default_show_cell(crystal) if show_cell is None else bool(show_cell)
         self._label_mode = validate_label_mode(label_mode)
         self._show_minor = bool(show_minor)
         self._show_hydrogen = bool(show_hydrogen)

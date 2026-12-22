@@ -17,6 +17,14 @@ from .crystal_ir import (
 )
 
 
+def default_show_cell(crystal) -> bool:
+    """The shared cell-box default for a terminal crystal."""
+    from ..structure.inspect import default_show_unit_cell
+
+    metadata = getattr(crystal, "metadata", None) or {}
+    return default_show_unit_cell(metadata, str(metadata.get("display_mode") or "unit_cell"))
+
+
 def load_for_tui(
     path: str,
     *,
@@ -217,6 +225,7 @@ def _load_bundle(
     ir.metadata.update(
         {
             "input_format": input_format,
+            "display_mode": resolved_display_mode,
             "frame_index": frame_index,
             "pbc": source_metadata.get("pbc"),
             "synthetic_cell": source_metadata.get("synthetic_cell", False),

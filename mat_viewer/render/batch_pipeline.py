@@ -24,6 +24,7 @@ from ..loader.lammps_batch import (
     repeat_frame,
 )
 from ..loader.structure_input import load_atomistic_input, load_structure_input
+from ..structure.inspect import default_show_unit_cell
 from .animation_time import draw_time_label, resolve_animation_times
 from .contracts import CameraSpec, TextPrimitive
 from .cpu.batch import NUMBA_AVAILABLE, render_frame_batch, warm_batch_renderer
@@ -158,6 +159,13 @@ def load_frame_batches(
     return frames
 
 
+def _frame_show_cell(frame: FrameBatch, show_cell: bool | None) -> bool:
+    """Array frames are drawn whole, so they take the ``unit_cell`` default."""
+    if show_cell is not None:
+        return bool(show_cell)
+    return default_show_unit_cell({"pbc": frame.pbc}, "unit_cell")
+
+
 def _frame_camera_points(
     frames: Sequence[FrameBatch],
     *,
@@ -173,10 +181,7 @@ def _frame_camera_points(
             positions = positions[frame.atomic_numbers != 1]
         if len(positions):
             chunks.append(np.asarray(positions, dtype=float))
-        cell_is_visible = (
-            bool(np.any(frame.pbc)) if show_cell is None else bool(show_cell)
-        )
-        if cell_is_visible:
+        if _frame_show_cell(frame, show_cell):
             chunks.append(frame_box_corners(frame))
     if chunks:
         return np.concatenate(chunks, axis=0)
@@ -337,7 +342,7 @@ def _render_one(
         atom_scale=atom_scale,
         background=background,
         show_hydrogen=show_hydrogen,
-        show_cell=bool(np.any(frame.pbc)) if show_cell is None else show_cell,
+        show_cell=_frame_show_cell(frame, show_cell),
         cell_color=cell_color,
         cell_width_px=cell_width_px * scale,
         bonds=bonds,
@@ -504,11 +509,7 @@ def render_array_input(
     if repeat != (1, 1, 1):
         frames = tuple(repeat_frame(frame, repeat) for frame in frames)
     repeated_property = time.perf_counter()
-    cell_is_visible = (
-        any(bool(np.any(frame.pbc)) for frame in frames)
-        if show_cell is None
-        else bool(show_cell)
-    )
+    cell_is_visible = any(_frame_show_cell(frame, show_cell) for frame in frames)
     content_width = width
     if property_metadata_payload and property_metadata_payload["show_colorbar"]:
         reserve = min(max(float(width) * 0.14, 72.0), 128.0)

@@ -180,7 +180,7 @@ class CrystalTUI(App):
         columns_per_angstrom: float | None = None,
         camera: Camera | None = None,
         show_bonds: bool = True,
-        show_cell: bool = True,
+        show_cell: bool | None = None,
         label_mode: str = "auto",
         show_minor: bool = False,
         show_axes: bool = True,

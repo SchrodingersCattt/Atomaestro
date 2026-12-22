@@ -10,6 +10,7 @@ import numpy as np
 
 from ..config import atom_radius as reference_atom_radius
 from ..config import element_color as configured_element_color
+from ..structure.inspect import default_show_unit_cell
 from .bond_annotations import bond_annotation_primitives
 from .compass_overlay import attach_lattice_compass_metadata
 from .overlay.labels import apply_label_layout, atom_label_primitive
@@ -563,7 +564,10 @@ def prepare_render(
                     )
                 )
     lattice = scene.get("matrix")
-    if render_spec.show_cell and lattice is not None:
+    show_cell = render_spec.show_cell
+    if show_cell is None:
+        show_cell = default_show_unit_cell(scene, str(scene.get("display_mode") or view_spec.display))
+    if show_cell and lattice is not None:
         primitives.append(
             unit_cell_primitive(
                 "unit-cell",

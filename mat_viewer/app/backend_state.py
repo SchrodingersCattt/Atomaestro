@@ -20,6 +20,7 @@ from .reducer import LEGACY_STYLE_STATE_FIELDS
 from .rightclick import _normalize_polyhedron_specs
 from .pending_queue import pending_slot, queued_pending, remember_pending, set_pending_slot
 from .selectors import scene_uirevision, show_hydrogen, viewport_signature
+from .display_controls import apply_cell_box_default
 from .shared import build_bundle_scene, style_from_controls
 from .property_range import _PropertyRangeMixin
 from .camera_scope import _CameraScopeMixin
@@ -110,6 +111,7 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         else:
             state = copy.deepcopy(self.current_state)
         patch = dict(patch or {})
+        previous_options = list(state.get("display_options") or [])
         acknowledged_options = patch.pop("_display_option_ack", None)
         acknowledged_version = patch.pop("_display_option_ack_version", None)
 
@@ -396,6 +398,8 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
             camera = dict(state["camera"])
             camera["projection"] = {"type": state["projection"]}
             state["camera"] = camera
+        if patch.keys() & {"structure", "display_mode", "display_options", "show_unit_cell"}:
+            apply_cell_box_default(state, patch, previous_options, self.get_bundle(state["structure"]).scene)
         return state
 
     def get_state(self, scene_id: Optional[str] = None) -> dict[str, Any]:
@@ -885,13 +889,6 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         style["display_mode"] = state.get(
             "display_mode", scene.get("display_mode", "formula_unit")
         )
-        # An isolated cluster is explicitly non-periodic.  The display
-        # options list is intentionally retained when switching scopes so a
-        # user can turn Cell boundary off before returning to Unit cell, but
-        # that stale token must never resurrect a lattice box (or its camera
-        # extent) while the active scope is ``cluster``.
-        if style["display_mode"] == "cluster":
-            style["show_unit_cell"] = False
         style["material"] = state.get("material", style.get("material", "mesh"))
         style["style"] = state.get("style", style.get("style", "ball_stick"))
         style["disorder"] = state.get(
@@ -917,6 +914,9 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         for key in LEGACY_STYLE_STATE_FIELDS:
             if key in state:
                 style[key] = copy.deepcopy(state[key])
+        # ``state["show_unit_cell"]`` is the choice (None: automatic); the token
+        # is what is drawn. A cluster has no cell, so it never draws one.
+        style["show_unit_cell"] = "unit_cell_box" in (state.get("display_options") or ()) and style["display_mode"] != "cluster"
         # Phase 2: per-scene atom-group rules ride along on the style
         # dict so the renderer dispatcher can partition draw_atoms by
         # (effective_material, effective_style) without touching the

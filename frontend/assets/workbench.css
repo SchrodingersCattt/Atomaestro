@@ -744,6 +744,19 @@ html, body {
   white-space: nowrap;
 }
 
+.mv-status-bar__notice {
+  color: var(--mv-ink);
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mv-status-bar__notice:empty {
+  display: none;
+}
+
 .mv-status-bar__busy {
   align-items: center;
   color: var(--mv-accent);

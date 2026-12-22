@@ -572,7 +572,7 @@ def render_picture(
     mono: bool = False,
     label_mode: str = "label",
     show_bonds: bool = True,
-    show_cell: bool = True,
+    show_cell: bool | None = None,
     show_minor: bool = True,
     show_hydrogen: bool = True,
     show_boundary: bool = False,
@@ -608,6 +608,10 @@ def render_picture(
             f"{NATIVE_BACKEND_ID} is reserved for the built-in adapter"
         )
     options = _validated_options(active, dict(backend_options or {}))
+    if show_cell is None:
+        from .loader_adapter import default_show_cell
+
+        show_cell = default_show_cell(crystal)
     frame_width, frame_height = _resolve_frame_size(width, height)
     draw_crystal, draw_bonds = _drawing_crystal(crystal, bond_policy, show_bonds)
     request = build_render_request(

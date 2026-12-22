@@ -808,6 +808,25 @@ def analyze_crystal(crystal, *, include_chemistry: bool = False, source_atoms=No
     )
 
 
+def crystal_parts_suffice(raw_atoms) -> bool:
+    """Whether a parsed crystal's own connectivity already obeys ``may_bond``.
+
+    MCK forbids two different non-zero groups whatever their assembly, and one
+    group across symmetry images. That agrees with the disorder model when the
+    alternatives are CIF PARTs of a single assembly, none spread over images.
+    """
+    records = [(disorder.record(atom), atom) for atom in raw_atoms]
+    records = [(rec, atom) for rec, atom in records if rec.alternative is not None]
+    images: dict = {}
+    for rec, atom in records:
+        images.setdefault(rec.alternative, set()).add(atom.get("_symop_index", 0))
+    return (
+        all(rec.provenance == "cif_part" for rec, _atom in records)
+        and len({rec.assembly for rec, _atom in records}) <= 1
+        and all(len(found) <= 1 for found in images.values())
+    )
+
+
 def _identify_alternatives(ase_atoms, raw_atoms, run, mk):
     """Identify molecules with ``disorder.may_bond`` as the only disorder rule.
 

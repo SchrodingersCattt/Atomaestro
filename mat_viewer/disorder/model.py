@@ -118,6 +118,11 @@ def record(atom: Any) -> DisorderRecord:
     return DisorderRecord(assembly, alternative, occupancy(atom), provenance)
 
 
+def is_resolved(atom: Any) -> bool:
+    """Whether :func:`mat_viewer.disorder.resolve` gave the atom an alternative."""
+    return bool(_field(atom, RECORD_KEY))
+
+
 def may_bond(a: Any, b: Any) -> bool:
     """False only for two different alternatives of one assembly."""
     left, right = record(a), record(b)

@@ -7,7 +7,7 @@ from typing import Any, Dict, Optional
 
 import numpy as np
 
-from .. import disorder, perf_log
+from .. import perf_log
 from ..scene import build_scene_from_atoms, scene_ops
 from ..structure import molcrys_bridge
 from ..structure.bonds import normalize_bond_thresholds, validate_bond_scale
@@ -70,8 +70,9 @@ def build_loaded_crystal_from_atoms(
         bond_thresholds = normalize_bond_thresholds(bond_thresholds)
 
     if source_crystal is not None and bond_scale in (None, 1.0) and not bond_thresholds:
-        # Alternatives need the disorder model applied to MCK connectivity.
-        if all(disorder.record(atom).alternative is None for atom in raw_atoms):
+        # The crystal's molecules follow MCK's PART rule; reuse them only
+        # where that rule and ``disorder.may_bond`` cannot disagree.
+        if molcrys_bridge.crystal_parts_suffice(raw_atoms):
             molcrys_analysis = molcrys_bridge.analyze_crystal(
                 source_crystal, source_atoms=raw_atoms
             )

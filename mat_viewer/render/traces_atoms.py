@@ -98,8 +98,8 @@ def _bond_segments(scene: dict, style: dict, *, with_scales: bool = False):
     """Yield ``(color, is_minor, start, end)`` tuples for every bond half.
 
     When ``with_scales=True`` each yield is extended with
-    ``(is_disordered, radius_scale, opacity_group, weight, opacity)`` so
-    callers that build mesh traces can bucket on the bond_groups radius/opacity
+    ``(is_disordered, radius_scale, opacity_scale, opacity_group, weight,
+    opacity)`` so callers that build mesh traces can bucket on the bond_groups radius/opacity
     overrides. Default ``False`` keeps the legacy 4-tuple API for the
     other callers (cylinder schematic / line traces) that don't need
     per-bond cosmetics.
@@ -160,6 +160,9 @@ def _bond_segments(scene: dict, style: dict, *, with_scales: bool = False):
         c_i = i_color
         c_j = j_color
         radius_scale = float(_field(bond, "_render_radius_scale", 1.0) or 1.0)
+        # Preserve an explicit zero: opacity maps use it to hide a bond when
+        # the corresponding atom is outside a focused local environment.
+        opacity_scale = float(_field(bond, "_render_opacity_scale", 1.0))
         opacity_group = _bond_opacity_group_id(bond)
         # A zero-opacity bond group is a visibility rule in practice.  Do not
         # emit its cylinder/line segments at all: Plotly/WebGL can still
@@ -195,6 +198,7 @@ def _bond_segments(scene: dict, style: dict, *, with_scales: bool = False):
                             dash_start,
                             dash_end,
                             radius_scale,
+                            opacity_scale,
                             opacity_group,
                             bond_occ,
                             effective_opacity,
@@ -210,6 +214,7 @@ def _bond_segments(scene: dict, style: dict, *, with_scales: bool = False):
                         seg_start,
                         seg_end,
                         radius_scale,
+                        opacity_scale,
                         opacity_group,
                         bond_occ,
                         effective_opacity,
@@ -233,6 +238,7 @@ def _bond_mesh_traces(scene: dict, style: dict, *, flatshading: bool = False):
         start,
         end,
         radius_scale,
+        _opacity_scale,
         opacity_group,
         bond_occ,
         eff_opacity,
@@ -475,6 +481,7 @@ def _bond_scatter_traces(scene: dict, style: dict):
         start,
         end,
         radius_scale,
+        _opacity_scale,
         opacity_group,
         bond_occ,
         eff_opacity,
@@ -820,6 +827,7 @@ def _wireframe_bond_traces(scene: dict, style: dict):
         start,
         end,
         _radius_scale,
+        _opacity_scale,
         opacity_group,
         bond_occ,
         eff_opacity,

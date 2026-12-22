@@ -250,7 +250,7 @@ def _bond_allowed_by_table(ai, aj):
     # Atoms of one alternative must always be able to bond; two disordered
     # atoms with no listed partners fall back to distance.
     ri, rj = disorder.record(ai), disorder.record(aj)
-    if ri.alternative is None or rj.alternative is None:
+    if not (disorder.is_resolved(ai) and disorder.is_resolved(aj)):
         return False
     if not partners_i and not partners_j:
         return True

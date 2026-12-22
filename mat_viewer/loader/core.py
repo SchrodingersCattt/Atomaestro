@@ -339,7 +339,6 @@ def _fragment_table_from_atoms(
     For atoms missing ``_source_index`` we fall back to their position
     in ``atoms``; that's correct only when ``atoms is raw_atoms``.
     """
-    ops = scene_ops()
     mol_indices = getattr(molcrys_analysis, "mol_indices", None) or []
     if not atoms:
         return [], []

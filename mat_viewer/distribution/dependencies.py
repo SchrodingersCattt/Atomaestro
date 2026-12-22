@@ -5,9 +5,8 @@ only in ``requirements/ci-constraints.txt``. That file is the merge-gate
 lock. ``TESTED_PINS`` records the same lock. It is not the install
 metadata.
 
-MolCrysKit stays ``>=0.11.0,<0.12.0``. The runtime gate accepts that
-range, including verified 0.9.0, 0.9.1 and 0.10.0. Do not narrow it to
-``==0.9.0``.
+MolCrysKit stays ``>=0.11.0,<0.12.0``; 0.11.0 is the first release with
+``group_disorder``. The runtime gate accepts the same range.
 
 ``networkx`` and ``pymatgen`` stay transitive through MolCrysKit. They
 are exact-pinned only in the CI lock. Plotly is optional.

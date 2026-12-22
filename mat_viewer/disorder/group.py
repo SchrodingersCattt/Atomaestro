@@ -17,6 +17,11 @@ from .model import RECORD_KEY, occupancy, site_tags
 def resolve(atoms: Sequence[dict[str, Any]], lattice) -> int:
     """Write the disorder record of every atom that has alternatives.
 
+    Every such atom is also marked ``is_disordered``, whether its alternative
+    was written in the CIF or inferred, and also when its assembly holds only
+    one alternative (the partner was not modelled): it is then drawn with its
+    occupancy. A fully occupied one stays opaque for the same reason.
+
     ``lattice`` has the cell vectors as rows; ``None`` for a structure that does
     not repeat. Returns the number of atoms whose CIF tags name no group and
     that MolCrysKit grouped by geometry.
@@ -60,7 +65,7 @@ def resolve(atoms: Sequence[dict[str, Any]], lattice) -> int:
             entry["provenance"] = assembly.source
             if not assembly.shared_site:
                 entry["ambiguous"] = assembly.ambiguous
-            atom["is_disordered"] = True
+        atom["is_disordered"] = True
         atom[RECORD_KEY] = entry
     return inferred
 

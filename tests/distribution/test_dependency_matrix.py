@@ -42,7 +42,7 @@ BASE_DEPENDENCIES = (
     "ase>=3.29,<3.30",
     "pydantic>=2,<3",
     "platformdirs>=4.2,<5",
-    "molcrys-kit[desktop]>=0.9.0,<0.11.0",
+    "molcrys-kit[desktop]>=0.11.0,<0.12.0",
 )
 PLOTLY_SPEC = "plotly>=5,<8"
 DASH_SPEC = "dash>=2.18.2,<4.6"
@@ -67,7 +67,7 @@ def test_pyproject_ranges_and_ci_lock_pins() -> None:
     assert requirement("numpy") == "numpy>=2.2,<2.6"
     assert Requirement(requirement("numpy")).specifier.contains("2.5.1")
     assert requirement("ase") == "ase>=3.29,<3.30"
-    assert requirement("molcrys-kit") == "molcrys-kit[desktop]>=0.9.0,<0.11.0"
+    assert requirement("molcrys-kit") == "molcrys-kit[desktop]>=0.11.0,<0.12.0"
     assert requirement("platformdirs") == PLATFORMDIRS_SPEC
     assert requirement("plotly") == PLOTLY_SPEC
     assert requirement("dash") == DASH_SPEC
@@ -97,7 +97,7 @@ def test_pyproject_ranges_and_ci_lock_pins() -> None:
         assert requirement("dash") in extras[extra]
 
     assert PIN == "0.9.0"  # Workaround provenance, not the CI lock.
-    assert TESTED_PINS["molcrys-kit"] == "0.10.0"
+    assert TESTED_PINS["molcrys-kit"] == "0.11.0"
     lock = CONSTRAINTS.read_text(encoding="utf-8")
     for name, version in TESTED_PINS.items():
         assert f"{name}=={version}" in lock
@@ -184,8 +184,8 @@ def test_unsupported_combinations_name_the_declared_bounds() -> None:
         "numpy outside >=2.2,<2.6",
         "2.5 stay installable",
         ">=3.29,<3.30",
-        ">=0.9.0,<0.11.0",
-        "0.9.0, 0.9.1 and 0.10.0 are verified",
+        ">=0.11.0,<0.12.0",
+        "0.11.0 is verified",
         ">=2.18.2,<4.6",
         ">=5,<8",
         PLOTLY_JS_PRIVATE_FIELDS,

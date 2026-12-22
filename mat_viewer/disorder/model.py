@@ -141,7 +141,8 @@ def is_classified(atom: Any) -> bool:
 
 def is_resolved(atom: Any) -> bool:
     """Whether :func:`mat_viewer.disorder.resolve` gave the atom an alternative."""
-    return bool(_field(atom, RECORD_KEY))
+    stored = _field(atom, RECORD_KEY)
+    return bool(stored) and stored["alternative"] is not None
 
 
 def may_bond(a: Any, b: Any) -> bool:

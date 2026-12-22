@@ -388,20 +388,20 @@ and the removal condition. No numbered upstream issue is recorded in this
 repository. Do not copy these helpers back into workbench adapters.
 
 `require_supported_molcryskit()` refuses a release outside the declared
-range `>=0.9.0,<0.11.0`. `DECLARED_RANGE` is built from
+range `>=0.11.0,<0.12.0`. `DECLARED_RANGE` is built from
 `MOLCRYSKIT_MINIMUM` and `MOLCRYSKIT_UPPER` in `mat_viewer/capabilities.py`,
 and `tests/structure/test_mck_version_gate.py` asserts that it matches the
 molcrys-kit requirement in `pyproject.toml`. The version is parsed with PEP
 440 rules in `registry.py` (`packaging` is not a declared runtime
 dependency). Dev, pre, post, and local builds inside the range are accepted,
-for example `0.9.1rc1`, `0.9.1.post1`, `0.9.1-1`, and an editable
-`0.9.2.dev0+g1234abc`. A pre-release of the ceiling (`0.10.0rc1`,
-`0.10.0.dev0`) is outside. A version that is not PEP 440 is refused with
+for example `0.11.1rc1`, `0.11.0.post1`, `0.11.0-1`, and an editable
+`0.11.1.dev0+g1234abc`. A pre-release of the ceiling (`0.12.0rc1`,
+`0.12.0.dev0`) is outside. A version that is not PEP 440 is refused with
 `reason="unparseable"`, not reported as out of range. Without dist-info the
 installed version falls back to `molcrys_kit.__version__`. The version is
-read once per process. `SUPPORTED_RELEASES` (`0.9.0`, `0.9.1`) is the
+read once per process. `SUPPORTED_RELEASES` (`0.11.0`) is the
 subset the adapter tests verified; a local label does not change that
-(`0.9.1+local` counts as `0.9.1`). Another release inside the range still
+(`0.11.0+local` counts as `0.11.0`). Another release inside the range still
 runs the resolver and the 0.9 workarounds, and the disorder resolution
 records an `UnverifiedMolCrysKit` warning. A refused release raises
 `MolCrysKitCompatibilityError`. The gate runs before these

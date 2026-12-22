@@ -20,7 +20,7 @@ from ..capabilities import MOLCRYSKIT_MINIMUM, MOLCRYSKIT_UPPER
 # only an outside or unparseable release is refused.
 PIN = "0.9.0"
 DECLARED_RANGE = f">={MOLCRYSKIT_MINIMUM},<{MOLCRYSKIT_UPPER}"
-SUPPORTED_RELEASES = ("0.9.0", "0.9.1", "0.10.0")
+SUPPORTED_RELEASES = ("0.11.0",)
 
 # ``MolCrysKitCompatibilityError.reason`` values.
 NOT_INSTALLED = "not_installed"

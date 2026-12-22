@@ -33,7 +33,7 @@ def test_version_requirement_is_uploadable_and_direct_url_is_not() -> None:
     allowed = checker.direct_reference_requirements(
         "Metadata-Version: 2.1\n"
         "Name: atomaestro\n"
-        'Requires-Dist: molcrys-kit[desktop]>=0.9.0,<0.11.0\n'
+        'Requires-Dist: molcrys-kit[desktop]>=0.11.0,<0.12.0\n'
         "Requires-Dist: numpy\n"
     )
     blocked = checker.direct_reference_requirements(
@@ -177,7 +177,7 @@ def test_upload_guard_accepts_built_wheel_and_sdist(
         "Metadata-Version: 2.1\n"
         "Name: atomaestro\n"
         "Version: 9.9.9\n"
-        "Requires-Dist: molcrys-kit[desktop]>=0.9.0,<0.11.0\n"
+        "Requires-Dist: molcrys-kit[desktop]>=0.11.0,<0.12.0\n"
         "Requires-Dist: numpy\n",
     )
     assert checker.main(["--tag", "v9.9.9", str(legal)]) == 0

@@ -243,7 +243,7 @@ def test_out_of_range_release_is_a_resolution_not_an_exception(monkeypatch):
 
     monkeypatch.setattr(
         "mat_viewer.mck_compat.registry.installed_molcryskit_version",
-        lambda: "0.11.0",
+        lambda: "0.12.0",
     )
     clear_disorder_replica_cache()
     bundle, _parsed = _bundle(BOUNDARY)
@@ -268,7 +268,7 @@ def test_in_range_unverified_release_keeps_candidates_and_warns(monkeypatch):
 
     monkeypatch.setattr(
         "mat_viewer.mck_compat.registry.installed_molcryskit_version",
-        lambda: "0.9.2",
+        lambda: "0.11.1",
     )
     clear_disorder_replica_cache()
     bundle, _parsed = _bundle(BOUNDARY)

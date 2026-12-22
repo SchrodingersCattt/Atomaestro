@@ -35,7 +35,7 @@ dependencies = [
     "pydantic>=2,<3",
     "platformdirs>=4.2,<5",
     # The desktop extra includes the optional parser dependencies used by read_mryx.
-    "molcrys-kit[desktop]>=0.9.0,<0.11.0",
+    "molcrys-kit[desktop]>=0.11.0,<0.12.0",
 ]
 
 [project.urls]

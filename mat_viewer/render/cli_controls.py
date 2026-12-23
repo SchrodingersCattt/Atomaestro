@@ -29,8 +29,11 @@ def add_label_arguments(parser: argparse.ArgumentParser) -> None:
 def add_disorder_arguments(parser: argparse.ArgumentParser) -> None:
     """Add display-opacity and shell-selection options to ``mat-vis render``."""
     parser.add_argument(
-        "--disorder", choices=("opacity", "none"),
-        help="Use loader-confirmed occupancies as opacity, or draw those sites opaque.",
+        "--disorder", choices=("opacity", "none", "sector"),
+        help=(
+            "Show loader-confirmed occupancies as opacity (default) or as a filled "
+            "sector of an opaque atom, or draw those sites opaque (none)."
+        ),
     )
 
     add_polyhedron_disorder_argument(parser)
@@ -826,6 +829,31 @@ def add_periodic_fade_arguments(parser: argparse.ArgumentParser) -> None:
             "Opacity in [0, 1] at the outer tip of each outward periodic "
             "extension when --fade-periodic-bonds is set (default: 0.0, fully "
             "transparent). The core-side end takes the ordinary bond opacity."
+        ),
+    )
+
+
+def add_depth_fade_arguments(parser: argparse.ArgumentParser) -> None:
+    """Register the depth-cue flags of ``mat-vis render``."""
+    parser.add_argument(
+        "--depth-fade",
+        type=float,
+        default=0.0,
+        metavar="FRACTION",
+        help=(
+            "Blend atoms and bonds toward the background with depth; the nearest "
+            "atom keeps its colour and the farthest is blended by FRACTION in "
+            "[0, 1] (default: 0, off). Uses the general renderer."
+        ),
+    )
+    parser.add_argument(
+        "--depth-fade-span",
+        type=float,
+        default=8.0,
+        metavar="ANGSTROM",
+        help=(
+            "Smallest depth range over which --depth-fade reaches FRACTION "
+            "(default: 8), so a thin structure fades less."
         ),
     )
 

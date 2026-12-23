@@ -626,16 +626,16 @@ def _rasterize_cylinder(
     xs = np.arange(minimum_x, maximum_x + 1, dtype=float) + 0.5
     ys = np.arange(minimum_y, maximum_y + 1, dtype=float) + 0.5
     grid_x, grid_y = np.meshgrid(xs, ys)
-    parameter = np.clip(
-        ((grid_x - first[0]) * vector[0] + (grid_y - first[1]) * vector[1])
-        / length_squared,
-        0.0,
-        1.0,
-    )
+    along = (
+        (grid_x - first[0]) * vector[0] + (grid_y - first[1]) * vector[1]
+    ) / length_squared
+    parameter = np.clip(along, 0.0, 1.0)
     closest_x = first[0] + parameter * vector[0]
     closest_y = first[1] + parameter * vector[1]
     distance_squared = (grid_x - closest_x) ** 2 + (grid_y - closest_y) ** 2
     inside = distance_squared <= half_width * half_width
+    if primitive.metadata.get("_raster_flat_ends"):
+        inside &= (along >= 0.0) & (along <= 1.0)
     if transform.spec.projection == "perspective":
         reciprocal = (1.0 - parameter) / projected.depth[
             0

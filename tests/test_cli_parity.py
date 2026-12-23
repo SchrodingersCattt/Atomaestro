@@ -42,6 +42,8 @@ def test_backend_neutral_spec_fields_have_cli_destinations() -> None:
             "scale": "scale",
             "background": "background",
             "atom_scale": "atom_scale",
+            "depth_fade": "depth_fade",
+            "depth_fade_span": "depth_fade_span",
             "bond_radius": "bond_radius",
             "min_atom_radius": "min_atom_radius",
             "show_hydrogen": "show_hydrogen",

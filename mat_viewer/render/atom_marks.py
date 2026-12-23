@@ -98,13 +98,13 @@ def validate_mark_style(group: Mapping[str, Any], keys: Sequence[str]) -> dict[s
 def dash_intervals(length: float, dash: tuple[float, float] | None) -> list[tuple[float, float]]:
     """Fractions of a stroke that are drawn, starting and ending on a dash.
 
-    The gap is stretched or compressed so that both ends are covered.
+    Dash and gap are scaled by one factor so that both ends are covered.
     """
     if dash is None or length <= dash[0]:
         return [(0.0, 1.0)]
     count = max(2, int(round((length + dash[1]) / (dash[0] + dash[1]))))
-    on = min(dash[0], 0.9 * length / count)
-    step = (length - on) / (count - 1)
+    scale = length / (count * dash[0] + (count - 1) * dash[1])
+    on, step = scale * dash[0], scale * (dash[0] + dash[1])
     return [(k * step / length, (k * step + on) / length) for k in range(count)]
 
 
@@ -134,6 +134,8 @@ def dashed_bond_primitives(
 ) -> list[Primitive]:
     """Short sticks (or line strokes), each in the colour of the nearer atom."""
     result: list[Primitive] = []
+    # Rounded stick ends are as long as the bond radius and would fill the gaps.
+    metadata = {**metadata, "_raster_flat_ends": True}
     pieces = dashed_bond_pieces(start, end, dash, trim)
     for index, (low, high) in enumerate(pieces):
         color = colors[0] if 2 * index < len(pieces) else colors[1]

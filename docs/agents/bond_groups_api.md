@@ -26,7 +26,7 @@ viewer do not carry them.
 
 | Field | Type | Notes |
 |---|---|---|
-| `dash` | `[on, off]` | Draw the bond as separate short sticks between the two atom surfaces, each in the colour of the nearer atom. The spacing is adjusted so that the bond starts and ends on a dash. The CPU raster rounds stick ends, which lengthens a dash by one bond radius at each end. |
+| `dash` | `[on, off]` | Draw the bond as separate short sticks between the two atom surfaces, each in the colour of the nearer atom. Dash and gap are scaled together so that the bond starts and ends on a dash. Dashes have flat ends. |
 | `outline_width`, `outline_color` | float, string | Line along both edges of the stick. The default colour is the bond colour, darkened. |
 | `depth_fade` | bool | `false` keeps the bonds out of `RenderSpec.depth_fade`. |
 

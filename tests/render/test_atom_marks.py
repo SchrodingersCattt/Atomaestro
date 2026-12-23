@@ -124,11 +124,23 @@ def test_dashed_bond_is_made_of_separate_cylinders_between_the_atoms():
     assert max(ends) == pytest.approx(5.0 - 0.6)
 
 
+def test_gaps_narrower_than_the_stick_stay_open_on_the_cpu():
+    # The documented dash is finer than the default bond radius (0.15).
+    rule = {"selector": {"labels": ["C2-C1"]}, "dash": [0.12, 0.1]}
+    image = render_rgba(_plan(_scene(), bond_radius=0.15, bond_groups=[rule]))
+    row = [_pixel(image, x, 0.0) == (255, 255, 255) for x in np.linspace(-0.8, 0.8, 161)]
+    assert 0.3 < np.mean(row) < 0.6  # 0.1 of every 0.22
+    solid = render_rgba(_plan(_scene(), bond_radius=0.15))
+    assert not any(_pixel(solid, x, 0.0) == (255, 255, 255) for x in np.linspace(-0.8, 0.8, 161))
+
+
 def test_dash_intervals_start_and_end_on_a_dash():
     parts = dash_intervals(2.0, (0.3, 0.2))
     assert parts[0][0] == 0.0
     assert parts[-1][1] == pytest.approx(1.0)
     assert all(low < high for low, high in parts)
+    gaps = [b[0] - a[1] for a, b in zip(parts, parts[1:])]
+    assert gaps == pytest.approx([(parts[0][1] - parts[0][0]) * 0.2 / 0.3] * len(gaps))
     assert dash_intervals(0.1, (0.3, 0.2)) == [(0.0, 1.0)]
 
 

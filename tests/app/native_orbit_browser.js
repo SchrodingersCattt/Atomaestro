@@ -38,7 +38,11 @@ module.exports = async function nativeOrbit(page, {settledView, waitForDashChang
   await page.evaluate(async () => {
     const gd = document.querySelector("#crystal-graph .js-plotly-plot");
     const camera = gd._fullLayout.scene._scene.getCamera();
-    await Plotly.relayout(gd, {"scene.camera.eye": camera.eye});
+    // The whole pose. With the eye alone Plotly takes ``up`` from before the
+    // drag, which turns the view, and the app then restores the held pose.
+    await Plotly.relayout(gd, {
+      "scene.camera.eye": camera.eye, "scene.camera.up": camera.up, "scene.camera.center": camera.center,
+    });
   });
   const middle = await readView(page);
   await page.mouse.move(x - 90, y - 55, {steps: 3});

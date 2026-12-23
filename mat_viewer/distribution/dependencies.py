@@ -5,7 +5,7 @@ only in ``requirements/ci-constraints.txt``. That file is the merge-gate
 lock. ``TESTED_PINS`` records the same lock. It is not the install
 metadata.
 
-MolCrysKit stays ``>=0.11.0,<0.12.0``; 0.11.0 is the first release with
+MolCrysKit stays ``>=0.10.1,<0.11.0``; 0.10.1 is the first release with
 ``group_disorder``. The runtime gate accepts the same range.
 
 ``networkx`` and ``pymatgen`` stay transitive through MolCrysKit. They
@@ -26,7 +26,7 @@ from __future__ import annotations
 TESTED_PINS: dict[str, str] = {
     "numpy": "2.2.6",
     "ase": "3.29.0",
-    "molcrys-kit": "0.11.0",
+    "molcrys-kit": "0.10.1",
     "networkx": "3.4.2",
     "pymatgen": "2025.10.7",
     "dash": "4.5.0",
@@ -38,7 +38,7 @@ TESTED_PINS: dict[str, str] = {
 PLATFORMDIRS_SPEC = "platformdirs>=4.2,<5"
 NUMPY_SPEC = "numpy>=2.2,<2.6"
 ASE_SPEC = "ase>=3.29,<3.30"
-MOLCRYSKIT_SPEC = "molcrys-kit[desktop]>=0.11.0,<0.12.0"
+MOLCRYSKIT_SPEC = "molcrys-kit[desktop]>=0.10.1,<0.11.0"
 PLOTLY_SPEC = "plotly>=5,<8"
 DASH_SPEC = "dash>=2.18.2,<4.6"
 
@@ -60,9 +60,9 @@ UNSUPPORTED_COMBINATIONS: tuple[str, ...] = (
     ),
     "ase outside >=3.29,<3.30; the tested pin is 3.29.0",
     (
-        "molcrys-kit outside >=0.11.0,<0.12.0. 0.11.0 is verified. The runtime "
+        "molcrys-kit outside >=0.10.1,<0.11.0. 0.10.1 is verified. The runtime "
         "gate accepts that range; do not narrow the install requirement to "
-        "==0.11.0"
+        "==0.10.1"
     ),
     (
         "dash outside >=2.18.2,<4.6, outside the declared web and all extra "

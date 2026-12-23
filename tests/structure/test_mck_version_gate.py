@@ -32,26 +32,26 @@ FIXTURE = ROOT / "tests" / "fixtures" / "scientific_construction.cif"
 @pytest.mark.parametrize(
     ("found", "outcome"),
     [
-        ("0.11.0", "verified"),
-        ("0.11.0+local.7", "verified"),
-        ("0.11", "verified"),
-        ("0.11.1", "warning"),
-        ("0.11.0.post1", "warning"),
-        ("0.11.0-1", "warning"),
-        ("0.11.1rc1", "warning"),
-        ("0.11.1.RC1", "warning"),
-        ("0.11.1.dev0+g1234abc", "warning"),
-        ("0.11.0.post2.dev3", "warning"),
-        ("v0.11.5", "warning"),
+        ("0.10.1", "verified"),
+        ("0.10.1+local.7", "verified"),
+        ("0.10.1.0", "verified"),
+        ("0.10.2", "warning"),
+        ("0.10.1.post1", "warning"),
+        ("0.10.1-1", "warning"),
+        ("0.10.2rc1", "warning"),
+        ("0.10.2.RC1", "warning"),
+        ("0.10.2.dev0+g1234abc", "warning"),
+        ("0.10.1.post2.dev3", "warning"),
+        ("v0.10.5", "warning"),
         ("0.10.0", "refuse"),
         ("0.9.0", "refuse"),
+        ("0.10.1rc1", "refuse"),
+        ("0.10.1.dev4", "refuse"),
+        ("0.11.0", "refuse"),
+        ("0.11.0.dev0", "refuse"),
         ("0.11.0rc1", "refuse"),
-        ("0.11.0.dev4", "refuse"),
-        ("0.12.0", "refuse"),
-        ("0.12.0.dev0", "refuse"),
-        ("0.12.0rc1", "refuse"),
-        ("0.12.0+local", "refuse"),
-        ("1!0.11.1", "refuse"),
+        ("0.11.0+local", "refuse"),
+        ("1!0.10.2", "refuse"),
     ],
 )
 def test_version_gate_matches_the_declared_range(monkeypatch, found, outcome):
@@ -76,7 +76,7 @@ def test_version_gate_matches_the_declared_range(monkeypatch, found, outcome):
         assert found in notice["message"]
 
 
-@pytest.mark.parametrize("found", ["", "unknown", "0.11.x", "0.11.1 beta", "0..9"])
+@pytest.mark.parametrize("found", ["", "unknown", "0.11.x", "0.10.2 beta", "0..9"])
 def test_unparseable_version_is_not_reported_as_out_of_range(monkeypatch, found):
     monkeypatch.setattr(
         "mat_viewer.mck_compat.registry.installed_molcryskit_version",
@@ -114,11 +114,11 @@ def test_missing_dist_info_falls_back_to_the_module_version(monkeypatch):
     registry.clear_installed_version_cache()
     monkeypatch.setattr(registry, "version", _metadata_missing)
     monkeypatch.setattr(
-        registry, "import_module", lambda _name: SimpleNamespace(__version__="0.11.0")
+        registry, "import_module", lambda _name: SimpleNamespace(__version__="0.10.1")
     )
     try:
-        assert registry.installed_molcryskit_version() == "0.11.0"
-        assert require_supported_molcryskit() == "0.11.0"
+        assert registry.installed_molcryskit_version() == "0.10.1"
+        assert require_supported_molcryskit() == "0.10.1"
     finally:
         registry.clear_installed_version_cache()
 
@@ -157,7 +157,7 @@ def test_installed_version_is_read_once_per_process(monkeypatch):
 
     def counted(name):
         calls.append(name)
-        return "0.11.0"
+        return "0.10.1"
 
     registry.clear_installed_version_cache()
     monkeypatch.setattr(registry, "version", counted)
@@ -176,7 +176,7 @@ def test_realization_generator_refuses_before_molcryskit_runs(monkeypatch):
     calls = []
     monkeypatch.setattr(
         "mat_viewer.mck_compat.registry.installed_molcryskit_version",
-        lambda: "0.12.0",
+        lambda: "0.11.0",
     )
     monkeypatch.setattr(
         disorder_ensemble,
@@ -208,7 +208,7 @@ def test_disorder_candidate_preview_refuses_an_unsupported_release(monkeypatch):
     calls = []
     monkeypatch.setattr(
         "mat_viewer.mck_compat.registry.installed_molcryskit_version",
-        lambda: "0.12.0",
+        lambda: "0.11.0",
     )
     monkeypatch.setattr(
         disorder_ensemble,
@@ -224,7 +224,7 @@ def test_disorder_candidate_preview_refuses_an_unsupported_release(monkeypatch):
 def test_out_of_range_release_does_not_rewrite_caller_bond_records(monkeypatch):
     monkeypatch.setattr(
         "mat_viewer.mck_compat.registry.installed_molcryskit_version",
-        lambda: "0.12.0",
+        lambda: "0.11.0",
     )
     molecule = SimpleNamespace(info={"bond_records": ["caller-owned"]})
     crystal = SimpleNamespace(molecules=[molecule])

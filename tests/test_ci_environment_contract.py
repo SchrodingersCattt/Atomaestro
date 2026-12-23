@@ -41,11 +41,11 @@ def test_constraints_pin_every_package_and_the_molcrys_release() -> None:
     assert "pytest==9.2.0" in lines
     assert "numpy==2.2.6" in lines
     molcrys = [line for line in lines if line.startswith("molcrys-kit")]
-    assert molcrys == ["molcrys-kit==0.11.0"]
+    assert molcrys == ["molcrys-kit==0.10.1"]
     required = Requirement(MOLCRYSKIT_REQUIREMENT)
     assert required.url is None and required.extras == {"desktop"}
     assert required.specifier.contains(MOLCRYSKIT_MINIMUM)
-    assert required.specifier.contains("0.11.0")
+    assert required.specifier.contains("0.10.1")
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     assert f'"{MOLCRYSKIT_REQUIREMENT}"' in pyproject
 

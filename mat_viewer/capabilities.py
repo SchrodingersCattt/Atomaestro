@@ -22,11 +22,10 @@ DIST_NAME = "atomaestro"
 # Do not treat it as a blanket upgrade of a satisfying install.
 ATOMAESTRO_PUBLISHED_MINIMUM = "0.0.7"
 GPU_INSTALL = 'python -m pip install "atomaestro[gpu]"'
-MOLCRYSKIT_MINIMUM = "0.9.0"
+MOLCRYSKIT_MINIMUM = "0.10.1"
 MOLCRYSKIT_UPPER = "0.11.0"
-# The runtime gate accepts this range, including verified 0.9.1 and 0.10.0.
-# Exact pins live only in requirements/ci-constraints.txt. Do not narrow
-# this requirement to ==0.9.0.
+# 0.10.1 is the first release with ``group_disorder``. Exact pins live only in
+# requirements/ci-constraints.txt. Do not narrow this requirement to ==0.10.1.
 MOLCRYSKIT_REQUIREMENT = (
     f"molcrys-kit[desktop]>={MOLCRYSKIT_MINIMUM},<{MOLCRYSKIT_UPPER}"
 )

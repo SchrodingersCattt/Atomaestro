@@ -32,29 +32,26 @@ FIXTURE = ROOT / "tests" / "fixtures" / "scientific_construction.cif"
 @pytest.mark.parametrize(
     ("found", "outcome"),
     [
-        ("0.9.0", "verified"),
-        ("0.9.1", "verified"),
-        ("0.10.0", "verified"),
-        ("0.10.0+local.7", "verified"),
-        ("0.10.1", "warning"),
-        ("0.9", "verified"),
-        ("0.9.1+local.7", "verified"),
-        ("0.9.2", "warning"),
-        ("0.9.1.post1", "warning"),
-        ("0.9.1-1", "warning"),
-        ("0.9.1rc1", "warning"),
-        ("0.9.1.RC1", "warning"),
-        ("0.9.2.dev0+g1234abc", "warning"),
-        ("0.9.0.post2.dev3", "warning"),
-        ("v0.9.5", "warning"),
-        ("0.8.0", "refuse"),
-        ("0.9.0rc1", "refuse"),
-        ("0.9.0.dev4", "refuse"),
+        ("0.10.1", "verified"),
+        ("0.10.1+local.7", "verified"),
+        ("0.10.1.0", "verified"),
+        ("0.10.2", "warning"),
+        ("0.10.1.post1", "warning"),
+        ("0.10.1-1", "warning"),
+        ("0.10.2rc1", "warning"),
+        ("0.10.2.RC1", "warning"),
+        ("0.10.2.dev0+g1234abc", "warning"),
+        ("0.10.1.post2.dev3", "warning"),
+        ("v0.10.5", "warning"),
+        ("0.10.0", "refuse"),
+        ("0.9.0", "refuse"),
+        ("0.10.1rc1", "refuse"),
+        ("0.10.1.dev4", "refuse"),
         ("0.11.0", "refuse"),
         ("0.11.0.dev0", "refuse"),
         ("0.11.0rc1", "refuse"),
         ("0.11.0+local", "refuse"),
-        ("1!0.9.1", "refuse"),
+        ("1!0.10.2", "refuse"),
     ],
 )
 def test_version_gate_matches_the_declared_range(monkeypatch, found, outcome):
@@ -79,7 +76,7 @@ def test_version_gate_matches_the_declared_range(monkeypatch, found, outcome):
         assert found in notice["message"]
 
 
-@pytest.mark.parametrize("found", ["", "unknown", "0.9.x", "0.9.1 beta", "0..9"])
+@pytest.mark.parametrize("found", ["", "unknown", "0.11.x", "0.10.2 beta", "0..9"])
 def test_unparseable_version_is_not_reported_as_out_of_range(monkeypatch, found):
     monkeypatch.setattr(
         "mat_viewer.mck_compat.registry.installed_molcryskit_version",
@@ -117,11 +114,11 @@ def test_missing_dist_info_falls_back_to_the_module_version(monkeypatch):
     registry.clear_installed_version_cache()
     monkeypatch.setattr(registry, "version", _metadata_missing)
     monkeypatch.setattr(
-        registry, "import_module", lambda _name: SimpleNamespace(__version__="0.9.1")
+        registry, "import_module", lambda _name: SimpleNamespace(__version__="0.10.1")
     )
     try:
-        assert registry.installed_molcryskit_version() == "0.9.1"
-        assert require_supported_molcryskit() == "0.9.1"
+        assert registry.installed_molcryskit_version() == "0.10.1"
+        assert require_supported_molcryskit() == "0.10.1"
     finally:
         registry.clear_installed_version_cache()
 
@@ -160,7 +157,7 @@ def test_installed_version_is_read_once_per_process(monkeypatch):
 
     def counted(name):
         calls.append(name)
-        return "0.9.1"
+        return "0.10.1"
 
     registry.clear_installed_version_cache()
     monkeypatch.setattr(registry, "version", counted)

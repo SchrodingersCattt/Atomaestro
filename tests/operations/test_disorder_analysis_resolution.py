@@ -268,7 +268,7 @@ def test_in_range_unverified_release_keeps_candidates_and_warns(monkeypatch):
 
     monkeypatch.setattr(
         "mat_viewer.mck_compat.registry.installed_molcryskit_version",
-        lambda: "0.9.2",
+        lambda: "0.10.2",
     )
     clear_disorder_replica_cache()
     bundle, _parsed = _bundle(BOUNDARY)

@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  MOLCRYSKIT_MINIMUM: "0.9.0"
+  MOLCRYSKIT_MINIMUM: "0.10.1"
   MOLCRYSKIT_UPPER: "0.11.0"
   # Deliberate toolchain baseline. The compatibility-drift workflow is the
   # place that floats these. A run_attempt above 1 is a rerun, not a clean

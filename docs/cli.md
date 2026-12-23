@@ -688,7 +688,9 @@ export requires `[plotly-export]`; a failure is reported without substitution.
 ### Disorder
 
 Atoms of one disorder alternative are bonded to each other and never to
-another alternative of the same assembly. Disordered atoms and their bonds
+another alternative of the same assembly. MolCrysKit decides the grouping;
+CIF assemblies whose groups lie on top of each other are treated as one.
+Disordered atoms and their bonds
 take their opacity from the occupancy. This holds for CIF PART tags
 (including negative PARTs) and for files that only give partial occupancies,
 where the alternatives are inferred from the geometry. `render --json` and the

@@ -396,12 +396,12 @@ def _fragment_table_from_atoms(
         site_indices = sorted(pool_source_idx[idx] for idx in component)
         component_atoms = [pool_kept[idx] for idx in component]
         heavy_atoms = [atom for atom in component_atoms if atom["elem"] != "H"]
-        # Do not advertise an unresolved, partial solvent-H singleton as a
-        # chemical species named ``?``. MCK remains the connectivity source;
-        # MatterVis merely omits a non-species from topology selection.
+        # Do not advertise a partial solvent-H singleton as a chemical species
+        # named ``?``, whether or not its alternative was chosen as major. MCK
+        # remains the connectivity source; MatterVis merely omits a
+        # non-species from topology selection.
         if not heavy_atoms and all(
-            atom.get("is_disordered", False)
-            and not atom.get("disorder_resolved", False)
+            atom.get("is_disordered", False) and disorder.occupancy(atom) < 0.999
             for atom in component_atoms
         ):
             continue

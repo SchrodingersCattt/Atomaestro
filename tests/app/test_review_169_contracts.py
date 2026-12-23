@@ -187,7 +187,7 @@ def test_stale_snapshot_advances_without_dropping_a_later_frame(monkeypatch):
         def __init__(self, server):
             pass
 
-        def route(self, path):
+        def route(self, path, **kwargs):
             def register(fn):
                 routes[path] = fn
                 return fn

@@ -270,10 +270,21 @@ const prefix = source.slice(0, source.indexOf('  // ── Right-click menu'));
 vm.runInContext(prefix + 'window.testMaps={pendingFigureByScene,latestFigureSeqByScene,' +
   'expectedRenderRevisionByScene,expectedCameraRevisionByScene,expectedSceneGenerationByScene,' +
   'pendingFigureRetryTimers,rememberExpectedRender};})();', page);
+const updates = fs.readFileSync(root + '/frontend/assets/view_updates.js', 'utf8');
+vm.runInContext(updates.replace('})(window);',
+  'root.testClocks = {latestVersions, latestCameraRevision, parkedCameraByScene};})(window);'), page);
+win.__mvServerCameraByScene = {};
+win.__mvFittedFrames = {};
+const cameras = [win.__mvServerCameraByScene, win.__mvFittedFrames];
 const maps = win.testMaps;
 const names = ['pendingFigureByScene', 'latestFigureSeqByScene', 'expectedRenderRevisionByScene',
   'expectedCameraRevisionByScene', 'expectedSceneGenerationByScene'];
 function populate(scene, seq) {
+  for (const book of cameras) book[scene] = {camera_revision: 1};
+  for (const clock of Object.values(win.testClocks)) {
+    clock[scene + ':1'] = 1;
+    clock[scene + ':2'] = 2;
+  }
   maps.rememberExpectedRender({scene_id: scene, render_revision: 1, camera_revision: 1, scene_generation: '1'}, true);
   maps.latestFigureSeqByScene[scene] = seq;
   maps.pendingFigureByScene[scene] = {scene_id: scene, figure_seq: seq, figure: {data: [], layout: {}}};
@@ -292,6 +303,10 @@ win.__mvCameraCommitQueue = {forget(id) { forgotten.push(String(id)); }};
     // The scene closes while its resync is still live.
     win.MatterVisReconcileSceneCatalog({scenes: [{id: 'base', label: 'base'}], scene_catalog_seq: 2 * i + 3});
     assert.equal(owner.snapshot().live, 0, 'a closed scene kept its resync chain');
+    for (const book of cameras) assert.deepEqual(Object.keys(book), ['base']);
+    for (const clock of Object.values(win.testClocks)) {
+      assert.deepEqual(Object.keys(clock), ['base:1', 'base:2']);
+    }
     for (const name of names) {
       assert.ok(Object.keys(maps[name]).length <= 1, name + ' grew across open/close: ' + Object.keys(maps[name]));
     }
@@ -301,6 +316,8 @@ win.__mvCameraCommitQueue = {forget(id) { forgotten.push(String(id)); }};
   // flight, not a closed scene.
   populate('fresh', 99);
   win.MatterVisReconcileSceneCatalog({scenes: [{id: 'base', label: 'base'}], scene_catalog_seq: 500});
+  for (const book of cameras) assert.ok(book.fresh);
+  for (const clock of Object.values(win.testClocks)) assert.equal(clock['fresh:1'], 1);
   assert.ok(maps.pendingFigureByScene.fresh, 'an uncataloged parked frame was dropped');
   assert.equal(forgotten.includes('base'), false, 'the open scene lost its camera spacing');
   assert.equal(forgotten.includes('fresh'), false, 'an uncataloged scene was treated as closed');

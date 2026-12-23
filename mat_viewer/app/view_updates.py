@@ -231,23 +231,27 @@ def mounted_scene_id(figure: Any) -> str:
     caller is still showing a different one.
     """
 
+    return str(mounted_render(figure).get("scene_id") or "")
+
+
+def mounted_render(figure: Any) -> Mapping[str, Any]:
     if not isinstance(figure, Mapping):
-        return ""
+        return {}
     layout = figure.get("layout")
     if not isinstance(layout, Mapping):
-        return ""
+        return {}
     meta = layout.get("meta")
     if isinstance(meta, str):
         try:
             meta = json.loads(meta)
         except (TypeError, ValueError):
-            return ""
+            return {}
     if not isinstance(meta, Mapping):
-        return ""
+        return {}
     render = meta.get("mattervis_render")
     if not isinstance(render, Mapping):
-        return ""
-    return str(render.get("scene_id") or "")
+        return {}
+    return render
 
 
 def classify_change(

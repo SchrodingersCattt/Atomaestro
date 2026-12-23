@@ -237,6 +237,15 @@ def register_camera_clientside(app) -> None:
           if (commitQueue && typeof commitQueue.noteServerCamera === "function") {
             commitQueue.noteServerCamera(id, book[id]);
           }
+          // A projection change rebuilds Plotly's WebGL scene. The
+          // matching view-update-store submission shares this key and
+          // promise. Keep the direct restore for untyped camera receipts.
+          if (data.projection_update && window.MatterVisViewUpdates &&
+              typeof window.MatterVisViewUpdates.submit === "function" &&
+              window.MatterVisViewCamera && typeof window.MatterVisViewCamera.applyAsync === "function") {
+            return Promise.resolve(window.MatterVisViewUpdates.submit(data.projection_update))
+              .then(function () { return window.dash_clientside.no_update; });
+          }
           if (typeof window.__mvApplyServerCamera === "function") {
             window.__mvApplyServerCamera(id);
           }

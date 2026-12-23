@@ -27,7 +27,7 @@ function dashKey(request) {
   return changed.join(",") || String(payload.output || "?");
 }
 
-module.exports = async function runIdleCensus(page, settledView) {
+module.exports = async function runIdleCensus(page, settledView, seconds = IDLE_SECONDS) {
   await settledView(page);
   // The journal fallback runs until the socket delivers a real view
   // envelope; only then is the page in the healthy steady state.
@@ -51,23 +51,25 @@ module.exports = async function runIdleCensus(page, settledView) {
   }
   page.off("request", onLoadRequest);
   const counts = {};
-  let total = 0;
+  let total = 0, journalReads = 0;
   const onRequest = (request) => {
+    if (new URL(request.url()).pathname === "/api/v2/view-updates") journalReads++;
     const key = dashKey(request);
     if (!key) return;
     counts[key] = (counts[key] || 0) + 1;
     total += 1;
   };
   page.on("request", onRequest);
-  await page.waitForTimeout(IDLE_SECONDS * 1000);
+  await page.waitForTimeout(seconds * 1000);
   page.off("request", onRequest);
   const count = (prefix) => Object.keys(counts)
     .filter((key) => key.split(",").some((prop) => prop.startsWith(prefix)))
     .reduce((sum, key) => sum + counts[key], 0);
-  const report = JSON.stringify({seconds: IDLE_SECONDS, total, counts, loadTail});
+  const report = JSON.stringify({seconds, total, counts, journalReads, loadTail});
   if (count("perf-log-poll.")) fail("the collapsed server log polled while idle " + report);
   if (count("state-sync-figure.")) fail("a healthy figure socket ran the HTTP figure fallback " + report);
-  if (count("state-sync-probe.") > IDLE_SECONDS + 2) fail("the state-sync probe ran faster than once per second " + report);
-  if (total > IDLE_SECONDS * 1.5 + 4) fail("the idle page sent too many Dash requests " + report);
-  console.log("idle census " + report);
+  if (count("state-sync-probe.") > seconds + 2) fail("the state-sync probe ran faster than once per second " + report);
+  if (total > seconds * 1.5 + 4) fail("the idle page sent too many Dash requests " + report);
+  console.log(seconds === IDLE_SECONDS ? "idle census " + report : JSON.stringify({phase: "idle", ...JSON.parse(report)}));
+  return {journalReads};
 };

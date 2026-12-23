@@ -501,3 +501,8 @@ def test_acknowledged_camera_stays_on_its_scene_across_a_tab_change(tmp_path):
     if result.returncode != 0:
         _fail_browser(artifacts, result.stdout, result.stderr, "camera isolation browser failed")
     _write_streams(artifacts, result.stdout, result.stderr)
+
+
+@pytest.mark.timeout(180)
+def test_native_orbit_avoids_dash_figure_echo(mattervis_url):
+    _run(mattervis_url, "native-orbit")

@@ -812,8 +812,9 @@ def crystal_parts_suffice(raw_atoms) -> bool:
     """Whether a parsed crystal's own connectivity already obeys ``may_bond``.
 
     MCK forbids two different non-zero groups whatever their assembly, and one
-    group across symmetry images. That agrees with the disorder model when the
-    alternatives are CIF PARTs of a single assembly, none spread over images.
+    group across symmetry images. That agrees with the stored identifiers when
+    they are the CIF PARTs as written, of a single assembly, none spread over
+    images.
     """
     records = [(disorder.record(atom), atom) for atom in raw_atoms]
     records = [(rec, atom) for rec, atom in records if rec.alternative is not None]
@@ -821,7 +822,11 @@ def crystal_parts_suffice(raw_atoms) -> bool:
     for rec, atom in records:
         images.setdefault(rec.alternative, set()).add(atom.get("_symop_index", 0))
     return (
-        all(rec.provenance == "cif_part" for rec, _atom in records)
+        all(
+            rec.provenance == "cif_part"
+            and rec.alternative == disorder.site_tags(atom)[1]
+            for rec, atom in records
+        )
         and len({rec.assembly for rec, _atom in records}) <= 1
         and all(len(found) <= 1 for found in images.values())
     )
@@ -830,22 +835,15 @@ def crystal_parts_suffice(raw_atoms) -> bool:
 def _identify_alternatives(ase_atoms, raw_atoms, run, mk):
     """Identify molecules with ``disorder.may_bond`` as the only disorder rule.
 
-    MCK can only forbid two different non-zero groups, whatever their assembly,
-    and also forbids one group across symmetry images. So MCK perceives the
-    contacts with the groups blanked, the disorder model filters them, and MCK
-    builds the molecules from the surviving bonds.
+    The CIF groups are hidden from MCK, whose own rule reads them, and the
+    stored identifiers veto the bonds instead.
     """
     blank = ase_atoms.copy()
-    blank.set_array(
-        mk["KEY_DISORDER_GROUP"], np.zeros(len(blank), dtype=int)
+    blank.set_array(mk["KEY_DISORDER_GROUP"], np.zeros(len(blank), dtype=int))
+    molecules = run(
+        blank,
+        bond_filter=lambda i, j: disorder.may_bond(raw_atoms[i], raw_atoms[j]),
     )
-    bonds = [
-        (record["left"], record["right"], {"image_shift": record["right_image_shift"]})
-        for molecule in run(blank)
-        for record in molecule.info.get("bond_records", ())
-        if disorder.may_bond(raw_atoms[record["left"]], raw_atoms[record["right"]])
-    ]
-    molecules = run(blank, explicit_bonds=bonds, explicit_bonds_only=True)
     groups = ase_atoms.arrays[mk["KEY_DISORDER_GROUP"]]
     for molecule in molecules:
         molecule.set_array(

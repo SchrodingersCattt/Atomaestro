@@ -408,41 +408,57 @@ def load_crystal_disorder(raw_atoms, crystal):
 
 
 def _resolve_alternatives(atoms, lattice, resolution: DisorderResolution):
-    """Fill the disorder model and pick a major set for inferred assemblies.
+    """Fill the disorder model and pick a major set for unclassified atoms.
 
-    CIF-tagged atoms keep the major set chosen above. For alternatives that
-    only geometry separates, the major one has the highest occupancy, then the
-    most sites the solver kept, then the lowest index.
+    A major/minor choice already made by the detectors or the solver stays for
+    CIF-tagged atoms. For the others, and for alternatives that only geometry
+    separates, the major one of an assembly has the highest occupancy, then the
+    most sites the solver kept, then the lowest identifier. A fully occupied
+    tagged atom is never minor.
     """
-    if not disorder.resolve(atoms, lattice) or resolution.status == FAILURE:
-        return resolution
+    inferred = disorder.resolve(atoms, lattice)
     assemblies: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(
         lambda: defaultdict(list)
     )
     for atom in atoms:
         entry = disorder.record(atom)
-        if entry.alternative is not None and entry.provenance != "cif_part":
-            if disorder.site_tags(atom)[1] in (".", "?", "0"):
-                assemblies[entry.assembly][entry.alternative].append(atom)
+        if disorder.is_resolved(atom):
+            assemblies[entry.assembly][entry.alternative].append(atom)
+    if not assemblies or resolution.status == FAILURE:
+        return resolution
     for alternatives in assemblies.values():
         major = max(
             sorted(alternatives),
             key=lambda name: (
-                disorder.occupancy(alternatives[name][0]),
+                max(map(disorder.occupancy, alternatives[name])),
                 sum(atom.get("_is_minor") is False for atom in alternatives[name]),
             ),
         )
         for name, members in alternatives.items():
             for atom in members:
-                atom["_is_minor"] = name != major
+                by_geometry = (
+                    disorder.record(atom).provenance != "cif_part"
+                    and disorder.site_tags(atom)[1] in (".", "?", "0")
+                )
+                if not by_geometry and "_is_minor" in atom:
+                    continue
+                atom["_is_minor"] = name != major and (
+                    by_geometry or disorder.occupancy(atom) < 0.999
+                )
                 atom["disorder_resolved"] = True
-    if resolution.status == NO_DISORDER:
+    if resolution.status != NO_DISORDER:
+        return resolution
+    if inferred:
         return DisorderResolution(
             CANDIDATES,
             "alternatives inferred from site geometry and occupancy",
             path="geometry",
         )
-    return resolution
+    return DisorderResolution(
+        CANDIDATES,
+        "alternatives written in the CIF disorder groups",
+        path="cif_part",
+    )
 
 
 def crystal_disorder_atoms(raw_atoms, crystal):

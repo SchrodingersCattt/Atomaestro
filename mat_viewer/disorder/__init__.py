@@ -26,7 +26,7 @@ from .model import (
     site_tags,
     tag_values,
 )
-from .resolve import resolve
+from .group import resolve
 
 __all__ = [
     "DisorderRecord",

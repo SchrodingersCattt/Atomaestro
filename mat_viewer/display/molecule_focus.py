@@ -10,6 +10,7 @@ from mat_viewer.effects.refs import StructureRef
 from mat_viewer.effects.snapshot import snapshot_from_crystal
 from mat_viewer.loader import build_bundle_scene
 from mat_viewer.render.camera import CameraTransform
+from mat_viewer.disorder.model import tag_values
 from mat_viewer.render.picking import atom_instance_id, disorder_part_label
 from mat_viewer.scene.drawing_identity import drawing_identity
 from mat_viewer.scene.periodic import source_image_identity
@@ -99,7 +100,7 @@ def _anchors(scene, plan):
             # Like the finite fragment keys in scene.periodic, this shift
             # is relative to the unwrapped molecule, not the wrapped site.
             "copy_shift": drawing_identity(atom)[1],
-            "assembly": atom.get("da"),
+            "assembly": tag_values(atom)[0],
             "part": disorder_part_label(atom),
             "occupancy": atom["occ"],
             "world_A": atom["cart"].tolist(),

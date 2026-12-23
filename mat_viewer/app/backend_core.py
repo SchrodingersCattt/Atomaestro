@@ -20,6 +20,7 @@ from ..render.retention import (
 )
 from ..structure.bonds import inorganic_solid_profile
 from ..topology.analysis import _MAX_REGISTERED_CN
+from ..structure.inspect import default_show_unit_cell
 from .camera_helpers import StaleCameraWrite, _coerce_projection, _display_options_from_style, _structure_summary
 from .render_worker import AsyncRenderWorker
 from .rightclick import _normalize_polyhedron_specs as _normalize_polyhedron_specs
@@ -238,8 +239,8 @@ class _CoreBackendMixin:
         # Default selected polyhedron centres: every non-halide species in
         # the structure. That generalises the old "B-site default" without
         # baking ABX nomenclature into the UI, and gives the multi-species
-        # tiling view "for free" -- e.g. DAP-4 ships with one polyhedron
-        # around the NH4+ centre and one around each DABCO ring.
+        # tiling view "for free" -- e.g. an ammonium salt gets one polyhedron
+        # around the NH4+ centre and one around each organic cation.
         species_present = self._species_summary(scene.get("fragment_table") or [])
         anion_only = {"Cl", "Br", "I", "F"}
         non_anion = [
@@ -302,9 +303,13 @@ class _CoreBackendMixin:
             and str(style.get("style", "ball_stick")) == "ball_stick"
         ):
             default_style = "ball"
+        # None is automatic: the box then follows the display mode.
+        cell_box_choice = style.get("show_unit_cell")
+        if cell_box_choice is None:
+            style["show_unit_cell"] = default_show_unit_cell(scene, default_display_mode)
+        else:
+            cell_box_choice = style["show_unit_cell"] = bool(cell_box_choice)
         display_options = _display_options_from_style(style)
-        if lattice_default and "unit_cell_box" not in display_options:
-            display_options.append("unit_cell_box")
         if (
             lattice_default
             and "bond_radius" not in entry_style
@@ -358,7 +363,12 @@ class _CoreBackendMixin:
             "atom_scale": float(style["atom_scale"]),
             "bond_radius": float(style["bond_radius"]),
             "minor_opacity": float(style["minor_opacity"]),
-            "fade_periodic_bonds": bool(style.get("fade_periodic_bonds", True)),
+            # Unset (None) unless the preset or config chose a value.
+            "fade_periodic_bonds": (
+                None
+                if style.get("fade_periodic_bonds") is None
+                else bool(style["fade_periodic_bonds"])
+            ),
             "periodic_bond_opacity": _validate_periodic_bond_opacity(
                 style.get("periodic_bond_opacity", 0.0)
             ),
@@ -370,6 +380,7 @@ class _CoreBackendMixin:
             "ortep_hydrogen_radius": style.get("ortep_hydrogen_radius"),
             "axis_scale": float(style["axis_scale"]),
             "display_options": display_options,
+            "show_unit_cell": cell_box_choice,
             "label_mode": str(style.get("label_mode", "unique_sites")),
             "display_mode": default_display_mode,
             "topology_species_keys": list(default_species),
@@ -434,8 +445,8 @@ class _CoreBackendMixin:
             # Plotly camera dict. ``style_for_state`` propagates this
             # to ``style["projection"]`` so the renderer picks it up.
             "projection": _coerce_projection(
-                style.get("projection", "perspective"),
-                fallback="perspective",
+                style.get("projection", "orthographic"),
+                fallback="orthographic",
             ),
             "cutoff": 10.0,
         }

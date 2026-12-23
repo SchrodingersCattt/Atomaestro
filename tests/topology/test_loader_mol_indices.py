@@ -42,8 +42,7 @@ from mat_viewer.loader.core import (
     _tag_unresolved_partial_disorder,
 )
 from mat_viewer.loader.periodic_unwrap import unwrap_from_bond_records
-from mat_viewer.structure.bonds import bonds_conflict
-from mat_viewer.style.disorder import is_minor
+from mat_viewer.disorder import is_minor, may_bond
 
 DISORDER_CIF = Path("tests/fixtures/structures/synthetic_explicit_disorder.cif")
 # MolCrysKit warns when a CIF keeps every partial-occupancy site.
@@ -451,7 +450,7 @@ def test_no_cross_orientation_ghost_bonds_in_unit_cell_scene():
     for bond in bonds:
         left = draw_atoms[bond["i"]]
         right = draw_atoms[bond["j"]]
-        assert not bonds_conflict(left, right), (
+        assert may_bond(left, right), (
             f"cross-orientation bond between {left.get('label')} and {right.get('label')}"
         )
         pairs.add(frozenset((left.get("label"), right.get("label"))))

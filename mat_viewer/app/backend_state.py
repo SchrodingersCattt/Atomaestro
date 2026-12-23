@@ -20,6 +20,7 @@ from .reducer import LEGACY_STYLE_STATE_FIELDS
 from .rightclick import _normalize_polyhedron_specs
 from .pending_queue import pending_slot, queued_pending, remember_pending, set_pending_slot
 from .selectors import scene_uirevision, show_hydrogen, viewport_signature
+from .display_controls import apply_cell_box_default
 from .shared import build_bundle_scene, style_from_controls
 from .property_range import _PropertyRangeMixin
 from .camera_scope import _CameraScopeMixin
@@ -110,6 +111,7 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         else:
             state = copy.deepcopy(self.current_state)
         patch = dict(patch or {})
+        previous_options = list(state.get("display_options") or [])
         acknowledged_options = patch.pop("_display_option_ack", None)
         acknowledged_version = patch.pop("_display_option_ack_version", None)
 
@@ -381,7 +383,7 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         if "projection" in patch and patch["projection"] is not None:
             state["projection"] = _coerce_projection(
                 patch["projection"],
-                fallback=str(state.get("projection", "perspective")),
+                fallback=str(state.get("projection", "orthographic")),
             )
             projection_specified = True
         elif isinstance(patch.get("camera"), dict):
@@ -389,13 +391,15 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
             if isinstance(cam_proj, dict) and "type" in cam_proj:
                 state["projection"] = _coerce_projection(
                     cam_proj["type"],
-                    fallback=str(state.get("projection", "perspective")),
+                    fallback=str(state.get("projection", "orthographic")),
                 )
                 projection_specified = True
         if projection_specified and isinstance(state.get("camera"), dict):
             camera = dict(state["camera"])
             camera["projection"] = {"type": state["projection"]}
             state["camera"] = camera
+        if patch.keys() & {"structure", "display_mode", "display_options", "show_unit_cell"}:
+            apply_cell_box_default(state, patch, previous_options, self.get_bundle(state["structure"]).scene)
         return state
 
     def get_state(self, scene_id: Optional[str] = None) -> dict[str, Any]:
@@ -748,10 +752,9 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         # ``wrap_into_cell`` is display-only. Both flags stay at their
         # historical defaults unless the token is on in unit-cell scope,
         # so a strict cell does not also sprout bonded images outside it.
-        wrap_into_cell = (
-            display_mode == "unit_cell"
-            and "wrap_into_cell" in set(state.get("display_options") or [])
-        )
+        from .display_controls import state_draws_strict_cell
+
+        wrap_into_cell = state_draws_strict_cell(state)
         scene = scene_builder(
             bundle,
             display_mode=display_mode,
@@ -886,13 +889,6 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         style["display_mode"] = state.get(
             "display_mode", scene.get("display_mode", "formula_unit")
         )
-        # An isolated cluster is explicitly non-periodic.  The display
-        # options list is intentionally retained when switching scopes so a
-        # user can turn Cell boundary off before returning to Unit cell, but
-        # that stale token must never resurrect a lattice box (or its camera
-        # extent) while the active scope is ``cluster``.
-        if style["display_mode"] == "cluster":
-            style["show_unit_cell"] = False
         style["material"] = state.get("material", style.get("material", "mesh"))
         style["style"] = state.get("style", style.get("style", "ball_stick"))
         style["disorder"] = state.get(
@@ -906,7 +902,10 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         )
         style["fast_rendering"] = bool(state.get("fast_rendering", False))
         if "fade_periodic_bonds" in state:
-            style["fade_periodic_bonds"] = bool(state["fade_periodic_bonds"])
+            # None is unset: the figure resolves it per scene (off for a
+            # strict cell). True/False were chosen explicitly.
+            value = state["fade_periodic_bonds"]
+            style["fade_periodic_bonds"] = None if value is None else bool(value)
         if state.get("periodic_bond_opacity") is not None:
             style["periodic_bond_opacity"] = float(state["periodic_bond_opacity"])
         style["topology_enabled"] = bool(state.get("topology_enabled", False))
@@ -915,6 +914,9 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         for key in LEGACY_STYLE_STATE_FIELDS:
             if key in state:
                 style[key] = copy.deepcopy(state[key])
+        # ``state["show_unit_cell"]`` is the choice (None: automatic); the token
+        # is what is drawn. A cluster has no cell, so it never draws one.
+        style["show_unit_cell"] = "unit_cell_box" in (state.get("display_options") or ()) and style["display_mode"] != "cluster"
         # Phase 2: per-scene atom-group rules ride along on the style
         # dict so the renderer dispatcher can partition draw_atoms by
         # (effective_material, effective_style) without touching the
@@ -954,8 +956,8 @@ class _StateBackendMixin(_PropertyRangeMixin, _CameraScopeMixin):
         if aspect_scale == aspect_scale and aspect_scale > 0.0:
             style["camera_aspect_scale"] = aspect_scale
         style["projection"] = _coerce_projection(
-            state.get("projection", style.get("projection", "perspective")),
-            fallback=str(style.get("projection", "perspective")),
+            state.get("projection", style.get("projection", "orthographic")),
+            fallback=str(style.get("projection", "orthographic")),
         )
         style["bfdh_morphology_color"] = str(
             state.get("bfdh_morphology_color", "#4f7cff")

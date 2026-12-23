@@ -65,7 +65,9 @@ def _expected_lengths(displacement):
 
 
 def test_inflated_hydrogen_uiso_is_capped_below_a_normal_carbon():
-    hydrogen, hydrogen_drawn = _render(_atom("H", 0.20))
+    # The cap applies to H/D only under the explicit visual_clamped mode; the
+    # unset default draws H/D at a fixed display radius instead.
+    hydrogen, hydrogen_drawn = _render(_atom("H", 0.20), ortep_adp_mode="visual_clamped")
     carbon, _carbon_drawn = _render(_atom("C", 0.04))
     ceiling = MAX_ORTEP_UISO_BY_ELEMENT["H"]
     expected = _expected_lengths(np.eye(3) * ceiling)
@@ -78,7 +80,7 @@ def test_inflated_hydrogen_uiso_is_capped_below_a_normal_carbon():
 
 
 def test_deuterium_uses_the_hydrogen_ceiling():
-    lengths, _drawn = _render(_atom("D", 0.18))
+    lengths, _drawn = _render(_atom("D", 0.18), ortep_adp_mode="visual_clamped")
     expected = _expected_lengths(np.eye(3) * MAX_ORTEP_UISO_BY_ELEMENT["D"])
     assert lengths == pytest.approx(expected)
 
@@ -296,21 +298,25 @@ def test_flat_publication_pdf_and_receipt_use_the_same_policy(tmp_path):
 def test_default_flat_ortep_keeps_the_historical_hydrogen_radius():
     """Neither mode nor radius: flat H/D stays a 0.15 Å display circle.
 
-    That radius is the historical flat display size, not a measured ADP.
-    A site with no ADP still draws. An explicit visual cap is a different
-    choice and is not this default.
+    That radius is the shared fixed-H display default, not a measured ADP. The
+    style no longer carries an injected radius; the policy resolves it. A site
+    with no ADP still draws. An explicit visual cap is a different choice and
+    is not this default.
     """
     import matplotlib.pyplot as plt
     from mat_viewer.render.api import render
-    from mat_viewer.render.ortep_policy import FLAT_DISPLAY_HYDROGEN_RADIUS_A
+    from mat_viewer.render.ortep_policy import FLAT_DISPLAY_HYDROGEN_RADIUS_A, OrtepPolicy
     from mat_viewer.render.style.core import validate_style_schema
 
     riding = _atom("H", 0.08)
     missing = {"elem": "H", "label": "H2", "cart": [1.2, 0.0, 0.0], "color": "#CCCCCC"}
     carbon = _atom("C", np.diag([0.05, 0.04, 0.03]))
     style = validate_style_schema({"material": "flat", "style": "ortep"})
-    assert style["ortep_hydrogen_radius"] == FLAT_DISPLAY_HYDROGEN_RADIUS_A
-    assert "ortep_adp_mode" not in style or style.get("ortep_adp_mode") in (None, "fixed_hydrogen_radius")
+    assert not style.get("ortep_hydrogen_radius")
+    assert style.get("ortep_adp_mode") is None
+    policy = OrtepPolicy.from_style(style)
+    assert policy.mode == "fixed_hydrogen_radius"
+    assert policy.hydrogen_radius == FLAT_DISPLAY_HYDROGEN_RADIUS_A
     result = render(_scene(riding, missing, carbon), {"material": "flat", "style": "ortep"})
     figure = result._mpl
     try:
@@ -328,6 +334,7 @@ def test_default_flat_ortep_keeps_the_historical_hydrogen_radius():
         {"material": "flat", "style": "ortep", "ortep_adp_mode": "visual_clamped"}
     )
     assert not explicit.get("ortep_hydrogen_radius")
+    assert OrtepPolicy.from_style(explicit).mode == "visual_clamped"
 
 
 def test_probability_contours_have_a_stable_ratio():
@@ -344,10 +351,13 @@ def test_probability_contours_have_a_stable_ratio():
     assert low > k3 / k2
 
 
-def test_none_and_visual_clamped_share_a_cache_identity():
+def test_unset_mode_shares_the_fixed_hydrogen_cache_identity():
     from mat_viewer.render.ortep_policy import effective_adp_cache_fields
 
     assert effective_adp_cache_fields(None, None) == effective_adp_cache_fields(
+        "fixed_hydrogen_radius", None
+    ) == ("fixed_hydrogen_radius", 0.15)
+    assert effective_adp_cache_fields(None, None) != effective_adp_cache_fields(
         "visual_clamped", None
     )
     assert effective_adp_cache_fields(None, 0.15)[0] == "fixed_hydrogen_radius"
@@ -372,15 +382,19 @@ def test_plotly_policy_text_does_not_change_png_pixels():
         assert "visual_clamped" in after.info["Description"]
 
 
-def test_fixed_hydrogen_spheres_omit_principal_lines_and_implicit_mode_warns_once():
+def test_default_hydrogen_spheres_omit_principal_lines_without_a_warning():
     scene = _scene(_atom("H", .07), _atom("D", .06), _atom("C", .04))
     spec = {"representation": "ortep", "ortep_mode": "hatch", "show_cell": False, "show_hydrogen": True}
-    implicit = prepare_render(scene, render=spec)
-    assert sum("Confirm the H/D" in w for w in implicit.warnings) == 1
+    default = prepare_render(scene, render=spec)
+    assert not default.warnings
+    assert sum(p.semantic_id.endswith(":hatch") for p in default.primitives) == 1
+    assert sum(p.semantic_id.endswith(":axes") for p in default.primitives) == 1
     fixed = prepare_render(scene, render={**spec, "ortep_hydrogen_radius": .17})
-    assert not any("Confirm the H/D" in w for w in fixed.warnings)
     assert sum(p.semantic_id.endswith(":hatch") for p in fixed.primitives) == 1
     assert sum(p.semantic_id.endswith(":axes") for p in fixed.primitives) == 1
+    clamped = prepare_render(scene, render={**spec, "ortep_adp_mode": "visual_clamped"})
+    assert sum(p.semantic_id.endswith(":hatch") for p in clamped.primitives) == 3
+    assert sum(p.semantic_id.endswith(":axes") for p in clamped.primitives) == 3
     for mode in ("visual_clamped", "crystallographic", "fixed_hydrogen_radius"):
         chosen = prepare_render(scene, render={**spec, "ortep_adp_mode": mode})
-        assert not any("Confirm the H/D" in w for w in chosen.warnings), mode
+        assert not chosen.warnings, mode

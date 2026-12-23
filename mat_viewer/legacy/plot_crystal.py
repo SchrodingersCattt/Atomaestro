@@ -8,7 +8,7 @@ from collections import OrderedDict
 
 import numpy as np
 
-from ..style.palette import atom_r
+from ..render.radius import rendered_atom_radius
 
 # ── Smart label placement (screen-space, radial + collision avoidance) ───────
 _LABEL_POS_CACHE: "OrderedDict[tuple, list]" = OrderedDict()
@@ -57,7 +57,7 @@ def _label_atom_radius(atom, view_x, view_y):
     if elem == 'H':
         return 0.07
     uiso = max(atom.get('uiso', 0.04) or 0.04, 0.02)
-    r_atom = atom_r(elem)
+    r_atom = rendered_atom_radius(element=elem, representation="ball_stick")
     r = max(r_atom * 0.8, min(np.sqrt(1.3863 * uiso) * 0.65, r_atom * 1.3))
     return float(r)
 

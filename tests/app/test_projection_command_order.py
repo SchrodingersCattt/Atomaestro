@@ -28,8 +28,8 @@ def _exercise_pending_projection(tmp_path, monkeypatch, *, other_scene):
             backend.create_scene(structure=backend.get_state()["structure"], label="B")["id"]
             if other_scene else scene_a
         )
-        assert backend.get_state(scene_a)["projection"] == "perspective"
-        assert backend.get_state(scene_b)["projection"] == "perspective"
+        assert backend.get_state(scene_a)["projection"] == "orthographic"
+        assert backend.get_state(scene_b)["projection"] == "orthographic"
         callback = _projection_callback(app)
         monkeypatch.setattr(callbacks_view, "callback_context", SimpleNamespace(
             triggered=[{"prop_id": "view-projection-ticket.data"}],
@@ -42,7 +42,7 @@ def _exercise_pending_projection(tmp_path, monkeypatch, *, other_scene):
 
         def hold_old_commit(payload, *args, **kwargs):
             if (threading.current_thread().name == "old-projection"
-                    and payload.get("projection") == "orthographic"):
+                    and payload.get("projection") == "perspective"):
                 old_at_commit.set()
                 if not release_old.wait(10):
                     error = AssertionError("old command was not released")
@@ -50,7 +50,7 @@ def _exercise_pending_projection(tmp_path, monkeypatch, *, other_scene):
                     raise error
             result = original_patch(payload, *args, **kwargs)
             if (threading.current_thread().name == "old-projection"
-                    and payload.get("projection") == "orthographic"):
+                    and payload.get("projection") == "perspective"):
                 old_committed.set()
             return result
 
@@ -82,19 +82,19 @@ def _exercise_pending_projection(tmp_path, monkeypatch, *, other_scene):
                     new_progress.set()
 
         old = threading.Thread(target=invoke, name="old-projection",
-                               args=(scene_a, "orthographic", 1))
+                               args=(scene_a, "perspective", 1))
         threads.append(old)
         old.start()
         assert old_at_commit.wait(10), "old command never reached its real commit"
         new = threading.Thread(target=invoke, name="new-projection",
-                               args=(scene_b, "orthographic" if other_scene else "perspective",
+                               args=(scene_b, "perspective" if other_scene else "orthographic",
                                      2, new_finished))
         threads.append(new)
         new.start()
         if other_scene:
             # B must commit while A is still paused, not queue behind A.
             assert new_finished.wait(10), "an unrelated scene was blocked"
-            assert backend.get_state(scene_b)["projection"] == "orthographic"
+            assert backend.get_state(scene_b)["projection"] == "perspective"
         else:
             assert new_progress.wait(10), "new command neither reached guard nor completed"
         release_old.set()
@@ -104,7 +104,7 @@ def _exercise_pending_projection(tmp_path, monkeypatch, *, other_scene):
         assert not errors, errors
         assert old_committed.is_set(), "old projection never actually committed"
         assert backend.get_state(scene_a)["projection"] == (
-            "orthographic" if other_scene else "perspective"
+            "perspective" if other_scene else "orthographic"
         )
     finally:
         release_old.set()

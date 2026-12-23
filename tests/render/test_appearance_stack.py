@@ -97,18 +97,13 @@ def test_unlit_does_not_rewrite_a_surface_record() -> None:
     assert plastic.coefficient_record() == record
 
 
-def test_van_der_waals_radius_is_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = {"count": 0}
-    original = config.vdw_radius
-
-    def counted(element: str) -> float:
-        calls["count"] += 1
-        return original(element)
-
-    monkeypatch.setattr(config, "vdw_radius", counted)
-    radius = display_sphere_radius(
-        {"symbol": "C", "atom_radius": 0.18},
+def test_van_der_waals_radius_comes_from_the_reference_table() -> None:
+    # The scene's stored radius is the reference (van der Waals) radius; vdw
+    # draws it once, multiplied by atom_scale.
+    radius = display_sphere_radius({"symbol": "C"}, {"style": "vdw", "atom_scale": 1.25})
+    assert radius == pytest.approx(config.vdw_radius("C") * 1.25)
+    stored = display_sphere_radius(
+        {"symbol": "C", "atom_radius": config.atom_radius("C")},
         {"style": "vdw", "atom_scale": 1.25},
     )
-    assert calls["count"] == 1
-    assert radius == pytest.approx(original("C") * 1.25)
+    assert stored == pytest.approx(radius)

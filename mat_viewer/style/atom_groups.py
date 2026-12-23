@@ -178,10 +178,16 @@ def tag_atoms_with_groups(
       ``ball_stick``, ``space_filling``, ``stick``, ``ortep``, ``wireframe``,
       ``vdw``, and ``flat_illustration``. ``None`` inherits the scene style.
 
+    Outline, halo and depth-fade keys (``render.atom_marks.ATOM_MARK_KEYS``)
+    are validated and copied to ``_render_<key>`` when a rule sets them.
+
     ``scene_material`` / ``scene_style`` are not used to populate the
     override (we keep ``None`` for "inherit"); they're available for
     future bond colouring extensions.
     """
+    from ..render.atom_marks import ATOM_MARK_KEYS, validate_mark_style
+
+    marks = [validate_mark_style(group, ATOM_MARK_KEYS) for group in atom_groups]
     tagged: list[dict[str, Any]] = []
     for idx, atom in enumerate(atoms):
         decorated = dict(atom)
@@ -203,7 +209,7 @@ def tag_atoms_with_groups(
             if fragment_labels and idx < len(fragment_labels)
             else None
         )
-        for group in atom_groups:
+        for position, group in enumerate(atom_groups):
             if not bool(group.get("enabled", True)):
                 continue
             selector = group.get("selector") or {}
@@ -247,6 +253,7 @@ def tag_atoms_with_groups(
                 # Bond-thickness multiplier consumed by display-only periodic
                 # fade stubs (ordinary bonds take radius from bond_groups).
                 decorated["_render_radius_scale"] = max(0.0, float(radius_scale))
+            decorated.update(marks[position])
         tagged.append(decorated)
     return tagged
 

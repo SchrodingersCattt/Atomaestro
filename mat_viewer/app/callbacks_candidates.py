@@ -9,7 +9,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 from dash import Input, Output, State, callback_context, dcc, html, no_update
 
 from ..structure.disorder_status import candidate_resolution
-from ..style.disorder import atom_is_disordered
+from .. import disorder
 from .disorder_presenter import (
     _coerce_count,
     _coerce_seed,
@@ -140,7 +140,7 @@ def _hover_rows(backend, scene_id, result, cancelled):
         for atom in scene.get("draw_atoms", [])
         if atom.get("_mck_atom_id")
         and "_source_index" in atom
-        and atom_is_disordered(atom)
+        and disorder.is_disordered(atom)
     }
     replicas = []
     for row in result["candidates"]:

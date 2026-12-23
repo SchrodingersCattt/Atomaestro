@@ -1,31 +1,24 @@
 """Display-only outward periodic extensions with an along-bond opacity gradient.
 
 When ``fade_periodic_bonds`` is enabled, the bonds and atoms that the scene
-already draws (the in-cell core) are left untouched and fully opaque. The only
-addition is the periodic continuation of the motif through each cell face: for
-every *visible* drawn atom, each canonical MolCrysKit bond whose image partner
-lies outside the reference cell along a periodic axis and is not already drawn
-becomes a render-only "outward stub". The stub is opaque where it leaves the
-drawn core and fades along the bond toward the outside, ending at
+already draws are left untouched and fully opaque. The only addition is one
+render-only "outward stub" per *cut* of the drawn set: a canonical
+MolCrysKit bond of an extended (periodic rank >= 1) component whose partner
+``(site, image)`` node is not drawn. The stub is opaque where it leaves the
+drawn atom and fades along the bond toward the partner, ending at
 ``periodic_bond_opacity`` (default 0, fully transparent).
 
-Stubs are only meaningful for ``unit_cell`` / ``formula_unit`` displays of
-periodic components. The gate is per component: a canonical bond extends only
-when its sites carry a ``_periodic_component_rank`` >= 1 (stamped by scene
-assembly from MolCrysKit's canonical bond graph), so discrete molecules or
-ions (rank 0) next to a chain or framework never extend. Cluster /
-asymmetric_unit views and non-periodic axes produce no stubs.
-
-Image identity is the scene kernel's, not a third PBC map. Drawn atoms use
-``source_image_identity`` (the integer offset from the wrapped bond origin).
-Canonical records are converted with ``display_bond_records`` before that
-offset is added. ``_image_shift`` is not an input: boundary copies store it
-relative to MolCrysKit's unwrapped display home, which is a different origin
-from the stored-site ``BondRecord`` shift.
+Which cuts exist is decided once, in the scene layer, by
+:mod:`mat_viewer.scene.boundary` (``resolve_scene_boundary``). That rule
+has no display-mode allow-list and no cell-face test: unit cell, formula
+unit, asymmetric unit, cluster, crop, slab and supercell scenes all get the
+cuts of what they draw. Rank-0 components (finite molecules, molecular
+ions) never get a stub, and a shift along a non-periodic axis is never a
+periodic neighbour. This module only applies the render policy below.
 
 A stub is a bond between two atoms, so it follows the ordinary two-endpoint
 bond policy: it is dropped when either endpoint is hidden (``show_hydrogen``,
-``_render_visible``), its base opacity is ``bond_effective_opacity`` over both
+``_render_visible``), its base opacity is ``disorder.bond_opacity`` over both
 endpoints (minor / disordered if either is, lower occupancy), and the fade
 ramp multiplies that base. Backends that cannot express an along-bond fade
 omit the stubs and record a plan warning instead of drawing opaque fakes.
@@ -39,6 +32,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from .. import disorder
+
 from .periodic_fade_style import (  # noqa: F401
     _fade_cylinder,
     _ramped_stub_cylinders,
@@ -51,17 +46,14 @@ from .periodic_fade_style import (  # noqa: F401
 if TYPE_CHECKING:
     from .contracts import Primitive, RenderSpec
 
-_CELL_TOL = 1e-4
-_MATCH_TOL = 1e-3
 _GRADIENT_STEPS = 12
-_ALLOWED_DISPLAY_MODES = frozenset({"unit_cell", "formula_unit"})
 PERIODIC_FADE_RAMP = "_periodic_fade_ramp"
 PERIODIC_FADE_SOURCE = "_periodic_fade_source"
 
 
 @dataclass(frozen=True)
 class OutwardStub:
-    """One render-only periodic continuation leaving the reference cell."""
+    """One render-only periodic continuation leaving the drawn set (one cut)."""
 
     start: tuple[float, float, float]
     end: tuple[float, float, float]
@@ -76,8 +68,102 @@ class OutwardStub:
     partner_atom_index: int | None = None
 
 
-def periodic_fade_enabled(style: Mapping[str, Any] | None) -> bool:
-    return bool((style or {}).get("fade_periodic_bonds", True))
+STRICT_CELL_FADE_NOTICE = (
+    "periodic bond fade is off by default for a strict cell (boundary "
+    "replicas disabled): bonds to the omitted face sites are not drawn; pass "
+    "--fade-periodic-bonds (fade_periodic_bonds=True) to draw them fading"
+)
+
+
+class PeriodicFadeDefaultWarning(UserWarning):
+    """The unset fade switch resolved to off for a strict cell with cuts.
+
+    Raised by the legacy ``mat-vis`` Plotly/Matplotlib CLI path, which has no
+    plan-warning list; ``prepare_render`` puts the same text in
+    ``RenderPlan.warnings`` and the Dash app shows it on the status banner.
+    """
+
+
+@dataclass(frozen=True)
+class PeriodicFadeSwitch:
+    """Resolved ``fade_periodic_bonds`` for one scene.
+
+    ``requested`` is the caller's value: ``True``/``False`` when chosen
+    explicitly, ``None`` when unset. ``notice`` is the one-sentence default
+    notice, set only when it was asked for and applies.
+    """
+
+    enabled: bool
+    requested: bool | None
+    notice: str | None = None
+
+
+def periodic_fade_scene_is_strict(scene: Mapping[str, Any] | None) -> bool:
+    """A strict cell: boundary replicas disabled or strict-wrapped atoms.
+
+    Covers ``--no-boundary-replicas``, ``ViewSpec(include_boundary_replicas=
+    False)``, publication assets with ``complete_molecules=False``, the
+    one-hop bond-context cell and repeats of any of them (a rebuilt scene
+    keeps ``unit_cell_boundary_replicas``).
+    """
+    if not scene:
+        return False
+    if scene.get("unit_cell_boundary_replicas", True) is False:
+        return True
+    atoms = scene.get("draw_atoms") or scene.get("atoms") or ()
+    return any(
+        isinstance(atom, Mapping) and atom.get("_strict_unit_cell") for atom in atoms
+    )
+
+
+def _requested_fade(value: Any) -> bool | None:
+    return None if value is None else bool(value)
+
+
+def resolve_periodic_fade(
+    value: Any,
+    scene: Mapping[str, Any] | None = None,
+    *,
+    with_notice: bool = False,
+    visible_atom_indices: set[int] | None = None,
+    style: Mapping[str, Any] | None = None,
+    atoms: Sequence[Mapping[str, Any]] | None = None,
+) -> PeriodicFadeSwitch:
+    """The one place where the fade switch is resolved.
+
+    ``value`` is the caller's ``fade_periodic_bonds``: ``True`` or ``False``
+    is explicit and wins in every scene. ``None`` (unset) resolves to on,
+    except for a strict cell (:func:`periodic_fade_scene_is_strict`), where
+    it resolves to off because the cuts toward the omitted face sites would
+    fade inside the drawn cell box. With ``with_notice`` the strict default
+    carries :data:`STRICT_CELL_FADE_NOTICE` when the scene would draw at
+    least one stub: the cuts are counted after the same visibility filters
+    as the stubs (``visible_atom_indices``, ``style``, ``atoms`` as for
+    :func:`outward_periodic_stubs`). Scenes without visible cuts (molecules,
+    no lattice, only hidden partners) get no notice.
+    """
+    requested = _requested_fade(value)
+    if requested is not None:
+        return PeriodicFadeSwitch(enabled=requested, requested=requested)
+    if not periodic_fade_scene_is_strict(scene):
+        return PeriodicFadeSwitch(enabled=True, requested=None)
+    notice = None
+    if with_notice and scene is not None and periodic_fade_scene_eligible(scene):
+        if outward_periodic_stubs(
+            scene,
+            visible_atom_indices=visible_atom_indices,
+            style=style,
+            atoms=atoms,
+        ):
+            notice = STRICT_CELL_FADE_NOTICE
+    return PeriodicFadeSwitch(enabled=False, requested=None, notice=notice)
+
+
+def periodic_fade_enabled(
+    style: Mapping[str, Any] | None, scene: Mapping[str, Any] | None = None
+) -> bool:
+    """Resolved fade switch for a style dict (absent or ``None`` = unset)."""
+    return resolve_periodic_fade((style or {}).get("fade_periodic_bonds"), scene).enabled
 
 
 def periodic_fade_outer_opacity(style: Mapping[str, Any] | None) -> float:
@@ -96,87 +182,24 @@ def ramp_alpha(base_alpha: float, tip_opacity: float, t: float) -> float:
     return base * (1.0 - (1.0 - tip) * t)
 
 
-def _fractional(points: np.ndarray, inverse_lattice: np.ndarray) -> np.ndarray:
-    return np.asarray(points, dtype=float) @ inverse_lattice
-
-
-def _integer_triplet(value: Any) -> tuple[int, int, int]:
-    try:
-        values = tuple(int(component) for component in value)
-    except (TypeError, ValueError):
-        return (0, 0, 0)
-    if len(values) != 3:
-        return (0, 0, 0)
-    return values  # type: ignore[return-value]
-
-
 def _scene_pbc(scene: Mapping[str, Any]) -> tuple[bool, bool, bool]:
-    raw = scene.get("pbc")
-    if raw is None:
-        # build_bundle_scene scenes omit pbc; a lattice implies the CIF/default
-        # all-periodic fallback used elsewhere in the CLI.
-        return (True, True, True) if scene.get("M") is not None else (False, False, False)
-    try:
-        values = tuple(bool(component) for component in raw)
-    except TypeError:
-        return (False, False, False)
-    if len(values) != 3:
-        return (False, False, False)
-    return values  # type: ignore[return-value]
+    from ..scene.boundary import scene_pbc
 
-
-def _outside_along_pbc(
-    fractional: np.ndarray, pbc: tuple[bool, bool, bool]
-) -> bool:
-    for axis, periodic in enumerate(pbc):
-        if not periodic:
-            continue
-        value = float(fractional[axis])
-        if value < -_CELL_TOL or value > 1.0 + _CELL_TOL:
-            return True
-    return False
-
-
-def _inside_or_on_cell(
-    fractional: np.ndarray, pbc: tuple[bool, bool, bool]
-) -> bool:
-    """Return whether a point is inside/on the cell along every periodic axis."""
-    for axis, periodic in enumerate(pbc):
-        if not periodic:
-            continue
-        value = float(fractional[axis])
-        if value < -_CELL_TOL or value > 1.0 + _CELL_TOL:
-            return False
-    return True
-
-
-def _fade_contract_allows(scene: Mapping[str, Any]) -> bool:
-    """Scene-level early exit; the per-component gate is applied per bond."""
-    mode = str(scene.get("display_mode") or "")
-    if mode not in _ALLOWED_DISPLAY_MODES:
-        return False
-    try:
-        rank = int(scene.get("connectivity_rank", 0) or 0)
-    except (TypeError, ValueError):
-        rank = 0
-    if rank < 1:
-        return False
-    return any(_scene_pbc(scene))
+    return scene_pbc(scene)
 
 
 def periodic_fade_scene_eligible(scene: Mapping[str, Any]) -> bool:
     """Whether ``scene`` can produce any outward stub, whatever the style.
 
-    This is the style-independent part of :func:`outward_periodic_stubs`:
-    the display-mode / connectivity-rank / periodic-axis gate plus a lattice
-    and canonical bond records. A scene that fails it yields no stubs for any
-    style, so callers may treat the fade style inputs as irrelevant to it.
+    This is the style-independent gate of :func:`outward_periodic_stubs`
+    (``boundary_scene_eligible``): a lattice, a periodic axis, canonical
+    bond records and an extended (rank >= 1) component. There is no
+    display-mode gate. A scene that fails it yields no stubs for any style,
+    so callers may treat the fade style inputs as irrelevant to it.
     """
-    return (
-        _fade_contract_allows(scene)
-        and scene.get("M") is not None
-        and bool(scene.get("_canonical_bond_records"))
-    )
+    from ..scene.boundary import boundary_scene_eligible
+
+    return boundary_scene_eligible(scene)
 
 
 def _endpoint_visible(atom: Mapping[str, Any], style: Mapping[str, Any]) -> bool:
@@ -191,29 +214,7 @@ def _endpoint_visible(atom: Mapping[str, Any], style: Mapping[str, Any]) -> bool
     element = str(atom.get("elem") or atom.get("element") or "").strip().capitalize()
     if not bool(style.get("show_hydrogen", True)) and element in {"H", "D"}:
         return False
-    return bool(style.get("show_minor", True)) or not _public_atom_minor(atom)
-
-
-def _source_component_ranks(
-    scene: Mapping[str, Any], atoms: Sequence[Mapping[str, Any]]
-) -> dict[int, int]:
-    """Per-site periodic-component rank, consumed from scene assembly.
-
-    ``build_bundle_scene`` stamps ``_periodic_component_rank`` (the
-    translational rank of the site's component in MolCrysKit's canonical
-    bond graph) on every canonical source atom; drawn atoms that still carry
-    the stamp fill gaps. A site without a stamp has no known rank and emits
-    no stub.
-    """
-    keyed = list(enumerate(scene.get("_canonical_source_atoms") or []))
-    keyed += [(atom.get("_source_index"), atom) for atom in atoms]
-    ranks: dict[int, int] = {}
-    for source, atom in keyed:
-        try:
-            ranks.setdefault(int(source), int(atom["_periodic_component_rank"]))
-        except (KeyError, TypeError, ValueError):
-            continue
-    return ranks
+    return bool(style.get("show_minor", True)) or not disorder.is_minor(atom)
 
 
 def _scene_atoms(
@@ -230,46 +231,6 @@ def _scene_atoms(
     return scene.get("draw_atoms") or scene.get("atoms") or []
 
 
-def _display_image_identity(
-    atom: Mapping[str, Any],
-    sources: Sequence[Mapping[str, Any]],
-    index: int,
-) -> tuple[int, tuple[int, int, int]] | None:
-    """``(source_site, display_image)`` in the bond-record reference.
-
-    This is ``source_image_identity``. ``_image_shift`` is deliberately not
-    read: it can be the unwrapped display-home offset rather than the image
-    shared with ``display_bond_records``.
-    """
-    if not sources:
-        return None
-    from ..scene.periodic import source_image_identity
-
-    try:
-        return source_image_identity(atom, list(sources), index)
-    except (TypeError, ValueError):
-        return None
-
-
-def _records_in_display_frame(
-    scene: Mapping[str, Any],
-    sources: Sequence[Mapping[str, Any]],
-    records: Sequence[Mapping[str, Any]],
-) -> list[Mapping[str, Any]]:
-    """Canonical records expressed in the ``source_image_identity`` frame."""
-    if not sources or not records:
-        return list(records)
-    from ..scene.periodic import display_bond_records
-
-    # Match scene assembly: a stored-site origin rewrites the shift, and a
-    # strict unit cell does too when that stamp is absent.
-    replicas = scene.get("unit_cell_boundary_replicas", True)
-    strict_cell = (
-        str(scene.get("display_mode") or "") == "unit_cell" and not bool(replicas)
-    )
-    return display_bond_records(list(sources), list(records), strict_cell=strict_cell)
-
-
 def outward_periodic_stubs(
     scene: Mapping[str, Any],
     *,
@@ -277,38 +238,26 @@ def outward_periodic_stubs(
     style: Mapping[str, Any] | None = None,
     atoms: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[OutwardStub]:
-    """Return outward periodic continuations that the scene does not draw.
+    """Return the visible cuts of the drawn set as outward stubs.
 
-    A candidate starts on a visible drawn atom that lies inside/on the
-    reference cell along every periodic axis, on a canonical bond whose
-    component has periodic rank >= 1. The oriented canonical partner must
-    fall outside the cell along a periodic axis, must itself be visible
-    (``style`` carries ``show_hydrogen`` / ``show_minor`` /
-    ``show_minor_only``), and no drawn bond may already cover that segment.
-    ``visible_atom_indices`` replaces the start filter (RenderPlan atom
-    set). Dedup uses the display-frame identity
-    ``(source, source_image, partner, partner_image)`` from
-    ``source_image_identity`` and ``display_bond_records``.
+    The cuts come from :func:`mat_viewer.scene.boundary.resolve_scene_boundary`
+    (one per canonical bond of an extended component whose partner
+    ``(site, image)`` node is not drawn, in every display mode). This
+    wrapper only applies the ordinary two-endpoint visibility policy: the
+    start must be visible (``visible_atom_indices`` replaces that filter
+    with the RenderPlan atom set) and every drawn stand-in of the partner
+    site, or the canonical source atom when none is drawn, must pass the
+    same ``show_hydrogen`` / ``_render_visible`` / ``show_minor`` filter.
+    ``show_minor_only`` keeps a stub only when either endpoint is minor.
     """
     if not periodic_fade_scene_eligible(scene):
         return []
-    lattice = scene.get("M")
-    records = scene.get("_canonical_bond_records") or []
     atoms = _scene_atoms(scene, atoms)
     if not atoms:
         return []
-    try:
-        inverse_lattice = np.linalg.inv(np.asarray(lattice, dtype=float))
-    except np.linalg.LinAlgError:
-        return []
-    pbc = _scene_pbc(scene)
+    from ..scene.boundary import resolve_scene_boundary
+
     style = dict(style or {})
-    sources = list(scene.get("_canonical_source_atoms") or [])
-    records = _records_in_display_frame(scene, sources, records)
-    identities = [
-        _display_image_identity(atom, sources, index)
-        for index, atom in enumerate(atoms)
-    ]
     # A scene assembled without hydrogens also hides them as stub partners.
     style.setdefault("show_hydrogen", scene.get("show_hydrogen", True))
     if visible_atom_indices is not None:
@@ -317,170 +266,45 @@ def outward_periodic_stubs(
         allowed = {i for i, atom in enumerate(atoms) if _endpoint_visible(atom, style)}
     if not allowed:
         return []
-    component_ranks = _source_component_ranks(scene, atoms)
     minor_only = bool(style.get("show_minor_only", False))
-
-    # "Already drawn" suppression is topological: each drawn bond contributes
-    # the directed keys (source_i, image_i, source_j, image_j) of its drawn
-    # endpoints, the same key family used for stub dedup. Cartesian endpoint
-    # matching is only a fallback for drawn bonds whose endpoints carry no
-    # topological identity.
-    drawn_topology: set[tuple[int, tuple[int, int, int], int, tuple[int, int, int]]] = set()
-    unkeyed_drawn_by_atom: dict[int, list[np.ndarray]] = {}
-    for bond in scene.get("bonds") or []:
-        try:
-            i = int(bond.get("i", -1))
-            j = int(bond.get("j", -1))
-        except (TypeError, ValueError):
-            continue
-        if "start" not in bond or "end" not in bond:
-            continue
-        if 0 <= i < len(atoms) and 0 <= j < len(atoms):
-            key_i = identities[i]
-            key_j = identities[j]
-            if key_i is not None and key_j is not None:
-                drawn_topology.add((*key_i, *key_j))
-                drawn_topology.add((*key_j, *key_i))
-                continue
-        start = np.asarray(bond["start"], dtype=float)
-        end = np.asarray(bond["end"], dtype=float)
-        unkeyed_drawn_by_atom.setdefault(i, []).append(end)
-        unkeyed_drawn_by_atom.setdefault(j, []).append(start)
-
-    drawn_by_source: dict[int, list[int]] = {}
-    for index, identity in enumerate(identities):
-        if identity is not None:
-            drawn_by_source.setdefault(identity[0], []).append(index)
-    replicas = {
-        source: [index for index in indices if index in allowed]
-        for source, indices in drawn_by_source.items()
-    }
-
-    neighbours: list[tuple[int, int, tuple[int, int, int], np.ndarray]] = []
-    for record in records:
-        try:
-            left = int(record["left"])
-            right = int(record["right"])
-            vector = np.asarray(record["vector"], dtype=float)
-        except (KeyError, TypeError, ValueError):
-            continue
-        if vector.shape != (3,) or not np.all(np.isfinite(vector)):
-            continue
-        # Per-component gate: a rank-0 molecule beside a chain/framework
-        # never extends, whatever the scene-wide maximum rank is.
-        if min(component_ranks.get(left, 0), component_ranks.get(right, 0)) < 1:
-            continue
-        # ``display_bond_records`` has already rewritten ``right_image_shift``
-        # into the wrapped-home frame. ``source_right_image_shift`` is the
-        # stored MolCrysKit shift and must not be added to a display image.
-        delta = _integer_triplet(record.get("right_image_shift"))
-        neighbours.append((left, right, delta, vector))
-        if not (left == right and np.allclose(vector, 0.0)):
-            neighbours.append(
-                (right, left, tuple(-component for component in delta), -vector)
-            )
+    sources = list(scene.get("_canonical_source_atoms") or [])
 
     stubs: list[OutwardStub] = []
-    seen: set[tuple[int, tuple[int, int, int], int, tuple[int, int, int]]] = set()
-    for source, partner, delta, vector in neighbours:
-        for drawn_index in replicas.get(source, []):
-            atom = atoms[drawn_index]
-            start = np.asarray(atom.get("cart"), dtype=float)
-            if start.shape != (3,):
-                continue
-            start_frac = _fractional(start, inverse_lattice)
-            # Boundary-replica starts outside the cell must not grow inward or
-            # further-out halo stubs; only the in-cell / face core emits.
-            if not _inside_or_on_cell(start_frac, pbc):
-                continue
-            end = start + vector
-            end_frac = _fractional(end, inverse_lattice)
-            if not _outside_along_pbc(end_frac, pbc):
-                continue
-            # Displacement must actually leave through a periodic axis.
-            delta_frac = end_frac - start_frac
-            if not any(
-                periodic and abs(float(delta_frac[axis])) > _CELL_TOL
-                for axis, periodic in enumerate(pbc)
-            ):
-                continue
-            identity = identities[drawn_index]
-            if identity is None:
-                continue
-            start_image = identity[1]
-            partner_image = tuple(
-                start_image[axis] + delta[axis] for axis in range(3)
+    for cut in resolve_scene_boundary(scene, atoms=atoms).cuts:
+        start_index = next(
+            (index for index in cut.start_atom_indices if index in allowed), None
+        )
+        if start_index is None:
+            continue
+        stand_ins = [atoms[index] for index in cut.partner_stand_in_indices]
+        if not stand_ins and 0 <= cut.partner_source_index < len(sources):
+            stand_ins = [sources[cut.partner_source_index]]
+        # Ordinary-bond endpoint policy: no stub toward a hidden atom.
+        if not stand_ins or not all(
+            _endpoint_visible(record, style) for record in stand_ins
+        ):
+            continue
+        atom = atoms[start_index]
+        if minor_only and not (
+            disorder.is_minor(atom) or disorder.is_minor(stand_ins[0])
+        ):
+            continue
+        start = np.asarray(atom.get("cart"), dtype=float)
+        offset = np.asarray(cut.end, dtype=float) - np.asarray(cut.start, dtype=float)
+        end = start + offset
+        stubs.append(
+            OutwardStub(
+                start=tuple(float(v) for v in start),
+                end=tuple(float(v) for v in end),
+                start_atom_index=int(start_index),
+                start_source_index=int(cut.start_source_index),
+                partner_source_index=int(cut.partner_source_index),
+                start_image=cut.start_image,
+                partner_image=cut.partner_image,
+                partner_atom_index=cut.partner_atom_index,
             )
-            key = (source, start_image, partner, partner_image)
-            if key in drawn_topology:
-                continue
-            if any(
-                float(np.linalg.norm(point - end)) < _MATCH_TOL
-                for point in unkeyed_drawn_by_atom.get(drawn_index, [])
-            ):
-                continue
-            if key in seen:
-                continue
-            partner_index, stand_ins = _partner_endpoint(
-                atoms,
-                drawn_by_source,
-                identities,
-                sources,
-                partner,
-                partner_image,
-            )
-            # Ordinary-bond endpoint policy: no stub toward a hidden atom.
-            if not stand_ins or not all(
-                _endpoint_visible(record, style) for record in stand_ins
-            ):
-                continue
-            if minor_only and not (
-                _public_atom_minor(atom) or _public_atom_minor(stand_ins[0])
-            ):
-                continue
-            seen.add(key)
-            stubs.append(
-                OutwardStub(
-                    start=tuple(float(v) for v in start),
-                    end=tuple(float(v) for v in end),
-                    start_atom_index=int(drawn_index),
-                    start_source_index=int(source),
-                    partner_source_index=int(partner),
-                    start_image=start_image,
-                    partner_image=partner_image,  # type: ignore[arg-type]
-                    partner_atom_index=partner_index,
-                )
-            )
+        )
     return stubs
-
-
-def _partner_endpoint(
-    atoms: Sequence[Mapping[str, Any]],
-    drawn_by_source: Mapping[int, list[int]],
-    identities: Sequence[tuple[int, tuple[int, int, int]] | None],
-    sources: Sequence[Mapping[str, Any]],
-    partner: int,
-    partner_image: tuple[int, ...],
-) -> tuple[int | None, list[Mapping[str, Any]]]:
-    """``(drawn_index, stand_in_records)`` for a stub's partner endpoint.
-
-    The drawn replica whose display image equals ``partner_image`` is the
-    endpoint when it exists. Otherwise every drawn replica of the partner
-    site stands in (the stub is hidden if any of them is hidden), then the
-    canonical source atom. The first stand-in supplies occupancy / disorder /
-    minor state. The image compared here is ``source_image_identity``, the
-    same key the stub was built with.
-    """
-    drawn = drawn_by_source.get(partner, [])
-    for index in drawn:
-        identity = identities[index] if 0 <= index < len(identities) else None
-        if identity is not None and identity[1] == tuple(partner_image):
-            return index, [atoms[index]]
-    if drawn:
-        return drawn[0], [atoms[index] for index in drawn]
-    if 0 <= partner < len(sources):
-        return None, [sources[partner]]
-    return None, []
 
 
 def gradient_pieces(
@@ -581,8 +405,14 @@ def plotly_periodic_fade_traces(
     *,
     lines: bool = False,
 ) -> list[dict[str, Any]]:
-    """Plotly traces for outward stubs (stepped gradient; legacy build_figure)."""
-    if not periodic_fade_enabled(style):
+    """Plotly traces for outward stubs (stepped gradient; legacy build_figure).
+
+    The switch is resolved with :func:`resolve_periodic_fade`. The strict
+    default notice is reported by the callers that own a user channel (the
+    legacy CLI and the Dash status banner), not from this trace builder,
+    which also runs in the Dash render worker.
+    """
+    if not periodic_fade_enabled(style, scene):
         return []
     stubs = outward_periodic_stubs(scene, style=style)
     if not stubs:
@@ -685,11 +515,26 @@ def periodic_fade_primitives(
     atom_colors: Mapping[int, Any] | None = None,
     atoms: Sequence[Mapping[str, Any]] | None = None,
 ) -> tuple[list[Primitive], list[str]]:
-    """Build render-only outward stubs; return ``(primitives, warnings)``."""
+    """Build render-only outward stubs; return ``(primitives, warnings)``.
+
+    ``render_spec.fade_periodic_bonds`` is resolved here with
+    :func:`resolve_periodic_fade`; the strict-cell default notice, when it
+    applies, is the first warning.
+    """
     from .geometry import bond_line_primitives
     from .representations import bond_stroke_for
 
-    warnings: list[str] = []
+    switch = resolve_periodic_fade(
+        render_spec.fade_periodic_bonds,
+        scene,
+        with_notice=True,
+        visible_atom_indices=set(atom_reps),
+        style={"show_hydrogen": render_spec.show_hydrogen},
+        atoms=atoms,
+    )
+    warnings: list[str] = [switch.notice] if switch.notice else []
+    if not switch.enabled:
+        return [], warnings
     visible = set(atom_reps)
     # Starts come from the RenderPlan atom set; partners pass the same
     # show_hydrogen / _render_visible filter prepare_render applies to atoms.
@@ -723,14 +568,14 @@ def periodic_fade_primitives(
         if mode == "omit":
             omitted = True
             continue
-        disorder = render_spec.disorder or (scene.get("style") or {}).get(
+        disorder_mode = render_spec.disorder or (scene.get("style") or {}).get(
             "disorder", "opacity"
         )
         resolved = resolve_stub_style(
             scene,
             stub,
             bond_radius=render_spec.bond_radius,
-            style={"disorder": disorder},
+            style={"disorder": disorder_mode},
             atom_colors=atom_colors,
             atoms=atoms,
         )
@@ -829,13 +674,6 @@ def drop_unfadable_stub_primitives(
     return kept, warnings
 
 
-def _public_atom_minor(atom: Mapping[str, Any]) -> bool:
-    """Minor flag as legacy atom traces read it (public ``is_minor``)."""
-    if isinstance(atom, Mapping):
-        return bool(atom.get("is_minor", atom.get("_is_minor", False)))
-    return bool(getattr(atom, "is_minor", getattr(atom, "_is_minor", False)))
-
-
 def stamp_minor_latency_meta(
     primitives: Sequence[Any], atoms: Sequence[Mapping[str, Any]]
 ) -> list[Any]:
@@ -854,7 +692,7 @@ def stamp_minor_latency_meta(
             index = int(index)
         except (TypeError, ValueError):
             return False
-        return 0 <= index < len(atoms) and _public_atom_minor(atoms[index])
+        return 0 <= index < len(atoms) and disorder.is_minor(atoms[index])
 
     out: list[Any] = []
     for primitive in primitives:

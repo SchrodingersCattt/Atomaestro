@@ -57,7 +57,7 @@ The same routing as a quick table:
 | Construct symmetry mates or a statistical disorder model, choose an ordered realization, or open a periodic fragment graph with its sidecar | [`scientific_construction_models.md`](scientific_construction_models.md) |
 | Preflight CIF, ExtXYZ, POSCAR or XYZ exports and recover the original native scientific operand | [`scientific_io.md`](scientific_io.md) |
 | Fit the camera to unit-cell corners or atom extents in either projection | [`dash_service.md`](dash_service.md) |
-| Recommend one less-occluded initial view, with diagnostics, the same way from catalog, upload, `serve --cif`, `render` and the Recommend button | [`viewpoint_api.md`](viewpoint_api.md) |
+| Choose the initial view (a lattice axis with a locked vertical and a 2 degree tilt, optional free search), with diagnostics, the same way from catalog, upload, `serve --cif`, `render` and the Recommend button | [`viewpoint_api.md`](viewpoint_api.md) |
 | Update an already-open viewer from an external script without reloading the page | [`dash_service.md`](dash_service.md) |
 | Download the active loaded source structure as CIF | [`dash_service.md#rest-endpoints`](dash_service.md) |
 | Detect a running server whose code is older than the files on disk | [`dash_service.md`](dash_service.md) |
@@ -79,7 +79,8 @@ The same routing as a quick table:
 | Render project-independent 3-D mesh or implicit geometry entities with real depth | [`scene_api.md`](scene_api.md) |
 | Match a dense coordination-polyhedron publication layout | [`static_publication.md`](static_publication.md) |
 | Build a static cube/orbital figure (HOMO, LUMO, density) | [`cube_api.md`](cube_api.md) |
-| Choose a Blinn–Phong surface preset (`matte`, `hard_plastic`, `metal_like`, `glass_like`) for CPU atoms, bonds, and isosurfaces | [`surface_material.md`](surface_material.md) |
+| Outline atoms and bonds, mark atoms with a halo, draw absent atoms dashed, show occupancy as a sector, and fade with depth in static output | [`atom_groups_api.md`](atom_groups_api.md#outlines-halos-and-depth-fading) |
+| Choose a Blinn–Phong surface preset (`matte`, `clay`, `hard_plastic`, `metal_like`, `glass_like`) for CPU atoms, bonds, and isosurfaces | [`surface_material.md`](surface_material.md) |
 | Render cube isosurfaces as complete triangulated wireframes | [`cube_api.md`](cube_api.md#isosurface-wireframe) |
 | Frame a cube isosurface on the molecule and mesh, not the grid | [`cube_api.md`](cube_api.md#auto-view) |
 | Color a cube isosurface from a second scalar cube | [`cube_api.md`](cube_api.md#isosurface-color) |
@@ -96,7 +97,7 @@ The same routing as a quick table:
 | Draw anchored polarization, dipole, force, displacement, magnetic, or response vectors with real 3D depth | [`vector_overlays_api.md`](vector_overlays_api.md) |
 | Draw conventional, transformed, or simulation cells over one atomistic scene | [cell_overlays_api.md](cell_overlays_api.md) |
 | Recolour, hide, restyle, thin out, or fade chemical bonds by selector, including source molecule, from API or CLI | [`bond_groups_api.md`](bond_groups_api.md) |
-| Highlight whole source molecules in a translucent wireframe environment and export projected atom centres | [`atom_groups_api.md`](atom_groups_api.md#whole-molecules-in-context) |
+| Export molecular focus, detail, paired and registered views with physical scales, anchors and offline interaction | [Molecular focus](molecule_focus.md) |
 | Show how a chain or framework continues past the cell faces with display-only bond extensions that fade outward (`fade_periodic_bonds`, workbench `fade-periodic-bonds` / `periodic-bond-opacity`) | [`../cli.md#visibility-toggles`](../cli.md#visibility-toggles) |
 | Draw styled, depth-tested display-only bond hints without changing chemical connectivity | [`scene_api.md#display-only-bond-annotations`](scene_api.md#display-only-bond-annotations) |
 | Repeat a unit cell, grow by radius / bonds, complete fragments / polyhedra, or generate a slab | [`transforms_api.md`](transforms_api.md) |

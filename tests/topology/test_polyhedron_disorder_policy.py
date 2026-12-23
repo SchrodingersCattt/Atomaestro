@@ -409,8 +409,10 @@ def test_occupancy_only_disorder_draws_split_orientations(
         if row["formula"] != "Cl"
     ]
     assert len(cations) == 1
+    # The orientations are separated by geometry, so the fragment table counts
+    # the major one; MCK's as-refined molecule below still holds both.
     formula = cations[0]["formula"]
-    assert formula == "C8N"
+    assert formula == "C4N"
     molecule = bundle.molcrys_analysis.crystal.molecules[
         cations[0]["source_molecule_index"]
     ]

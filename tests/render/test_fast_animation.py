@@ -72,7 +72,11 @@ def test_batch_element_styles_use_mattervis_configuration() -> None:
             for index in (0, 2, 4)
         )
         assert tuple(colors[atomic_number]) == expected
-        assert radii[atomic_number] == pytest.approx(atom_radius(symbol))
+        # Drawn ball-and-stick radius from the shared rule (was the compact
+        # display table times atom_scale).
+        assert radii[atomic_number] == pytest.approx(
+            max(0.15, 0.20 * atom_radius(symbol)), rel=1e-6
+        )
 
 
 @pytest.mark.skipif(not NUMBA_AVAILABLE, reason="batch renderer requires numba")

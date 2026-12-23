@@ -136,6 +136,7 @@ def test_flat_ortep_accepts_stored_position_camera_and_keeps_other_modes(tmp_pat
         scene_ids = list(backend.scene_store.order)
         assert len(scene_ids) >= 2
         stored_eyes = []
+        stored_positions = []
         for scene_id in scene_ids:
             state = backend.get_state(scene_id)
             stored = state.get("camera")
@@ -155,6 +156,7 @@ def test_flat_ortep_accepts_stored_position_camera_and_keeps_other_modes(tmp_pat
             assert stored_after["position"] == stored["position"]
             assert stored_after["focal_point"] == stored["focal_point"]
             stored_eyes.append(_eye(first))
+            stored_positions.append(stored["position"])
 
             for material, style in (
                 ("mesh", "ball_stick"),
@@ -181,7 +183,9 @@ def test_flat_ortep_accepts_stored_position_camera_and_keeps_other_modes(tmp_pat
             again = _figure_camera(backend, scene_id)
             assert np.allclose(_eye(again), stored_eyes[-1])
 
-        assert not np.allclose(stored_eyes[0], stored_eyes[1])
+        # Each scene keeps its own stored camera. The normalised eye can agree
+        # when two structures share the same default view direction.
+        assert not np.allclose(stored_positions[0], stored_positions[1])
 
         active = scene_ids[0]
         other = scene_ids[1]

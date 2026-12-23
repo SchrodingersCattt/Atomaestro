@@ -30,6 +30,7 @@ from ..render.retention import (
     scene_geometry_nbytes,
     touch_plain_lru,
 )
+from .. import disorder
 from ..structure.disorder_status import copy_resolutions
 # Preserve the original loader.core exports used by crystal loaders and callers.
 from .disorder import (  # noqa: F401
@@ -255,7 +256,7 @@ def _unwrapped_atoms_from_atoms(
     ``mol_indices`` / ``mol_cart_positions``. Those are the canonical
     BFS unwrap result that the formula-unit / topology pipelines also
     trust, and doing it again with a homegrown ``find_bonds(cell=cell)``
-    call was historically buggy on monoclinic cells (the MPEP
+    call was historically buggy on monoclinic cells (the
     regression where a ring crossing the cell boundary was rendered as
     two halves -- the legacy KDTree pre-filter ignored PBC, so the
     cross-cell bond that should have stitched the ring back together
@@ -295,8 +296,7 @@ def _unwrapped_atoms_from_molcrys(
     out = unwrap_from_bond_records(atoms, M, molcrys_analysis)
 
     if not include_minor:
-        ops = scene_ops()
-        out = [atom for atom in out if not ops.is_minor(atom)]
+        out = [atom for atom in out if not disorder.is_minor(atom)]
 
     # MolCrysKit handles oversize fragments internally (it never returns
     # a partial molecule); there is no overflow component to surface.
@@ -318,8 +318,8 @@ def _fragment_table_from_atoms(
 
     The legacy implementation re-derived this by calling
     ``ops.find_bonds(atom_pool, cell=cell)`` and clustering the result.
-    On structures with SHELX-style occupancy disorder (DAP-4 NH4+,
-    SY perchlorate H atoms) and atoms on special positions
+    On structures with SHELX-style occupancy disorder (NH4+ rotamers,
+    perchlorate H atoms) and atoms on special positions
     (face / edge / corner), that path produced:
 
         * 18× "?" orphan-H fragments (Bug 3)
@@ -339,7 +339,6 @@ def _fragment_table_from_atoms(
     For atoms missing ``_source_index`` we fall back to their position
     in ``atoms``; that's correct only when ``atoms is raw_atoms``.
     """
-    ops = scene_ops()
     mol_indices = getattr(molcrys_analysis, "mol_indices", None) or []
     if not atoms:
         return [], []
@@ -354,7 +353,7 @@ def _fragment_table_from_atoms(
     pool_source_idx: list[int] = []
     pool_image_shift: list[tuple[int, int, int]] = []
     for local_idx, atom in enumerate(atoms):
-        if ops.is_minor(atom) and not include_minor:
+        if disorder.is_minor(atom) and not include_minor:
             continue
         raw_idx = int(atom.get("_source_index", local_idx))
         shift = atom.get("_image_shift") or (0, 0, 0)
@@ -397,12 +396,12 @@ def _fragment_table_from_atoms(
         site_indices = sorted(pool_source_idx[idx] for idx in component)
         component_atoms = [pool_kept[idx] for idx in component]
         heavy_atoms = [atom for atom in component_atoms if atom["elem"] != "H"]
-        # Do not advertise an unresolved, partial solvent-H singleton as a
-        # chemical species named ``?``. MCK remains the connectivity source;
-        # MatterVis merely omits a non-species from topology selection.
+        # Do not advertise a partial solvent-H singleton as a chemical species
+        # named ``?``, whether or not its alternative was chosen as major. MCK
+        # remains the connectivity source; MatterVis merely omits a
+        # non-species from topology selection.
         if not heavy_atoms and all(
-            atom.get("is_disordered", False)
-            and not atom.get("disorder_resolved", False)
+            atom.get("is_disordered", False) and disorder.occupancy(atom) < 0.999
             for atom in component_atoms
         ):
             continue
@@ -413,7 +412,7 @@ def _fragment_table_from_atoms(
         center_cart = np.mean([atom["cart"] for atom in center_atoms], axis=0)
         center_frac = np.mean([atom["frac"] for atom in center_atoms], axis=0)
         # Disorder-aware heavy-atom counts: atoms that belong to the
-        # same SHELX disorder assembly (e.g. PEP's C1/C1A pair, both
+        # same SHELX disorder assembly (e.g. a C1/C1A pair, both
         # ``da="B"`` with ``dg`` 1 vs 2) collapse to one chemical
         # carbon, so the displayed formula matches what the molecule
         # actually contains rather than counting both alternatives.
@@ -421,19 +420,18 @@ def _fragment_table_from_atoms(
         assemblies: dict[tuple[str, str], dict[str, int]] = {}
         for atom in heavy_atoms:
             elem = atom["elem"]
-            da = str(atom.get("da") or ".").strip()
-            dg = str(atom.get("dg") or ".").strip()
-            if da in ("", ".", "?"):
+            entry = disorder.record(atom)
+            if not entry.assembly or entry.alternative is None:
                 elem_counts[elem] = elem_counts.get(elem, 0) + 1
                 continue
-            bucket = assemblies.setdefault((elem, da), {})
-            bucket[dg] = bucket.get(dg, 0) + 1
+            bucket = assemblies.setdefault((elem, entry.assembly), {})
+            bucket[entry.alternative] = bucket.get(entry.alternative, 0) + 1
         for (elem, _da), bucket in assemblies.items():
             elem_counts[elem] = elem_counts.get(elem, 0) + max(bucket.values())
         # Hill-ish ordering for the public formula: C, N, then alphabetical.
         # (Pure mineral fragments without C come out alphabetical.) The result
         # is a stable string identifier we can group on across A/B/X labels --
-        # e.g. "C8N1" is the DAP-4 DABCO ring; "N1" is the NH4+.
+        # e.g. "C8N1" is an eight-carbon, one-nitrogen ring; "N1" is NH4+.
         ordered: list[tuple[str, int]] = []
         for elem in ("C", "N"):
             if elem in elem_counts:
@@ -465,9 +463,9 @@ def _fragment_table_from_atoms(
     # A2B(ClO4)4: B is the *smaller* non-X cluster. This handles three cases:
     #   1. Real metal B-site: single heavy atom (size = 1) is the smallest by
     #      definition -> B. Organic cations are bigger -> A.
-    #   2. Pure organic salt with two distinct cation sizes (e.g. PEP has
+    #   2. Pure organic salt with two distinct cation sizes (e.g. cations with
     #      heavy=4 and heavy=6 cations): smallest -> B, larger -> A.
-    #   3. Pure organic salt with a single cation type (e.g. DAP-4 has two
+    #   3. Pure organic salt with a single cation type (e.g. two
     #      identical heavy=8 cations): only one size class exists -> all A.
     # Non-organic, non-X clusters (e.g. lone halide counterions) fall through
     # to "?" so they don't pollute either A or B.
@@ -824,30 +822,6 @@ def build_bundle_scene(
     return transformed
 
 
-# Diagonal viewing direction used as the upload fallback when no preset
-# matches. Matches Plotly's default (1.25, 1.25, 1.25) eye direction with
-# +c as the screen-up axis, so any non-cubic cell still shows depth
-# instead of collapsing into a flat ab-plane projection. Stored as a
-# unit vector so ``view_rotation`` doesn't need to renormalise.
-_UPLOAD_DEFAULT_VIEW_DIR = np.array([1.0, 1.0, 1.0], dtype=float) / np.sqrt(3.0)
-_UPLOAD_DEFAULT_UP = np.array([0.0, 0.0, 1.0], dtype=float)
-
-
-def _upload_default_view(
-    name: str, preset: Optional[Dict[str, Any]]
-) -> tuple[np.ndarray, np.ndarray]:
-    """Pick an initial ``(view_direction, up)`` for an uploaded CIF.
-
-    Tries an exact preset entry first, then a stem match (so ``SY_3``
-    honours the ``SY`` preset), then falls back to a 3D-friendly
-    diagonal so elongated cells don't render as flat 2D projections.
-    """
-    found = _upload_preset_view(name, preset)
-    if found is not None:
-        return found
-    return _UPLOAD_DEFAULT_VIEW_DIR.copy(), _UPLOAD_DEFAULT_UP.copy()
-
-
 def _upload_preset_view(
     name: str, preset: Optional[Dict[str, Any]]
 ) -> tuple[np.ndarray, np.ndarray] | None:
@@ -892,7 +866,6 @@ def build_loaded_crystal(
     title: Optional[str] = None,
     preset: Optional[Dict[str, Any]] = None,
     source: str = "catalog",
-    view_weights: Optional[Dict[str, float]] = None,
     bond_scale: float | None = None,
     bond_thresholds: dict[tuple[str, str], float] | dict[str, float] | None = None,
     ops=None,
@@ -901,7 +874,7 @@ def build_loaded_crystal(
     """Parse CIF (or the first stored MRYX structure) into the shared pipeline.
 
     ``view_strategy`` overrides the source's default initial direction
-    (``mat_viewer.viewpoint.ENTRY_DEFAULT_STRATEGIES``); a preset camera
+    (``mat_viewer.viewpoint.VIEW_STRATEGIES``); a preset camera
     still wins.
     """
     from ..structure.cif_parse import load_cif
@@ -913,7 +886,7 @@ def build_loaded_crystal(
 
         return build_mryx_bundle(
             path=cif_path, name=name, title=title, preset=preset, source=source,
-            view_weights=view_weights, bond_scale=bond_scale,
+            bond_scale=bond_scale,
             bond_thresholds=bond_thresholds, view_strategy=view_strategy,
         )
     with perf_log.time_block(
@@ -945,7 +918,6 @@ def build_loaded_crystal(
         title=title,
         preset=preset,
         source=source,
-        view_weights=view_weights,
         view_strategy=view_strategy,
         bond_scale=bond_scale,
         bond_thresholds=bond_thresholds,

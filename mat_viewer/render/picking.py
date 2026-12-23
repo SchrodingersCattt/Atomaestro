@@ -13,6 +13,7 @@ import json
 import math
 from collections.abc import Mapping
 from typing import Any, Iterable
+from .. import disorder as disorder_model
 
 
 def _text(value: Any) -> str:
@@ -90,7 +91,7 @@ def atom_instance_id(atom: Mapping[str, Any], display_index: int | None = None) 
         or atom.get("disorder_part")
         or atom.get("_disorder_group")
         or atom.get("disorder_group")
-        or atom.get("dg")
+        or disorder_model.tag_values(atom)[1]
     )
     if not disorder and atom.get("part") not in (None, "", ".", 0, "0"):
         disorder = atom["part"]
@@ -133,10 +134,8 @@ _PART_GROUP_KEYS = (
     "_disorder_group",
     "disorder_part",
     "_disorder_part",
-    "_mv_auto_disorder_group",
-    "dg",
+    "resolved_part",
 )
-_PART_ASSEMBLY_KEYS = ("disorder_assembly", "da")
 
 
 def _part_field(value: Any) -> tuple[str, str | None]:
@@ -160,30 +159,27 @@ def _part_field(value: Any) -> tuple[str, str | None]:
 def disorder_part_label(atom: Mapping[str, Any]) -> str | None:
     """Return this atom's disorder PART label, or None when it has none.
 
-    Loader atoms carry the group on ``dg`` (and the assembly on ``da``).
-    Older payloads use ``part`` / ``disorder_group``. The first real group
-    wins. Group 0 is ordered membership, not a PART shared by every
+    Loader atoms answer through the disorder model. Older payloads use
+    ``part`` / ``disorder_group``. The first real group wins. Group 0 is ordered membership, not a PART shared by every
     undisordered site.
     """
 
+    assembly = disorder_model.tag_values(atom)[0]
+    tokens = dict(atom)
+    tokens["resolved_part"] = disorder_model.part_token(atom)
     saw_ordered = False
     for key in _PART_GROUP_KEYS:
-        if key not in atom:
+        if key not in tokens:
             continue
-        state, token = _part_field(atom.get(key))
+        state, token = _part_field(tokens.get(key))
         if state == "part":
             return token
         if state == "ordered":
             saw_ordered = True
     if saw_ordered:
         return None
-    for key in _PART_ASSEMBLY_KEYS:
-        if key not in atom:
-            continue
-        state, token = _part_field(atom.get(key))
-        if state == "part":
-            return token
-    return None
+    state, token = _part_field(assembly)
+    return token if state == "part" else None
 
 
 def atom_parent_targets(atom: Mapping[str, Any], fragment_label: Any = None) -> list[dict[str, Any]]:

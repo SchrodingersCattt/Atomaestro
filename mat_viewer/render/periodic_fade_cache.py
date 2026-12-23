@@ -51,13 +51,14 @@ def periodic_fade_cache_key(
     ``show_minor``), and the per-group atom opacity in ``atom_groups`` order.
     Group selectors/ids/visibility are already in the atom-group key. Raw
     values are keyed (absent stays ``None``) so the policy defaults live
-    only in ``style.disorder`` / ``periodic_fade``.
+    only in ``mat_viewer.disorder`` / ``periodic_fade``.
 
     With ``scene`` given, the key is empty when that scene cannot produce a
     stub for any style (see ``periodic_fade_scene_eligible``).
     """
     style = style or {}
-    if not periodic_fade_enabled(style):
+    # Resolved switch: an unset fade on a strict cell is off (empty key).
+    if not periodic_fade_enabled(style, scene):
         return ()
     if scene is not None and not periodic_fade_scene_eligible(scene):
         return ()

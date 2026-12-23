@@ -168,11 +168,14 @@ def test_mixed_rank_only_the_periodic_component_extends():
     scene = _mixed_rank_scene()
     assert scene["connectivity_rank"] == 1
     stubs = outward_periodic_stubs(scene)
-    assert _pairs(stubs) == {(0, 1)}
-    (stub,) = stubs
-    assert stub.partner_image == (0, 0, -1)
-    end_frac = np.asarray(stub.end) @ np.linalg.inv(ORTHO)
-    assert end_frac == pytest.approx([0.5, 0.5, -0.5], abs=1e-9)
+    # The drawn Pb-I segment of the chain has two ends; the cation none.
+    assert _pairs(stubs) == {(0, 1), (1, 0)}
+    by_start = {stub.start_source_index: stub for stub in stubs}
+    assert by_start[0].partner_image == (0, 0, -1)
+    assert by_start[1].partner_image == (0, 0, 1)
+    inverse = np.linalg.inv(ORTHO)
+    assert np.asarray(by_start[0].end) @ inverse == pytest.approx([0.5, 0.5, -0.5], abs=1e-9)
+    assert np.asarray(by_start[1].end) @ inverse == pytest.approx([0.5, 0.5, 1.0], abs=1e-9)
 
 
 def test_mixed_rank_gate_is_what_removes_the_cation_stubs():
@@ -180,14 +183,13 @@ def test_mixed_rank_gate_is_what_removes_the_cation_stubs():
     scene = _mixed_rank_scene()
     for source in scene["_canonical_source_atoms"][2:]:
         source["_periodic_component_rank"] = 1
-    assert _pairs(outward_periodic_stubs(scene)) == {(0, 1), (2, 3), (3, 2)}
+    assert _pairs(outward_periodic_stubs(scene)) == {(0, 1), (1, 0), (2, 3), (3, 2)}
 
 
 def test_mixed_rank_render_plan_and_plotly_skip_discrete_cation():
     scene = _mixed_rank_scene()
     stubs = _stub_primitives(_plan(scene))
-    assert len(stubs) == 1
-    assert stubs[0].metadata["atom_indices"] == [0]
+    assert sorted(stub.metadata["atom_indices"] for stub in stubs) == [[0], [1]]
     traces = plotly_periodic_fade_traces(scene, {"fade_periodic_bonds": True})
     control = _mixed_rank_scene()
     for source in control["_canonical_source_atoms"][2:]:
@@ -198,7 +200,8 @@ def test_mixed_rank_render_plan_and_plotly_skip_discrete_cation():
         return sum(len(trace["x"]) for trace in items)
 
     assert traces
-    assert vertices(control_traces) == 3 * vertices(traces)
+    # Four stubs (two chain ends, two cation ends) against the two chain ends.
+    assert vertices(control_traces) == 2 * vertices(traces)
 
 
 def test_unstamped_site_has_no_known_rank_and_does_not_extend():
@@ -212,7 +215,11 @@ def test_unstamped_site_has_no_known_rank_and_does_not_extend():
 
 
 def _chain_scene(partner_elem="I", **partner_fields):
-    """Rank-1 chain along c whose only stub runs from site 0 to a site-1 image."""
+    """Rank-1 chain along c drawn as one Pb-X pair.
+
+    Two cuts: Pb (site 0) toward the X image at z = -0.5, and X (site 1)
+    toward the Pb image at z = 1.0. Both have the X site as an endpoint.
+    """
     sites = [("Pb", (0.5, 0.5, 0.0)), (partner_elem, (0.5, 0.5, 0.5))]
     bonds = [(0, 1, (0, 0, 0)), (1, 0, (0, 0, 1))]
     return _synthetic_scene(
@@ -229,7 +236,9 @@ LOW_OCC = {"is_disordered": True, "occ": 0.3, "dg": "1", "da": "A"}
 
 def test_low_occupancy_partner_sets_stub_base_opacity():
     scene = _chain_scene(**LOW_OCC)
-    (stub,) = outward_periodic_stubs(scene)
+    stubs = outward_periodic_stubs(scene)
+    assert len(stubs) == 2
+    (stub,) = [item for item in stubs if item.start_source_index == 0]
     start, partner = stub_endpoints(scene, stub)
     assert start["elem"] == "Pb" and partner["elem"] == "I"
     assert stub_base_opacity(start, partner, {"disorder": "opacity"}) == pytest.approx(0.3)
@@ -247,21 +256,27 @@ def test_disordered_coordination_polymer_stub_matches_ordinary_bond():
         if (p.metadata or {}).get("kind") == "bond"
     }
     assert bond_alphas == {0.3}
-    (stub,) = _stub_primitives(plan)
-    base, tip = stub.metadata[PERIODIC_FADE_RAMP]
-    # The fade multiplies the ordinary two-endpoint bond opacity.
-    assert base == pytest.approx(0.3)
-    assert tip == pytest.approx(0.3 * 0.5)
+    stubs = _stub_primitives(plan)
+    # Both cuts have the low-occupancy X site as one endpoint.
+    assert len(stubs) == 2
+    for stub in stubs:
+        base, tip = stub.metadata[PERIODIC_FADE_RAMP]
+        # The fade multiplies the ordinary two-endpoint bond opacity.
+        assert base == pytest.approx(0.3)
+        assert tip == pytest.approx(0.3 * 0.5)
 
     opaque = _plan(scene, periodic_bond_opacity=0.5, disorder="none")
-    (stub,) = _stub_primitives(opaque)
-    assert stub.metadata[PERIODIC_FADE_RAMP] == pytest.approx((1.0, 0.5))
+    stubs = _stub_primitives(opaque)
+    assert len(stubs) == 2
+    for stub in stubs:
+        assert stub.metadata[PERIODIC_FADE_RAMP] == pytest.approx((1.0, 0.5))
 
 
 def test_minor_partner_makes_the_stub_minor():
     scene = _chain_scene(**LOW_OCC, is_minor=True)
-    (stub,) = _stub_primitives(_plan(scene))
-    assert stub.metadata["mv_minor"] is True
+    stubs = _stub_primitives(_plan(scene))
+    assert len(stubs) == 2
+    assert all(stub.metadata["mv_minor"] is True for stub in stubs)
     traces = plotly_periodic_fade_traces(scene, {"fade_periodic_bonds": True})
     assert traces and all(trace["meta"]["mv_minor"] is True for trace in traces)
 
@@ -274,8 +289,9 @@ def test_zero_occupancy_partner_emits_no_stub():
 
 def test_hidden_hydrogen_partner_gets_no_stub():
     scene = _chain_scene(partner_elem="H")
-    (stub,) = outward_periodic_stubs(scene, style={"show_hydrogen": True})
-    assert stub.partner_source_index == 1
+    stubs = outward_periodic_stubs(scene, style={"show_hydrogen": True})
+    # Pb -> H image and H -> Pb image; hiding H removes both.
+    assert _pairs(stubs) == {(0, 1), (1, 0)}
     assert outward_periodic_stubs(scene, style={"show_hydrogen": False}) == []
     assert _stub_primitives(_plan(scene, show_hydrogen=True))
     assert _stub_primitives(_plan(scene, show_hydrogen=False)) == []
@@ -301,9 +317,13 @@ def test_scene_without_hydrogens_hides_undrawn_hydrogen_partner():
     scene["show_hydrogen"] = False
     assert outward_periodic_stubs(scene) == []
     scene["show_hydrogen"] = True
-    (stub,) = outward_periodic_stubs(scene)
-    assert stub.partner_atom_index is None
-    assert stub_endpoints(scene, stub)[1]["elem"] == "H"
+    stubs = outward_periodic_stubs(scene)
+    # Only Pb is drawn: both of its H partners (z = 0.5 and z = -0.5) are
+    # undrawn nodes, one cut each.
+    assert sorted(stub.partner_image for stub in stubs) == [(0, 0, -1), (0, 0, 0)]
+    for stub in stubs:
+        assert stub.partner_atom_index is None
+        assert stub_endpoints(scene, stub)[1]["elem"] == "H"
 
 
 # ── Triclinic cell ───────────────────────────────────────────────────────
@@ -360,16 +380,22 @@ def test_triclinic_drawn_image_bond_suppresses_its_stub():
         {"i": 0, "j": 2, "start": scene["draw_atoms"][0]["cart"], "end": image["cart"]}
     )
     stubs = outward_periodic_stubs(scene)
-    assert {(s.start_source_index, s.partner_image) for s in stubs} == {(1, (1, 1, 0))}
+    # The Pb cut toward the drawn I image is gone. That image is now an end
+    # of the drawn segment itself: its Pb partner at (-1, -1, 0) is not drawn.
+    assert {(s.start_source_index, s.start_image, s.partner_image) for s in stubs} == {
+        (1, (0, 0, 0), (1, 1, 0)),
+        (1, (-1, -1, 0), (-1, -1, 0)),
+    }
 
 
 def test_wrapped_home_image_is_not_the_stored_shift():
     """Stored shift 0 is display shift +1 after the sites are wrapped.
 
     The drawn Pb atom's ``_image_shift`` is the unwrapped-home offset. Adding
-    that to the stored BondRecord shift names the wrong partner. The stub must
-    use the display image, take its colour from that replica, and disappear
-    once a drawn bond already covers it.
+    that to the stored BondRecord shift names the wrong partner. The cut must
+    use the display image (+1): with the stored shift its partner would be
+    the drawn home I and there would be no cut. Drawing the +1 replica
+    removes the cut, because a drawn partner is never cut.
     """
     lattice = np.diag([10.0, 10.0, 10.0])
     pb_stored = np.array([-0.05, 0.5, 0.5])
@@ -440,23 +466,30 @@ def test_wrapped_home_image_is_not_the_stored_shift():
         "_canonical_source_atoms": sources,
         "_canonical_bond_records": [record],
     }
-    outward = [
-        stub
-        for stub in outward_periodic_stubs(scene)
-        if stub.start_source_index == 0 and stub.partner_source_index == 1
-    ]
-    assert len(outward) == 1
-    stub = outward[0]
+    def outward(items):
+        return [
+            stub
+            for stub in items
+            if stub.start_source_index == 0 and stub.partner_source_index == 1
+        ]
+
+    # The +1 replica is not drawn: the display-frame partner is undrawn.
+    uncut = dict(scene)
+    uncut["draw_atoms"] = draw[:3]
+    (stub,) = outward(outward_periodic_stubs(uncut))
     assert stub.start_image == (0, 0, 0)
     assert stub.partner_image == (1, 0, 0)
-    assert stub.partner_atom_index == 3
+    # A drawn atom of the partner site stands in: the first one, not the decoy.
+    assert stub.partner_atom_index == 1
     end_frac = np.asarray(stub.end) @ np.linalg.inv(lattice)
     assert end_frac == pytest.approx([1.05, 0.5, 0.5])
-    traces = plotly_periodic_fade_traces(scene, {"fade_periodic_bonds": True})
+    traces = plotly_periodic_fade_traces(uncut, {"fade_periodic_bonds": True})
     colors = {str(trace["color"]).lower() for trace in traces}
-    assert "#00aa00" in colors
+    assert "#445566" in colors
     assert "#ff00ff" not in colors
 
+    # The partner node drawn (with or without a covering bond): no cut.
+    assert outward(outward_periodic_stubs(scene)) == []
     covered = dict(scene)
     covered["bonds"] = list(scene["bonds"]) + [
         {
@@ -466,10 +499,7 @@ def test_wrapped_home_image_is_not_the_stored_shift():
             "end": draw[3]["cart"],
         }
     ]
-    assert not any(
-        item.start_source_index == 0 and item.partner_image == (1, 0, 0)
-        for item in outward_periodic_stubs(covered)
-    )
+    assert outward(outward_periodic_stubs(covered)) == []
 
 
 def test_style_opacity_rejects_the_same_values_as_render_spec():
@@ -490,10 +520,13 @@ def test_plotly_stub_radius_follows_the_atom_group_scale():
     )
     assert traces
     axis = np.array([3.0, 4.0])
+    radii = set()
     for trace in traces:
         points = np.column_stack((trace["x"], trace["y"], trace["z"]))
         radial = np.linalg.norm(points[:, :2] - axis, axis=1)
-        assert float(np.max(radial)) == pytest.approx(0.4, abs=0.02)
+        radii.add(round(float(np.max(radial)), 1))
+    # Radius follows the start atom's group scale: Pb (x2) and I (x1).
+    assert radii == {0.4, 0.2}
 
 
 # ── CLI wiring ───────────────────────────────────────────────────────────
@@ -510,7 +543,8 @@ def _render_args(*extra):
 def test_cli_fade_fields_are_validated():
     from mat_viewer.render.cli_controls import periodic_fade_render_fields
 
-    assert periodic_fade_render_fields(_render_args())["fade_periodic_bonds"] is True
+    # No flag is "unset" (None); the scene decides (off for a strict cell).
+    assert periodic_fade_render_fields(_render_args())["fade_periodic_bonds"] is None
     assert periodic_fade_render_fields(_render_args("--no-fade-periodic-bonds")) == {
         "fade_periodic_bonds": False,
         "periodic_bond_opacity": 0.0,
@@ -589,7 +623,9 @@ def test_mat_vis_render_forwards_fade_flags_to_render_plan(
     )
     assert json.loads(capsys.readouterr().out)["ok"] is True
     spec = captured["render_spec"]
-    assert spec.fade_periodic_bonds is (fade is not False)
+    # The tri-state flag reaches RenderSpec unchanged; None is resolved per
+    # scene by ``resolve_periodic_fade``.
+    assert spec.fade_periodic_bonds is fade
     assert spec.periodic_bond_opacity == pytest.approx(0.25 if fade else 0.0)
     plan = prepare_render(
         captured["structure"],

@@ -38,72 +38,13 @@ def _fast_view_metadata(backend: "ViewerBackend", state: dict[str, Any], camera_
         "M": _json_safe(scene.get("M")),
         "camera": _json_safe(_plotly_camera(camera) or backend.default_camera(state)),
         "default_camera": _json_safe(backend.default_camera(state)),
-        "projection": _coerce_projection(state.get("projection", "perspective")),
+        "projection": _coerce_projection(state.get("projection", "orthographic")),
         "camera_revision": int(state.get("camera_revision", 0) or 0),
         "display_options": display_options,
         "axis_scale": axis_scale,
         "minor_opacity": float(state.get("minor_opacity", 0.35) or 0.35),
     }
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-
-
-def _fast_style_patch_for_figure(
-    figure: Optional[dict[str, Any]],
-    *,
-    display_options: Iterable[str] | None,
-    minor_opacity: float | None = None,
-) -> Patch | Any:
-    """Patch trace visibility/opacity for style-only controls.
-
-    The renderer stamps role metadata onto traces. This helper only flips
-    those lightweight fields and never rebuilds Mesh3d coordinates.
-    """
-    if not isinstance(figure, dict):
-        return no_update
-    options = set(display_options or [])
-    show_labels = "labels" in options
-    show_axes = "axes" in options
-    show_unit_cell = "unit_cell_box" in options
-    minor_only = "minor_only" in options
-    patch = Patch()
-    changed = False
-    try:
-        minor_alpha = max(0.05, float(minor_opacity)) if minor_opacity is not None else None
-    except (TypeError, ValueError):
-        minor_alpha = None
-
-    for idx, trace in enumerate(figure.get("data") or []):
-        if not isinstance(trace, dict):
-            continue
-        meta = trace.get("meta") if isinstance(trace.get("meta"), dict) else {}
-        role = meta.get("mv_role") or trace.get("name")
-        is_minor = bool(meta.get("mv_minor", False))
-        hide_on_minor_only = bool(meta.get("mv_hide_on_minor_only", False))
-        visible: bool | None = None
-        if role in {"labels", "atom-label", "atom-label-major", "atom-label-minor"}:
-            visible = show_labels and (not minor_only or is_minor)
-        elif role in {"axes", "axes-shafts", "axes-labels"}:
-            visible = show_axes
-        elif role in {"unit_cell", "unit-cell", "unit-cell-box"}:
-            visible = show_unit_cell
-        elif role in {"atom", "bond", "atom_selection", "bond_selection"} and minor_only and not is_minor:
-            visible = False
-        elif role in {"atom", "bond", "atom_selection", "bond_selection"} and not minor_only:
-            visible = True
-        elif hide_on_minor_only and minor_only:
-            visible = False
-        elif hide_on_minor_only:
-            visible = True
-        if visible is not None:
-            patch["data"][idx]["visible"] = visible
-            changed = True
-        if minor_alpha is not None and is_minor and role in {"atom", "bond", "minor_overlay", "minor-outline", "minor-bond"}:
-            if trace.get("type") == "scatter3d":
-                patch["data"][idx]["marker"]["opacity"] = minor_alpha
-            else:
-                patch["data"][idx]["opacity"] = minor_alpha
-            changed = True
-    return patch if changed else no_update
 
 
 def _polyhedron_enabled_lookup(state: Optional[dict[str, Any]]) -> dict[str, bool]:

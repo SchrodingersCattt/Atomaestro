@@ -24,6 +24,7 @@ from ..loader.lammps_batch import (
     repeat_frame,
 )
 from ..loader.structure_input import load_atomistic_input, load_structure_input
+from ..structure.inspect import default_show_unit_cell
 from .animation_time import draw_time_label, resolve_animation_times
 from .contracts import CameraSpec, TextPrimitive
 from .cpu.batch import NUMBA_AVAILABLE, render_frame_batch, warm_batch_renderer
@@ -158,6 +159,13 @@ def load_frame_batches(
     return frames
 
 
+def _frame_show_cell(frame: FrameBatch, show_cell: bool | None) -> bool:
+    """Array frames are drawn whole, so they take the ``unit_cell`` default."""
+    if show_cell is not None:
+        return bool(show_cell)
+    return default_show_unit_cell({"pbc": frame.pbc}, "unit_cell")
+
+
 def _frame_camera_points(
     frames: Sequence[FrameBatch],
     *,
@@ -173,10 +181,7 @@ def _frame_camera_points(
             positions = positions[frame.atomic_numbers != 1]
         if len(positions):
             chunks.append(np.asarray(positions, dtype=float))
-        cell_is_visible = (
-            bool(np.any(frame.pbc)) if show_cell is None else bool(show_cell)
-        )
-        if cell_is_visible:
+        if _frame_show_cell(frame, show_cell):
             chunks.append(frame_box_corners(frame))
     if chunks:
         return np.concatenate(chunks, axis=0)
@@ -196,6 +201,8 @@ def fit_shared_frame_camera(
     height: int,
     projection: str,
     camera_axis: str | None,
+    camera_options: dict | None = None,
+    default_view: tuple | None = None,
     view_direction: tuple[float, float, float] | None,
     camera_position: tuple[float, float, float] | None,
     camera_up: tuple[float, float, float] | None,
@@ -223,16 +230,22 @@ def fit_shared_frame_camera(
         direction = np.asarray(view_direction, dtype=float)
     elif camera_position is not None:
         direction = np.asarray(camera_position, dtype=float) - target
+    elif default_view is not None and camera_axis is None:
+        # Chosen by the CLI from the general plan of the first frame.
+        direction = np.asarray(default_view[0], dtype=float)
+        camera_default_up = np.asarray(default_view[1], dtype=float)
     else:
-        from ..math.rotation import axis_camera_basis, largest_face_camera_axis
+        from ..viewpoint.recommend import lattice_camera
 
-        axis = camera_axis or largest_face_camera_axis(matrix)
-        direction = axis_camera_basis(matrix, axis)[2]
+        direction, camera_default_up = lattice_camera(
+            matrix, camera_axis, **(camera_options or {})
+        )
     norm = float(np.linalg.norm(direction))
     if norm <= 1.0e-12:
         raise ValueError("camera direction must be non-zero")
     direction /= norm
-    up = np.asarray(camera_up if camera_up is not None else matrix[1], dtype=float)
+    default_up = camera_default_up if view_direction is None and camera_position is None else matrix[1]
+    up = np.asarray(camera_up if camera_up is not None else default_up, dtype=float)
     if np.linalg.norm(up) <= 1.0e-12 or np.linalg.norm(np.cross(direction, up)) < 1e-10:
         up = np.asarray([0.0, 1.0, 0.0])
         if np.linalg.norm(np.cross(direction, up)) < 1e-10:
@@ -329,7 +342,7 @@ def _render_one(
         atom_scale=atom_scale,
         background=background,
         show_hydrogen=show_hydrogen,
-        show_cell=bool(np.any(frame.pbc)) if show_cell is None else show_cell,
+        show_cell=_frame_show_cell(frame, show_cell),
         cell_color=cell_color,
         cell_width_px=cell_width_px * scale,
         bonds=bonds,
@@ -395,6 +408,8 @@ def render_array_input(
     fps: float,
     projection: str,
     camera_axis: str | None,
+    camera_options: dict | None = None,
+    default_view: tuple | None = None,
     view_direction: tuple[float, float, float] | None,
     camera_position: tuple[float, float, float] | None,
     camera_up: tuple[float, float, float] | None,
@@ -494,11 +509,7 @@ def render_array_input(
     if repeat != (1, 1, 1):
         frames = tuple(repeat_frame(frame, repeat) for frame in frames)
     repeated_property = time.perf_counter()
-    cell_is_visible = (
-        any(bool(np.any(frame.pbc)) for frame in frames)
-        if show_cell is None
-        else bool(show_cell)
-    )
+    cell_is_visible = any(_frame_show_cell(frame, show_cell) for frame in frames)
     content_width = width
     if property_metadata_payload and property_metadata_payload["show_colorbar"]:
         reserve = min(max(float(width) * 0.14, 72.0), 128.0)
@@ -515,6 +526,8 @@ def render_array_input(
         height=height,
         projection=projection,
         camera_axis=camera_axis,
+        camera_options=camera_options,
+        default_view=default_view,
         view_direction=view_direction,
         camera_position=camera_position,
         camera_up=camera_up,

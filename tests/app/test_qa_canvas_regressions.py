@@ -328,36 +328,46 @@ def _home_atoms(atoms: list) -> list:
     ]
 
 
-def _supercell_edge_count(records: list, counts: tuple[int, int, int]) -> int:
-    """How many sticks a repeat lifts from canonical neighbor-list edges.
+def _closed_block_nodes(scene: dict, counts: tuple[int, int, int]) -> set:
+    """``(site, image)`` nodes of the base cell translated over the block.
 
-    A record ``(left, right, S)`` is drawn once for every left image inside
-    the repeat whose partner image is also inside. The reverse record is the
-    same stick. Intra-home bonds alone under-count edges whose other end
-    sat on a boundary replica of the single cell.
+    The single cell draws its home sites plus the copies that close it. A
+    closed repeat draws that same set at every block offset, once each.
     """
-    seen: set[tuple] = set()
-    total = 0
+    from itertools import product
+
+    from mat_viewer.scene.core import source_image_identity
+
+    sources = scene["_canonical_source_atoms"]
+    base = {
+        source_image_identity(atom, sources, index)
+        for index, atom in enumerate(scene.get("draw_atoms") or [])
+    }
+    return {
+        (site, tuple(image[axis] + offset[axis] for axis in range(3)))
+        for site, image in base
+        for offset in product(*(range(n) for n in counts))
+    }
+
+
+def _edges_within(scene: dict, nodes: set) -> int:
+    """Canonical edges with both endpoint nodes drawn, each counted once."""
+    from mat_viewer.scene.periodic import display_bond_records
+
+    records = display_bond_records(
+        scene["_canonical_source_atoms"], scene["_canonical_bond_records"]
+    )
+    edges = set()
     for record in records:
-        left = int(record["left"])
-        right = int(record["right"])
+        left, right = int(record["left"]), int(record["right"])
         shift = tuple(int(value) for value in record["right_image_shift"])
-        if left > right or (left == right and shift > tuple(-value for value in shift)):
-            left, right = right, left
-            shift = tuple(-value for value in shift)
-        key = (left, right, shift)
-        if key in seen:
-            continue
-        seen.add(key)
-        copies = 1
-        for size, delta in zip(counts, shift):
-            room = size - abs(delta)
-            if room <= 0:
-                copies = 0
-                break
-            copies *= room
-        total += copies
-    return total
+        for site, image in nodes:
+            if site != left:
+                continue
+            partner = (right, tuple(image[axis] + shift[axis] for axis in range(3)))
+            if partner in nodes:
+                edges.add(frozenset({(site, image), partner}))
+    return len(edges)
 
 
 def test_repeat_counts_differ_and_clear_removes_them(tmp_path: Path):
@@ -368,7 +378,6 @@ def test_repeat_counts_differ_and_clear_removes_them(tmp_path: Path):
         base_scene = backend.scene_for_state(backend.get_state(scene_id))
         base_atoms = list(base_scene.get("draw_atoms") or [])
         home = _home_atoms(base_atoms)
-        records = list(base_scene.get("_canonical_bond_records") or [])
         backend.add_transform("repeat", {"a": 2, "b": 2, "c": 2}, scene_id=scene_id)
         two_scene = backend.scene_for_state(backend.get_state(scene_id))
         two_atoms = list(two_scene.get("draw_atoms") or [])
@@ -378,9 +387,12 @@ def test_repeat_counts_differ_and_clear_removes_them(tmp_path: Path):
             source_image_identity(atom, two_scene["_canonical_source_atoms"], index)
             for index, atom in enumerate(two_atoms)
         ]
-        assert len(two_atoms) == len(home) * 8
-        assert len(set(identities)) == len(identities)
-        assert len(two_scene.get("bonds") or []) == _supercell_edge_count(records, (2, 2, 2))
+        # The block is closed like the single cell, so it holds the base
+        # cell's drawn nodes at every offset, without duplicates.
+        two_nodes = _closed_block_nodes(base_scene, (2, 2, 2))
+        assert len(two_atoms) == len(two_nodes) > len(home) * 8
+        assert set(identities) == two_nodes
+        assert len(two_scene.get("bonds") or []) == _edges_within(base_scene, two_nodes)
         fig, _ = backend.figure_for_state(backend.get_state(scene_id))
         box = next(trace for trace in fig.data if getattr(trace, "name", "") == "unit-cell-box")
         # The outline is the supercell, not the home cell the repeats grew out of.
@@ -392,8 +404,9 @@ def test_repeat_counts_differ_and_clear_removes_them(tmp_path: Path):
         backend.add_transform("repeat", {"a": 3, "b": 3, "c": 3}, scene_id=scene_id)
         three_scene = backend.scene_for_state(backend.get_state(scene_id))
         three = len(three_scene.get("draw_atoms") or [])
-        assert three == len(home) * 27
-        assert len(three_scene.get("bonds") or []) == _supercell_edge_count(records, (3, 3, 3))
+        three_nodes = _closed_block_nodes(base_scene, (3, 3, 3))
+        assert three == len(three_nodes) > len(home) * 27
+        assert len(three_scene.get("bonds") or []) == _edges_within(base_scene, three_nodes)
         assert len(two_atoms) != three
         backend.commit_patch({"transforms": []}, scene_id=scene_id, broadcast=False)
         cleared = backend.scene_for_state(backend.get_state(scene_id))

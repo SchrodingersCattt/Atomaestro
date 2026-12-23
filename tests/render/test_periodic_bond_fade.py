@@ -82,8 +82,9 @@ def _stub_primitives(plan):
     ]
 
 
-def test_default_style_enables_periodic_fade():
-    assert DEFAULT_STYLE["fade_periodic_bonds"] is True
+def test_default_style_leaves_periodic_fade_unset():
+    # Unset (None) resolves per scene: on, except off for a strict cell.
+    assert DEFAULT_STYLE["fade_periodic_bonds"] is None
     assert DEFAULT_STYLE["periodic_bond_opacity"] == pytest.approx(0.0)
 
 
@@ -225,9 +226,19 @@ def test_hidden_starts_emit_no_stubs():
     assert _stub_primitives(plan) == []
 
 
-def test_translated_1d_chain_only_outward_ends():
-    """Atoms off the cell face still only emit outward continuations."""
+def test_translated_1d_chain_translates_its_stubs():
+    """A rigid Cartesian shift of the drawing moves every stub with it.
+
+    Cuts are decided on ``(site, image)`` nodes, not on where the atoms sit
+    relative to the cell, so the same two ends are cut and each stub moves
+    by exactly the shift.
+    """
     scene = _scene(CHAIN)
+    before = {
+        (s.start_source_index, s.start_image, s.partner_source_index, s.partner_image): s
+        for s in outward_periodic_stubs(scene)
+    }
+    assert len(before) == 2
     lattice = np.asarray(scene["M"], dtype=float)
     shift = 0.25 * lattice[2]
     for atom in scene["draw_atoms"]:
@@ -235,17 +246,14 @@ def test_translated_1d_chain_only_outward_ends():
     for bond in scene["bonds"]:
         bond["start"] = list(np.asarray(bond["start"], dtype=float) + shift)
         bond["end"] = list(np.asarray(bond["end"], dtype=float) + shift)
-    stubs = outward_periodic_stubs(scene)
-    assert stubs
-    inverse = np.linalg.inv(lattice)
-    for stub in stubs:
-        start_f = np.asarray(stub.start, dtype=float) @ inverse
-        end_f = np.asarray(stub.end, dtype=float) @ inverse
-        assert np.all(start_f >= -1e-4) and np.all(start_f <= 1.0 + 1e-4)
-        assert np.any(end_f < -1e-4) or np.any(end_f > 1.0 + 1e-4)
-        # Displacement leaves the cell; never points back inside from a
-        # start that is already outside.
-        assert not (np.all(end_f >= -1e-4) and np.all(end_f <= 1.0 + 1e-4))
+    after = {
+        (s.start_source_index, s.start_image, s.partner_source_index, s.partner_image): s
+        for s in outward_periodic_stubs(scene)
+    }
+    assert set(after) == set(before)
+    for key, stub in after.items():
+        assert np.subtract(stub.start, before[key].start) == pytest.approx(shift)
+        assert np.subtract(stub.end, before[key].end) == pytest.approx(shift)
 
 
 def test_partial_pbc_skips_nonperiodic_axes():
@@ -271,33 +279,68 @@ def test_partial_pbc_skips_nonperiodic_axes():
 def test_rank0_molecule_emits_no_periodic_stubs():
     scene = _scene(CHAIN)
     scene = dict(scene)
+    expected = len(outward_periodic_stubs(scene))
+    assert expected == 2
     scene["connectivity_rank"] = 0
     assert outward_periodic_stubs(scene) == []
     scene["connectivity_rank"] = 1
-    scene["display_mode"] = "cluster"
-    assert outward_periodic_stubs(scene) == []
-    scene["display_mode"] = "asymmetric_unit"
-    assert outward_periodic_stubs(scene) == []
+    # The per-component gate: rank-0 sites never cut, whatever the scene rank.
+    import copy
+
+    finite = copy.deepcopy(scene)
+    for source in finite["_canonical_source_atoms"]:
+        source["_periodic_component_rank"] = 0
+    assert outward_periodic_stubs(finite) == []
+    # No display-mode gate: the same drawn set has the same cuts whatever
+    # mode label the scene carries.
+    for mode in ("cluster", "asymmetric_unit", "formula_unit"):
+        scene["display_mode"] = mode
+        assert len(outward_periodic_stubs(scene)) == expected, mode
 
 
 def test_boundary_replicas_do_not_emit_inward_stubs():
+    """Every stub points away from the drawn segment of the chain.
+
+    Adding the next bridging-halide image beyond the top Pb moves that cut
+    outward (to the new end) instead of adding an inward stub, and a second
+    drawing of an already drawn node adds nothing.
+    """
+    import copy
+
     scene = _scene(CHAIN)
-    # Synthesize a replica start strictly outside the cell with a vector that
-    # points back into the cell — must not become a stub.
     lattice = np.asarray(scene["M"], dtype=float)
-    outside = scene["draw_atoms"][0].copy()
-    outside["cart"] = list(np.asarray(outside["cart"], dtype=float) + 1.4 * lattice[2])
-    outside["_image_shift"] = (0, 0, 2)
-    outside["_source_index"] = 0
-    scene = dict(scene)
-    scene["draw_atoms"] = list(scene["draw_atoms"]) + [outside]
-    stubs = outward_periodic_stubs(scene)
     inverse = np.linalg.inv(lattice)
+    stubs = outward_periodic_stubs(scene)
+    top_pb = max(
+        (s for s in stubs if s.start_image[2] == 1), key=lambda s: s.start[2]
+    )
+    bridge_index = next(
+        index
+        for index, atom in enumerate(scene["draw_atoms"])
+        if atom["_source_index"] == top_pb.partner_source_index
+        and abs(float(atom["frac"][2]) - 0.5) < 1e-6
+    )
+    extended = copy.deepcopy(scene)
+    image = copy.deepcopy(extended["draw_atoms"][bridge_index])
+    image["frac"] = list(np.asarray(image["frac"], dtype=float) + [0.0, 0.0, 1.0])
+    image["cart"] = list(np.asarray(image["cart"], dtype=float) + lattice[2])
+    extended["draw_atoms"].append(image)
+    # A second drawing of an already drawn node (frac unchanged).
+    extended["draw_atoms"].append(copy.deepcopy(extended["draw_atoms"][0]))
+    stubs = outward_periodic_stubs(extended)
+    assert len(stubs) == 2
+    z = [
+        float(np.asarray(atom["cart"], dtype=float) @ inverse[:, 2])
+        for atom in extended["draw_atoms"]
+    ]
+    low, high = min(z), max(z)
     for stub in stubs:
-        start_f = np.asarray(stub.start, dtype=float) @ inverse
-        # Starts must stay inside/on the reference cell along periodic axes.
-        assert float(start_f[2]) >= -1e-4
-        assert float(start_f[2]) <= 1.0 + 1e-4
+        end_z = float(np.asarray(stub.end, dtype=float) @ inverse[:, 2])
+        assert end_z < low - 1e-4 or end_z > high + 1e-4
+    # The top cut now starts on the added bridging image.
+    assert {s.start_source_index for s in stubs if s.start_image[2] == 1} == {
+        top_pb.partner_source_index
+    }
 
 
 def test_hetero_stub_alpha_monotonic_no_mid_bump():
@@ -509,7 +552,17 @@ def test_drawn_suppression_prefers_topology_over_cartesian():
     scene = build_bundle_scene(
         _loaded(CHAIN), display_mode="unit_cell", include_boundary_replicas=False
     )
-    stub = outward_periodic_stubs(scene)[0]
+    stubs = outward_periodic_stubs(scene)
+    # Strict cell: one cut at each end of the drawn chain segment.
+    assert len(stubs) == 2
+    stub = stubs[0]
+    key = (stub.start_source_index, stub.start_image, stub.partner_source_index, stub.partner_image)
+
+    def keys(items):
+        return {
+            (s.start_source_index, s.start_image, s.partner_source_index, s.partner_image)
+            for s in items
+        }
 
     # Drawn bond whose endpoints are topologically the stub's pair but whose
     # cartesian endpoints are elsewhere → suppressed by topology.
@@ -534,7 +587,9 @@ def test_drawn_suppression_prefers_topology_over_cartesian():
             "end": [98.0, 98.0, 98.0],
         }
     )
-    assert outward_periodic_stubs(topo) == []
+    remaining = outward_periodic_stubs(topo)
+    assert key not in keys(remaining)
+    assert len(remaining) == 1
 
     # Drawn bond whose cartesian endpoint coincides with the stub end but
     # whose endpoints are a different topological pair → stub survives.
@@ -552,7 +607,7 @@ def test_drawn_suppression_prefers_topology_over_cartesian():
             "end": list(stub.end),
         }
     )
-    assert len(outward_periodic_stubs(cart)) == 1
+    assert keys(outward_periodic_stubs(cart)) == keys(stubs)
 
 
 def test_drawn_suppression_cartesian_fallback_for_unkeyed_bonds():
@@ -561,7 +616,9 @@ def test_drawn_suppression_cartesian_fallback_for_unkeyed_bonds():
     scene = build_bundle_scene(
         _loaded(CHAIN), display_mode="unit_cell", include_boundary_replicas=False
     )
-    stub = outward_periodic_stubs(scene)[0]
+    stubs = outward_periodic_stubs(scene)
+    assert len(stubs) == 2
+    stub = stubs[0]
     unkeyed = copy.deepcopy(scene)
     partner = copy.deepcopy(unkeyed["draw_atoms"][2])
     partner.pop("_source_index", None)
@@ -575,7 +632,8 @@ def test_drawn_suppression_cartesian_fallback_for_unkeyed_bonds():
             "end": list(stub.end),
         }
     )
-    assert outward_periodic_stubs(unkeyed) == []
+    remaining = outward_periodic_stubs(unkeyed)
+    assert remaining == [stubs[1]]
 
 
 def test_plotly_partner_colour_uses_drawn_replica_render_colour():
@@ -626,8 +684,12 @@ def test_bond_groups_do_not_restyle_display_only_stubs():
 @pytest.mark.parametrize(
     "path,expected",
     [
-        (CHAIN, {"unit_cell": {True: 2, False: 1}, "formula_unit": {True: 1, False: 1}}),
-        (MOF, {"unit_cell": {True: 24, False: 3}, "formula_unit": {True: 3, False: 3}}),
+        # A drawn segment of the chain has two ends, one cut each.
+        (CHAIN, {"unit_cell": {True: 2, False: 2}, "formula_unit": {True: 2, False: 2}}),
+        # Closed cell: 8 corner nodes x 3 outward axes. One motif (strict
+        # cell or formula unit): the node's 3 undrawn -a/-b/-c linkers plus
+        # the 3 linker ends whose +a/+b/+c node image is not drawn.
+        (MOF, {"unit_cell": {True: 24, False: 6}, "formula_unit": {True: 6, False: 6}}),
     ],
 )
 def test_formula_unit_vs_unit_cell_stub_counts(path, expected):

@@ -2629,6 +2629,7 @@ let report;
   else if (mode === "narrow-layout") await require("./narrow_layout_browser")(page, clickTab);
   else if (mode === "formula-unit-transforms") await require("./transform_formula_unit_browser")(page, clickTab, waitForServerState);
   else if (mode === "camera-roundtrip") await require("./camera_roundtrip_browser")(page, clickTab, waitForServerState);
+  else if (mode === "shipped-default") await require("./shipped_default_browser")(page, structure);
   else if (mode === "idle-census") await require("./idle_census_browser")(page, settledView);
   else if (soak) report = await require("./serve_soak")(page, {
     clickTab, settledView, readView, serverCamera, waitForDashChange, rightDrag,

@@ -222,9 +222,15 @@ def tag_bonds_with_groups(
     * ``_render_radius_scale``: float -- multiplies the scene-level
       ``style["bond_radius"]`` for this bond.
 
+    ``dash``, ``outline_width``, ``outline_color`` and ``depth_fade`` are
+    validated and copied to ``_render_<key>`` when a rule sets them.
+
     Rules apply in list order; later matching rules win on each
     field independently.
     """
+    from ..render.atom_marks import BOND_MARK_KEYS, validate_mark_style
+
+    marks = [validate_mark_style(group, BOND_MARK_KEYS) for group in bond_groups]
     tagged: List[Dict[str, Any]] = []
     for bond in bonds:
         decorated = dict(bond)
@@ -235,7 +241,7 @@ def tag_bonds_with_groups(
         decorated["_render_opacity_group_id"] = None
         decorated["_render_radius_scale"] = 1.0
         decorated["_render_style"] = None
-        for group in bond_groups:
+        for position, group in enumerate(bond_groups):
             if not bool(group.get("enabled", True)):
                 continue
             selector = group.get("selector") or {}
@@ -257,6 +263,7 @@ def tag_bonds_with_groups(
             style = group.get("style")
             if style:
                 decorated["_render_style"] = str(style)
+            decorated.update(marks[position])
         tagged.append(decorated)
     return tagged
 

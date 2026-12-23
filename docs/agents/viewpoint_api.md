@@ -1,156 +1,144 @@
 # Viewpoint recommendation API
 
 `mat_viewer.viewpoint.recommend_view` is the one function that chooses an
-initial camera direction. Catalog loads, browser uploads, `mat-vis serve
---cif`, the `mat-vis render` default camera (which also feeds static and
-HTML export) and the `recommend` camera action all call it. An explicit
+initial camera. `mat-vis render` (which also feeds static and HTML export),
+the `recommend` camera action, the loader behind catalog, upload and
+`mat-vis serve --cif`, and the TUI initial view all call it. An explicit
 direction or camera from the caller or a preset is never replaced.
 
-```python
-from mat_viewer.viewpoint import recommend_view
+A view is named by five things: an **axis** (`a`, `b`, `c`, `a*`, `b*`,
+`c*`), a **sense** (`+` or `-`), a **vertical** (a real lattice vector `a`,
+`b` or `c`), a **yaw** and a **pitch** in degrees. The camera looks along
+the axis. The vertical lattice vector projects exactly onto screen-up, so
+its edges are vertical and there is no roll. Positive yaw moves the camera
+toward the base view's screen-right (rotation about the vertical). Positive
+pitch moves it up (rotation about the yawed screen-right).
 
-rec = recommend_view(bundle.raw_atoms, bundle.M, bundle.cell,
-                     strategy="occlusion", compound_name=bundle.name,
-                     molcrys_analysis=bundle.molcrys_analysis)
+```python
+from mat_viewer.viewpoint import recommend_view, drawn_from_plan
+
+rec = recommend_view(drawn_from_plan(plan), bundle.M, entry="render")
+rec.axis, rec.sense, rec.vertical, rec.yaw, rec.pitch
 rec.direction, rec.up            # unit vectors, scene toward camera
 rec.to_dict()                    # JSON-safe diagnostics
-rec.camera_spec(target=(0, 0, 0), distance=20.0)  # backend-neutral CameraSpec
 ```
 
-### Scope: the source formula unit
+## The default (`axis_tilt`)
 
-The `occlusion` strategy scores the source structure's MolCrysKit formula
-unit (selected from `atoms` and `molcrys_analysis`), never the displayed
-scene. A supercell, slab, crop or fragment selection on screen does not
-change the input, so `recommend` returns the same direction for every
-display mode of one structure.
+Every scene with a cell uses `axis_tilt`:
+
+- The vertical follows a fixed convention: `a`, `a*`, `b`, `b*` use `c`;
+  `c` and `c*` use `b`. The default never switches it.
+- The tilt is a constant yaw of +2 degrees and pitch of +2 degrees. It is
+  fixed in degrees and does not depend on the output size or `--scale`.
+- The 12 axis and sense candidates are scored as drawn and the lowest score
+  `S = hA + 0.5 hE + 1.0 cE + 0.25 (1 - fill)` wins. `hA` is the
+  hidden fraction of atom-disc area (an atom hidden only by its own bonds is
+  not occluded), `hE` the hidden fraction of cell-edge length (hidden by an
+  atom, a bond or a close edge in front), `cE` the fraction of visible atom
+  area that has a cell edge drawn in front of it, and `fill` how well the
+  projected content matches the frame's aspect ratio (1 is a match). Atom and bond radii are read from the render plan, so
+  the score follows what is drawn.
+- Among the candidates within a preference margin of 0.05 of the lowest
+  score (`PREFERENCE_MARGIN`), the first in the fixed order `c*, a*, b*, c,
+  a, b` (`+` before `-`) is taken. A noise-level score gap therefore does not
+  flip the axis or the side between display modes of one structure. The
+  JSON reports `best_score` (the lowest), `score` (the chosen one) and
+  `preference_margin`.
+- The score is computed on a fixed reference canvas (420 x 360 at scale 1,
+  reported in the JSON as `reference_canvas`), so the choice does not change
+  with the render size.
+
+The score reads the render plan once: all candidates are scored from one
+prepared plan with a vectorised depth buffer, with no scene rebuild per
+candidate.
 
 ## Strategies
 
-| Strategy | Direction |
+| Strategy | View |
 |---|---|
-| `occlusion` | The projected-overlap scorer (`auto_view_dir`). It samples candidate directions, penalizes projected disk overlap with a depth term, and refines the best ones locally. |
-| `largest_face` | Reciprocal normal of the largest lattice face, with the lattice up vector. |
+| `axis_tilt` | The default for a scene with a cell (above). |
+| `axis_search` | Opt-in free search (below). |
+| `largest_face` | Exact axis view along the normal of the largest lattice face, zero tilt. |
+| `molecule` | The default for a scene without a cell: look along the smallest-variance principal axis of the drawn atom centres, signs by positive third moment, up the middle axis (swapped for a portrait frame). When the two smallest variances are within 5 percent, the plane is swept in 15 degree steps (anchored on the atom farthest from the unique axis) and the lowest score wins. A collinear molecule is viewed across its line. |
 | `content_pca` | Content-cloud direction used to frame isosurfaces ([`cube_api.md`](cube_api.md#auto-view)). Needs `content_points`. |
-| `fixed` | A fixed direction: the diagonal `[1, 1, 1]/√3` with `+z` up unless the caller supplies one. |
-| `auto` | Opt-in. `content_pca` when content points are given, otherwise `occlusion` when atoms are given, otherwise `largest_face`. `strategy` names the choice and `reason` says why. |
 
-An unknown strategy raises `ValueError`. An explicitly requested strategy
-without its inputs (for example `occlusion` with no atoms) raises
-`ValueError`. An entry default without atoms falls back to `fixed` and
-records the reason.
+`selection` reports how the view was reached: `scored`, `search`,
+`large_scene`, `lattice_only` (no structure to draw) or `molecule`. An unknown strategy raises
+`ValueError`.
 
-## Entry defaults (version 1)
+## Free search (opt-in)
 
-`ENTRY_DEFAULT_STRATEGIES`, versioned by `VIEWPOINT_DEFAULTS_VERSION = 1`:
+`--view-strategy axis_search` (or `recommend_view(..., strategy="axis_search")`)
+searches every axis, every sense, every admissible real vertical (a vertical
+within 30 degrees of the view axis is not admissible; up is always the
+positive vertical vector) and yaw and pitch from {0, +-2, +-3, +-5} degrees,
+scoring `S + lambda * tilt / 5 deg` with `lambda = 0.1` (`--view-tilt-weight`
+or `tilt_weight=`). The search has two stages: all axis, sense, vertical
+combinations on the coarse angle grid {0, +-2, +-5}, then the full grid for
+the best three. Ties go to the smaller tilt, then the axis order. The result
+is always a nameable view, so it can be reproduced with `--camera-axis`,
+`--vertical`, `--yaw` and `--pitch`. The JSON reports `tilt_weight` and
+`candidates_scored`. A search on a unit cell with about 60 atoms scores a few
+hundred candidates and takes several seconds.
 
-| Entry | Default | Note |
-|---|---|---|
-| `catalog` | `occlusion` | Unchanged. |
-| `upload` (browser upload) | `occlusion` | Was the fixed diagonal. |
-| `cli` (`mat-vis serve --cif`) | `occlusion` | Was the fixed diagonal. |
-| `recommend` (camera action) | `occlusion` | New. |
-| `render` (`mat-vis render`, HTML export) | `largest_face` | Unchanged; `content_pca` for an isosurface. |
-| any other source | `fixed` | Unchanged (trajectory frames, operations, native and extension structures). |
+## Explicit flags
 
-A preset `camera` or `view_direction` for the structure still wins over
-every default. Loads through `agent.load_structure` / `mat-vis render`
-keep `fixed`, because the render camera chooses its own direction.
-`build_loaded_crystal(..., view_strategy=...)` and
-`build_loaded_crystal_from_atoms(..., view_strategy=...)` override the
-default for one load; `view_strategy="fixed"` turns the recommendation off.
+`--camera-axis [+|-]AXIS` (write a negative sense as `--camera-axis=-c*`; the
+space form `--camera-axis -c*` is also accepted) alone is the exact axis view (yaw and pitch zero)
+with the real vertical of the convention. `--yaw`, `--pitch` and
+`--vertical {a,b,c}` combine with it. A vertical that is inadmissible for the
+axis is rejected with an error. These flags conflict with `--view-strategy`.
 
-## Diagnostics
+## Scope: what is scored
 
-`ViewRecommendation.to_dict()` carries:
+Only the drawn set is scored: atoms, bonds, periodic-fade stubs and the cell
+box of the render plan that will be drawn (display mode, hydrogen and
+representation included). Nothing depends on element or compound names.
+Labels are not part of the score.
 
-- `direction`, `up`, `strategy`, `requested_strategy`, `entry`,
-  `defaults_version`, `reason`, and `axis` for `largest_face`.
-- For `occlusion`: `score`, `terms` (per-term values before weighting),
-  resolved `weights`, the top ranked coarse `candidates`,
-  `candidates_scored`, `scored_atom_count`, `exclusions` (source atoms,
-  atoms outside the formula unit, hydrogen, minor disorder, bonded and
-  1–3 pairs, subsampled atoms), `scale_policy`, `selector`, `warnings`,
-  and `cached`.
-- `reference`: the largest-face direction for the same lattice, its axis,
-  the angle to the chosen direction, and (when scored) its score and terms.
-  This records how the scorer's choice differs from `largest_face`.
+## Large scenes
 
-## Group selectors
-
-`selector` names how scored atoms are grouped for the plane, depth and
-crowding terms. `legacy_elements` (default) keeps the grouping
-`auto_view_dir` has always used, so existing directions do not change.
-`molecules` makes every MolCrysKit molecule one group and reads no element
-symbols. A callable `(atoms) -> (primary_groups, secondary_groups)` is also
-accepted; callable selectors are not cached. When a selector returns no
-primary group, every scored atom forms one group and a warning says so.
-
-## Cache and weights
-
-Search results are cached by content (`mat_viewer.viewpoint.search_cache`).
-The key holds:
-
-- every field of every source atom dict, in atom order: positions, labels,
-  elements, occupancy, disorder group and assembly, the loader's
-  minor/major flags and every other field the MolCrysKit adapter reads;
-- the lattice, the cell, the resolved weights, the selector and the size
-  policy;
-- for a supplied `molcrys_analysis`, a fingerprint of what the scorer reads
-  from it: SiteRecord global and molecule indices, the bonded endpoint
-  pairs, the formula-unit members and the molecule index and position
-  tables. Two valid analyses of the same coordinates with different bonds
-  or molecule assignment do not share an entry. Without a supplied
-  analysis, the search computes one from the atoms and lattice already in
-  the key.
-
-The cache is checked before MolCrysKit analysis, so a hit costs no
-analysis. Because the key holds the resolved weights, updating a profile
-with `register_view_score_weights` changes the next recommendation. A
-field that does not change the search can only cause a miss, never a wrong
-hit. Equal inputs return equal directions; `clear_view_cache()` empties the
-cache.
-
-## Size policy
-
-The dense scorer holds about ten `N x N` arrays per candidate direction.
-`mat_viewer.viewpoint.scale` bounds the search by the scored atom count
-`N` (non-hydrogen major atoms of the formula unit):
-
-| `scale_policy` | When | Search |
-|---|---|---|
-| `fixed_fallback` | `N < 3` | Fixed direction `(0.174, 0.985, 0)`, up `+z`; no scoring. |
-| `dense_pairs` | `N ≤ 256` | Unchanged dense scorer, 19 × 36 grid, top 8 refined. |
-| `kdtree_pairs` | `256 < N ≤ 1536` | Same terms on projected pairs from a 2-D `cKDTree`; 10 × 18 grid, top 3 refined. |
-| `kdtree_pairs_subsampled` | `N > 1536` | Every k-th scored atom (smallest k that keeps at most 1536), then `kdtree_pairs`. |
-| `largest_face_fallback` | `N > 256` without SciPy | Largest-face direction, with a warning. |
-
-Every choice depends only on `N`, so it is deterministic. The pair-sparse
-scorer sums the same terms as the dense scorer; tests pin the two to the
-same score. No wall-clock budget is part of this contract.
-
-## Agreement across entries
-
-For one structure and one explicit strategy, catalog load, upload load,
-`mat-vis render --view-strategy`, and the `recommend` camera action receive
-the same atoms, lattice and weights and return the same direction; the
-tests compare unit directions with an absolute tolerance of `1e-9`. The
-render `CameraSpec` and the Dash camera use that direction with their own
-target and distance.
+More than `LARGE_SCENE_ATOMS = 2000` drawn atoms take one deterministic path
+without scoring: the largest-face axis, the same vertical convention and the
+same 2 degree yaw and pitch. The JSON reports `selection: large_scene`.
+The same path is taken, with the reason in the JSON, when the estimated raster work of the drawn set exceeds `LARGE_SCENE_RASTER_WORK` (8e6 pixels; a degenerate cell with thousands of long fade stubs around two atoms, not an ordinary scene: a 1000-atom rock-salt block is about 3e6).
 
 ## Entry points
 
-- Python: `recommend_view`, `search_view_direction`, `auto_view_dir`.
-- Loader: `resolve_initial_view` in `mat_viewer.loader.initial_view`; the
-  initial scene stores the diagnostics under the internal key
-  `_view_recommendation` (not serialized by `scene_json`).
-- CLI: `mat-vis render --view-strategy occlusion|largest_face|content_pca|auto`
-  and `--view-weights JSON` (occlusion or auto only). See
-  [`../cli.md`](../cli.md). The `--json` receipt reports the choice under
-  `camera_fit.viewpoint`; `--check --json` reports `view_strategy`.
-- HTTP and Dash: `POST /api/v2/camera/action` with
-  `{"action": "recommend"}` and the canvas **Recommend** button. The
-  search runs for the scene's source structure; if the scene, structure,
-  geometry or camera changes before the camera is written, the write is
-  dropped and the request returns 409. See
-  [`dash_service.md`](dash_service.md).
+| Entry | View |
+|---|---|
+| `mat-vis render`, HTML export | Scored `axis_tilt` (or `molecule` without a cell). |
+| `recommend` camera action (Dash, `POST /api/v2/camera/action`) | Builds the plan of the scene and scores it. |
+| Loader (catalog, upload, `mat-vis serve --cif`) | A preset still wins. Otherwise the bundle is built with the lattice default, then the default is scored on the plan of the bundle's initial display state with the same function as `render` and the scene is rebuilt once if the view changed (`selection: scored`). |
+| TUI | `a`, `b`, `c` keys are exact lattice axes with zero tilt and a real vertical; `auto` scores the plan of the loaded crystal, or applies the molecule rule without a cell. |
+| Batch and animation renderers | With at most `LARGE_SCENE_ATOMS` drawn atoms in the first frame, the view is selected from the general plan of that first frame (built once, for view selection only) with the same function as `render`, and every frame uses that camera. Above it, the large-scene path applies: `lattice_camera` on the cell (times `--repeat`), largest-face axis, same vertical and tilt. The batch camera fit itself stays point-based. |
+
+The cell box default is one definition,
+`mat_viewer.structure.inspect.default_show_unit_cell`: on only for a periodic
+`unit_cell` view, because a box around a formula or asymmetric unit reads as
+the content of the cell. `render`, the Python API (`RenderSpec.show_cell=None`),
+Dash (`style.show_unit_cell` unset means automatic) and the TUI all use it.
+View selection is separate: a periodic crystal is scored with its cell edges
+whether or not the box is drawn.
+
+Projection is orthographic by default at every entry point; perspective is
+an explicit option.
+
+## Diagnostics
+
+`ViewRecommendation.to_dict()` and `mat-vis render --json`
+(`camera_fit.viewpoint`) carry `strategy`, `requested_strategy`, `entry`,
+`defaults_version` (2), `axis`, `sense`, `vertical`, `yaw`, `pitch`, `score`,
+`terms` (`hA`, `hE`, `cE`, `fill`), `selection`, `reference_canvas`,
+`candidates_scored`, `tilt_weight` (search only) and `warnings`. Version 2
+replaced the pre-axis_tilt defaults. The old search cache was removed, so no
+pre-change view can be returned from a cache.
+
+## Removed
+
+The occlusion scorer (`auto_view_dir`), compound and element based
+classification of the formula unit (`_classify_clusters`), the score weight
+profiles (`VIEW_SCORE_WEIGHTS`, `--view-weights`), the depth-spread reward,
+name-keyed presets and the browser upload default direction. There are no
+shims for them.

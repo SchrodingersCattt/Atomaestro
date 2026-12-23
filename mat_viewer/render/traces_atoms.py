@@ -6,7 +6,8 @@ from .meshes import *
 from .style import *
 from .traces_overlays import _dashed_segments, _ring_segments, _segment_cylinder_trace
 from .viewport import flat_projected_pixel_scale, flat_visual_pixel_scale
-from ..style.disorder import _field, _resolve_bond_fields
+from .. import disorder
+from ..disorder.model import _field
 from .radius import display_sphere_radius
 
 _FLAT_ATOM_MIN_PIXEL_SIZE = 3.0
@@ -89,7 +90,7 @@ def _flat_highlight_center(atom: dict, scene: dict, style: dict) -> np.ndarray:
     norm = float(np.linalg.norm(light_dir))
     if norm < 1e-8:
         return np.asarray(atom["cart"], dtype=float)
-    radius = float(atom["atom_radius"]) * float(style["atom_scale"])
+    radius = display_sphere_radius(atom, style)
     return np.asarray(atom["cart"], dtype=float) + light_dir / norm * (0.42 * radius)
 
 
@@ -97,8 +98,8 @@ def _bond_segments(scene: dict, style: dict, *, with_scales: bool = False):
     """Yield ``(color, is_minor, start, end)`` tuples for every bond half.
 
     When ``with_scales=True`` each yield is extended with
-    ``(is_disordered, radius_scale, opacity_scale)`` so callers
-    that build mesh traces can bucket on the bond_groups radius/opacity
+    ``(is_disordered, radius_scale, opacity_scale, opacity_group, weight,
+    opacity)`` so callers that build mesh traces can bucket on the bond_groups radius/opacity
     overrides. Default ``False`` keeps the legacy 4-tuple API for the
     other callers (cylinder schematic / line traces) that don't need
     per-bond cosmetics.
@@ -124,11 +125,7 @@ def _bond_segments(scene: dict, style: dict, *, with_scales: bool = False):
         j = int(_field(bond, "j", -1))
         atom_i = atoms[i] if 0 <= i < n_atoms else None
         atom_j = atoms[j] if 0 <= j < n_atoms else None
-        is_minor, is_disordered, bond_occ = _resolve_bond_fields(
-            bond,
-            atom_i=atom_i,
-            atom_j=atom_j,
-        )
+        is_minor, is_disordered, bond_occ = disorder.bond_state(bond, atom_i, atom_j)
         if style.get("show_minor_only", False) and not is_minor:
             continue
         if 0 <= i < n_atoms and not _atom_render_visible(atoms[i]):
@@ -172,16 +169,7 @@ def _bond_segments(scene: dict, style: dict, *, with_scales: bool = False):
         # depth-test and show non-empty geometry when a trace merely carries
         # ``opacity=0``.  This also keeps the mesh, scatter, and wireframe
         # paths consistent with the minor-wireframe guard below.
-        effective_opacity = bond_effective_opacity(
-            {
-                "is_minor": is_minor,
-                "is_disordered": is_disordered,
-                "_render_opacity_scale": opacity_scale,
-                "_render_opacity_group_id": opacity_group,
-                "occ": bond_occ,
-            },
-            style,
-        )
+        effective_opacity = disorder.bond_opacity(atom_i, atom_j, style, bond=bond)
         if effective_opacity <= 1.0e-12:
             continue
         halves = [
@@ -213,6 +201,7 @@ def _bond_segments(scene: dict, style: dict, *, with_scales: bool = False):
                             opacity_scale,
                             opacity_group,
                             bond_occ,
+                            effective_opacity,
                         )
                     else:
                         yield color, is_minor, dash_start, dash_end
@@ -228,6 +217,7 @@ def _bond_segments(scene: dict, style: dict, *, with_scales: bool = False):
                         opacity_scale,
                         opacity_group,
                         bond_occ,
+                        effective_opacity,
                     )
                 else:
                     yield color, is_minor, seg_start, seg_end
@@ -248,33 +238,23 @@ def _bond_mesh_traces(scene: dict, style: dict, *, flatshading: bool = False):
         start,
         end,
         radius_scale,
-        opacity_scale,
+        _opacity_scale,
         opacity_group,
         bond_occ,
+        eff_opacity,
     ) in _bond_segments(scene, style, with_scales=True):
         # Bin to two decimals so e.g. a 1.50 vs 1.51 slider tick doesn't
         # fragment the trace list. Same trick is used in _atom_mesh_traces.
         radius_bin = int(round(float(radius_scale) * 100))
-        eff_opacity = bond_effective_opacity(
-            {
-                "is_minor": is_minor,
-                "is_disordered": is_disordered,
-                "_render_opacity_scale": opacity_scale,
-                "_render_opacity_group_id": opacity_group,
-                "occ": bond_occ,
-            },
-            style,
-        )
         if eff_opacity <= 1.0e-12:
             continue
-        opacity_bin = f"{eff_opacity:.2f}"
+        opacity_bin = f"{eff_opacity:.6f}"
         key = (color, is_minor, radius_bin, opacity_group, opacity_bin)
         groups.setdefault(
             key,
             {
                 "segments": [],
                 "radius_scale": radius_scale,
-                "opacity_scale": opacity_scale,
                 "opacity_group": opacity_group,
                 "opacity": eff_opacity,
             },
@@ -374,11 +354,11 @@ def _atom_mesh_traces(scene: dict, style: dict):
             if uses_property
             else _atom_render_color(atom, style, light=is_minor)
         )
-        eff_opacity = _atom_effective_opacity(atom, style)
+        eff_opacity = disorder.atom_opacity(atom, style)
         opacity_group = _atom_opacity_group_id(atom)
         # Quantise opacity to 2 decimals so near-identical slider values
         # don't fragment traces and tank cache hit rate.
-        opacity_bin = f"{eff_opacity:.2f}"
+        opacity_bin = f"{eff_opacity:.6f}"
         # A continuous field is one vertex-coloured Mesh3d bucket, rather
         # than one trace for each of up to 256 LUT colours. Explicit group
         # overrides remain separate, normally very few, solid-colour traces.
@@ -501,31 +481,21 @@ def _bond_scatter_traces(scene: dict, style: dict):
         start,
         end,
         radius_scale,
-        opacity_scale,
+        _opacity_scale,
         opacity_group,
         bond_occ,
+        eff_opacity,
     ) in _bond_segments(scene, style, with_scales=True):
         color = _contrast_safe_scatter_bond_color(color, style)
-        eff_opacity = bond_effective_opacity(
-            {
-                "is_minor": is_minor,
-                "is_disordered": is_disordered,
-                "_render_opacity_scale": opacity_scale,
-                "_render_opacity_group_id": opacity_group,
-                "occ": bond_occ,
-            },
-            style,
-        )
         if eff_opacity <= 1.0e-12:
             continue
-        opacity_bin = f"{eff_opacity:.2f}"
+        opacity_bin = f"{eff_opacity:.6f}"
         occ_bin = f"{bond_occ:.2f}"
         radius_bin = f"{float(radius_scale):.2f}"
         groups.setdefault(
             (color, is_minor, opacity_group, opacity_bin, occ_bin, radius_bin),
             {
                 "segments": [],
-                "opacity_scale": opacity_scale,
                 "radius_scale": float(radius_scale),
                 "occ": bond_occ,
                 "opacity": eff_opacity,
@@ -601,9 +571,9 @@ def _atom_scatter_traces(scene: dict, style: dict):
             if uses_property
             else _atom_render_color(atom, style, light=is_minor)
         )
-        eff_opacity = _atom_effective_opacity(atom, style)
+        eff_opacity = disorder.atom_opacity(atom, style)
         opacity_group = _atom_opacity_group_id(atom)
-        opacity_bin = f"{eff_opacity:.2f}"
+        opacity_bin = f"{eff_opacity:.6f}"
         # Per-trace key = (element, is_minor, effective_color, effective_opacity_bin).
         # Adding colour to the key means a per-element atom_groups rule still
         # groups its atoms in one Scatter3d without merging differently styled O.
@@ -741,7 +711,7 @@ def _minor_bond_wireframe_traces(scene: dict, style: dict):
         return []
     atoms = scene.get("draw_atoms") or []
     n_atoms = len(atoms)
-    groups: Dict[str, list[tuple[np.ndarray, np.ndarray]]] = {}
+    groups: Dict[Tuple[str, float], list[tuple[np.ndarray, np.ndarray]]] = {}
     for bond in scene["bonds"]:
         if not bond["is_minor"]:
             continue
@@ -774,13 +744,20 @@ def _minor_bond_wireframe_traces(scene: dict, style: dict):
             if 0 <= j < n_atoms
             else _style_color(bond.get("color_j", "#888888"), style)
         )
-        groups.setdefault(i_color, []).append((start, mid))
-        groups.setdefault(j_color, []).append((mid, end))
+        opacity = disorder.bond_opacity(
+            atoms[i] if 0 <= i < n_atoms else None,
+            atoms[j] if 0 <= j < n_atoms else None,
+            style,
+            bond=bond,
+        )
+        opacity = 0.9 if opacity >= 1.0 else opacity
+        groups.setdefault((i_color, opacity), []).append((start, mid))
+        groups.setdefault((j_color, opacity), []).append((mid, end))
     if not groups:
         return []
     traces = []
     radius = max(0.015, 0.55 * float(style["bond_radius"]))
-    for color, segments in groups.items():
+    for (color, opacity), segments in groups.items():
         if style.get("disorder") == "dashed_bonds":
             lengths = [float(np.linalg.norm(end - start)) for start, end in segments]
             typical = float(np.median(lengths)) if lengths else 1.0
@@ -793,7 +770,7 @@ def _minor_bond_wireframe_traces(scene: dict, style: dict):
             segments,
             radius=radius,
             color=color,
-            opacity=0.9,
+            opacity=opacity,
             sides=4,
             name="minor-bond-wireframe",
         )
@@ -803,7 +780,7 @@ def _minor_bond_wireframe_traces(scene: dict, style: dict):
 
 
 def _wireframe_atom_traces(scene: dict, style: dict):
-    groups: Dict[Tuple[str, bool], list[tuple[np.ndarray, np.ndarray]]] = {}
+    groups: Dict[Tuple[str, bool, float], list[tuple[np.ndarray, np.ndarray]]] = {}
     axes = [
         np.array([1.0, 0.0, 0.0]),
         np.array([0.0, 1.0, 0.0]),
@@ -816,19 +793,20 @@ def _wireframe_atom_traces(scene: dict, style: dict):
             continue
         radius = _style_atom_radius(atom, style)
         is_minor = bool(atom.get("is_minor", False))
-        key = (_atom_render_color(atom, style, light=is_minor), is_minor)
+        opacity = disorder.atom_opacity(atom, style)
+        key = (_atom_render_color(atom, style, light=is_minor), is_minor, opacity)
         bucket = groups.setdefault(key, [])
         center = np.asarray(atom["cart"], dtype=float)
         for axis in axes:
             bucket.extend(_ring_segments(center, radius, axis, segments=18))
 
     traces = []
-    for (color, is_minor), segments in groups.items():
+    for (color, is_minor, opacity), segments in groups.items():
         trace = _segment_cylinder_trace(
             segments,
             radius=max(0.008, 0.065 * float(style["bond_radius"])),
             color=color,
-            opacity=_minor_opacity_for(style, is_minor),
+            opacity=opacity,
             sides=4,
             name="wireframe-atoms",
         )
@@ -849,28 +827,19 @@ def _wireframe_bond_traces(scene: dict, style: dict):
         start,
         end,
         _radius_scale,
-        opacity_scale,
+        _opacity_scale,
         opacity_group,
         bond_occ,
+        eff_opacity,
     ) in _bond_segments(scene, style, with_scales=True):
-        eff_opacity = bond_effective_opacity(
-            {
-                "is_minor": is_minor,
-                "is_disordered": is_disordered,
-                "_render_opacity_scale": opacity_scale,
-                "occ": bond_occ,
-            },
-            style,
-        )
-        opacity_bin = f"{eff_opacity:.2f}"
+        opacity_bin = f"{eff_opacity:.6f}"
         groups.setdefault(
             (color, is_minor, opacity_group, opacity_bin),
-            {"segments": [], "opacity_scale": opacity_scale, "opacity": eff_opacity},
+            {"segments": [], "opacity": eff_opacity},
         )["segments"].append((start, end))
     traces = []
     for (color, is_minor, opacity_group, _opacity_bin), payload in groups.items():
         segments = payload["segments"]
-        opacity_scale = float(payload["opacity_scale"])
         trace = _segment_cylinder_trace(
             segments,
             radius=max(0.01, 0.40 * float(style["bond_radius"])),
@@ -886,7 +855,7 @@ def _wireframe_bond_traces(scene: dict, style: dict):
                     "bond",
                     is_minor=is_minor,
                     opacity_group=opacity_group,
-                    opacity_scale=opacity_scale,
+                    opacity_scale=payload["opacity"],
                 )
             )
     return traces

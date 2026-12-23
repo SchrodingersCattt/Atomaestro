@@ -15,6 +15,16 @@ selected molecule, including copies crossing a cell face. Choose a new
 selection when the input structure changes. Pass `--direction X Y Z` for
 a Cartesian direction pointing toward the camera.
 
+For a calibrated overview and local crop with an offline orbit preview, run
+
+```sh
+mat-vis focus examples/molecule_focus/urea_1008775.cif --focus 1 -o detail.png --keys --html
+mat-vis focus examples/molecule_focus/urea_1008775.cif --spec detail.anchors.json -o replay.png
+```
+
+See the [saved specification](../../docs/agents/molecule_focus.md) for
+registered overlays, linked comparisons, required neighbors and repeats.
+
 ## Python
 
 ```python
@@ -49,10 +59,16 @@ context remains in the graph, frame and coordinate export.
   `urea.projection.json` with the full world-to-pixel transform and physical scale
   of the final plan.
 
-This example requires finite rank-zero molecular components. It rejects
+This CPU PNG example requires finite rank-zero components throughout.
+Mixed molecular/framework scenes are unsupported. The example rejects
 unknown selections, ambiguous instance IDs and isolated context atoms that
-a wireframe would hide. It uses uniform context opacity. Cross-state matching,
-distance fades, detail panels and other rendering backends are outside its scope.
+a wireframe would hide. Uniform opacity is the default. The single-view script uses CPU PNG. Use mat-vis focus for interactive previews and independently fitted details. Registration always requires an explicit transform.
+
+The [paired command](../../docs/agents/molecule_focus.md#paired-states)
+accepts caller-provided mappings. The default `pair_scope="instance"`
+requires all displayed copies to correspond as whole molecules. With
+unequal copy counts use `pair_scope="source"` and pair unique `site_id`
+values. This makes no claim about which displayed copies correspond.
 
 ## Structure source
 
@@ -61,3 +77,16 @@ public-domain data from the Crystallography Open Database. The included
 [CIF](urea_1008775.cif) preserves the original metadata and attribution to
 Guth, Heger, Klein, Treutmann and Scheringer, *Zeitschrift für Kristallographie*
 **153**, 237–254 (1980).
+
+## Distance fade
+
+From the checkout, use an exact anchor key from the same structure revision.
+`--instance` selects the containing source molecule and **all displayed
+copies**, including copies across the boundary.
+
+```sh
+python -m examples.molecule_focus.render tests/fixtures/synthetic_scope_disorder.cif \
+  focus.png --instance 'atom:source:0|disorder:0' --fade 1 11 0.8 0.1
+```
+
+See the [Display API](../../docs/agents/molecule_focus.md) for scope and alpha rules.

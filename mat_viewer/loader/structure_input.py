@@ -13,6 +13,8 @@ from typing import Any, Iterable
 
 import numpy as np
 
+from .. import disorder
+
 from .bundle_builder import build_loaded_crystal_from_atoms
 from .core import LoadedCrystal, build_loaded_crystal
 
@@ -250,7 +252,7 @@ def _ase_atoms_to_pipeline(
     site_ids = _optional_scalar_array(arrays, id_key, len(atoms))
     source_labels = _optional_scalar_array(arrays, "label", len(atoms))
     occupancies = _optional_scalar_array(arrays, "occupancy", len(atoms))
-    disorder = _optional_scalar_array(arrays, "disorder", len(atoms))
+    disorder_tokens = _optional_scalar_array(arrays, "disorder", len(atoms))
     groups = _optional_scalar_array(arrays, "disorder_group", len(atoms))
     assemblies = _optional_scalar_array(arrays, "assembly", len(atoms))
     if site_ids is not None:
@@ -266,7 +268,7 @@ def _ase_atoms_to_pipeline(
         occupancy = 1.0 if occupancies is None else float(occupancies[index])
         if not np.isfinite(occupancy) or not 0.0 <= occupancy <= 1.0:
             raise ValueError("occupancy values must be finite and between 0 and 1")
-        disorder_token = "." if disorder is None else str(disorder[index])
+        disorder_token = "." if disorder_tokens is None else str(disorder_tokens[index])
         raw_atoms.append(
             {
                 "elem": symbol,
@@ -300,6 +302,8 @@ def _ase_atoms_to_pipeline(
         partial.update(_explicit_group_disorder_indices(raw_atoms))
         for index in partial:
             raw_atoms[index].update(is_disordered=True, disorder_resolved=False)
+    if occupancies is not None:
+        disorder.resolve(raw_atoms, matrix if has_lattice else None)
 
     metadata = {
         "has_lattice": has_lattice,
@@ -599,9 +603,9 @@ def load_structure_input(
                 source="upload",
                 bond_scale=bond_scale,
                 bond_thresholds=bond_thresholds,
-                # ``mat-vis render`` picks its camera through
-                # ``--view-strategy``; scoring here would be discarded.
-                view_strategy="fixed",
+                # ``mat-vis render`` picks its camera from the drawn set; the
+                # loader's own recommendation would be discarded.
+                view_strategy="largest_face",
             )
         elif resolved_format == "native":
             from .bundle_builder import native_bundle

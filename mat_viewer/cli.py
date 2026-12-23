@@ -6,6 +6,7 @@ inspect       Report bounded structure metadata.
 capabilities  Resolve optional dependencies and installation hints.
 skills        Read bundled Agent Skills without loading a renderer.
 render        Generate publication-quality figures and animations.
+focus         Export molecular focus views and mapped comparisons.
 serve         Launch the interactive Dash browser viewer.
 tui           Launch or print the terminal viewer.
 operate       Commit a structural operation such as build-supercell.
@@ -30,6 +31,7 @@ import argparse
 from contextlib import redirect_stdout
 from dataclasses import asdict, is_dataclass
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Optional, TYPE_CHECKING
@@ -41,10 +43,12 @@ from .capabilities import (
     resolve_requirements,
 )
 from .cli_lazy import (
+    COMMAND_HELP,
     add_atom_property_arguments as _add_atom_property_arguments,
     add_bond_policy_arguments,
     add_session_arguments,
     bind_deferred_cli_symbols,
+    build_focus_parser,
 )
 
 bind_deferred_cli_symbols(globals())
@@ -426,12 +430,6 @@ def _build_tui_parser(
         default=False,
         help="Hide bonds.",
     )
-    p.add_argument(
-        "--no-cell",
-        action="store_true",
-        default=False,
-        help="Hide unit cell edges.",
-    )
     return p
 
 
@@ -444,7 +442,7 @@ def _tui_main(args: argparse.Namespace) -> None:
 
     from .math.camera import Camera, ProjectionMode, project_points
     from .tui.cli import prepare_tui_renderer
-    from .tui.loader_adapter import load_for_tui
+    from .tui.loader_adapter import default_show_cell, load_for_tui
 
     columns = getattr(args, "columns_per_angstrom", None)
     if columns is not None:
@@ -475,6 +473,9 @@ def _tui_main(args: argparse.Namespace) -> None:
         repeat=getattr(args, "repeat", None),
         grow_radius=getattr(args, "grow_radius", None),
     )
+
+    if args.show_cell is None:
+        args.show_cell = default_show_cell(crystal)
 
     keep_atom_set = {
         index
@@ -538,7 +539,7 @@ def _tui_main(args: argparse.Namespace) -> None:
             initial_view=args.view,
             camera=cam,
             show_bonds=not args.no_bonds,
-            show_cell=not args.no_cell,
+            show_cell=args.show_cell,
             label_mode=label_mode,
             show_minor=args.show_minor,
             show_axes=bool(getattr(args, "axes", True)),
@@ -825,11 +826,18 @@ def _camera_spec(
     *,
     display: str,
     topology_data=None,
+    plan_inputs=None,
 ):
     """Return the general-renderer camera. Implementation lives in render.cli_camera."""
     from .render.cli_camera import _camera_spec as _build
 
-    return _build(structure, args, display=display, topology_data=topology_data)
+    return _build(
+        structure,
+        args,
+        display=display,
+        topology_data=topology_data,
+        plan_inputs=plan_inputs,
+    )
 
 
 def _render_result_payload(result, structure, args: argparse.Namespace, camera) -> dict:
@@ -849,7 +857,7 @@ def _render_result_payload(result, structure, args: argparse.Namespace, camera) 
         )
         if hasattr(result, name)
     }
-    return {
+    payload = {
         "schema": "mattervis.render-result/v1",
         "ok": True,
         "backend": result_payload.get("backend", args.backend),
@@ -877,6 +885,9 @@ def _render_result_payload(result, structure, args: argparse.Namespace, camera) 
             "bond": _style_groups(args)[1],
         },
     }
+    if (labels := (result_payload.get("metadata") or {}).get("labels")) is not None:
+        payload["labels"] = labels
+    return payload
 
 
 def _display_mode(structure, args: argparse.Namespace) -> str:
@@ -885,12 +896,6 @@ def _display_mode(structure, args: argparse.Namespace) -> str:
     if _is_nonperiodic_structure(structure):
         return "cluster"
     return "unit_cell"
-
-
-def _effective_show_cell(structure, args: argparse.Namespace) -> bool:
-    from .render.cli_camera import effective_show_cell
-
-    return effective_show_cell(structure, args)
 
 
 def _animation_indices(args: argparse.Namespace) -> list[int]:
@@ -1009,9 +1014,10 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                 bond_radius=args.bond_radius,
                 min_atom_radius=args.min_atom_radius,
                 show_hydrogen=args.show_hydrogen,
-                show_cell=_effective_show_cell(structure, args),
+                show_cell=args.show_unit_cell,
                 show_axes=bool(args.show_axes),
                 show_labels=args.show_labels,
+                label_placement=args.label_placement,
                 cell_color=args.cell_color,
                 cell_width_px=args.cell_width,
                 aromatic_rings=args.aromatic_rings,
@@ -1027,6 +1033,8 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                 cylinder_sides=args.cylinder_sides,
                 lighting=args.lighting,
                 surface_material=args.surface_material,
+                depth_fade=args.depth_fade,
+                depth_fade_span=args.depth_fade_span,
                 **isosurface_render_fields(args),
                 **periodic_fade_render_fields(args),
             )
@@ -1043,8 +1051,24 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                     topology_data=topology_data, atom_groups=atom_groups, bond_groups=bond_groups,
                 )
             else:
+                atom_property = _atom_property_spec(args)
+                overlays = {
+                    "cell_overlays": _load_overlay_file(args.cell_overlays, "--cell-overlays"),
+                    "vector_overlays": _load_overlay_file(args.vector_overlays, "--vector-overlays"),
+                }
                 camera = _camera_spec(
-                    structure, args, display=display, topology_data=topology_data
+                    structure,
+                    args,
+                    display=display,
+                    topology_data=topology_data,
+                    plan_inputs={
+                        "view": view,
+                        "render": spec,
+                        "atom_groups": atom_groups,
+                        "bond_groups": bond_groups,
+                        "atom_property_color": atom_property,
+                        **overlays,
+                    },
                 )
                 animation_time = _animation_time_from_args(args)
                 frame_annotation = _frame_annotation_from_args(args)
@@ -1056,17 +1080,20 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                     camera=camera,
                     render_spec=spec,
                     topology_data=topology_data,
-                    cell_overlays=_load_overlay_file(args.cell_overlays, "--cell-overlays"),
-                    vector_overlays=_load_overlay_file(args.vector_overlays, "--vector-overlays"),
                     atom_groups=atom_groups,
                     bond_groups=bond_groups,
                     fps=args.fps if args.fps is not None else 12.0,
                     animation_time=animation_time,
                     frame_annotation=frame_annotation,
-                    atom_property_color=_atom_property_spec(args),
+                    atom_property_color=atom_property,
+                    **overlays,
                 )
                 payload = _render_result_payload(result, structure, args, camera)
                 payload["polyhedra"] = polyhedron_summary(topology_data)
+            from .structure.inspect import structure_notices
+
+            if notices := structure_notices(structure.frames[0].bundle, display):
+                payload["notices"] = notices
     except Exception as exc:
         _fail_exception(exc, json_output=args.json_output)
     _emit(payload, json_output=args.json_output)
@@ -1075,21 +1102,6 @@ def _agent_render_main(args: argparse.Namespace) -> None:
 # ---------------------------------------------------------------------------
 # Top-level CLI router
 # ---------------------------------------------------------------------------
-
-
-_COMMAND_HELP = (
-    ("render", "Render an atomistic structure or trajectory."),
-    ("inspect", "Inspect a structure without rendering it."),
-    (
-        "capabilities",
-        "Report installed rendering capabilities and exact install hints.",
-    ),
-    ("skills", "Discover and read bundled Agent Skills."),
-    ("serve", "Launch the interactive Dash browser viewer."),
-    ("tui", "Terminal-based crystal structure viewer."),
-    ("operate", "Commit a structural operation."),
-    ("science", "Run a scientific workflow and export its evidence."),
-)
 
 
 def _build_operate_parser(subparsers: argparse._SubParsersAction) -> None:
@@ -1103,6 +1115,7 @@ def _parser_builders() -> dict[str, object]:
 
     return {
         "render": _build_render_parser,
+        "focus": build_focus_parser,
         "inspect": _build_inspect_parser,
         "capabilities": _build_capabilities_parser,
         "serve": _build_serve_parser,
@@ -1142,7 +1155,7 @@ def _register_command_summaries(
     real: str | None = None,
 ) -> None:
     builders = _parser_builders()
-    for name, help_text in _COMMAND_HELP:
+    for name, help_text in COMMAND_HELP:
         builder = builders.get(name) if name == real else None
         if builder is None:
             subparsers.add_parser(name, help=help_text)
@@ -1150,9 +1163,38 @@ def _register_command_summaries(
             builder(subparsers)
 
 
+_NEGATIVE_AXIS = re.compile(r"-[abc]\*?")
+
+
+def join_negative_camera_axis(argv: list[str]) -> list[str]:
+    """Rewrite ``--camera-axis -c*`` as ``--camera-axis=-c*``.
+
+    argparse reads a value that starts with ``-`` as an option. Only the one
+    token that follows ``--camera-axis`` and is exactly a negative lattice
+    axis is joined; nothing else in ``argv`` changes.
+    """
+    out: list[str] = []
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        if (
+            token == "--camera-axis"
+            and index + 1 < len(argv)
+            and _NEGATIVE_AXIS.fullmatch(argv[index + 1])
+        ):
+            out.append(f"--camera-axis={argv[index + 1]}")
+            index += 2
+            continue
+        out.append(token)
+        index += 1
+    return out
+
+
 def main(argv: Optional[list[str]] = None) -> None:
     """MatterVis CLI entry point."""
     raw = list(sys.argv[1:] if argv is None else argv)
+    if raw[:1] != ["skills"]:
+        raw = join_negative_camera_axis(raw)
     if raw[:1] == ["skills"]:
         from .skill_viewer import main as skills_main
 
@@ -1174,7 +1216,7 @@ def main(argv: Optional[list[str]] = None) -> None:
         else:
             builder(subparsers)
 
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw)
 
     if args.command is None:
         parser.print_help()
@@ -1192,8 +1234,10 @@ def main(argv: Optional[list[str]] = None) -> None:
             _fail(str(exc), json_output=False)
         from .app.serve_cli import serve_main
         serve_main(args)
-    elif args.command in {"operate", "science"}:
-        if args.command == "science":
+    elif args.command in {"focus", "operate", "science"}:
+        if args.command == "focus":
+            from .display.focus_export import run_focus as run_scientific_command
+        elif args.command == "science":
             from .workbench.cli import main as run_scientific_command
         else:
             from .effects.cli import operate_main as run_scientific_command

@@ -406,7 +406,9 @@ Notes for callers:
   Accepts any subset of:
   `structure`, `display_mode`, `atom_scale`, `bond_radius`,
   `material`, `style`, `disorder`, `minor_opacity`, `axis_scale`,
-  `fade_periodic_bonds`, `periodic_bond_opacity`,
+  `fade_periodic_bonds` (`true`/`false` explicit; `null` leaves the stored
+  value unchanged, and snapshots report `null` for an unset switch),
+  `periodic_bond_opacity`,
   `display_options`,
   `topology_species_keys` (list of stoichiometric formulas like
   `"C8N1"`, `"ClO4"`, `"N1"`; retained for legacy state inspection,
@@ -445,7 +447,7 @@ Notes for callers:
   `ball`, `ball_stick`, `stick`, `ortep`, and `wireframe` styles. `disorder` is `opacity`, `dashed_bonds`,
   `outline_rings`, `color_shift`, or `none`. Fresh scenes default to
   occupancy-based disorder opacity (`disorder="opacity"`, `minor_opacity=0.35`),
-  hydrogens already present in the input + unit-cell box visible, labels hidden, and
+  hydrogens already present in the input, the unit-cell box only in Unit cell scope of a periodic structure (`show_unit_cell` unset = automatic: the box follows the scope until the Cell boundary checkbox or an API value sets it; the checkbox works in every scope except Cluster; a `POST /api/v2/state` naming both `display_mode` and `display_options` sets it from that list), labels hidden, and
   `label_mode="unique_sites"`. A structure entry's top-level `show_hydrogen`
   starts that checkbox and wins over a conflicting style value. Style is
   used only when the entry omits the key.
@@ -500,17 +502,16 @@ Notes for callers:
   `{"action": "orbit", "yaw_deg": 12, "pitch_deg": -6}`,
   `{"action": "pan", "dx": 0.05, "dy": -0.03, "dz": 0.0}`,
   `{"action": "reset"}`,
-  `{"action": "recommend", "strategy": "occlusion"}`,
+  `{"action": "recommend", "strategy": "axis_search"}`,
   `{"action": "fit", "width": 939, "height": 750, "visible_height": 682}`,
   Reset restores the stored scene camera. Recommend (also the canvas
   **Recommend** button) re-runs `mat_viewer.viewpoint.recommend_view` for
-  the scene's source structure, optionally with `strategy`, `weights` and
-  `selector`, and points the eye along that direction with the current
-  look-at point, eye distance and projection. The scorer runs in the
-  request; its result is cached by content and the search is bounded by
-  the size policy in [`viewpoint_api.md`](viewpoint_api.md). The direction
-  is computed for the source structure's formula unit, not for the
-  displayed supercell, slab, crop or fragment selection. The response
+  the scene (the plan of the displayed structure, so the display mode,
+  hydrogen and representation count), optionally with `strategy`
+  (`axis_tilt` by default, `axis_search` for the opt-in free search) and
+  `tilt_weight`, and points the eye along that direction with the current
+  look-at point, eye distance and projection. The scoring runs in the
+  request; see [`viewpoint_api.md`](viewpoint_api.md). The response
   is the camera; `ViewerBackend.view_recommendation(scene_id)` returns the
   diagnostics. The search runs outside the backend lock. The camera is
   written only if the target scene, its `scene_generation`, the structure,
@@ -973,11 +974,21 @@ The full list (authoritative; the diagram only groups them):
 - `bond-radius-slider`
 - `minor-opacity-slider`
 - `fade-periodic-bonds`: checklist; `on` draws display-only outward
-  periodic bond extensions that fade along the bond. On by default.
-  The in-cell bond core is unchanged.
+  periodic bond extensions that fade along the bond. The drawn bond core
+  is unchanged. The checkbox shows the resolved value for the active
+  scene. Scene state `fade_periodic_bonds` is tri-state: `null` (unset,
+  the default) or an explicit `true`/`false`. Unset resolves with
+  `render.periodic_fade.resolve_periodic_fade`: on, except off for a
+  strict cell (Unit cell with `wrap_into_cell`, which builds the scene
+  without boundary replicas). Clicking the checkbox stores an explicit
+  value; editing any other control keeps the stored value, unset
+  included. **Display defaults** returns it to unset. When an edit leaves
+  an unset switch off because the scene is a strict cell that would draw
+  stubs, the status banner shows `Warning: periodic bond fade is off by
+  default for a strict cell (boundary replicas disabled): ...`.
 - `periodic-bond-opacity`: slider from 0 to 1, the outer-tip opacity
   as a fraction of the extension's core-side opacity. Default 0. Disabled
-  while `fade-periodic-bonds` is off. The stored tip opacity is kept
+  while the resolved fade is off. The stored tip opacity is kept
   when fade is turned off. A value outside `[0, 1]` is rejected.
 - `axis-scale-slider`
 - `topology-site-index`
@@ -1045,7 +1056,7 @@ The full list (authoritative; the diagram only groups them):
   many displayed atoms are repeated drawings rather than extra source
   sites.
 - `mv-status-bar`, `mv-status-structure`, `mv-status-scope`,
-  `mv-status-counts`, `mv-status-busy`: canvas status bar and the
+  `mv-status-counts`, `mv-status-notice`, `mv-status-busy`: canvas status bar and the
   working/rendering indicator. Counts follow the scene drawn for the
   current display mode and transforms. Counts use
   `(source_site_id, image_shift, instance_kind)`. When that scene

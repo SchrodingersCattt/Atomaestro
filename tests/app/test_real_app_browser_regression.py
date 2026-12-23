@@ -92,6 +92,30 @@ def fresh_mattervis_url(mattervis_url):
     yield mattervis_url
 
 
+@pytest.fixture
+def shipped_mattervis_url(tmp_path):
+    """One app that runs the shipped defaults: no projection override."""
+    node, chrome, playwright = _require_browser()
+    running = start_mattervis(
+        str(tmp_path), [str(ROOT / "scripts/data/DAP-4.cif")], start_projection=None
+    )
+    try:
+        yield running.url, node, chrome, playwright
+    finally:
+        running.stop()
+
+
+@pytest.fixture
+def shipped_scenes_url(tmp_path):
+    """The four browser scenes under the shipped (orthographic) start."""
+    node, chrome, playwright = _require_browser()
+    running = start_mattervis(str(tmp_path), _BROWSER_CIFS, start_projection=None)
+    try:
+        yield running.url, node, chrome, playwright
+    finally:
+        running.stop()
+
+
 def _run(mattervis_url, mode: str, structure: str = "", upload: str = "", timeout: int = 160) -> None:
     url, node, chrome, playwright = mattervis_url
     artifacts = _artifact_dir()
@@ -123,6 +147,27 @@ def _run(mattervis_url, mode: str, structure: str = "", upload: str = "", timeou
     if result.returncode != 0:
         _fail_browser(artifacts, result.stdout, result.stderr, "browser regression failed")
     _write_streams(artifacts, result.stdout, result.stderr)
+
+
+@pytest.mark.timeout(180)
+def test_shipped_defaults_start_orthographic_at_the_recommended_view(shipped_mattervis_url):
+    """No override: the first camera is orthographic and is the shared default.
+
+    The expected direction and up come from the loader, which calls the one
+    default-view function ``mat-vis render`` uses.
+    """
+    import json
+
+    from mat_viewer.loader.core import build_loaded_crystal
+
+    bundle = build_loaded_crystal(
+        name="DAP-4", cif_path=str(ROOT / "scripts/data/DAP-4.cif")
+    )
+    expected = {
+        "direction": [float(x) for x in bundle.view_direction],
+        "up": [float(x) for x in bundle.up],
+    }
+    _run(shipped_mattervis_url, "shipped-default", structure=json.dumps(expected))
 
 
 @pytest.mark.timeout(180)
@@ -202,15 +247,15 @@ def test_manual_orthographic_pan_refits_a_blank_unit_cell(mattervis_url):
 
 
 @pytest.mark.timeout(300)
-def test_projection_and_range_switch_keeps_the_model_visible(mattervis_url):
+def test_projection_and_range_switch_keeps_the_model_visible(shipped_scenes_url):
     """A scene change that also changes projection must not clip the meshes."""
-    _run(mattervis_url, "projection-scale", timeout=280)
+    _run(shipped_scenes_url, "projection-scale", timeout=280)
 
 
 @pytest.mark.timeout(300)
-def test_projection_switch_survives_preview_and_whole_camera_relayout(mattervis_url):
+def test_projection_switch_survives_preview_and_whole_camera_relayout(shipped_scenes_url):
     """A late preview restore or whole-camera relayout must not empty the renderer."""
-    _run(mattervis_url, "renderer-lifecycle", timeout=280)
+    _run(shipped_scenes_url, "renderer-lifecycle", timeout=280)
 
 
 @pytest.mark.timeout(180)

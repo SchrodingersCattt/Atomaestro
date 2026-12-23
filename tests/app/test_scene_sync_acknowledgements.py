@@ -95,7 +95,7 @@ def test_ortep_control_hydration_preserves_the_figure_revision(scene_sync, monke
     assert before["ortep_adp_mode"] is None
     # Poll-control order, not a fixed tail: fade controls follow this selector.
     ortep_adp = _POLL_CLIENT_CONTROL_INDEX.index(25)
-    assert controls[ortep_adp] == "visual_clamped"
+    assert controls[ortep_adp] == "fixed_hydrogen_radius"
     _trigger(monkeypatch, "ortep-adp-selector.value")
     hydrated, _, _ = capture(scene_id, *controls, stamp)
     assert hydrated is no_update

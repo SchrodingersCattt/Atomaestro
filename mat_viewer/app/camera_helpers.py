@@ -6,6 +6,7 @@ from typing import Any, Optional
 import numpy as np
 from dash import Patch, no_update
 
+from .. import disorder
 from ..render.viewport import _scene_ranges, figure_axis_layout
 from .camera_fit import *  # noqa: F401,F403
 
@@ -252,18 +253,6 @@ def _summary_scope_label(scene: dict) -> str:
     return _SUMMARY_SCOPE_LABELS.get(str(scene.get("display_mode") or ""), "This view")
 
 
-def _drawn_is_minor(atom: dict) -> bool:
-    """Read the loader minor flag, then the scene's copied ``is_minor`` field.
-
-    Occupancy is not a minor-disorder signal. ``_is_minor`` is the loader
-    contract; scene assembly copies that decision onto ``is_minor`` for
-    mappings that no longer carry the private key.
-    """
-    if "_is_minor" in atom:
-        return bool(atom.get("_is_minor"))
-    return bool(atom.get("is_minor"))
-
-
 def _drawn_site_key(atom: dict, ordinal: int) -> tuple[str, int] | tuple[str, str]:
     """Identity of one source drawing: canonical id, else this drawing."""
     from ..scene.drawing_identity import drawing_identity
@@ -289,7 +278,6 @@ def _structure_summary(scene: dict) -> str:
     Drawings whose ``instance_kind`` is not ``source`` are visual copies,
     not additional source sites. Occupancy alone is not treated as disorder.
     """
-    from ..style.disorder import atom_is_disordered
     from .panel_status import atom_is_visual_copy, visual_copy_phrase
 
     draw_atoms = [atom for atom in (scene.get("draw_atoms") or []) if isinstance(atom, dict)]
@@ -305,11 +293,11 @@ def _structure_summary(scene: dict) -> str:
     for ordinal, atom in enumerate(home):
         key = _drawn_site_key(atom, ordinal)
         home_sites.add(key)
-        if atom_is_disordered(atom):
+        if disorder.is_disordered(atom):
             resolved = bool(atom.get("disorder_resolved", False))
             previous = disordered_resolved.get(key)
             disordered_resolved[key] = resolved if previous is None else previous and resolved
-        if _drawn_is_minor(atom):
+        if disorder.is_minor(atom):
             minor_sites.add(key)
 
     def _bond_touches_copy(bond: dict) -> bool:
@@ -331,7 +319,7 @@ def _structure_summary(scene: dict) -> str:
     source_disorder: set[int] = set()
     if source_known:
         for index, atom in enumerate(source_atoms):
-            if isinstance(atom, dict) and atom_is_disordered(atom):
+            if isinstance(atom, dict) and disorder.is_disordered(atom):
                 source_disorder.add(index)
     drawn_source_disorder = {
         key[1]
@@ -916,7 +904,7 @@ def camera_for_axis(
 _VALID_PROJECTIONS = ("perspective", "orthographic")
 
 
-def _coerce_projection(value: Any, *, fallback: str = "perspective") -> str:
+def _coerce_projection(value: Any, *, fallback: str = "orthographic") -> str:
     text = str(value or "").strip().lower()
     if text in _VALID_PROJECTIONS:
         return text

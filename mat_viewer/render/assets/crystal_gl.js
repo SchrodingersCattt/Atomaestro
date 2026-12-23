@@ -45,25 +45,29 @@ function shaderProgram(gl){
     layout(location=2) in vec3 offset;
     layout(location=3) in mat3 model;
     layout(location=6) in vec3 color;
+    layout(location=7) in float alpha;
     uniform mat3 view;
     uniform vec3 center;
     uniform vec2 scale,pan;
     uniform float depth, perspective;
     out vec3 N,C;
+    out float A;
     void main(){
       vec3 p=view*(offset+model*pos-center);
       float w=1.0-perspective*p.z*depth;
       gl_Position=vec4(p.xy*scale+pan*w,-p.z*depth,w);
       N=view*transpose(inverse(model))*normal;
       C=color;
+      A=alpha;
     }`);
   attach(gl.FRAGMENT_SHADER,`
     in vec3 N,C;
+    in float A;
     out vec4 frag;
     void main(){
       vec3 n=normalize(N), l=normalize(vec3(-.45,.6,1.));
       float spec=pow(max(dot(n,normalize(l+vec3(0,0,1))),0.),32.);
-      frag=vec4(C*(.52+.56*max(dot(n,l),0.))+.28*spec,1.);
+      frag=vec4(C*(.52+.56*max(dot(n,l),0.))+.28*spec,A);
     }`);
   gl.linkProgram(program);
   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
@@ -78,22 +82,29 @@ function upload(gl,values){
 function batch(gl,shape,rows){
   const vao=gl.createVertexArray();
   gl.bindVertexArray(vao);
-  function attr(i,stride,offset,step){
+  function attr(i,stride,offset,step,size=3){
     gl.enableVertexAttribArray(i);
-    gl.vertexAttribPointer(i,3,gl.FLOAT,false,stride*4,offset*4);
+    gl.vertexAttribPointer(i,size,gl.FLOAT,false,stride*4,offset*4);
     gl.vertexAttribDivisor(i,step);
   }
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,shape.index);
   gl.bindBuffer(gl.ARRAY_BUFFER,shape.buffer);
   attr(0,6,0,0);attr(1,6,3,0);
   upload(gl,new Float32Array(rows));
-  for(let i=0;i<5;i++)attr(i+2,15,i*3,1);
+  for(let i=0;i<5;i++)attr(i+2,16,i*3,1);
+  attr(7,16,15,1,1);
   gl.bindVertexArray(null);
   return ()=>{
     if(!rows.length)return;
     gl.bindVertexArray(vao);
-    gl.drawElementsInstanced(gl.TRIANGLES,shape.count,gl.UNSIGNED_SHORT,0,rows.length/15);
+    gl.drawElementsInstanced(gl.TRIANGLES,shape.count,gl.UNSIGNED_SHORT,0,rows.length/16);
   };
+}
+// Opaque instances, then the faded ones (occupancy below one) for a second pass.
+function layers(gl,shape,rows){
+  const split=[[],[]];
+  for(let i=0;i<rows.length;i+=16)split[rows[i+15]<.999?1:0].push(...rows.slice(i,i+16));
+  return split.map(part=>batch(gl,shape,part));
 }
 function prepare(gl,shapes,s){
   const colors=s.atoms.map(a=>{
@@ -107,7 +118,8 @@ function prepare(gl,shapes,s){
     const delta=sub(b,a);
     if(dot(delta,delta)<1e-12)return;
     const [x,y]=basis(delta,axes[1]);
-    rows.push(...a,...mul(x,r),...mul(y,r),...delta,...color);
+    const [red,green,blue,alpha=1]=color;
+    rows.push(...a,...mul(x,r),...mul(y,r),...delta,red,green,blue,alpha);
   }
   if(s.cell)for(let i=0;i<3;i++)for(let j=0;j<4;j++){
     const p=add(mul(s.cell[(i+1)%3],j&1),mul(s.cell[(i+2)%3],j>>1));
@@ -127,18 +139,20 @@ function prepare(gl,shapes,s){
     const balls=[],ell=[],sticks=[];
     s.atoms.forEach((a,i)=>{
       if(h(i)!==hydrogen)return;
-      const r=h(i)?.21:a[4]==="Cl"?.47:.36;
+      const r=a[7];
       const sphere=[r,0,0,0,r,0,0,0,r];
-      balls.push(...a.slice(0,3),...sphere,...colors[i]);
-      if(s.ellipsoids)ell.push(...a.slice(0,3),...(a[6]||sphere),...colors[i]);
+      const alpha=a[8]??1;
+      balls.push(...a.slice(0,3),...sphere,...colors[i],alpha);
+      if(s.ellipsoids)ell.push(...a.slice(0,3),...(a[6]||sphere),...colors[i],alpha);
     });
     for(const b of s.bonds){
       const i=b[6],j=b[7];
       if((h(i)||h(j))!==hydrogen)continue;
-      const a=b.slice(0,3),c=b.slice(3,6),mid=mul(add(a,c),.5);
-      line(sticks,a,mid,.087,colors[i]);line(sticks,mid,c,.087,colors[j]);
+      const a=b.slice(0,3),c=b.slice(3,6),mid=mul(add(a,c),.5),alpha=b[8]??1;
+      line(sticks,a,mid,s.bond_radius,[...colors[i],alpha]);
+      line(sticks,mid,c,s.bond_radius,[...colors[j],alpha]);
     }
-    return {balls:batch(gl,shapes[0],balls),ell:batch(gl,shapes[0],ell),sticks:batch(gl,shapes[1],sticks)};
+    return {balls:layers(gl,shapes[0],balls),ell:layers(gl,shapes[0],ell),sticks:layers(gl,shapes[1],sticks)};
   });
   const cam=s.camera;
   const initial=basis(sub(vec(cam.eye),vec(cam.center||{x:0,y:0,z:0})),vec(cam.up));
@@ -214,9 +228,17 @@ class CrystalGL extends HTMLElement {
     gl.uniform1f(loc.perspective,m.perspective?.31:0);
     if(m.box)m.cell();
     if(m.polyhedra)m.hull();
-    for(const g of m.hydrogen?m.groups:[m.groups[0]]){
-      g.sticks();if(m.ell)g.ell();else g.balls();
-    }
+    const shown=m.hydrogen?m.groups:[m.groups[0]];
+    const pass=layer=>{
+      for(const g of shown){g.sticks[layer]();(m.ell?g.ell:g.balls)[layer]();}
+    };
+    pass(0);
+    // Faded instances blend over the opaque ones without hiding one another;
+    // culling keeps one surface per instance so the alpha is the occupancy.
+    gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    gl.depthMask(false);gl.enable(gl.CULL_FACE);
+    pass(1);
+    gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);gl.depthMask(true);
     if(switched!==null){
       const ms=performance.now()-switched;
       el("output").textContent="Scene submitted in "+ms.toFixed(1)+" ms";

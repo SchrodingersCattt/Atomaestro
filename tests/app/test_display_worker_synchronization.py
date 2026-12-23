@@ -97,6 +97,13 @@ def fake_figure(backend, state):
 
 @pytest.mark.parametrize("option", ["labels", "axes", "unit_cell_box", "hydrogens", "minor_only"])
 def test_display_toggles_route_geometry_only_when_needed(backend, monkeypatch, option):
+    if option == "unit_cell_box":
+        # A periodic scene now starts with the cell box on, and outside the
+        # Unit cell scope an unchecked box is a disabled checkbox echo, not a
+        # preference. Start from an explicit off so the toggle turns it on.
+        shown = [o for o in backend.get_state()["display_options"] if o != option]
+        backend.patch_state({"display_options": shown}, broadcast=False)
+        backend._render_worker._finalize_pool.jobs.clear()
     options = set(backend.get_state()["display_options"])
     options.symmetric_difference_update({option})
     emitted = capture(backend, monkeypatch, sorted(options))
@@ -222,7 +229,7 @@ def test_mixed_flat_ortep_projection_queues_one_image_outside_backend_lock(backe
     worker._latest_render_by_scene.clear()
     before = backend.get_state()
     patch = {"minor_opacity": before["minor_opacity"] + 0.1}
-    patch.update({"camera": {"projection": {"type": "orthographic"}}} if nested else {"projection": "orthographic"})
+    patch.update({"camera": {"projection": {"type": "perspective"}}} if nested else {"projection": "perspective"})
 
     state = backend.patch_state(patch)
 
@@ -238,7 +245,7 @@ def test_mixed_flat_ortep_projection_queues_one_image_outside_backend_lock(backe
     worker._finalize_pool.run_next()
     assert built == [state]
     event = backend.latest_figure_broadcast(state["scene_id"])
-    assert event["state"]["projection"] == "orthographic"
+    assert event["state"]["projection"] == "perspective"
     assert event["state"]["minor_opacity"] == state["minor_opacity"]
 
 

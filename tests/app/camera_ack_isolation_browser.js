@@ -131,6 +131,9 @@ async function align(page, axis) {
     if (!reset) fail(`alpha reset stored no eye ${JSON.stringify(resetState)}`);
     await waitPaintedMatches(page, reset, "alpha reset");
 
+    // Both cells are cubic, so the default view is the c* face (a 2 degree
+    // tilt, inside the 0.08 tolerance of an exact c view). Align to b here so
+    // the alignment is a real change, and to a on scene B below.
     await align(page, "b");
     const alphaWheelDeadline = Date.now() + 20000;
     let ackA = null;
@@ -160,7 +163,7 @@ async function align(page, axis) {
       fail(`scene A's acknowledged camera was written onto scene B ${JSON.stringify(paintedOnB)}`);
     }
 
-    await align(page, "c");
+    await align(page, "a");
     const betaDeadline = Date.now() + 20000;
     let ackB = null;
     let betaNote = null;

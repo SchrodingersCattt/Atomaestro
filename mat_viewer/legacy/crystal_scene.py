@@ -8,11 +8,11 @@ from typing import Any, Dict, Iterable, Optional
 import numpy as np
 
 try:
-    from ..style.disorder import atom_is_minor, bond_is_minor
-    from ..render.radius import atom_visual_radius
+    from .. import disorder
+    from ..render.radius import atom_visual_radius, stored_reference_radius
 except ImportError:  # pragma: no cover - allows direct script execution
-    from mat_viewer.style.disorder import atom_is_minor, bond_is_minor  # type: ignore
-    from mat_viewer.render.radius import atom_visual_radius  # type: ignore
+    from mat_viewer import disorder  # type: ignore
+    from mat_viewer.render.radius import atom_visual_radius, stored_reference_radius  # type: ignore
 
 
 DEFAULT_STYLE = {
@@ -29,7 +29,7 @@ DEFAULT_STYLE = {
     "show_unit_cell": False,
     "show_minor_only": False,
     "depth_cue_enabled": False,
-    "fade_periodic_bonds": True,
+    "fade_periodic_bonds": None,  # unset: resolved per scene
     "periodic_bond_opacity": 0.0,
     "background": "#FFFFFF",
     "axis_scale": 0.14,
@@ -152,8 +152,6 @@ def _resolve_view(
     M,
     cell,
     preset: Dict[str, Any],
-    view_weights: Optional[Dict[str, float]] = None,
-    molcrys_analysis=None,
 ):
     entry = _structure_entry(preset, name)
     camera = entry.get("camera", {})
@@ -162,10 +160,13 @@ def _resolve_view(
     if entry.get("view_direction"):
         up = entry.get("up", [0.0, 1.0, 0.0])
         return np.array(entry["view_direction"], dtype=float), np.array(up, dtype=float)
-    kwargs = {"compound_name": name, "weights": view_weights}
-    if molcrys_analysis is not None:
-        kwargs["molcrys_analysis"] = molcrys_analysis
-    return ops.auto_view_dir(atoms, M, cell, **kwargs)
+    from ..viewpoint import recommend_view
+
+    recommendation = recommend_view(None, M, entry="legacy_scene")
+    return (
+        np.asarray(recommendation.direction, dtype=float),
+        np.asarray(recommendation.up, dtype=float),
+    )
 
 
 def _camera_from_bounds(bounds, view_y, view_z):
@@ -192,6 +193,7 @@ def _compute_bounds(
     bond_radius=0.15,
     min_atom_radius=None,
     extra_pad=0.35,
+    representation="ball_stick",
 ):
     """Compute the world-space bounds used to size the Matplotlib Axes3D
     viewport. The box is inflated by each atom's visual radius so large
@@ -205,7 +207,7 @@ def _compute_bounds(
     view_x, view_y, view_z
         Orthonormal screen-space basis vectors.
     atom_scale
-        Multiplies each atom's ``atom_radius`` when computing padding. Matches
+        Multiplies each atom's drawn radius when computing padding. Matches
         ``style["atom_scale"]`` so the bounds stay correct when callers scale
         the rendered spheres.
     extra_pad
@@ -226,9 +228,9 @@ def _compute_bounds(
     radii = np.array(
         [
             atom_visual_radius(
-                max(float(at.get("atom_radius", 0.18)), 0.05),
+                stored_reference_radius(at),
                 element=str(at.get("elem", "C")),
-                representation="ball",
+                representation=representation,
                 atom_scale=float(atom_scale),
                 bond_radius=float(bond_radius),
                 min_atom_radius=min_atom_radius,
@@ -271,7 +273,7 @@ def _label_payload(ops: Any, draw_atoms, view_x, view_y, view_z):
     for at in label_atoms_all:
         sy_val = float(at["cart"] @ view_y)
         lbl = at["label"]
-        cur_minor = atom_is_minor(at)
+        cur_minor = disorder.is_minor(at)
         if lbl not in seen_labels:
             seen_labels[lbl] = (at, sy_val, cur_minor)
             continue
@@ -302,7 +304,7 @@ def _label_payload(ops: Any, draw_atoms, view_x, view_y, view_z):
             "label_cart": lpos_3d.copy(),
             "text": at["label"],
             "elem": at["elem"],
-            "is_minor": atom_is_minor(at),
+            "is_minor": disorder.is_minor(at),
         })
     return label_items
 
@@ -339,8 +341,8 @@ def build_scene_from_atoms(
         z_span = max(z_max - z_min, 1e-6)
         for at, d in zip(draw_atoms, depths):
             at["_depth_t"] = float((d - z_min) / z_span)
-            at["is_minor"] = atom_is_minor(at)
-            at["disorder_alpha"] = float(ops.disorder_alpha(at))
+            at["is_minor"] = disorder.is_minor(at)
+            at["disorder_alpha"] = disorder.atom_opacity(at, {})
             at["color"] = ops.elem_color(at["elem"])
             at["color_light"] = ops.elem_color_light(at["elem"])
             at["atom_radius"] = float(ops.atom_r(at["elem"]))
@@ -360,7 +362,7 @@ def build_scene_from_atoms(
             "alpha_i": ai["disorder_alpha"],
             "alpha_j": aj["disorder_alpha"],
             # Derived only from loader-authored atom ``_is_minor`` flags.
-            "is_minor": bond_is_minor(ai, aj),
+            "is_minor": disorder.is_minor(ai) or disorder.is_minor(aj),
             "depth_t": float((ai["_depth_t"] + aj["_depth_t"]) / 2.0),
         })
 

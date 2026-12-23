@@ -13,11 +13,12 @@ from mat_viewer.agent_topology import build_topology_data, parse_polyhedron_spec
 from mat_viewer.cli import (
     _camera_spec,
     _display_mode,
-    _effective_show_cell,
     _inspect_payload,
     main,
 )
 from mat_viewer.capabilities import resolve_requirements
+from mat_viewer.render.cli_camera import effective_show_cell
+from _viewpoint_helpers import load, write_cif
 
 
 def _structure(scene_overrides=None) -> SimpleNamespace:
@@ -54,91 +55,12 @@ def _camera_args(**overrides) -> Namespace:
     return Namespace(**values)
 
 
-def test_animation_camera_fits_all_selected_frames() -> None:
-    first = _structure(
-        {
-            "bounds": {
-                "center": [0.0, 0.0, 0.0],
-                "mins": [-1.0, -1.0, -0.1],
-                "maxs": [1.0, 1.0, 0.1],
-            }
-        }
-    ).frames[0]
-    widest = _structure(
-        {
-            "bounds": {
-                "center": [0.0, 0.0, 0.0],
-                "mins": [-1.0, -4.0, -0.1],
-                "maxs": [1.0, 4.0, 0.1],
-            }
-        }
-    ).frames[0]
-    structure = SimpleNamespace(frames=(first, widest))
-
-    animation = _camera_spec(
-        structure,
-        _camera_args(output="movie.gif", show_unit_cell=False),
-        display="formula_unit",
-    )
-    static = _camera_spec(
-        structure,
-        _camera_args(output="figure.png", show_unit_cell=False),
-        display="formula_unit",
-    )
-
-    assert animation.target == pytest.approx([0.0, 0.0, 0.0])
-    assert animation.ortho_scale == pytest.approx(3.584)
-    assert static.ortho_scale == pytest.approx(0.896)
 
 
-def test_camera_fit_includes_polyhedron_vertices() -> None:
-    structure = _structure()
-    plain = _camera_spec(structure, _camera_args(), display="unit_cell")
-    topology_data = {
-        "spec_results": [
-            {"overlays": [{"shell_coords": [[0.0, -12.0, 0.0], [0.0, 12.0, 0.0]]}]}
-        ]
-    }
-
-    fitted = _camera_spec(
-        structure,
-        _camera_args(),
-        display="unit_cell",
-        topology_data=topology_data,
-    )
-    assert fitted.ortho_scale > plain.ortho_scale
 
 
-def test_camera_defaults_to_normal_of_largest_face() -> None:
-    structure = _structure()
-    matrix_before = structure.frames[0].bundle.M.copy()
-    camera = _camera_spec(structure, _camera_args(), display="unit_cell")
-
-    direction = np.asarray(camera.position) - np.asarray(camera.target)
-    direction /= np.linalg.norm(direction)
-    assert direction == pytest.approx([1.0, 0.0, 0.0])
-    assert camera.up == pytest.approx([0.0, 0.0, 1.0])
-    assert camera.projection == "orthographic"
-    assert structure.frames[0].bundle.M == pytest.approx(matrix_before)
 
 
-def test_unit_cell_camera_targets_cell_center_with_asymmetric_context() -> None:
-    structure = _structure(
-        {
-            "bounds": {
-                "center": [-0.5, 0.0, 0.0],
-                "mins": [-2.0, -1.0, -1.0],
-                "maxs": [1.0, 1.0, 1.0],
-            },
-            "has_lattice": True,
-            "pbc": [True, True, True],
-            "synthetic_cell": False,
-        }
-    )
-
-    camera = _camera_spec(structure, _camera_args(), display="unit_cell")
-
-    assert camera.target == pytest.approx([1.5, 2.0, 2.5])
 
 
 def test_auto_display_uses_periodic_unit_cell_context() -> None:
@@ -152,9 +74,11 @@ def test_auto_display_uses_periodic_unit_cell_context() -> None:
 
     assert _display_mode(periodic, args) == "unit_cell"
     assert _display_mode(nonperiodic, args) == "cluster"
-    assert _effective_show_cell(periodic, Namespace(show_unit_cell=None)) is True
-    assert _effective_show_cell(nonperiodic, Namespace(show_unit_cell=None)) is False
-    assert _effective_show_cell(nonperiodic, Namespace(show_unit_cell=True)) is True
+    unset = Namespace(show_unit_cell=None)
+    assert effective_show_cell(periodic, unset, "unit_cell") is True
+    assert effective_show_cell(periodic, unset, "formula_unit") is False
+    assert effective_show_cell(nonperiodic, unset, "unit_cell") is False
+    assert effective_show_cell(nonperiodic, Namespace(show_unit_cell=True), "cluster") is True
     assert _display_mode(nonperiodic, Namespace(view="formula_unit")) == "formula_unit"
 
 
@@ -218,7 +142,6 @@ def _screen_overflow(structure, camera, style: str) -> float:
             representation=style,
             atom_scale=1.0,
             bond_radius=0.15,
-            coordination=bool(atom.get("_coordination_site")),
         )
         worst = max(
             worst,
@@ -228,70 +151,6 @@ def _screen_overflow(structure, camera, style: str) -> float:
     return worst
 
 
-def test_vdw_orthographic_fit_contains_the_spheres() -> None:
-    """CLI auto-fit must use the drawn sphere radius, not atom centres alone."""
-    root = Path(__file__).resolve().parents[1]
-    water = root / "benchmarks/structures/molecular_water.cif"
-    urea = root / "docs/qa/urea-default.cif"
-    petn = root / "docs/images/showcase_petn_molecule.xyz"
-    cases = (
-        (water, False, 0.770784),
-        (urea, False, 1.92192),
-        (petn, False, 3.90563),
-        (water, None, 4.48),
-    )
-    for path, show_cell, stick_scale in cases:
-        _, stick = _ortho_camera(str(path), "ball_stick", show_unit_cell=show_cell)
-        _, ball = _ortho_camera(str(path), "ball", show_unit_cell=show_cell)
-        structure, vdw = _ortho_camera(str(path), "vdw", show_unit_cell=show_cell)
-        assert stick.ortho_scale == pytest.approx(stick_scale)
-        if show_cell is False:
-            assert vdw.ortho_scale > stick.ortho_scale
-            assert vdw.ortho_scale > ball.ortho_scale
-        assert _screen_overflow(structure, vdw, "vdw") <= 1.0e-6
-
-    from mat_viewer.render.viewport import _auto_camera_fit_ranges
-
-    scene = {
-        "camera": {
-            "position": [0.0, 0.0, 8.0],
-            "focal_point": [0.0, 0.0, 0.0],
-            "up": [0.0, 1.0, 0.0],
-            "projection": "orthographic",
-        },
-        "draw_atoms": [
-            {"elem": "C", "cart": [0.0, 0.0, 0.0], "atom_radius": 0.18},
-        ],
-    }
-    centres = [[-0.18, 0.18], [-0.18, 0.18], [-0.18, 0.18]]
-    style = {
-        "style": "vdw",
-        "projection": "orthographic",
-        "atom_scale": 1.0,
-        "bond_radius": 0.15,
-    }
-    covered = _auto_camera_fit_ranges(scene, style, centres)
-    assert covered[0][0] == pytest.approx(-1.70)
-    assert covered[0][1] == pytest.approx(1.70)
-    unchanged = _auto_camera_fit_ranges(scene, {**style, "style": "ball_stick"}, centres)
-    assert unchanged == centres
-
-
-def test_camera_fit_includes_the_visible_unit_cell() -> None:
-    structure = _structure()
-    camera = _camera_spec(
-        structure, _camera_args(show_unit_cell=True), display="formula_unit"
-    )
-
-    assert camera.target == pytest.approx([1.0, 1.5, 2.0])
-    assert camera.ortho_scale == pytest.approx(3.36)
-
-    atoms_only = _camera_spec(
-        structure,
-        _camera_args(show_unit_cell=False),
-        display="formula_unit",
-    )
-    assert atoms_only.target == pytest.approx([0.0, 0.0, 0.0])
 
 
 def test_inspect_reports_disorder_from_mck_site_records(tmp_path: Path) -> None:
@@ -540,15 +399,6 @@ def test_check_exposes_camera_and_mesh_quality_cli_parity(
     assert payload["render"]["cylinder_sides"] == 20
 
 
-def test_camera_defaults_to_normal_of_largest_lattice_face() -> None:
-    structure = _structure()
-    structure.frames[0].bundle.M = np.diag([16.784, 51.5853, 54.3902])
-
-    camera = _camera_spec(structure, _camera_args(), display="unit_cell")
-
-    direction = np.asarray(camera.position) - np.asarray(camera.target)
-    direction /= np.linalg.norm(direction)
-    assert direction == pytest.approx([1.0, 0.0, 0.0])
 
 
 def test_explicit_camera_axis_overrides_largest_face_default() -> None:
@@ -684,3 +534,187 @@ def test_atom_polyhedron_defaults_to_all_centres_and_center_element_color(
         ['{"center":"Al","ligand":"O","level":"atom","cutoff":2.5}'],
     )
     assert seen_cutoffs[-1] == 2.5
+
+
+def _real_args(**overrides) -> Namespace:
+    values = dict(
+        show_hydrogen=True,
+        style="ball_stick",
+        atom_scale=1.0,
+        bond_radius=0.15,
+        min_atom_radius=None,
+        include_boundary_replicas=None,
+        ortho_scale=None,
+        field_of_view=None,
+        camera_target=None,
+        camera_clip=None,
+    )
+    values.update(overrides)
+    return _camera_args(**values)
+
+
+def _direction(camera) -> np.ndarray:
+    direction = np.asarray(camera.position) - np.asarray(camera.target)
+    return direction / np.linalg.norm(direction)
+
+
+def _cell_cif(tmp_path: Path, abc=(16.784, 51.5853, 54.3902)) -> Path:
+    return write_cif(tmp_path / "wide.cif", abc=abc)
+
+
+def test_animation_camera_fits_all_selected_frames(tmp_path: Path) -> None:
+    frames = []
+    for spread in (1.0, 4.0):
+        lines = ["3", 'Properties=species:S:1:pos:R:3', ]
+        lines += [
+            "O 0.0 0.0 0.0",
+            f"H 0.9 {spread} 0.0",
+            f"H -0.9 {-spread} 0.0",
+        ]
+        frames.append("\n".join(lines))
+    path = tmp_path / "two_frames.xyz"
+    path.write_text("\n".join(frames) + "\n", encoding="utf-8")
+    from mat_viewer.agent import load_structure
+
+    structure = load_structure(str(path), frame_indices=[0, 1])
+    assert len(structure.frames) == 2
+
+    animation = _camera_spec(
+        structure, _real_args(output="movie.gif", show_unit_cell=False), display="cluster"
+    )
+    static = _camera_spec(
+        structure, _real_args(output="figure.png", show_unit_cell=False), display="cluster"
+    )
+    assert animation.ortho_scale > static.ortho_scale
+    assert np.isfinite(np.asarray(animation.target)).all()
+
+
+def test_camera_fit_includes_polyhedron_vertices() -> None:
+    from mat_viewer.render.cli_camera import _drawn_plan
+
+    root = Path(__file__).resolve().parents[1]
+    structure = load(root / "tests/fixtures/structures/synthetic_nacl.cif")
+    topology_data = build_topology_data(
+        structure, ['{"center":"Na","ligand":"Cl","level":"atom"}']
+    )
+    args = _real_args(show_unit_cell=True)
+    plain = _drawn_plan(structure, args, "unit_cell", None, None)
+    with_shells = _drawn_plan(structure, args, "unit_cell", topology_data, None)
+    assert len(with_shells.extra_points) > len(plain.extra_points)
+    camera = _camera_spec(structure, args, display="unit_cell", topology_data=topology_data)
+    from mat_viewer.viewpoint.drawn import screen_basis
+
+    right, up, _ = screen_basis(_direction(camera), np.asarray(camera.up, dtype=float))
+    target = np.asarray(camera.target, dtype=float)
+    aspect = args.width / args.height
+    points = np.asarray(with_shells.extra_points, dtype=float).reshape(-1, 3) - target
+    assert np.all(np.abs(points @ up) <= camera.ortho_scale + 1e-6)
+    assert np.all(np.abs(points @ right) <= camera.ortho_scale * aspect + 1e-6)
+
+
+def test_default_camera_is_a_lattice_axis_with_a_locked_vertical(tmp_path: Path) -> None:
+    structure = load(_cell_cif(tmp_path))
+    matrix = np.asarray(structure.frames[0].bundle.M, dtype=float)
+    camera = _camera_spec(structure, _real_args(), display="unit_cell")
+
+    direction = _direction(camera)
+    # every default view is within the 2 degree tilt of one of the six axes
+    axes = []
+    for vector in list(matrix) + list(np.linalg.inv(matrix).T):
+        axes.append(vector / np.linalg.norm(vector))
+    best = max(abs(float(direction @ axis)) for axis in axes)
+    assert np.degrees(np.arccos(min(best, 1.0))) < 3.0
+    # the vertical lattice vector projects exactly onto the screen vertical
+    up = np.asarray(camera.up, dtype=float)
+    right = np.cross(up, direction)
+    assert any(abs(float(vector @ right)) < 1e-6 * np.linalg.norm(vector) for vector in matrix[1:])
+    assert camera.projection == "orthographic"
+
+
+def test_largest_face_strategy_is_the_exact_face_normal(tmp_path: Path) -> None:
+    structure = load(_cell_cif(tmp_path))
+    matrix_before = np.asarray(structure.frames[0].bundle.M).copy()
+    camera = _camera_spec(
+        structure, _real_args(view_strategy="largest_face"), display="unit_cell"
+    )
+    assert abs(_direction(camera) @ np.array([1.0, 0.0, 0.0])) == pytest.approx(1.0, abs=1e-9)
+    assert np.asarray(structure.frames[0].bundle.M) == pytest.approx(matrix_before)
+
+
+def test_unit_cell_camera_targets_the_projected_content_centre(tmp_path: Path) -> None:
+    structure = load(_cell_cif(tmp_path, abc=(7.0, 8.2, 9.4)))
+    camera = _camera_spec(structure, _real_args(show_unit_cell=True), display="unit_cell")
+    matrix = np.asarray(structure.frames[0].bundle.M, dtype=float)
+    centre = matrix.sum(axis=0) / 2.0
+    # the cell box is part of the drawn content, so the target lies near its centre
+    direction = _direction(camera)
+    offset = np.asarray(camera.target) - centre
+    offset -= direction * float(offset @ direction)
+    assert np.linalg.norm(offset) < 0.5 * np.linalg.norm(matrix.sum(axis=0))
+
+
+def test_camera_fit_includes_the_visible_unit_cell(tmp_path: Path) -> None:
+    structure = load(_cell_cif(tmp_path, abc=(7.0, 8.2, 9.4)))
+    with_cell = _camera_spec(structure, _real_args(show_unit_cell=True), display="unit_cell")
+    atoms_only = _camera_spec(structure, _real_args(show_unit_cell=False), display="unit_cell")
+    assert with_cell.ortho_scale > atoms_only.ortho_scale
+
+
+def test_orthographic_fit_contains_the_drawn_spheres() -> None:
+    """The projected-content fit must contain the drawn sphere radii."""
+    from mat_viewer.viewpoint.drawn import screen_basis
+
+    root = Path(__file__).resolve().parents[1]
+    paths = (
+        root / "benchmarks/structures/molecular_water.cif",
+        root / "docs/qa/urea-default.cif",
+        root / "docs/images/showcase_petn_molecule.xyz",
+    )
+    from mat_viewer.render.cli_camera import _drawn_plan
+
+    for path in paths:
+        scales = {}
+        for style in ("ball_stick", "vdw"):
+            structure = load(path)
+            args = _real_args(style=style, show_unit_cell=False)
+            camera = _camera_spec(structure, args, display="formula_unit")
+            drawn = _drawn_plan(structure, args, "formula_unit", None, None)
+            direction = _direction(camera)
+            right, up, _view = screen_basis(direction, np.asarray(camera.up, dtype=float))
+            aspect = args.width / args.height
+            x0, x1, y0, y1 = drawn.support(right, up)
+            needed = max(0.5 * (y1 - y0), 0.5 * (x1 - x0) / aspect)
+            assert camera.ortho_scale >= needed - 1e-9
+            assert camera.ortho_scale <= max(needed * 1.12, 0.56) * 1.001 + 1e-9
+            scales[style] = camera.ortho_scale
+        assert scales["vdw"] >= scales["ball_stick"] - 1e-9
+
+
+def test_vdw_fit_ranges_cover_the_drawn_sphere() -> None:
+    """The viewport fit helper must use the drawn sphere radius, not centres alone."""
+    from mat_viewer.render.viewport import _auto_camera_fit_ranges
+
+    scene = {
+        "camera": {
+            "position": [0.0, 0.0, 8.0],
+            "focal_point": [0.0, 0.0, 0.0],
+            "up": [0.0, 1.0, 0.0],
+            "projection": "orthographic",
+        },
+        "draw_atoms": [
+            {"elem": "C", "cart": [0.0, 0.0, 0.0]},
+        ],
+    }
+    # Ball-and-stick C is 0.34 A and fits inside; vdw C is 1.70 A.
+    centres = [[-0.4, 0.4], [-0.4, 0.4], [-0.4, 0.4]]
+    style = {
+        "style": "vdw",
+        "projection": "orthographic",
+        "atom_scale": 1.0,
+        "bond_radius": 0.15,
+    }
+    covered = _auto_camera_fit_ranges(scene, style, centres)
+    assert covered[0][0] == pytest.approx(-1.70)
+    assert covered[0][1] == pytest.approx(1.70)
+    unchanged = _auto_camera_fit_ranges(scene, {**style, "style": "ball_stick"}, centres)
+    assert unchanged == centres

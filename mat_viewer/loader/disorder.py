@@ -6,6 +6,8 @@ from typing import Any
 
 import numpy as np
 
+from .. import disorder
+
 from ..structure.disorder_status import (
     ANALYSIS_RESOLUTION_KEY,
     CANDIDATES,
@@ -105,10 +107,10 @@ def _explicit_assembly_disorder_indices(raw_atoms) -> set[int]:
     actually carry multiple competing groups.
 
     This is what Olex2 / SHELX honestly write for two-position disorder
-    (HPEP: A/1+A/2, B/1+B/2, C/1+C/2 with paired occupancies summing to
+    (A/1+A/2, B/1+B/2, C/1+C/2 with paired occupancies summing to
     ~1.0). The older detector only looked for the SHELX "-PART"
     sign convention (``dg = "-1"``) and the blank-tag rotamer form, so
-    HPEP-shaped CIFs rendered every disorder twin at full opacity --
+    CIFs of that shape rendered every disorder twin at full opacity --
     the user-visible "无序的透明度没了" bug.
 
     A single (assembly, group) bucket on its own (e.g. one
@@ -178,7 +180,7 @@ def _has_shelx_occupancy_disorder(raw_atoms) -> bool:
     1. *Occupancy-only* disorder: sibling labels with ``occ < 1`` and both
        ``_atom_site_disorder_group`` and ``_atom_site_disorder_assembly``
        blank (both default to "."). SHELX often writes rotamer pairs
-       (NH4+ in DAP-4, perchlorate H atoms in SY's older revisions)
+       (NH4+ rotamers, perchlorate H atoms)
        this way, summing two occupancies to 1 with no other markers.
     2. *SHELX -PART convention*: ``occ < 1`` with ``dg`` starting with
        ``"-"`` (e.g. ``"-1"``). The other half of the disorder pair
@@ -186,12 +188,12 @@ def _has_shelx_occupancy_disorder(raw_atoms) -> bool:
        :func:`parse_asu` symmetry expansion both alternatives are
        present as separate atoms, but neither carries the marker that
        distinguishes them. MolCrysKit's neighbour-list will then bond
-       the two alternatives together (N3 / N2 at 0.15 A apart in SY),
+       the two alternatives together (N3 / N2 at 0.15 A apart),
        fusing two chemically distinct cations into one species.
     3. *Explicit assembly + group* disorder: ``occ < 1`` with non-blank
        ``_atom_site_disorder_assembly`` AND ``_atom_site_disorder_group``
        where the same assembly has multiple competing groups (Olex2's
-       standard A/1+A/2, B/1+B/2 form, e.g. HPEP). Without this branch
+       standard A/1+A/2, B/1+B/2 form). Without this branch
        the loader silently treats both alternatives as full-occupancy
        major atoms and the disorder='opacity' style has nothing to fade.
     4. *Group-only* disorder: ``occ < 1`` with a nonzero
@@ -332,11 +334,6 @@ def _tag_simple_explicit_assembly_disorder(
         if not majors or dg in (".", "?", ""):
             continue
         atom["_is_minor"] = dg not in majors
-        # Synthetic fields are intentionally assembly-local: bond
-        # conflict checks should reject A/major ↔ A/minor, but should
-        # not make independent disorder assemblies conflict globally.
-        atom["_mv_auto_disorder_assembly"] = da
-        atom["_mv_auto_disorder_group"] = dg
     return out
 
 
@@ -406,7 +403,62 @@ def load_crystal_disorder(raw_atoms, crystal):
 
         resolution = with_unverified_release(resolution)
     atoms = _tag_unresolved_partial_disorder(tagged)
+    resolution = _resolve_alternatives(atoms, getattr(crystal, "lattice", None), resolution)
     return _tagged(atoms, resolution), resolution
+
+
+def _resolve_alternatives(atoms, lattice, resolution: DisorderResolution):
+    """Fill the disorder model and pick a major set for unclassified atoms.
+
+    A major/minor choice already made by the detectors or the solver stays for
+    CIF-tagged atoms. For the others, and for alternatives that only geometry
+    separates, the major one of an assembly has the highest occupancy, then the
+    most sites the solver kept, then the lowest identifier. A fully occupied
+    tagged atom is never minor.
+    """
+    inferred = disorder.resolve(atoms, lattice)
+    assemblies: dict[str, dict[str, list[dict[str, Any]]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
+    for atom in atoms:
+        entry = disorder.record(atom)
+        if disorder.is_resolved(atom):
+            assemblies[entry.assembly][entry.alternative].append(atom)
+    if not assemblies or resolution.status == FAILURE:
+        return resolution
+    for alternatives in assemblies.values():
+        major = max(
+            sorted(alternatives),
+            key=lambda name: (
+                max(map(disorder.occupancy, alternatives[name])),
+                sum(atom.get("_is_minor") is False for atom in alternatives[name]),
+            ),
+        )
+        for name, members in alternatives.items():
+            for atom in members:
+                by_geometry = (
+                    disorder.record(atom).provenance != "cif_part"
+                    and disorder.site_tags(atom)[1] in (".", "?", "0")
+                )
+                if not by_geometry and "_is_minor" in atom:
+                    continue
+                atom["_is_minor"] = name != major and (
+                    by_geometry or disorder.occupancy(atom) < 0.999
+                )
+                atom["disorder_resolved"] = True
+    if resolution.status != NO_DISORDER:
+        return resolution
+    if inferred:
+        return DisorderResolution(
+            CANDIDATES,
+            "alternatives inferred from site geometry and occupancy",
+            path="geometry",
+        )
+    return DisorderResolution(
+        CANDIDATES,
+        "alternatives written in the CIF disorder groups",
+        path="cif_part",
+    )
 
 
 def crystal_disorder_atoms(raw_atoms, crystal):
@@ -423,8 +475,8 @@ generate_ordered_replicas_from_disordered_sites` for the optimal
     rotamer choice and tag every non-chosen disorder image with
     ``_is_minor=True``.
 
-    The renderer continues to draw every atom; minor images are just
-    faded to ``disorder_alpha=0.22`` and the fragment-table builder
+    The renderer continues to draw every atom; opacity comes from
+    occupancy (``mat_viewer.disorder``) and the fragment-table builder
     drops them so the stoichiometry / coordination polyhedron analysis
     sees a single chemically sensible structure.
 
@@ -584,16 +636,9 @@ generate_ordered_replicas_from_disordered_sites` for the optimal
         # ``dg.startswith("-")`` SHELX-PART heuristic when the flag is
         # missing -- that heuristic would otherwise re-classify the
         # chosen N3 / N2 atoms as minor and the bond graph would lose
-        # the en cation entirely (the "C2N2 missing" SY bug).
+        # the en cation entirely (the "C2N2 missing" bug).
         for idx in disordered_idx:
-            if idx in kept_raw:
-                out[idx]["_is_minor"] = False
-                out[idx]["_mv_auto_disorder_assembly"] = "mv_auto"
-                out[idx]["_mv_auto_disorder_group"] = "1"
-            else:
-                out[idx]["_is_minor"] = True
-                out[idx]["_mv_auto_disorder_assembly"] = "mv_auto"
-                out[idx]["_mv_auto_disorder_group"] = "2"
+            out[idx]["_is_minor"] = idx not in kept_raw
         if overrode_occupancy:
             return _tagged(
                 out,

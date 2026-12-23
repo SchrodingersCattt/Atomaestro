@@ -1,11 +1,13 @@
 from __future__ import annotations
 # ruff: noqa: F401,F403,F405
 
+from .radius import display_sphere_radius
 from .retention import ensure_budgeted_cache
 from .common import *
 from .meshes import *
 from .style import *
 from .serialize import _round_coord_arrays
+from .. import disorder
 
 def _ring_segments(center: np.ndarray, radius: float, axis: np.ndarray, *, segments: int = 14):
     """Generate (start, end) line segments forming a circular ring of
@@ -47,31 +49,32 @@ def _minor_outline_traces(scene: dict, style: dict):
         np.array([0.0, 1.0, 0.0]),
         np.array([0.0, 0.0, 1.0]),
     ]
-    # Bucket key: (color, radius_bin) → list of ring segments.
+    # Bucket key: (color, radius_bin, opacity) → list of ring segments.
     # radius_bin discretizes cylinder_radius to 0.001 precision so that
     # atoms with the same occupancy share a trace.
-    groups: Dict[Tuple[str, int], list[tuple[np.ndarray, np.ndarray]]] = {}
+    groups: Dict[Tuple[str, int, float], list[tuple[np.ndarray, np.ndarray]]] = {}
     for atom in scene["draw_atoms"]:
         if not bool(atom.get("is_minor", False)):
             continue
-        occ = float(atom.get("occ", 1.0))
+        occ = disorder.occupancy(atom)
         if not _atom_render_visible(atom):
             continue
         if style.get("show_minor_only", False) and not atom["is_minor"]:
             continue
-        radius = float(atom["atom_radius"]) * float(style["atom_scale"]) * ring_scale
+        radius = display_sphere_radius(atom, style) * ring_scale
         color = _atom_render_color(atom, style, light=True)
         cylinder_radius = base_cylinder_radius * (1.0 + 2.0 * (1.0 - occ))
         radius_bin = int(round(cylinder_radius * 1000))
         center = np.asarray(atom["cart"], dtype=float)
-        key = (color, radius_bin)
+        opacity = disorder.atom_opacity(atom, style)
+        key = (color, radius_bin, 0.95 if opacity >= 1.0 else opacity)
         bucket = groups.setdefault(key, [])
         for axis in axes:
             bucket.extend(_ring_segments(center, radius, axis, segments=14))
     if not groups:
         return []
     traces = []
-    for (color, radius_bin), segments in groups.items():
+    for (color, radius_bin, opacity), segments in groups.items():
         cylinder_radius = radius_bin / 1000.0
         vertices, triangles = _cylinder_mesh_batch(segments, cylinder_radius, sides=4)
         if len(vertices) == 0:
@@ -87,7 +90,7 @@ def _minor_outline_traces(scene: dict, style: dict):
             "j": np.ascontiguousarray(triangles[:, 1], dtype=np.int16 if len(vertices) < 32768 else np.int32),
             "k": np.ascontiguousarray(triangles[:, 2], dtype=np.int16 if len(vertices) < 32768 else np.int32),
             "color": color,
-            "opacity": 0.95,
+            "opacity": opacity,
             "flatshading": True,
             "hoverinfo": "skip",
             "showlegend": False,
@@ -169,8 +172,9 @@ def _highlight_traces(scene: dict, style: dict):
     for atom in scene["draw_atoms"]:
         if atom["is_minor"] or atom["elem"] == "H":
             continue
-        size = max(5.0, 55.0 * atom["atom_radius"] * float(style["atom_scale"]))
-        center = np.array(atom["cart"], dtype=float) + light_dir * (atom["atom_radius"] * float(style["atom_scale"]) * 0.25)
+        drawn = display_sphere_radius(atom, style)
+        size = max(5.0, 55.0 * drawn)
+        center = np.array(atom["cart"], dtype=float) + light_dir * (drawn * 0.25)
         key = atom["color_light"]
         groups.setdefault(key, {"x": [], "y": [], "z": [], "size": []})
         groups[key]["x"].append(float(center[0]))
@@ -367,7 +371,11 @@ UNIT_CELL_TUBE_RADIUS_A = 0.04
 
 
 def _unit_cell_traces(scene: dict, style: dict):
-    if scene.get("M") is None or style.get("display_mode") != "unit_cell":
+    # Unit cell always carries the trace (hidden when the box is off); other
+    # scopes only when the box is on. A cluster has no cell.
+    mode = style.get("display_mode")
+    wanted = mode == "unit_cell" or (mode != "cluster" and style.get("show_unit_cell"))
+    if scene.get("M") is None or not wanted:
         return []
     na, nb, nc = _supercell_counts(scene)
     origin = np.zeros(3, dtype=float)

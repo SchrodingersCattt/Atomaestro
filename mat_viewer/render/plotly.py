@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from .compass_overlay import (
     lattice_compass_clientside_context,
     lattice_compass_layout,
 )
+from .overlay.labels import PLOTLY_TEXTPOSITION, atom_label_primitives, label_draws
 from .contracts import (
     LinePrimitive,
     RENDER_RESULT_SCHEMA,
@@ -20,6 +22,7 @@ from .contracts import (
     TextPrimitive,
     TriangleMeshPrimitive,
 )
+from .atom_marks import MARK_KIND
 from .isosurface_material import material_from_record, plotly_surface_kwargs
 from .trace_ids import plotly_trace_uid
 
@@ -89,6 +92,10 @@ def _primitive_trace(primitive, *, scene: str):
             "showscale": False,
             "scene": scene,
         }
+        if primitive.metadata.get("kind") == MARK_KIND:
+            payload["lighting"] = {
+                "ambient": 1.0, "diffuse": 0.0, "specular": 0.0, "fresnel": 0.0,
+            }
         if primitive.metadata.get("kind") == "isosurface":
             payload.update(
                 plotly_surface_kwargs(
@@ -131,19 +138,47 @@ def _primitive_trace(primitive, *, scene: str):
             scene=scene,
         ), primitive)
     if isinstance(primitive, TextPrimitive):
+        slot = primitive.metadata.get("label_slot")
+        shared = primitive.metadata.get("kind") == "atom_label" and slot is not None
         return _tag_trace(go.Scatter3d(
             x=[primitive.position[0]],
             y=[primitive.position[1]],
             z=[primitive.position[2]],
             mode="text",
             text=[primitive.text],
-            textfont={"color": _rgba(primitive.rgba), "size": primitive.size_pt},
+            # Plotly places 3D text by compass position, not by pixel offset:
+            # a shared label keeps its slot direction and the 96 dpi pixel size.
+            textposition=PLOTLY_TEXTPOSITION[slot] if shared else "middle center",
+            textfont={
+                "color": _rgba(primitive.rgba),
+                "size": primitive.size_pt * 96.0 / 72.0 if shared else primitive.size_pt,
+            },
             name=primitive.semantic_id,
             hoverinfo="skip",
             showlegend=False,
             scene=scene,
         ), primitive)
     raise TypeError(f"unsupported RenderPlan primitive: {type(primitive).__name__}")
+
+
+def _with_shared_labels(plan, viewport):
+    """Keep only the atom labels the shared layout shows, tagged with their slot."""
+
+    draws = label_draws(plan, viewport) if atom_label_primitives(viewport) else None
+    if draws is None:
+        return viewport
+    slots = {draw.primitive.semantic_id: draw.slot for draw in draws}
+    primitives = []
+    for primitive in viewport.primitives:
+        if isinstance(primitive, TextPrimitive) and primitive.metadata.get("kind") == "atom_label":
+            if primitive.semantic_id not in slots:
+                continue
+            primitive = replace(
+                primitive,
+                metadata={**dict(primitive.metadata), "label_slot": slots[primitive.semantic_id]},
+            )
+        primitives.append(primitive)
+    return replace(viewport, primitives=tuple(primitives))
 
 
 def _viewport_traces(viewport, *, scene: str, property_active: bool):
@@ -355,7 +390,7 @@ def build_figure(
         )
         scene_layouts[scene] = _scene_layout(viewport, aspect=viewport_aspect)
         for trace in _viewport_traces(
-            viewport,
+            _with_shared_labels(plan, viewport),
             scene=scene,
             property_active=bool(plan.metadata.get("atom_property_color")),
         ):

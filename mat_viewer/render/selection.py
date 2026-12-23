@@ -1,9 +1,11 @@
 from __future__ import annotations
 # ruff: noqa: F401,F403,F405
 
+from .radius import display_sphere_radius
 from .common import *
 from .meshes import _append_mesh, _sphere_mesh
 from .style import *
+from .. import disorder
 from .picking import (
     atom_instance_id,
     atom_parent_targets,
@@ -37,7 +39,6 @@ def _atom_outline_payload(
     parts = list(parts or [])
     if not labels and not source_indices and not parts:
         return payload
-    atom_scale = float(style.get("atom_scale", 1.0))
     for atom in scene.get("draw_atoms") or []:
         if parts:
             matched = False
@@ -71,7 +72,7 @@ def _atom_outline_payload(
             continue
         if not _atom_render_visible(atom):
             continue
-        radius = max(float(atom.get("atom_radius", 0.18)), 0.05) * atom_scale * radius_scale
+        radius = display_sphere_radius(atom, style) * radius_scale
         vertices, triangles = _sphere_mesh(atom.get("cart", [0.0, 0.0, 0.0]), radius, lat_steps=8, lon_steps=12)
         _append_mesh(payload, vertices, triangles)
     return payload
@@ -104,11 +105,10 @@ def selection_outline_trace(
     )
     if targets:
         exact_payload = {"x": [], "y": [], "z": [], "i": [], "j": [], "k": []}
-        atom_scale = float(style.get("atom_scale", 1.0))
         for index, atom in enumerate(scene.get("draw_atoms") or []):
             if atom_instance_id(atom, index) not in targets or not _atom_render_visible(atom):
                 continue
-            radius = max(float(atom.get("atom_radius", 0.18)), 0.05) * atom_scale * 1.18
+            radius = display_sphere_radius(atom, style) * 1.18
             vertices, triangles = _sphere_mesh(atom.get("cart", [0.0, 0.0, 0.0]), radius, lat_steps=8, lon_steps=12)
             _append_mesh(exact_payload, vertices, triangles)
         if exact_payload["x"]:
@@ -194,11 +194,12 @@ def _atom_selection_trace(scene: dict, style: dict, hidden_labels: set | None = 
         xs.append(float(atom["cart"][0]))
         ys.append(float(atom["cart"][1]))
         zs.append(float(atom["cart"][2]))
-        sizes.append(max(6.0, 48.0 * atom["atom_radius"] * float(style["atom_scale"])))
+        drawn = display_sphere_radius(atom, style)
+        sizes.append(max(6.0, 48.0 * drawn))
         labels.append(atom["label"])
-        radii.append(float(atom["atom_radius"]) * float(style["atom_scale"]))
+        radii.append(drawn)
         parents.append(atom_parent_targets(atom, fragment_labels[idx] if idx < len(fragment_labels) else None))
-        opacities.append(_atom_effective_opacity(atom, style))
+        opacities.append(disorder.atom_opacity(atom, style))
         # Phase 4: customdata schema is now ``[kind, idx, label, elem,
         # is_minor, fragment_label]`` so the right-click handler can
         # demux on ``kind`` (atom / bond / polyhedron) without having
@@ -220,7 +221,7 @@ def _atom_selection_trace(scene: dict, style: dict, hidden_labels: set | None = 
             atom_instance_id(atom, idx),
             atom.get("_source_index", idx),
             atom.get("_image_shift", atom.get("_pbc_image", "")),
-            atom.get("disorder_group", atom.get("dg", "")),
+            disorder.tag_values(atom)[1] or "",
             str(part),
         ])
     return _annotate_trace(go.Scatter3d(

@@ -278,7 +278,7 @@ def serialize_crystal(
             crystal, camera, pts_2d, depth,
             width=art_width, height=art_height,
             mono=True, label_mode="auto",
-            show_bonds=True, show_cell=True,
+            show_bonds=True,
             show_minor=show_minor,
             display_level=resolved_level,
         ).text

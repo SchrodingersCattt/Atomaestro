@@ -433,11 +433,11 @@ class _SelectionBackendMixin:
     def inspect_appearance(self, targets, scene_id=None):
         """Return effective paint and capabilities without altering selection."""
         from ..render.style.core import (
-            _atom_effective_opacity,
             _atom_render_color,
             _atom_render_visible,
         )
         from ..render.style.resolver import resolve_entity_style
+        from .. import disorder
         from ..style.atom_groups import tag_atoms_with_groups
         state = self.get_state(scene_id)
         scene = self.scene_for_state(state)
@@ -472,7 +472,7 @@ class _SelectionBackendMixin:
             if atom is not None:
                 effective.update({
                     "color": atom.get("_render_color") or atom.get("_property_color") or _atom_render_color(atom, style),
-                    "opacity": _atom_effective_opacity(atom, style),
+                    "opacity": disorder.atom_opacity(atom, style),
                     "visible": _atom_render_visible(atom), "radius": atom.get("atom_radius"),
                     "material": atom.get("_render_material") or style.get("material"),
                     "representation": atom.get("_render_style") or style.get("style"),

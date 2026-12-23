@@ -1,7 +1,9 @@
 """Screen-space and data-range contracts for the 4×1×1 NaCl supercell.
 
 The conventional closed cell has boundary atom centres at x=0 and 22.56 Å.
-Each sphere extends 0.30 Å, and the viewport pads each side by 6%.
+Each boundary Na sphere is drawn in ``ball`` at 0.35 x 2.27 = 0.7945 Å
+(it was 0.30 Å before the van der Waals radius rule), and the viewport pads
+each side by 6%.
 Both the live WebGL ranges and the independent backend Fit have to match
 that geometry within the frame tolerance and pass the exclusive 32 Å cap.
 """
@@ -22,7 +24,8 @@ ELONGATED_CELL_EXTENT = NACL_A_ANGSTROM * ELONGATED_A_REPEAT
 # Exclusive bounds also catch an unexpectedly small or oversized painted frame.
 ELONGATED_SPAN_MIN_ANGSTROM = 18.0
 ELONGATED_SPAN_MAX_ANGSTROM = 32.0
-ELONGATED_BOXED_FIT_SPAN_ANGSTROM = 25.9392
+# (22.56 + 2 x 0.7945) x 1.12; was (22.56 + 2 x 0.30) x 1.12 = 25.9392.
+ELONGATED_BOXED_FIT_SPAN_ANGSTROM = 27.04688
 REFERENCE_PLOT = (1280, 800)
 _FIT_PIXEL_SLACK = 1.5
 # One eighth of the 8% fit pad. The painted shutter already uses this

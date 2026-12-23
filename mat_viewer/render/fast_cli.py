@@ -23,6 +23,88 @@ class WorkloadInspection:
     lammps_dump: bool
 
 
+def _camera_options(args: argparse.Namespace) -> dict:
+    """``--camera-axis`` sense, yaw, pitch and vertical for the batch camera."""
+    return {
+        "sense": getattr(args, "camera_sense", 1),
+        "vertical": getattr(args, "vertical", None),
+        "yaw": getattr(args, "yaw", None),
+        "pitch": getattr(args, "pitch", None),
+    }
+
+
+def batch_default_view(args: argparse.Namespace, workload) -> tuple | None:
+    """``(direction, up)`` of the general renderer's default for the first frame.
+
+    The default view is one function of the drawn content for both renderers:
+    the general plan of the first selected frame is built once, for view
+    selection only. A scene whose first frame draws more than
+    ``LARGE_SCENE_ATOMS`` atoms takes
+    the documented large-scene path; ``select_default`` decides, and the plan is
+    skipped only when the source atom count already proves it. Explicit
+    camera flags keep their own meaning and return ``None``.
+    """
+    if (
+        getattr(args, "camera_axis", None) is not None
+        or getattr(args, "view_direction", None) is not None
+        or getattr(args, "camera_position", None) is not None
+    ):
+        return None
+    import numpy as np
+
+    from ..agent import load_structure
+    from ..structure.inspect import is_nonperiodic_structure
+    from ..viewpoint import axis_tilt
+    from .cli_camera import _basic_plan_inputs, _drawn_plan
+    from .cli_viewpoint import render_view_recommendation
+
+    frames = max(len(workload.frame_indices), 1)
+    repeat = int(np.prod(getattr(args, "repeat", None) or (1,)))
+    # Source atoms of one frame, repeat factor removed: the quantity the
+    # shortcut compares. The general renderer compares the drawn atoms of the
+    # first frame. In a unit cell or cluster view with hydrogens shown the
+    # drawn set holds every source atom, so a count above the threshold is
+    # above it for the drawn set too and the plan can be skipped. In any other
+    # case the plan is built and ``select_default`` itself decides.
+    per_frame = workload.atom_frames // (frames * max(repeat, 1))
+    shortcut = (
+        getattr(args, "view", "auto") in ("auto", "unit_cell", "cluster")
+        and bool(getattr(args, "show_hydrogen", True))
+    )
+    if shortcut and per_frame > axis_tilt.LARGE_SCENE_ATOMS:
+        # The large-scene path (largest face, same vertical, same tilt) is
+        # what the renderer's own lattice default computes.
+        return None
+    first = int(workload.frame_indices[0]) if workload.frame_indices else 0
+    try:
+        structure = load_structure(
+            args.input,
+            input_format=args.input_format,
+            type_map=args.type_map,
+            frame=first,
+        )
+    except ValueError:
+        # The renderer reads the same input next and reports its own error
+        # (for example a missing ``--type-map``); view selection must not
+        # replace that message.
+        return None
+    matrix = np.asarray(structure.frames[0].bundle.M, dtype=float)
+    has_cell = not is_nonperiodic_structure(structure)
+    display = "unit_cell" if has_cell else "cluster"
+    if getattr(args, "view", "auto") != "auto":
+        display = args.view
+    drawn = _drawn_plan(structure, args, display, None, _basic_plan_inputs(structure, args, display))
+    recommendation = render_view_recommendation(
+        args,
+        matrix=matrix,
+        drawn=drawn,
+        has_cell=has_cell,
+        content_points=None,
+        aspect=max(float(args.width) / float(args.height), 1.0e-6),
+    )
+    return np.asarray(recommendation.direction), np.asarray(recommendation.up)
+
+
 def add_batch_render_arguments(parser: argparse.ArgumentParser) -> None:
     """Register array-renderer controls shared by static and animated output."""
 
@@ -292,6 +374,8 @@ def render_batch_if_selected(
                 "--surface-material",
                 getattr(args, "surface_material", None) not in {None, "matte"},
             ),
+            ("--depth-fade", bool(getattr(args, "depth_fade", 0.0))),
+            ("--disorder sector", getattr(args, "disorder", None) == "sector"),
             (
                 "--isosurface-density-mask",
                 bool(getattr(args, "isosurface_density_mask", False)),
@@ -322,6 +406,7 @@ def render_batch_if_selected(
     background = _color8(args.background, alpha=True)
     cell_color = _color8(args.cell_color, alpha=False)
     animation = Path(args.output).suffix.lower() in {".gif", ".mp4"}
+    default_view = batch_default_view(args, workload)
     has_overlay_layers = bool(
         args.show_labels
         or args.show_axes
@@ -348,6 +433,8 @@ def render_batch_if_selected(
             fps=fps,
             projection=args.projection,
             camera_axis=args.camera_axis,
+            camera_options=_camera_options(args),
+            default_view=default_view,
             view_direction=tuple(args.view_direction) if args.view_direction else None,
             camera_position=(
                 tuple(args.camera_position) if args.camera_position else None
@@ -360,9 +447,7 @@ def render_batch_if_selected(
             atom_scale=args.atom_scale,
             background=background,
             show_hydrogen=args.show_hydrogen,
-            show_cell=(
-                True if args.show_unit_cell is None else bool(args.show_unit_cell)
-            ),
+            show_cell=args.show_unit_cell,
             cell_color=cell_color,
             cell_width_px=args.cell_width,
             bonded=args.style == "ball_stick",
@@ -391,6 +476,8 @@ def render_batch_if_selected(
             fps=fps,
             projection=args.projection,
             camera_axis=args.camera_axis,
+            camera_options=_camera_options(args),
+            default_view=default_view,
             view_direction=tuple(args.view_direction) if args.view_direction else None,
             camera_position=(
                 tuple(args.camera_position) if args.camera_position else None

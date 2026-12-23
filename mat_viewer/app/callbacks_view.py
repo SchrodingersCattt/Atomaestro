@@ -583,7 +583,7 @@ def register_view_callbacks(app, backend):
             # already selected -- avoids ratcheting the figure JSON cache
             # for a no-op. Still publish the command: a hydration that
             # already wrote the previous radio is corrected by this response.
-            current = backend.get_state(scene_id).get("projection", "perspective")
+            current = backend.get_state(scene_id).get("projection", "orthographic")
             if str(command) == str(current):
                 clear_remembered_projection(
                     scene_id,

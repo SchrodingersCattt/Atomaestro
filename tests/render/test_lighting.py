@@ -29,15 +29,16 @@ from mat_viewer.render.lighting import (
 from mat_viewer.render.morphology import _morphology_traces
 from mat_viewer.render.planning import prepare_render
 
-# PNG bytes of the scene below on the base branch, before this rig existed.
+# PNG bytes of the scene below (regenerated for the van der Waals radius rule:
+# C 0.34 Å, O 0.304 Å drawn; previously a 0.5 Å default stored radius, 0.23 Å drawn).
 # A retune of direction, intensity, or the matte ambient/diffuse pair fails.
 _BALL_STICK_PNG_SHA256 = (
-    "a595f14b98a1649dff10c5de4e0d1b4478096bcf3a5c3b9f8a6dea54bf3b11ef"
+    "46ca86b9cbd7ed93dcd3771f7b18e6b11a3bee92074aed06df46b5f421945f00"
 )
 _ISOSURFACE_PNG_SHA256 = (
     "6f4d358d349a97a09fa1580cdb4e29d5f4290eb79952a7b052c320e7f5deb363"
 )
-_BALL_STICK_RGBA_SHA256 = "8744bddd77632c812cf08191897e36edeb6e8baab2ea4381b796c00826c892b3"
+_BALL_STICK_RGBA_SHA256 = "33c33fac927b1509c2f47d3821623b27bf0e7af0a6547c70ee18c18979a16a99"
 _ISOSURFACE_RGBA_SHA256 = "48fdd0969af9d7caa2e3b5c0702ed009cd1a8327a0176ad8395828dbb1e54e0b"
 
 _ROOT = Path(__file__).resolve().parents[2]

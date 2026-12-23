@@ -87,15 +87,15 @@ def test_projection_radio_follows_the_selected_tab(tmp_path: Path, monkeypatch):
             structure=backend.get_state()["structure"],
             label="Second",
         )["id"]
-        backend.set_projection("orthographic", scene_id=scene_a, broadcast=False)
-        backend.set_projection("perspective", scene_id=scene_b, broadcast=False)
+        backend.set_projection("perspective", scene_id=scene_a, broadcast=False)
+        backend.set_projection("orthographic", scene_id=scene_b, broadcast=False)
         callback = _callback(app, "sync_view_projection_from_state")
 
         def sync(state, scene_tab):
             result = callback(state, scene_tab)
             assert all(value is no_update for value in result[:3])
             return result[3]
-        stale = {"scene_id": scene_a, "projection": "orthographic"}
+        stale = {"scene_id": scene_a, "projection": "perspective"}
 
         monkeypatch.setattr(
             callbacks_view,
@@ -105,7 +105,7 @@ def test_projection_radio_follows_the_selected_tab(tmp_path: Path, monkeypatch):
                 triggered=[{"prop_id": "scene-tabs.value"}],
             ),
         )
-        assert sync(stale, scene_b) == "perspective"
+        assert sync(stale, scene_b) == "orthographic"
 
         monkeypatch.setattr(
             callbacks_view,
@@ -118,7 +118,7 @@ def test_projection_radio_follows_the_selected_tab(tmp_path: Path, monkeypatch):
                 ],
             ),
         )
-        assert sync(stale, scene_b) == "perspective"
+        assert sync(stale, scene_b) == "orthographic"
 
         monkeypatch.setattr(
             callbacks_view,
@@ -129,21 +129,21 @@ def test_projection_radio_follows_the_selected_tab(tmp_path: Path, monkeypatch):
             ),
         )
         assert sync(stale, scene_b) is no_update
-        assert sync({"scene_id": scene_b, "projection": "orthographic"}, scene_b) == "perspective"
+        assert sync({"scene_id": scene_b, "projection": "perspective"}, scene_b) == "orthographic"
 
         # A same-scene snapshot may predate a newer camera command. Its
         # projection and revision cannot roll the radio back either.
         old_state = backend.get_state(scene_b)
-        backend.set_projection("orthographic", scene_id=scene_b, broadcast=False)
+        backend.set_projection("perspective", scene_id=scene_b, broadcast=False)
         assert backend.get_state(scene_b)["camera_revision"] > old_state["camera_revision"]
-        assert sync(old_state, scene_b) == "orthographic"
+        assert sync(old_state, scene_b) == "perspective"
 
         # Untagged or deleted scenes cannot supply a radio value for the
         # selected scene, even if their projection happens to be valid.
-        for payload in (None, {}, {"projection": "perspective"}, stale):
+        for payload in (None, {}, {"projection": "orthographic"}, stale):
             assert sync(payload, None) is no_update
             assert sync(payload, "deleted-scene") is no_update
-        assert sync({"projection": "perspective"}, scene_b) is no_update
+        assert sync({"projection": "orthographic"}, scene_b) is no_update
 
         monkeypatch.setattr(callbacks_view, "callback_context", SimpleNamespace(
             triggered=[{"prop_id": "view-projection-ticket.data"}],
@@ -151,23 +151,23 @@ def test_projection_radio_follows_the_selected_tab(tmp_path: Path, monkeypatch):
         camera, update, metadata, radio = callback(
             old_state,
             scene_b,
-            "orthographic",
-            {"projection": "perspective", "ticket": 2},
+            "perspective",
+            {"projection": "orthographic", "ticket": 2},
         )
         assert camera["scene_id"] == scene_b
         assert camera["projection_update"] == update
-        assert update["payload"]["camera"]["projection"]["type"] == "perspective"
+        assert update["payload"]["camera"]["projection"]["type"] == "orthographic"
         assert metadata is not no_update
-        assert radio == "perspective"
-        assert backend.get_state(scene_b)["projection"] == "perspective"
+        assert radio == "orthographic"
+        assert backend.get_state(scene_b)["projection"] == "orthographic"
         late = callback(
             old_state,
             scene_b,
-            "orthographic",
-            {"projection": "orthographic", "ticket": 1},
+            "perspective",
+            {"projection": "perspective", "ticket": 1},
         )
         assert late == (no_update,) * 4
-        assert backend.get_state(scene_b)["projection"] == "perspective"
+        assert backend.get_state(scene_b)["projection"] == "orthographic"
     finally:
         app.close_extensions()
         app.crystal_backend.close()
@@ -181,9 +181,9 @@ def test_hydration_keeps_a_projection_click_that_has_not_committed(tmp_path: Pat
     try:
         backend = app.crystal_backend
         scene_id = backend.active_scene_id()
-        assert backend.get_state(scene_id)["projection"] == "perspective"
-        assert accept_projection_ticket(scene_id, 4, projection="orthographic")
-        assert accept_projection_ticket(scene_id, 3, projection="perspective") is False
+        assert backend.get_state(scene_id)["projection"] == "orthographic"
+        assert accept_projection_ticket(scene_id, 4, projection="perspective")
+        assert accept_projection_ticket(scene_id, 3, projection="orthographic") is False
         callback = _callback(app, "sync_view_projection_from_state")
         monkeypatch.setattr(
             callbacks_view,
@@ -193,9 +193,9 @@ def test_hydration_keeps_a_projection_click_that_has_not_committed(tmp_path: Pat
                 triggered=[{"prop_id": "agent-state-store.data"}],
             ),
         )
-        stale = {"scene_id": scene_id, "projection": "perspective"}
-        assert callback(stale, scene_id)[3] == "orthographic"
-        assert backend.get_state(scene_id)["projection"] == "perspective"
+        stale = {"scene_id": scene_id, "projection": "orthographic"}
+        assert callback(stale, scene_id)[3] == "perspective"
+        assert backend.get_state(scene_id)["projection"] == "orthographic"
 
         monkeypatch.setattr(
             callbacks_view,
@@ -205,11 +205,11 @@ def test_hydration_keeps_a_projection_click_that_has_not_committed(tmp_path: Pat
         _camera, _update, _metadata, radio = callback(
             stale,
             scene_id,
-            "perspective",
-            {"projection": "orthographic", "ticket": 4},
+            "orthographic",
+            {"projection": "perspective", "ticket": 4},
         )
-        assert radio == "orthographic"
-        assert backend.get_state(scene_id)["projection"] == "orthographic"
+        assert radio == "perspective"
+        assert backend.get_state(scene_id)["projection"] == "perspective"
         monkeypatch.setattr(
             callbacks_view,
             "callback_context",
@@ -218,7 +218,7 @@ def test_hydration_keeps_a_projection_click_that_has_not_committed(tmp_path: Pat
                 triggered=[{"prop_id": "agent-state-store.data"}],
             ),
         )
-        assert callback(stale, scene_id)[3] == "orthographic"
+        assert callback(stale, scene_id)[3] == "perspective"
     finally:
         app.close_extensions()
         app.crystal_backend.close()

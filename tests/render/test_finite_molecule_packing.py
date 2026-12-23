@@ -269,8 +269,12 @@ def test_rank_one_chain_repeat_keeps_every_contact(tmp_path: Path) -> None:
     loaded, scene = _scene(path, mode="unit_cell", replicas=True)
     assert scene["connectivity_rank"] >= 1
     home = [atom for atom in scene["draw_atoms"] if not atom_is_visual_copy(atom)]
+    copies = [atom for atom in scene["draw_atoms"] if atom_is_visual_copy(atom)]
+    # The closed cell draws C1 again at x = 1; the closed 2x1x1 block draws
+    # it once more at x = 2 (the interior x = 1 copy is the second cell's C1).
+    assert len(copies) == 1
     repeated = _repeat(scene, loaded, (2, 1, 1))
-    assert len(repeated["draw_atoms"]) == len(home) * 2
+    assert len(repeated["draw_atoms"]) == len(home) * 2 + 1
     assert len(repeated["bonds"]) == len(repeated["draw_atoms"]) - 1
     assert any(
         repeated["draw_atoms"][int(bond["i"])]["image_shift"]
@@ -303,9 +307,20 @@ def test_boundary_repeat_does_not_stack_replicas_or_drop_contacts(
     loaded, scene = _scene(path, mode="unit_cell", replicas=True)
     assert any(atom_is_visual_copy(atom) for atom in scene["draw_atoms"])
     home = [atom for atom in scene["draw_atoms"] if not atom_is_visual_copy(atom)]
+    layer_copies = [
+        atom
+        for atom in scene["draw_atoms"]
+        if atom_is_visual_copy(atom) and atom["elem"] in {"Pb", "I"}
+    ]
+    # The closed cell closes the layer with 3 Pb and 2 I copies on the a/b
+    # faces. Each of the two stacked layers of the 1x1x2 block is closed the
+    # same way; the rank-0 guest keeps its whole-fragment repeat.
+    assert len(layer_copies) == 5
     repeated = _repeat(scene, loaded, (1, 1, 2))
-    assert len(repeated["draw_atoms"]) == len(home) * 2
-    assert len(repeated["bonds"]) == 6
+    assert len(repeated["draw_atoms"]) == 2 * (len(home) + len(layer_copies))
+    # Per closed layer: 4 I sites x 2 Pb neighbours = 8 Pb-I bonds; plus one
+    # C-C bond per guest image.
+    assert len(repeated["bonds"]) == 2 * 8 + 2
     _assert_contact_instances(repeated)
     guest = _bond_lengths(repeated, "C")
     assert guest

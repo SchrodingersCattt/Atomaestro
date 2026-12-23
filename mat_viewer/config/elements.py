@@ -43,10 +43,6 @@ def _finite_positive(value: float) -> bool:
     return isfinite(value) and value > 0
 
 
-def _display_radius_from_covalent_radius(radius: float) -> float:
-    return round(max(0.15, min(0.28, radius * 0.22)), 3)
-
-
 def _cube_display_radius_from_covalent_radius(radius: float) -> float:
     return round(max(0.30, min(0.95, radius * 0.72)), 3)
 
@@ -92,21 +88,12 @@ _SCENE_LIGHT_OVERRIDES = {
     "Zn": "#A6A8D0",
 }
 
-_SCENE_DISPLAY_RADIUS_OVERRIDES = {
-    "C": 0.18,
-    "N": 0.18,
-    "O": 0.17,
-    "Cl": 0.24,
-    # Hydrogen needs a visual-size override rather than a literal covalent
-    # scaling; otherwise H spheres are smaller than the bond cylinders in
-    # ball-stick scenes and become nearly invisible.
-    "H": 0.16,
-    "Cu": 0.22,
-    "Fe": 0.22,
-    "Ni": 0.22,
-    "Co": 0.22,
-    "Zn": 0.22,
-}
+# Reference radius (Å) for the few elements MolCrysKit's van der Waals table
+# does not list (heavy actinides and beyond). A display fallback, not a
+# measured radius; users can name such an element in ``colors.atom_radius``.
+UNTABULATED_REFERENCE_RADIUS_A = 2.0
+# Isotope labels that share their element's reference radius.
+_ISOTOPE_ELEMENTS = {"D": "H", "T": "H"}
 
 _SCENE_COVALENT_RADIUS_OVERRIDES = {
     "C": 0.77,
@@ -211,14 +198,23 @@ def _build_covalent_radii() -> Mapping[str, float]:
 
 
 def _build_atom_radius() -> Mapping[str, float]:
-    covalent = _build_covalent_radii()
+    """Reference sphere radius per element: MolCrysKit's van der Waals table.
+
+    Every sphere representation draws a fixed multiple of this one value (see
+    ``mat_viewer.render.radius``). Elements the table lacks use
+    ``UNTABULATED_REFERENCE_RADIUS_A``; isotope labels use their element.
+    """
+    from molcrys_kit.constants import get_vdw_radius, has_vdw_radius
+
     data = {
-        symbol: _display_radius_from_covalent_radius(radius)
-        for symbol, radius in covalent.items()
-        if symbol != "default"
+        symbol: float(get_vdw_radius(symbol))
+        for _, symbol in _iter_symbols()
+        if has_vdw_radius(symbol)
     }
-    data.update(_SCENE_DISPLAY_RADIUS_OVERRIDES)
-    data["default"] = 0.18
+    for isotope, element in _ISOTOPE_ELEMENTS.items():
+        if element in data:
+            data[isotope] = data[element]
+    data["default"] = UNTABULATED_REFERENCE_RADIUS_A
     return _frozen(data)
 
 

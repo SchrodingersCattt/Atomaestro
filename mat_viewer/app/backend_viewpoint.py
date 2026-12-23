@@ -1,16 +1,12 @@
 """``camera/action`` ``recommend``: re-run the shared viewpoint recommendation.
 
 ``reset`` restores the stored scene camera. ``recommend`` asks
-:func:`mat_viewer.viewpoint.recommend.recommend_view` again for the
-scene's source structure (``occlusion`` unless the payload names another
-``strategy``), keeps the current look-at point, eye distance and
-projection, and points the eye along the recommended direction. The
-scorer's result is cached by content, so repeating a load-time strategy
-costs no new search; a new strategy or weights runs one search, bounded by
-the size policy in :mod:`mat_viewer.viewpoint.scale`.
-
-The direction is computed for the source structure's MolCrysKit formula
-unit, not for the displayed supercell, slab, crop or fragment selection.
+:func:`mat_viewer.viewpoint.recommend.recommend_view` again for the scene as
+it is drawn: the render plan of the loaded bundle in the scene's display mode
+is compiled once and the candidates are scored on its atoms, bonds and cell
+box (``axis_tilt`` unless the payload names another ``strategy``). It keeps
+the current look-at point, eye distance and projection, and points the eye
+along the recommended direction.
 
 The search runs without the backend lock. Before the camera is written,
 the scene is compared with what the search read: the target scene, its
@@ -64,14 +60,32 @@ class _ViewpointBackendMixin:
             state_versions(state).geometry,
         )
 
+    @staticmethod
+    def _drawn_scene(bundle, state: dict[str, Any]):
+        """The drawn set of ``bundle`` in the scene's display mode."""
+        from ..render.planning import prepare_render
+        from ..structure.inspect import scene_is_nonperiodic
+        from ..viewpoint import drawn_from_plan
+
+        plan = prepare_render(
+            bundle,
+            view={"display": str(state.get("display_mode") or "formula_unit")},
+            render={
+                # Scored with the cell edges of a periodic crystal, drawn or not.
+                "show_cell": not scene_is_nonperiodic(bundle.scene),
+                "show_hydrogen": bool(state.get("show_hydrogen", True)),
+                "representation": "ball_stick",
+            },
+        )
+        return drawn_from_plan(plan)
+
     def recommend_camera(
         self,
         scene_id: Optional[str] = None,
         *,
         broadcast: bool = True,
         strategy: Optional[str] = None,
-        weights: Optional[dict[str, float]] = None,
-        selector: Optional[str] = None,
+        tilt_weight: Optional[float] = None,
         **_viewport: Any,
     ) -> dict[str, Any]:
         """Point the camera along a fresh recommendation; return the camera.
@@ -82,16 +96,14 @@ class _ViewpointBackendMixin:
         fence = self._recommendation_fence(scene_id)
         structure = fence[2]
         bundle = self.get_bundle(structure)
+        scene_state = self.get_state(scene_id)
+        drawn = self._drawn_scene(bundle, scene_state)
         recommendation = viewpoint_recommend.recommend_view(
-            list(bundle.raw_atoms or []),
+            drawn,
             bundle.M,
-            bundle.cell,
             strategy=strategy,
             entry="recommend",
-            compound_name=bundle.name,
-            weights=weights,
-            molcrys_analysis=bundle.molcrys_analysis,
-            selector=selector,
+            tilt_weight=tilt_weight,
         )
         # Read the revision before the camera: a camera command landing
         # between the two reads then fails the fence instead of being lost.

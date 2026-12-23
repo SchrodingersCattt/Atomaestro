@@ -3,21 +3,24 @@
 from __future__ import annotations
 
 from dataclasses import fields, replace
+from functools import partial
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 import numpy as np
 
-from ..config import atom_radius as configured_atom_radius
+from ..config import atom_radius as reference_atom_radius
 from ..config import element_color as configured_element_color
+from ..structure.inspect import default_show_unit_cell
+from .atom_marks import dashed_bond_primitives, finish_marks
 from .bond_annotations import bond_annotation_primitives
 from .compass_overlay import attach_lattice_compass_metadata
+from .overlay.labels import apply_label_layout, atom_label_primitive
 from .contracts import (
     CameraSpec,
     Primitive,
     RenderPlan,
     RenderSpec,
-    TextPrimitive,
     TriangleMeshPrimitive,
     ViewSpec,
     ViewportPlan,
@@ -26,7 +29,6 @@ from .geometry import (
     aromatic_ring_primitive,
     bond_line_primitives,
     bond_primitives,
-    color_to_rgba,
     ellipsoid_axes_primitive,
     ellipsoid_hatch_primitive,
     ellipsoid_primitive,
@@ -35,15 +37,15 @@ from .geometry import (
 )
 from .overlay.cells import attach_cell_overlays, cell_overlay_primitives
 from .overlay.vectors import attach_vector_overlays, vector_primitives
-from .ortep_policy import IMPLICIT_HYDROGEN_ADP_WARNING, OrtepPolicy, resolve_adp_mode
+from .ortep_policy import MEASURED_HYDROGEN_ADP_NOTICE, OrtepPolicy, adp_mode_is_default, resolve_adp_mode
 from .mesh_overlays import isosurface_primitives as _isosurface_primitives
 from .mesh_overlays import polyhedron_primitives as _polyhedron_primitives
 from .periodic_fade import drop_unfadable_stub_primitives, periodic_fade_primitives, stamp_minor_latency_meta
 from .property_planning import prepare_render_property, property_color_for_atom, reserve_property_colorbar, resolve_render_property_context
-from ..style.disorder import bond_effective_opacity
+from .. import disorder
 from .lighting import note_plan_lighting
 from .radius import (
-    hydrogen_radius_floor,
+    atom_radius_floor,
     rendered_atom_radius,
 )
 from .representations import (
@@ -132,6 +134,9 @@ def prepare_render(
     primitives: list[Primitive] = []
 
     disorder_style = render_spec.disorder or (scene.get("style") or {}).get("disorder", "opacity")
+    occupancy_sectors = disorder_style == "sector"  # the sites themselves stay opaque
+    policy = {**(scene.get("style") or {}), "disorder": "none" if occupancy_sectors else disorder_style}
+    atom_radii: dict[int, float] = {}
     visible_indices: set[int] = set()
     disordered_source_indices: set[int] = set()
     atom_colors: dict[int, Any] = {}
@@ -145,7 +150,7 @@ def prepare_render(
         resolve_adp_mode(render_spec.ortep_adp_mode, render_spec.ortep_hydrogen_radius),
         render_spec.ortep_probability,
         render_spec.ortep_hydrogen_radius,
-        hydrogen_radius_floor(bond_radius=render_spec.bond_radius, min_atom_radius=render_spec.min_atom_radius),
+        atom_radius_floor(bond_radius=render_spec.bond_radius, min_atom_radius=render_spec.min_atom_radius),
     )
     ortep_view_direction = (
         np.asarray(camera_spec.position) - np.asarray(camera_spec.target)
@@ -153,7 +158,7 @@ def prepare_render(
         else np.asarray([1.0, 1.0, 0.8])
     )
 
-    warned_hydrogen = False
+    report_measured_h = adp_mode_is_default(render_spec.ortep_adp_mode, render_spec.ortep_hydrogen_radius)
     for index, atom in enumerate(atoms):
         element = (
             str(_value(atom, "symbol", "elem", "element", default="C"))
@@ -204,24 +209,12 @@ def prepare_render(
         group_color = _value(atom, "_render_color", default=None)
         color = group_color or property_color or base_color
         atom_colors[index] = color
-        occupancy = float(_value(atom, "occ", "occupancy", default=1.0))
-        disorder_group = _value(atom, "disorder_group", "dg", default=None)
-        is_disordered = bool(_value(atom, "is_disordered", default=False))
+        occupancy = disorder.occupancy(atom)
+        disorder_assembly, disorder_group = disorder.tag_values(atom)
+        is_disordered = disorder.is_disordered(atom)
         if is_disordered:
             disordered_source_indices.add(source_index)
-        opacity_scale = float(_value(atom, "_render_opacity_scale", default=1.0))
-        explicit_opacity = (
-            _value(atom, "_render_opacity_group_id", default=None) is not None
-        )
-        alpha = float(
-            np.clip(
-                opacity_scale
-                if explicit_opacity
-                else occupancy if is_disordered and disorder_style != "none" else 1.0,
-                0.0,
-                1.0,
-            )
-        )
+        alpha = disorder.atom_opacity(atom, policy)
         label = str(_value(atom, "label", default=f"{element}{index + 1}"))
         semantic_id = f"atom:{index}:{label}"
         copy_key = _display_copy_key(atom)
@@ -245,7 +238,7 @@ def prepare_render(
                 _value(atom, "disorder_resolved", default=False)
             ),
             "disorder_group": disorder_group,
-            "disorder_assembly": _value(atom, "disorder_assembly", "da", default=None),
+            "disorder_assembly": disorder_assembly,
             "image_shift": _integer_triplet(
                 _value(atom, "image_shift", "_image_shift", default=(0, 0, 0))
             ),
@@ -256,11 +249,10 @@ def prepare_render(
 
         atom_primitive_start = len(primitives)
         if representation == "ortep":
-            hydrogen = element in {"H", "D"}
-            fixed_h = hydrogen and ortep_policy.mode == "fixed_hydrogen_radius"
-            if hydrogen and not warned_hydrogen and not fixed_h and render_spec.ortep_adp_mode is None:
-                warnings.append(IMPLICIT_HYDROGEN_ADP_WARNING)
-                warned_hydrogen = True
+            fixed_h = ortep_policy.plain_sphere(element)
+            if report_measured_h and fixed_h and _displacement_matrix(atom, isotropic=False) is not None:
+                warnings.append(MEASURED_HYDROGEN_ADP_NOTICE)
+                report_measured_h = False
             displacement = ortep_policy.displacement(_displacement_matrix(atom), element)
             if displacement is None:
                 if render_spec.missing_adp_policy == "error":
@@ -319,6 +311,7 @@ def prepare_render(
                 bond_radius=render_spec.bond_radius,
                 min_atom_radius=render_spec.min_atom_radius,
             )
+            atom_radii[index] = radius
             sphere_metadata = (
                 illustration_sphere_metadata(metadata)
                 if representation == "flat_illustration"
@@ -365,21 +358,14 @@ def prepare_render(
 
         if render_spec.show_labels:
             primitives.append(
-                TextPrimitive(
-                    semantic_id=f"label:{index}:{label}",
-                    position=tuple(position),
-                    text=label,
-                    rgba=color_to_rgba(color),
-                    offset_px=(5.0, -5.0),
-                    metadata={"kind": "atom_label", "atom_index": index},
-                )
+                atom_label_primitive(index, label, position, render_spec.background)
             )
 
     if disordered_source_indices and disorder_style != "none":
         warnings.append(
             "scene contains disorder at "
             f"{len(disordered_source_indices)} source sites; occupancies are "
-            "rendered as opacity"
+            f"rendered as {'sectors' if occupancy_sectors else 'opacity'}"
         )
 
     if bonds:
@@ -449,8 +435,11 @@ def prepare_render(
             # Same occupancy weight as the Plotly mesh path. An explicit
             # bond-group opacity replaces it; otherwise a disordered bond
             # uses its crystallographic occupancy instead of staying opaque.
-            alpha = bond_effective_opacity(
-                {
+            alpha = disorder.bond_opacity(
+                atoms[first_index],
+                atoms[second_index],
+                policy,
+                bond={
                     "is_minor": bool(_value(bond, "is_minor", default=False)),
                     "is_disordered": _value(bond, "is_disordered", default=None),
                     "occ": _value(bond, "occ", "occupancy", default=None),
@@ -461,9 +450,6 @@ def prepare_render(
                         bond, "_render_opacity_group_id", default=None
                     ),
                 },
-                {"disorder": disorder_style},
-                atom_i=atoms[first_index],
-                atom_j=atoms[second_index],
             )
             radius = render_spec.bond_radius * float(
                 _value(bond, "_render_radius_scale", default=1.0)
@@ -487,7 +473,13 @@ def prepare_render(
                     _value(bond, "right_image_shift", default=(0, 0, 0))
                 ),
             }
-            if bond_representation in {"wireframe", "flat_illustration"}:
+            dash = _value(bond, "_render_dash", default=None)
+            if dash is not None:
+                primitives.extend(dashed_bond_primitives(
+                    semantic_id, start, end, dash, radius, (first_color, second_color),
+                    trim=(atom_radii.get(first_index, 0.0), atom_radii.get(second_index, 0.0)),
+                    lines=bond_representation != "stick", sides=render_spec.cylinder_sides, alpha=alpha, metadata=bond_metadata))
+            elif bond_representation in {"wireframe", "flat_illustration"}:
                 primitives.extend(
                     bond_line_primitives(
                         semantic_id,
@@ -515,10 +507,10 @@ def prepare_render(
                     )
                 )
 
-    if render_spec.fade_periodic_bonds:
-        fade_primitives, fade_warnings = periodic_fade_primitives(scene, render_spec, atom_representations, default_representation, atom_colors=atom_colors, atoms=atoms)
-        primitives.extend(fade_primitives)
-        warnings.extend(fade_warnings)
+    # Resolves the tri-state fade switch (strict-cell default and notice).
+    fade_primitives, fade_warnings = periodic_fade_primitives(scene, render_spec, atom_representations, default_representation, atom_colors=atom_colors, atoms=atoms)
+    primitives.extend(fade_primitives)
+    warnings.extend(fade_warnings)
 
     if render_spec.aromatic_rings != "bonds":
         for ring_index, ring in enumerate(scene.get("rings") or []):
@@ -572,7 +564,10 @@ def prepare_render(
                     )
                 )
     lattice = scene.get("matrix")
-    if render_spec.show_cell and lattice is not None:
+    show_cell = render_spec.show_cell
+    if show_cell is None:
+        show_cell = default_show_unit_cell(scene, str(scene.get("display_mode") or view_spec.display))
+    if show_cell and lattice is not None:
         primitives.append(
             unit_cell_primitive(
                 "unit-cell",
@@ -599,16 +594,18 @@ def prepare_render(
         warnings.extend(fade_flat_warnings)
     primitives = stamp_minor_latency_meta(primitives, atoms)
     primitives = sorted(primitives, key=lambda primitive: primitive.semantic_id)
-    _assert_unique_ids(primitives)
     viewport_width_fraction = reserve_property_colorbar(
         property_metadata_payload,
         render_spec.width,
     )
-    fitted_camera = camera_spec or _fit_camera(
-        primitives,
-        width=max(1, int(round(render_spec.width * viewport_width_fraction))),
-        height=render_spec.height,
-    )
+    viewport_width = max(1, int(round(render_spec.width * viewport_width_fraction)))
+    fitted_camera = camera_spec or _fit_camera(primitives, width=viewport_width, height=render_spec.height)
+    primitives, fitted_camera, mark_warnings = finish_marks(
+        primitives, fitted_camera, render_spec=render_spec, visible=visible_indices,
+        atoms=atoms if atom_groups else (), bonds=bonds if bond_groups else (), occupancy_sectors=occupancy_sectors,
+        refit=None if camera_spec else partial(_fit_camera, width=viewport_width, height=render_spec.height))
+    warnings.extend(mark_warnings)
+    _assert_unique_ids(primitives)
     viewport = ViewportPlan(
         semantic_id="main",
         camera=fitted_camera,
@@ -641,7 +638,7 @@ def prepare_render(
     )
     if render_spec.show_axes:
         attach_lattice_compass_metadata(metadata, warnings, lattice)
-    return RenderPlan(
+    plan = RenderPlan(
         width=render_spec.width,
         height=render_spec.height,
         background=render_spec.background,
@@ -649,6 +646,9 @@ def prepare_render(
         metadata=metadata,
         warnings=tuple(warnings),
     )
+    if render_spec.show_labels:  # the camera is final: place the labels
+        plan = apply_label_layout(plan, render_spec.label_placement)
+    return plan
 
 
 def _coerce_dataclass(cls: type, value: Any):
@@ -923,7 +923,7 @@ def _site_mapping(
         "is_disordered": bool(_value(site, "is_disordered", default=False)),
         "label": str(_value(site, "label", default="")),
         "cartesian_position_A": np.asarray(position, dtype=float),
-        "atom_radius": configured_atom_radius(symbol),
+        "atom_radius": reference_atom_radius(symbol),
         "occupancy": float(_value(site, "occupancy", default=1.0)),
         "disorder_group": _value(site, "disorder_group", default=None),
         "disorder_assembly": _value(site, "disorder_assembly", default=None),
@@ -1307,20 +1307,21 @@ def _atom_radius(
 ) -> float:
     return rendered_atom_radius(
         element=str(_value(atom, "symbol", "elem", "element", default="C")),
-        stored_radius=float(_value(atom, "atom_radius", "radius", default=0.5)),
+        stored_radius=_value(atom, "atom_radius", "radius", default=None),
         representation=representation,
         atom_scale=atom_scale,
         bond_radius=bond_radius,
         min_atom_radius=min_atom_radius,
-        coordination=bool(_value(atom, "_coordination_site", default=False)),
     )
 
-def _displacement_matrix(atom: Any) -> np.ndarray | None:
+def _displacement_matrix(atom: Any, *, isotropic: bool = True) -> np.ndarray | None:
     value = _value(atom, "u_cart_A2", "u_cart", "Ucart", "U", "uij_cart", default=None)
     if value is not None:
         matrix = np.asarray(value, dtype=float)
         if matrix.shape == (3, 3) and np.all(np.isfinite(matrix)):
             return 0.5 * (matrix + matrix.T)
+    if not isotropic:  # only a stored anisotropic tensor was asked for
+        return None
     uiso = _value(atom, "uiso_A2", "uiso", "u_iso", default=None)
     if uiso is not None and np.isfinite(float(uiso)) and float(uiso) > 0.0:
         return np.eye(3) * float(uiso)

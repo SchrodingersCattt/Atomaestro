@@ -122,7 +122,7 @@ def _gl3d_transform(
     up = _safe_up(eye, center, _vec3(camera.get("up"), (0.0, 0.0, 1.0)))
     if math.dist(eye, center) < 1e-8:
         raise ValueError("camera eye and center must differ")
-    name = _projection_name(camera, projection or "perspective")
+    name = _projection_name(camera, projection or "orthographic")
     if projection:
         name = _projection_name({"projection": projection}, name)
     spec = CameraSpec(
@@ -471,7 +471,7 @@ def frame_gl3d_camera(
     """
 
     framed = dict(camera)
-    name = _projection_name(framed, projection or "perspective")
+    name = _projection_name(framed, projection or "orthographic")
     framed["projection"] = {"type": name}
     array = np.asarray(points, dtype=float)
     if array.size == 0:

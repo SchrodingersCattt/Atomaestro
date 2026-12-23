@@ -27,10 +27,10 @@ from mat_viewer.renderer import validate_style_schema
 
 # Byte contract for default ball-and-stick water. See the module docstring.
 _DEFAULT_BALL_STICK_PNG_SHA256 = (
-    "affb411dadc5f5e8d9fb14b89774ac42ad9eeb6ad1cd5aba49e92d58fbf29b00"
+    "b41655ad03a253d7802609d87fae7656282d866a280130e4374ddba29cd6a327"
 )
 # The pinned Windows zlib-ng and Linux zlib builds encode the same scanlines differently.
-_DEFAULT_BALL_STICK_RGBA_SHA256 = "7675fe51b48fcc8a89be9469855f893b975ddc3b6960d9bfc8b8a7e826c5b2dc"
+_DEFAULT_BALL_STICK_RGBA_SHA256 = "269f98d2cfd1f9cfbf694144545a0d34030385181ffcb468683cc88c380e195c"
 
 
 def _water() -> dict:
@@ -163,7 +163,9 @@ def test_style_ids_match_the_render_contract():
     assert RenderSpec().shading == "smooth"
     assert "vdw" in _STYLES
     assert "flat_illustration" in _STYLES
-    assert ATOM_RADIUS["C"] == 0.18
+    # The reference table is MolCrysKit's van der Waals table (was the compact
+    # display table, C 0.18 Å).
+    assert ATOM_RADIUS["C"] == pytest.approx(1.70)
 
 
 def test_vdw_radius_is_the_molcrys_bondi_table_not_a_local_whitelist():
@@ -178,7 +180,8 @@ def test_vdw_radius_is_the_molcrys_bondi_table_not_a_local_whitelist():
     for symbol in ("C", "H", "N", "O", "Cl", "Fe"):
         tabulated = float(get_vdw_radius(symbol))
         assert vdw_radius(symbol) == pytest.approx(tabulated)
-        assert vdw_radius(symbol) != pytest.approx(atom_radius(symbol))
+        # One table: the reference radius of every representation is the vdW radius.
+        assert atom_radius(symbol) == pytest.approx(tabulated)
         assert vdw_radius(symbol) != pytest.approx(covalent_radius(symbol))
 
     assert vdw_radius("C") == pytest.approx(1.70)
@@ -196,9 +199,7 @@ def test_vdw_radius_overrides_do_not_implement_the_representation():
 
 
 def test_vdw_is_recorded_as_vdw_and_uses_tabulated_radii():
-    scene = _methane()
-    scene["atoms"][0]["atom_radius"] = 9.0
-    plan, image, rgba = _render(scene, "vdw")
+    plan, image, rgba = _render(_methane(), "vdw")
     assert plan.metadata["representation"] == "vdw"
     assert plan.metadata["shading"] == "smooth"
     assert _element_radius(plan, "C") == pytest.approx(1.70)
@@ -210,18 +211,17 @@ def test_vdw_is_recorded_as_vdw_and_uses_tabulated_radii():
     ball_plan, ball_image, ball_rgba = _render(_methane(), "ball")
     assert space_plan.metadata["representation"] == "space_filling"
     assert ball_plan.metadata["representation"] == "ball"
-    assert _element_radius(space_plan, "C") == pytest.approx(max(0.18, 0.2))
-    assert _element_radius(ball_plan, "C") == pytest.approx(max(0.18, 0.2))
-    assert _element_radius(space_plan, "C") < 0.5
-    assert image.output_sha256 != space_image.output_sha256
+    # space_filling is the full van der Waals sphere; ball is 0.35 of it.
+    assert _element_radius(space_plan, "C") == pytest.approx(1.70)
+    assert _element_radius(ball_plan, "C") == pytest.approx(0.35 * 1.70)
+    assert _element_radius(ball_plan, "H") == pytest.approx(0.35 * 1.20)
     assert image.output_sha256 != ball_image.output_sha256
 
     vdw_count, vdw_span = _ink(rgba)
     space_count, space_span = _ink(space_rgba)
     ball_count, ball_span = _ink(ball_rgba)
-    assert vdw_count > space_count * 3
-    assert vdw_count > ball_count * 3
-    assert vdw_span > space_span
+    assert vdw_count == space_count
+    assert vdw_count > ball_count * 2
     assert vdw_span > ball_span
 
 
@@ -304,7 +304,11 @@ def test_default_ball_stick_png_matches_main(request):
         cylinder_sides=6,
     )
     assert explicit.representation == "ball_stick"
-    first = render_png(prepare_render(_water(), render=explicit))
+    plan = prepare_render(_water(), render=explicit)
+    # Regenerated for the van der Waals rule: O 0.20 x 1.52 Å, H 0.20 x 1.20 Å.
+    assert _element_radius(plan, "O") == pytest.approx(0.304, abs=2e-3)
+    assert _element_radius(plan, "H") == pytest.approx(0.240, abs=2e-3)
+    first = render_png(plan)
     second = render_png(prepare_render(_water(), render=omitted))
     assert_decoded_png(request, "water-ball-stick", first.data, size=(96, 96), sha256_rgba=_DEFAULT_BALL_STICK_RGBA_SHA256)
     assert first.data == second.data
@@ -314,33 +318,25 @@ def test_default_ball_stick_png_matches_main(request):
 
     from mat_viewer.render.radius import atom_visual_radius
 
-    assert atom_visual_radius(0.18, element="C", representation="ball_stick") == pytest.approx(
-        0.18 * 0.46
-    )
-    assert atom_visual_radius(0.18, element="C", representation="ball") == pytest.approx(0.18)
-    assert atom_visual_radius(
-        0.18, element="C", representation="space_filling"
-    ) == pytest.approx(0.18)
+    assert atom_visual_radius(1.70, element="C", representation="ball_stick") == pytest.approx(0.34)
+    assert atom_visual_radius(1.70, element="C", representation="ball") == pytest.approx(0.595)
+    assert atom_visual_radius(1.70, element="C", representation="space_filling") == pytest.approx(1.70)
     assert atom_visual_radius(1.70, element="C", representation="vdw") == pytest.approx(1.70)
 
 
-def test_unknown_element_is_not_given_a_display_radius(tmp_path: Path):
+def test_isotopes_and_untabulated_elements_use_documented_reference_radii():
+    from mat_viewer.config.elements import UNTABULATED_REFERENCE_RADIUS_A
+
     scene = {
         "atoms": [
-            {
-                "symbol": "D",
-                "label": "D1",
-                "cart": [0.0, 0.0, 0.0],
-                "atom_radius": 0.18,
-            }
+            {"symbol": "D", "label": "D1", "cart": [0.0, 0.0, 0.0]},
+            {"symbol": "U", "label": "U1", "cart": [5.0, 0.0, 0.0]},
         ],
         "bonds": [],
     }
-    with pytest.raises(ValueError, match="van der Waals table") as caught:
-        prepare_render(scene, render={"representation": "vdw", "show_cell": False})
-    message = str(caught.value)
-    assert "0.18" not in message
-    assert "0.77" not in message
+    plan = prepare_render(scene, render={"representation": "vdw", "show_cell": False})
+    assert _element_radius(plan, "D") == pytest.approx(vdw_radius("H"))
+    assert _element_radius(plan, "U") == pytest.approx(UNTABULATED_REFERENCE_RADIUS_A)
 
 
 def test_cli_check_records_new_styles_without_rewriting_them(
@@ -479,11 +475,10 @@ def test_flat_illustration_traces_are_not_billboards():
     )
 
 
-def test_vdw_radius_is_tabulated_once_and_scaled_once(monkeypatch) -> None:
-    """Traces and both viewport fitters share one van der Waals radius."""
+def test_reference_radius_is_scaled_once_on_every_path() -> None:
+    """Traces and both viewport fitters share one reference radius and rule."""
     from molcrys_kit.constants import get_vdw_radius
 
-    from mat_viewer import config
     from mat_viewer.render.radius import display_atom_radii, display_sphere_radius
     from mat_viewer.render.traces_atoms import _style_atom_radius
     from mat_viewer.render.viewport import _display_atom_radii as fitted_radii
@@ -494,54 +489,29 @@ def test_vdw_radius_is_tabulated_once_and_scaled_once(monkeypatch) -> None:
     symbol = "Cs"
     tabulated = float(get_vdw_radius(symbol))
     scale = 1.25
-    atom = {
-        "elem": symbol,
-        "symbol": symbol,
-        "cart": [0.0, 0.0, 0.0],
-        "atom_radius": 9.0,
-    }
     style = {"style": "vdw", "atom_scale": scale, "bond_radius": 0.15}
-    calls: list[str] = []
-    real = config.vdw_radius
-
-    def counting(name: str) -> float:
-        calls.append(str(name))
-        return real(name)
-
-    monkeypatch.setattr(config, "vdw_radius", counting)
-    drawn = display_sphere_radius(atom, style)
-    assert calls == [symbol]
-    assert drawn == pytest.approx(tabulated * scale)
-    assert drawn != pytest.approx(9.0 * scale)
-    calls.clear()
-    assert _style_atom_radius(atom, style) == pytest.approx(drawn)
-    assert calls == [symbol]
-    calls.clear()
-    fitted = display_atom_radii([atom], style)
-    assert fitted[0] == pytest.approx(drawn)
-    assert fitted_radii([atom], style)[0] == pytest.approx(drawn)
-    assert uniform_radii([atom], style)[0] == pytest.approx(drawn)
-    assert len(calls) == 3
+    table = {"elem": symbol, "symbol": symbol, "cart": [0.0, 0.0, 0.0]}
+    override = {**table, "atom_radius": 9.0}
+    for atom, reference in ((table, tabulated), (override, 9.0)):
+        drawn = display_sphere_radius(atom, style)
+        assert drawn == pytest.approx(reference * scale)
+        assert _style_atom_radius(atom, style) == pytest.approx(drawn)
+        assert display_atom_radii([atom], style)[0] == pytest.approx(drawn)
+        assert fitted_radii([atom], style)[0] == pytest.approx(drawn)
+        assert uniform_radii([atom], style)[0] == pytest.approx(drawn)
 
 
-def test_coordination_fit_is_the_same_in_both_viewports() -> None:
+def test_bond_radius_floor_is_the_same_in_both_viewports() -> None:
     from mat_viewer.render.viewport import _display_atom_radii as fitted_radii
     from mat_viewer.render.viewport_uniform import (
         _display_atom_radii as uniform_radii,
     )
 
     style = {"style": "ball_stick", "atom_scale": 1.0, "bond_radius": 0.2}
-    site = {
-        "elem": "C",
-        "cart": [0.0, 0.0, 0.0],
-        "atom_radius": 0.05,
-        "_coordination_site": True,
-    }
-    plain = {**site, "_coordination_site": False}
-    assert fitted_radii([site], style)[0] == pytest.approx(0.4)
-    assert uniform_radii([site], style)[0] == pytest.approx(0.4)
-    assert fitted_radii([plain], style)[0] == pytest.approx(0.05)
-    assert uniform_radii([plain], style)[0] == pytest.approx(0.05)
+    for element in ("C", "Fe", "Na"):
+        site = {"elem": element, "cart": [0.0, 0.0, 0.0], "atom_radius": 0.05}
+        assert fitted_radii([site], style)[0] == pytest.approx(0.2)
+        assert uniform_radii([site], style)[0] == pytest.approx(0.2)
 
 
 def test_large_vdw_element_frames_orthographic_and_perspective_views() -> None:
@@ -557,7 +527,6 @@ def test_large_vdw_element_frames_orthographic_and_perspective_views() -> None:
     atom = {
         "elem": symbol,
         "cart": [0.0, 0.0, 0.0],
-        "atom_radius": 0.18,
         "_render_visible": True,
     }
     low, high = union_representation_bounds(

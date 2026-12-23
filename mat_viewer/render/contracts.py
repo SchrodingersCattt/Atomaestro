@@ -198,9 +198,15 @@ class RenderSpec:
     bond_radius: float = 0.15
     min_atom_radius: float | None = None
     show_hydrogen: bool = True
-    show_cell: bool = True
+    # None: the default for the drawn display mode, resolved in planning
+    # (``structure.inspect.default_show_unit_cell``).
+    show_cell: bool | None = None
     show_axes: bool = False
     show_labels: bool = False
+    # "slots": place each shown label in a collision-free slot around its atom
+    # (labels without a free slot are dropped and reported); "fixed": the
+    # historical (5, -5) px offset for every visible atom, no avoidance.
+    label_placement: Literal["slots", "fixed"] = "slots"
     cell_color: str = "#333333"
     cell_width_px: float = 2.0
     aromatic_rings: Literal["bonds", "circle", "disk"] = "bonds"
@@ -240,9 +246,16 @@ class RenderSpec:
     isosurface_density_mask: bool = False
     isosurface_density_cube: str | None = None
     isosurface_density_cutoff: float | None = None
-    disorder: Literal["opacity", "none"] | None = None
+    disorder: Literal["opacity", "none", "sector"] | None = None
+    # Blend toward the background with depth: 0 is off, 1 reaches the
+    # background at the farthest atom. ``depth_fade_span`` (Å) is the smallest
+    # depth range over which the full blend is reached.
+    depth_fade: float = 0.0
+    depth_fade_span: float = 8.0
     # Display-only outward periodic bond extensions with an along-bond fade.
-    fade_periodic_bonds: bool = True
+    # None (unset) resolves per scene: on, except off for a strict cell
+    # (``render.periodic_fade.resolve_periodic_fade``). True/False is explicit.
+    fade_periodic_bonds: bool | None = None
     periodic_bond_opacity: float = 0.0
 
     ortep_adp_mode: str | None = None
@@ -252,6 +265,8 @@ class RenderSpec:
             raise ValueError(
                 "backend must be 'cpu', 'matplotlib', 'plotly', or 'gpu'"
             )
+        if self.label_placement not in ("slots", "fixed"):
+            raise ValueError("label_placement must be 'slots' or 'fixed'")
         if any(
             int(value) != value or int(value) <= 0
             for value in (self.width, self.height, self.scale)
@@ -259,9 +274,14 @@ class RenderSpec:
             raise ValueError("width, height, and scale must be positive integers")
         if self.representation not in REPRESENTATIONS:
             raise ValueError("unknown representation")
-        if self.disorder not in {None, "opacity", "none"}:
-            raise ValueError("disorder must be opacity or none")
-        object.__setattr__(self, "fade_periodic_bonds", bool(self.fade_periodic_bonds))
+        if self.disorder not in {None, "opacity", "none", "sector"}:
+            raise ValueError("disorder must be opacity, none or sector")
+        if not np.isfinite(self.depth_fade) or not 0.0 <= float(self.depth_fade) <= 1.0:
+            raise ValueError("depth_fade must lie in [0, 1]")
+        if not np.isfinite(self.depth_fade_span) or float(self.depth_fade_span) <= 0.0:
+            raise ValueError("depth_fade_span must be positive")
+        if self.fade_periodic_bonds is not None:
+            object.__setattr__(self, "fade_periodic_bonds", bool(self.fade_periodic_bonds))
         from .periodic_fade_style import _validate_periodic_bond_opacity
 
         object.__setattr__(
@@ -520,10 +540,16 @@ class LinePrimitive:
 class TextPrimitive:
     """World-anchored text with optional opaque-surface anchor occlusion.
 
-    Depth testing hides the whole label when its anchor is behind nearer
-    opaque mesh or line geometry.  Transparent geometry does not hide labels,
-    and the pixel offset does not move the depth-test sample away from the
-    anchor.  Camera clipping applies regardless of ``depth_test``.
+    Generic text: depth testing hides the whole label when its anchor is
+    behind nearer opaque mesh or line geometry.  Transparent geometry does not
+    hide labels, and the pixel offset does not move the depth-test sample away
+    from the anchor.  Camera clipping applies regardless of ``depth_test``.
+
+    Atom labels (``metadata["kind"] == "atom_label"``) are annotations of
+    their atom and follow ``render.overlay.labels`` instead: visibility is
+    decided once at plan time (the atom must be visible), the position is a
+    placement slot (``offset_px`` and ``label_origin_px``), and a shown label
+    is drawn whole, so ``depth_test`` is ``False`` for them.
     """
 
     semantic_id: str

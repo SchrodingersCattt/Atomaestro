@@ -39,7 +39,7 @@ def selected_scene_projection(backend, state, scene_tab, *, tab_changed):
     # The payload may predate a newer camera command on the same scene.
     # A click recorded before that command commits is the radio to show.
     live = backend.get_state(scene_tab)
-    chosen = _coerce_projection(live.get("projection") or "perspective")
+    chosen = _coerce_projection(live.get("projection") or "orthographic")
     return pending_projection(
         scene_tab,
         chosen,
@@ -213,7 +213,7 @@ def pending_projection(
     scene_id, live_projection: str, *, client_id=None, generation=None
 ) -> str:
     """Return a click the live scene has not stored yet."""
-    live = _coerce_projection(live_projection or "perspective")
+    live = _coerce_projection(live_projection or "orthographic")
     with _TICKET_LOCK:
         choice, key = _best_remembered(scene_id, client_id, generation)
         if not choice:

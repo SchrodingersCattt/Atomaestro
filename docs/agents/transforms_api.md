@@ -43,9 +43,14 @@ scene to `unit_cell` by default and echoes:
 ```
 
 Pass `?auto_promote=false` to keep the old behaviour; the response will
-still include a warning. Molecular-crystal slab cuts also return a
-warning because they can slice covalent fragments and are primarily
-intended for extended inorganic solids.
+still include a warning. A slab of a structure with an extended (periodic
+rank >= 1) component also returns a warning: MolCrysKit's topological slab
+cuts the bonds of chains, layers and frameworks at the slab surfaces. Finite
+molecules are kept whole (a molecule that crosses a cell face keeps its
+stored image), so a purely molecular crystal gets no slab warning. If a
+drawn finite molecule in the slab still has a bonded partner that is not
+drawn, the transform raises `DisplayBondImageWarning` and records the count
+in `scene["_incomplete_finite_bond_count"]`.
 
 This file is the contract for that surface. Renaming an endpoint or
 changing the persisted spec shape is a back-incompatible change —
@@ -362,7 +367,6 @@ from mat_viewer.loader import build_bundle_scene
 scene = build_bundle_scene(
     bundle,
     display_mode="formula_unit",
-    show_hydrogen=False,
     preset=preset,
     transforms=[
         {"id": "t1", "kind": "repeat",

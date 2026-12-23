@@ -9,7 +9,7 @@ and semantic outputs.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 
@@ -99,6 +99,9 @@ class AtomIR:
     # Loader disorder flag for this site: "" (not recognised as disorder),
     # "major", "minor", or "unresolved". Read from the loader, never inferred.
     loader_disorder: str = ""
+    # Resolved by ``mat_viewer.disorder``; 1.0 for every ordered site.
+    is_disordered: Optional[bool] = None  # None: judge from the fields above
+    opacity: float = 1.0
 
     @property
     def display_label(self) -> str:
@@ -233,6 +236,8 @@ def filter_crystal(
                 is_minor=atom.is_minor,
                 is_boundary_replica=atom.is_boundary_replica,
                 loader_disorder=atom.loader_disorder,
+                is_disordered=atom.is_disordered,
+                opacity=atom.opacity,
             )
         )
 

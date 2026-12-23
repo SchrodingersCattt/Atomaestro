@@ -25,7 +25,52 @@ Every group is a flat dict with these fields:
 | `visible` | bool | `false` hides every matched atom AND any bond touching one. |
 | `opacity` | float \| null | Per-group opacity multiplier in `[0, 1]`. Replaces (does not stack-multiply) earlier matching groups. `null` = no override. |
 | `material` | string \| null | `"mesh"` or `"flat"`; per-group atom-rendering material override. `null` = inherit scene-level material. |
-| `style` | string \| null | `"ball"`, `"ball_stick"`, `"space_filling"`, `"stick"`, `"ortep"`, `"wireframe"`, `"vdw"`, or `"flat_illustration"`; per-group atom-rendering style override. `null` = inherit scene-level style. `vdw` uses MolCrysKit van der Waals radii. `ball` and `space_filling` keep the compact display table. `flat_illustration` does not set `material` to `"flat"`. |
+| `style` | string \| null | `"ball"`, `"ball_stick"`, `"space_filling"`, `"stick"`, `"ortep"`, `"wireframe"`, `"vdw"`, or `"flat_illustration"`; per-group atom-rendering style override. `null` = inherit scene-level style. Sphere sizes follow the [atom radius policy](scene_api.md#atom-radius-policy) (`ball_stick` 0.20×, `ball` 0.35×, `space_filling`/`vdw` 1.0× the van der Waals radius; never thinner than the bond). `flat_illustration` does not set `material` to `"flat"`. |
+
+### Outlines, halos and depth fading
+
+`prepare_render(..., atom_groups=...)`, the publication asset builder and
+`mat-vis render --atom-group` also accept these keys. Lengths are in Å. The
+stored rules of the interactive viewer do not carry them.
+
+| Field | Type | Notes |
+|---|---|---|
+| `outline_width` | float | Ring just inside the silhouette of the atom. `0` turns an earlier rule off. |
+| `outline_color` | string | Default: the atom colour, darkened. |
+| `outline_dash` | `[on, off]` | Dashed outline. |
+| `halo_width`, `halo_color` | float, string | Ring outside the silhouette (defaults 0.25 Å, `#F2C14E`; either key turns it on). |
+| `halo_gap` | float | Clear distance between the silhouette and the halo. Default 0, which fills the disc behind the atom. |
+| `halo_layer` | string | `"back"` (default) lies behind the whole structure and hides none of it. `"front"` lies in front of it. |
+| `depth_fade` | bool | `false` keeps the atoms out of `RenderSpec.depth_fade`. |
+
+An atom that is absent but should be there can be drawn as a dashed, unfilled
+disc. Fill it with the background colour, and dash its bonds:
+
+```python
+plan = prepare_render(
+    scene,
+    render=RenderSpec(lighting="unlit", depth_fade=0.3),
+    atom_groups=[
+        {"selector": {"all": True}, "outline_width": 0.03},
+        {"selector": {"labels": ["O3"]}, "color": "#FFFFFF",
+         "outline_color": "#D1495B", "outline_dash": [0.12, 0.09]},
+        {"selector": {"labels": ["N1"]}, "halo_color": "#7E63B8",
+         "halo_gap": 0.2, "halo_width": 0.2, "halo_layer": "front"},
+    ],
+    bond_groups=[
+        {"selector": {"labels": ["C2-O3"]}, "color": "#D1495B",
+         "radius_scale": 0.3, "dash": [0.12, 0.12]},
+    ],
+)
+```
+
+The marks are flat meshes that face the camera of the plan, so the CPU raster
+and SVG/PDF outputs draw them alike. The projected Matplotlib backend draws the
+same meshes, but it orders whole objects by their mean depth, so a bond outline
+can run over the atom disc there. Marks need an atom drawn as a
+sphere: ORTEP ellipsoids and wireframe atoms take none, and the plan warns. The
+Plotly plan adapter keeps the marks of the initial camera and warns. The GPU
+backend refuses them.
 
 ### Selector grammar
 

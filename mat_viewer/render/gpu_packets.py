@@ -10,6 +10,7 @@ from typing import Any, Literal, Mapping
 
 import numpy as np
 
+from .atom_marks import MARK_KIND
 from .contracts import (
     CameraSpec,
     LinePrimitive,
@@ -439,6 +440,11 @@ def lower_plan(plan: RenderPlan) -> LoweredPlan:
         for primitive in viewport.primitives:
             semantic_id = str(getattr(primitive, "semantic_id", ""))
             if isinstance(primitive, TriangleMeshPrimitive):
+                if primitive.metadata.get("kind") == MARK_KIND:
+                    raise GPUUnsupportedError(
+                        "GPU backend would shade the unlit outline, halo or "
+                        f"occupancy sector {semantic_id!r}; use the CPU backend"
+                    )
                 if primitive.metadata.get("kind") == "isosurface":
                     raise GPUUnsupportedError(
                         "GPU backend does not evaluate the shared cube "

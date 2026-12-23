@@ -1033,6 +1033,8 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                 cylinder_sides=args.cylinder_sides,
                 lighting=args.lighting,
                 surface_material=args.surface_material,
+                depth_fade=args.depth_fade,
+                depth_fade_span=args.depth_fade_span,
                 **isosurface_render_fields(args),
                 **periodic_fade_render_fields(args),
             )

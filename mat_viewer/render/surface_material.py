@@ -45,7 +45,7 @@ _RESERVED_PRESETS = {
 }
 
 # Evaluated by the CPU rasterizer. Plotly and GPU reject these ids.
-CPU_ONLY_SURFACE_MATERIALS = frozenset({"hard_plastic", "metal_like", "glass_like"})
+CPU_ONLY_SURFACE_MATERIALS = frozenset({"clay", "hard_plastic", "metal_like", "glass_like"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,6 +287,9 @@ class MaterialLibrary:
 MATERIAL_LIBRARY = MaterialLibrary(
     {
         "matte": _preset("matte", 0.68, 0.32, 0.0, 32.0, "none"),
+        # Matte with stronger form shading than ``matte``: no highlight, but a
+        # sphere reads as a sphere at print size.
+        "clay": _preset("clay", 0.45, 0.55, 0.0, 32.0, "none"),
         "hard_plastic": _preset(
             "hard_plastic",
             0.30,

@@ -521,7 +521,7 @@ another.
 | --view MODE | auto | Periodic input uses unit_cell; nonperiodic or synthetic-cell input uses cluster. `asymmetric_unit` draws exactly the listed atoms, for P1 files too (no molecule completion or boundary replicas); use `unit_cell` for the full cell contents with both faces closed |
 | --style STYLE | ball_stick | ball_stick, ball, space_filling, stick, ortep, wireframe, vdw, or flat_illustration |
 | --shading MODE | smooth | smooth or flat mesh shading |
-| --surface-material PRESET | current matte shade | CPU Blinn–Phong preset: `matte`, `hard_plastic`, `metal_like`, or `glass_like`. Separate from `--shading smooth\|flat`. `metal` and `glass` are rejected. Specular presets and `glass_like` with `--backend plotly` or `gpu` are rejected. `--renderer batch` with those presets errors; `auto` uses the general renderer |
+| --surface-material PRESET | current matte shade | CPU Blinn–Phong preset: `matte`, `clay` (matte with stronger form shading), `hard_plastic`, `metal_like`, or `glass_like`. Separate from `--shading smooth\|flat`. `metal` and `glass` are rejected. Presets other than `matte` with `--backend plotly` or `gpu` are rejected. `--renderer batch` with those presets errors; `auto` uses the general renderer |
 | --backend BACKEND | cpu | cpu (3D), matplotlib (projected 2D), plotly, or explicit native GPU PNG/GIF/MP4; never selected by fallback |
 | --orthogonal | yes | Orthographic projection |
 | --perspective | no | Perspective projection |
@@ -564,9 +564,9 @@ the face-on center is clearer than `--isosurface-opacity`, and the silhouette
 stays more opaque and colored. Fully opaque atoms and bonds stay opaque.
 Element colors and isosurface phase or colormap colors stay. Isosurface
 opacity stays 0.55 unless `--isosurface-opacity` is set, and that value still
-scales `glass_like`. `metal` and `glass` are rejected. `hard_plastic`,
+scales `glass_like`. `metal` and `glass` are rejected. `clay`, `hard_plastic`,
 `metal_like`, and `glass_like` with `--backend plotly` or `gpu` are rejected,
-because those backends do not draw the highlight. The array batch renderer
+because those backends do not evaluate them. The array batch renderer
 does not evaluate these presets; use `--renderer general`, which is what
 `auto` selects for them.
 
@@ -704,7 +704,7 @@ stays opaque. `--disorder none` draws everything opaque and keeps the bonds.
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--show-hydrogen` / `--no-hydrogen` | on | Show/hide hydrogen atoms |
-| `--disorder opacity\|none` | scene style | Use occupancy opacity for confirmed disorder, or draw those atoms and bonds opaque |
+| `--disorder opacity\|none\|sector` | scene style | Use occupancy opacity for confirmed disorder, or draw those atoms and bonds opaque. `sector` also draws them opaque and leaves the empty fraction of each site as a background-coloured sector, counter-clockwise from the top |
 | `--fade-periodic-bonds` / `--no-fade-periodic-bonds` | unset: on, off for a strict cell (`--no-boundary-replicas`) with a notice (general renderer) | Display-only: add one outward bond extension for every bond of a chain, layer or framework that leaves the drawn structure, fading along the bond toward the outside; what is drawn is unchanged. See below |
 | `--periodic-bond-opacity ALPHA` | `0.0` | Opacity in `[0, 1]` at the outer tip of each outward periodic extension, as a fraction of the extension's core-side opacity |
 | `--include-boundary-replicas` / `--no-boundary-replicas` | periodic input on | Unit-cell fragment copies; see below |
@@ -879,6 +879,20 @@ coordinates, bond identity, or the stored periodic shifts.
 | `--sphere-detail LAT LON` | 12 20 | LAT >= 2, LON >= 3 | Sphere and ellipsoid mesh resolution |
 | `--cylinder-sides N` | 12 | N >= 3 | Bond-cylinder mesh resolution |
 
+### Depth fading
+
+`--depth-fade FRACTION` blends atoms and bonds toward the background with
+depth. The nearest atom keeps its colour. The farthest one is blended by
+FRACTION, or by less when the structure is thinner than `--depth-fade-span`
+(default 8 Å), so a flat molecule is not faded as strongly as a crystal. This
+is a depth cue, not transparency: geometry and occlusion do not change. It is
+computed for the camera of the render and uses the general renderer.
+
+```bash
+mat-vis render structure.cif -o flat.png --lighting unlit --depth-fade 0.3 \
+  --atom-group all outline_width=0.03 --bond-group all outline_width=0.02
+```
+
 ### Lighting
 
 `--lighting` chooses the CPU rig. The default is `studio_soft`, the current
@@ -918,13 +932,18 @@ Atom selectors are `all`, `minor`, `major`, `element:...`, `label:...`,
 `fragment` selects a fragment label; `fragment-index` selects its numeric index.
 Join clauses with `+` for AND, for example `element:O+minor`. Atom overrides are
 `color`, `color_light`,
-`visible`, `opacity`, `style`, and `material`.
+`visible`, `opacity`, `style`, `material`, and the marks `outline_width`,
+`outline_color`, `outline_dash`, `halo_width`, `halo_color`, `halo_gap`,
+`halo_layer`, and `depth_fade`
+([details](agents/atom_groups_api.md#outlines-halos-and-depth-fading)).
 
 Bond selectors are `all`, `minor`, `major`, `between:...`, `label:...`,
 and `molecule:...` (or `molecules:...`). A molecule selector matches a bond
 only when both endpoints have the same selected source-molecule index. It
 does not match bonds between molecules or endpoints without source identity.
-Bond overrides are `color`, `visible`, `opacity`, `style`, and `radius_scale`.
+Bond overrides are `color`, `visible`, `opacity`, `style`, `radius_scale`,
+`dash`, `outline_width`, `outline_color`, and `depth_fade`. Mark lengths are
+in Å, and a dash is `ON,OFF`, for example `dash=0.12,0.1`.
 Use `--check --json` to inspect the normalized rules without loading the input.
 
 Atom and bond opacity are independent. To fade both atoms and bonds of the

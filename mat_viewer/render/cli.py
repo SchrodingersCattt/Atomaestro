@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from typing import Any, Dict
 
-from .cli_controls import add_disorder_arguments, add_isosurface_arguments, add_label_arguments, bond_thresholds_from_args
+from .cli_controls import add_depth_fade_arguments, add_disorder_arguments, add_isosurface_arguments, add_label_arguments, bond_thresholds_from_args
 from .cli_controls import add_periodic_fade_arguments, apply_periodic_fade_overrides
 from .cli_viewpoint import CameraAxisAction
 from .frame_selection import parse_frame_indices as _parse_frame_indices
@@ -174,9 +174,9 @@ def _build_render_parser(
         metavar="PRESET",
         type=_surface_material_argument,
         help=(
-            "CPU Blinn-Phong preset: matte, hard_plastic, metal_like, or glass_like. "
+            "CPU Blinn-Phong preset: matte, clay, hard_plastic, metal_like, or glass_like. "
             "Not --shading smooth|flat, which is the mesh/flat draw technique. "
-            "metal and glass are rejected. Specular presets and glass_like with "
+            "metal and glass are rejected. Presets other than matte with "
             "--backend plotly or gpu are rejected. "
             "--renderer batch with those presets errors; auto uses general."
         ),
@@ -343,6 +343,7 @@ def _build_render_parser(
         help="Bond cylinder radius in Å (default: 0.15).",
     )
     add_periodic_fade_arguments(p)
+    add_depth_fade_arguments(p)
     add_label_arguments(p)
     p.add_argument(
         "--min-atom-radius",

@@ -79,7 +79,8 @@ The same routing as a quick table:
 | Render project-independent 3-D mesh or implicit geometry entities with real depth | [`scene_api.md`](scene_api.md) |
 | Match a dense coordination-polyhedron publication layout | [`static_publication.md`](static_publication.md) |
 | Build a static cube/orbital figure (HOMO, LUMO, density) | [`cube_api.md`](cube_api.md) |
-| Choose a Blinn–Phong surface preset (`matte`, `hard_plastic`, `metal_like`, `glass_like`) for CPU atoms, bonds, and isosurfaces | [`surface_material.md`](surface_material.md) |
+| Outline atoms and bonds, mark atoms with a halo, draw absent atoms dashed, show occupancy as a sector, and fade with depth in static output | [`atom_groups_api.md`](atom_groups_api.md#outlines-halos-and-depth-fading) |
+| Choose a Blinn–Phong surface preset (`matte`, `clay`, `hard_plastic`, `metal_like`, `glass_like`) for CPU atoms, bonds, and isosurfaces | [`surface_material.md`](surface_material.md) |
 | Render cube isosurfaces as complete triangulated wireframes | [`cube_api.md`](cube_api.md#isosurface-wireframe) |
 | Frame a cube isosurface on the molecule and mesh, not the grid | [`cube_api.md`](cube_api.md#auto-view) |
 | Color a cube isosurface from a second scalar cube | [`cube_api.md`](cube_api.md#isosurface-color) |

@@ -27,6 +27,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..atom_marks import MARK_KIND
 from ..camera import CameraTransform
 from ..contracts import CameraSpec, LinePrimitive, TriangleMeshPrimitive, ViewportPlan
 from ..periodic_fade import PERIODIC_FADE_RAMP
@@ -120,7 +121,7 @@ def collect_scene(viewport: ViewportPlan) -> SceneGeometry:
                     b_end.append(np.asarray(meta["_raster_end"], dtype=float))
                     b_radius.append(float(meta["_raster_radius"]))
                     b_atoms.append(ids)
-            elif is_opaque and kind not in {"atom_label"}:
+            elif is_opaque and kind not in {"atom_label", MARK_KIND}:
                 unmodelled += 1
         elif isinstance(primitive, LinePrimitive) and kind in CELL_LINE_KINDS:
             for segment in primitive.segments:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import fields, replace
+from functools import partial
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -11,6 +12,7 @@ import numpy as np
 from ..config import atom_radius as reference_atom_radius
 from ..config import element_color as configured_element_color
 from ..structure.inspect import default_show_unit_cell
+from .atom_marks import dashed_bond_primitives, finish_marks
 from .bond_annotations import bond_annotation_primitives
 from .compass_overlay import attach_lattice_compass_metadata
 from .overlay.labels import apply_label_layout, atom_label_primitive
@@ -132,7 +134,9 @@ def prepare_render(
     primitives: list[Primitive] = []
 
     disorder_style = render_spec.disorder or (scene.get("style") or {}).get("disorder", "opacity")
-    policy = {**(scene.get("style") or {}), "disorder": disorder_style}
+    occupancy_sectors = disorder_style == "sector"  # the sites themselves stay opaque
+    policy = {**(scene.get("style") or {}), "disorder": "none" if occupancy_sectors else disorder_style}
+    atom_radii: dict[int, float] = {}
     visible_indices: set[int] = set()
     disordered_source_indices: set[int] = set()
     atom_colors: dict[int, Any] = {}
@@ -307,6 +311,7 @@ def prepare_render(
                 bond_radius=render_spec.bond_radius,
                 min_atom_radius=render_spec.min_atom_radius,
             )
+            atom_radii[index] = radius
             sphere_metadata = (
                 illustration_sphere_metadata(metadata)
                 if representation == "flat_illustration"
@@ -360,7 +365,7 @@ def prepare_render(
         warnings.append(
             "scene contains disorder at "
             f"{len(disordered_source_indices)} source sites; occupancies are "
-            "rendered as opacity"
+            f"rendered as {'sectors' if occupancy_sectors else 'opacity'}"
         )
 
     if bonds:
@@ -468,7 +473,13 @@ def prepare_render(
                     _value(bond, "right_image_shift", default=(0, 0, 0))
                 ),
             }
-            if bond_representation in {"wireframe", "flat_illustration"}:
+            dash = _value(bond, "_render_dash", default=None)
+            if dash is not None:
+                primitives.extend(dashed_bond_primitives(
+                    semantic_id, start, end, dash, radius, (first_color, second_color),
+                    trim=(atom_radii.get(first_index, 0.0), atom_radii.get(second_index, 0.0)),
+                    lines=bond_representation != "stick", sides=render_spec.cylinder_sides, alpha=alpha, metadata=bond_metadata))
+            elif bond_representation in {"wireframe", "flat_illustration"}:
                 primitives.extend(
                     bond_line_primitives(
                         semantic_id,
@@ -583,16 +594,18 @@ def prepare_render(
         warnings.extend(fade_flat_warnings)
     primitives = stamp_minor_latency_meta(primitives, atoms)
     primitives = sorted(primitives, key=lambda primitive: primitive.semantic_id)
-    _assert_unique_ids(primitives)
     viewport_width_fraction = reserve_property_colorbar(
         property_metadata_payload,
         render_spec.width,
     )
-    fitted_camera = camera_spec or _fit_camera(
-        primitives,
-        width=max(1, int(round(render_spec.width * viewport_width_fraction))),
-        height=render_spec.height,
-    )
+    viewport_width = max(1, int(round(render_spec.width * viewport_width_fraction)))
+    fitted_camera = camera_spec or _fit_camera(primitives, width=viewport_width, height=render_spec.height)
+    primitives, fitted_camera, mark_warnings = finish_marks(
+        primitives, fitted_camera, render_spec=render_spec, visible=visible_indices,
+        atoms=atoms if atom_groups else (), bonds=bonds if bond_groups else (), occupancy_sectors=occupancy_sectors,
+        refit=None if camera_spec else partial(_fit_camera, width=viewport_width, height=render_spec.height))
+    warnings.extend(mark_warnings)
+    _assert_unique_ids(primitives)
     viewport = ViewportPlan(
         semantic_id="main",
         camera=fitted_camera,

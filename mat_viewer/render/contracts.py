@@ -246,7 +246,12 @@ class RenderSpec:
     isosurface_density_mask: bool = False
     isosurface_density_cube: str | None = None
     isosurface_density_cutoff: float | None = None
-    disorder: Literal["opacity", "none"] | None = None
+    disorder: Literal["opacity", "none", "sector"] | None = None
+    # Blend toward the background with depth: 0 is off, 1 reaches the
+    # background at the farthest atom. ``depth_fade_span`` (Å) is the smallest
+    # depth range over which the full blend is reached.
+    depth_fade: float = 0.0
+    depth_fade_span: float = 8.0
     # Display-only outward periodic bond extensions with an along-bond fade.
     # None (unset) resolves per scene: on, except off for a strict cell
     # (``render.periodic_fade.resolve_periodic_fade``). True/False is explicit.
@@ -269,8 +274,12 @@ class RenderSpec:
             raise ValueError("width, height, and scale must be positive integers")
         if self.representation not in REPRESENTATIONS:
             raise ValueError("unknown representation")
-        if self.disorder not in {None, "opacity", "none"}:
-            raise ValueError("disorder must be opacity or none")
+        if self.disorder not in {None, "opacity", "none", "sector"}:
+            raise ValueError("disorder must be opacity, none or sector")
+        if not np.isfinite(self.depth_fade) or not 0.0 <= float(self.depth_fade) <= 1.0:
+            raise ValueError("depth_fade must lie in [0, 1]")
+        if not np.isfinite(self.depth_fade_span) or float(self.depth_fade_span) <= 0.0:
+            raise ValueError("depth_fade_span must be positive")
         if self.fade_periodic_bonds is not None:
             object.__setattr__(self, "fade_periodic_bonds", bool(self.fade_periodic_bonds))
         from .periodic_fade_style import _validate_periodic_bond_opacity

@@ -102,7 +102,6 @@ import sys
 
 from mat_viewer.cli import (
     _build_capabilities_parser,
-    _build_focus_parser,
     _build_inspect_parser,
     _build_operate_parser,
     _build_render_parser,
@@ -110,6 +109,7 @@ from mat_viewer.cli import (
     _build_tui_parser,
     main,
 )
+from mat_viewer.cli_lazy import build_focus_parser
 
 def _exit_code(exc: SystemExit) -> int:
     if exc.code is None:
@@ -139,7 +139,7 @@ def _full_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command")
     _build_render_parser(subparsers)
-    _build_focus_parser(subparsers)
+    build_focus_parser(subparsers)
     _build_inspect_parser(subparsers)
     _build_capabilities_parser(subparsers)
     subparsers.add_parser(

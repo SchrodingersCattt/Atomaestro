@@ -224,3 +224,18 @@ def test_unequal_copy_counts_require_source_site_pairs(tmp_path):
         focus = [a for a in panel["anchors"].values() if a["molecule_index"] == 4]
         assert len(focus) == 2 * count
         assert len({tuple(a["copy_shift"]) for a in focus}) == count
+
+
+@pytest.mark.parametrize("name", ["scientific_io.cif", "cod_7128430.cif"])
+def test_boundary_copies_under_the_first_symmetry_operation_stay_distinct(name):
+    # Operation 1 with image shift (1, 0, 0): the selection id is shared by both copies.
+    path = Path(__file__).resolve().parents[1] / "fixtures" / name
+    bundle = load_structure(path, frame=0).frames[0].bundle
+    _plan, details = focus_plan(bundle, [0], scope="molecule_indices", context_style="ball_stick")
+    anchors = details["anchors"]
+    assert any("|copy:1,0,0" in key for key in anchors)
+    places = {tuple(round(x, 4) for x in a["world_A"]) for a in anchors.values()}
+    assert len(places) == len(anchors)
+    key = next(key for key in anchors if "|copy:" in key)
+    _plan, chosen = focus_plan(bundle, [key], scope="molecule", context_style="ball_stick")
+    assert chosen["focus"]["molecule_indices"] == [anchors[key]["molecule_index"]]

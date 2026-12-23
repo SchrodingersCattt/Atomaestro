@@ -40,6 +40,19 @@ class ContextFade:
         )
 
 
+def focus_instance_id(atom):
+    """Identity of one drawn copy of an atom.
+
+    ``atom_instance_id`` names boundary copies of a source atom alike, so that
+    a selection covers all of them. Focus pairs and anchors need each copy.
+    """
+    identity = atom_instance_id(atom)
+    shift = drawing_identity(atom)[1]
+    if any(shift) and "|image:" not in identity:
+        identity += "|copy:" + ",".join(str(int(n)) for n in shift)
+    return identity
+
+
 def _selector(scene, molecule_indices, context_style):
     selected = tuple(molecule_indices)
     if not selected or any(type(i) is not int or i < 0 for i in selected):
@@ -74,7 +87,7 @@ def _anchors(scene, plan):
     projected = camera.project_world([a["cart"] for a in atoms])
     anchors = {}
     for i, atom in enumerate(atoms):
-        instance = atom_instance_id(atom)
+        instance = focus_instance_id(atom)
         identity = source_image_identity(atom, scene["_canonical_source_atoms"], i)
         if identity is None or instance in anchors:
             raise ValueError("missing or ambiguous periodic site identity")
@@ -140,7 +153,7 @@ def focus_plan(
         by_id = {}
         for atom in atoms:
             key = (
-                atom_instance_id(atom) if scope == "molecule" else atom["_mck_atom_id"]
+                focus_instance_id(atom) if scope == "molecule" else atom["_mck_atom_id"]
             )
             previous = by_id.setdefault(key, atom)
             if previous is not atom and (
@@ -203,7 +216,7 @@ def focus_plan(
         for a in atoms
     ]
 
-    instance_ids = [atom_instance_id(a) for a in atoms]
+    instance_ids = [focus_instance_id(a) for a in atoms]
 
     def resolve(p):
         meta = p.metadata

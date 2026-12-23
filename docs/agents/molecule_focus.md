@@ -34,6 +34,7 @@ The offline exporter adds camera linking to paired Plotly scenes.
 | `include` | One list of required instance keys per input. Each expands to a whole manifested molecular copy. The local fit includes these neighbors and all copies of every focus molecule. An invalid key or a fully transparent required primitive fails. |
 | `scale_bars` | Defaults to true. Each panel must be at least 128 px per axis. The world length and both final PNG endpoints are recorded. Disable for bare figures. |
 | `repeat`, `show_cell` | Positive integer [a,b,c] counts use the existing repeat transform. Select instance IDs from that drawing. show_cell draws the input unit cell. |
+| Boundary copies | A molecule crossing a cell face is drawn once per side. Copies in another cell end in `\|copy:a,b,c`, so every key in `anchors` names one drawn atom. |
 | `focus_style`, `context_style` | Focus uses ball_stick or solid ortep with crystallographic ADPs (ortep_probability defaults to 0.5, missing ADPs fail). Context uses wireframe or ball_stick. |
 | `atom_scale`, `bond_radius`, `atom_groups`, `bond_groups` | Existing render options and group selectors. The policy owns representations. Group color, radius and opacity use normal per-property precedence. Visibility exclusions are rejected. Explicit group opacity replaces the disorder weight before the fade. Persistent interactive selection stays unchanged. |
 | `context_opacity`, `fade` | Use a constant in [0,1] or an object with near_A, far_A, near_alpha and far_alpha. A fade takes precedence. |

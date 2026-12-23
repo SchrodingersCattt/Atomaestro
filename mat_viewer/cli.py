@@ -6,6 +6,7 @@ inspect       Report bounded structure metadata.
 capabilities  Resolve optional dependencies and installation hints.
 skills        Read bundled Agent Skills without loading a renderer.
 render        Generate publication-quality figures and animations.
+focus         Export molecular focus views and mapped comparisons.
 serve         Launch the interactive Dash browser viewer.
 tui           Launch or print the terminal viewer.
 operate       Commit a structural operation such as build-supercell.
@@ -42,10 +43,12 @@ from .capabilities import (
     resolve_requirements,
 )
 from .cli_lazy import (
+    COMMAND_HELP,
     add_atom_property_arguments as _add_atom_property_arguments,
     add_bond_policy_arguments,
     add_session_arguments,
     bind_deferred_cli_symbols,
+    build_focus_parser,
 )
 
 bind_deferred_cli_symbols(globals())
@@ -1101,21 +1104,6 @@ def _agent_render_main(args: argparse.Namespace) -> None:
 # ---------------------------------------------------------------------------
 
 
-_COMMAND_HELP = (
-    ("render", "Render an atomistic structure or trajectory."),
-    ("inspect", "Inspect a structure without rendering it."),
-    (
-        "capabilities",
-        "Report installed rendering capabilities and exact install hints.",
-    ),
-    ("skills", "Discover and read bundled Agent Skills."),
-    ("serve", "Launch the interactive Dash browser viewer."),
-    ("tui", "Terminal-based crystal structure viewer."),
-    ("operate", "Commit a structural operation."),
-    ("science", "Run a scientific workflow and export its evidence."),
-)
-
-
 def _build_operate_parser(subparsers: argparse._SubParsersAction) -> None:
     from .effects.cli import build_operate_parser
 
@@ -1127,6 +1115,7 @@ def _parser_builders() -> dict[str, object]:
 
     return {
         "render": _build_render_parser,
+        "focus": build_focus_parser,
         "inspect": _build_inspect_parser,
         "capabilities": _build_capabilities_parser,
         "serve": _build_serve_parser,
@@ -1166,7 +1155,7 @@ def _register_command_summaries(
     real: str | None = None,
 ) -> None:
     builders = _parser_builders()
-    for name, help_text in _COMMAND_HELP:
+    for name, help_text in COMMAND_HELP:
         builder = builders.get(name) if name == real else None
         if builder is None:
             subparsers.add_parser(name, help=help_text)
@@ -1245,8 +1234,10 @@ def main(argv: Optional[list[str]] = None) -> None:
             _fail(str(exc), json_output=False)
         from .app.serve_cli import serve_main
         serve_main(args)
-    elif args.command in {"operate", "science"}:
-        if args.command == "science":
+    elif args.command in {"focus", "operate", "science"}:
+        if args.command == "focus":
+            from .display.focus_export import run_focus as run_scientific_command
+        elif args.command == "science":
             from .workbench.cli import main as run_scientific_command
         else:
             from .effects.cli import operate_main as run_scientific_command

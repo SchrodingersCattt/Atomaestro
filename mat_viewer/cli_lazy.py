@@ -260,3 +260,27 @@ def fail_cli_exception(exc: BaseException, *, json_output: bool, fail) -> None:
 
     details = exc.to_dict() if isinstance(exc, PolyhedronShellError) else None
     fail(str(exc), json_output=json_output, details=details)
+
+
+#: ``(command, summary)`` rows of the root help, in display order.
+COMMAND_HELP = (
+    ("render", "Render an atomistic structure or trajectory."),
+    ("focus", "Export molecular focus views and mapped comparisons."),
+    ("inspect", "Inspect a structure without rendering it."),
+    (
+        "capabilities",
+        "Report installed rendering capabilities and exact install hints.",
+    ),
+    ("skills", "Discover and read bundled Agent Skills."),
+    ("serve", "Launch the interactive Dash browser viewer."),
+    ("tui", "Terminal-based crystal structure viewer."),
+    ("operate", "Commit a structural operation."),
+    ("science", "Run a scientific workflow and export its evidence."),
+)
+
+
+def build_focus_parser(subparsers: argparse._SubParsersAction) -> None:
+    """Register ``mat-vis focus``; its module is imported on demand."""
+    from .display.focus_export import add_arguments
+
+    add_arguments(subparsers.add_parser("focus", help="Export molecular focus views and mapped comparisons."))

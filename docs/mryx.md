@@ -66,3 +66,5 @@ For chemistry/format semantics see MolCrysKit's `docs/mryx.md`.
 Unsafe/malformed input is rejected upstream with `ValueError`, subject to its
 compressed/expanded size and XML tree limits. Missing upstream reader support
 produces an actionable dependency error, not a second local parsing fallback.
+
+For a private export use the [local comparison checklist](qa/private-acceptance.md#mercury-stored-sites-322).

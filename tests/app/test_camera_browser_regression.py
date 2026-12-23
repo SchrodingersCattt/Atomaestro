@@ -285,3 +285,66 @@ let browser;
     if result.returncode == 2 and "BROWSER_GATE_UNAVAILABLE:" in result.stderr:
         _unavailable(result.stderr.strip())
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.filterwarnings("ignore:Structure contains disorder:UserWarning")
+def test_focus_html_orbit_links_the_two_mapped_panels(tmp_path):
+    """Use the actual offline export, then drag its first WebGL scene."""
+    import json
+
+    from PIL import Image
+
+    from mat_viewer.cli import main
+
+    node = shutil.which("node")
+    chrome = _chrome()
+    playwright = _playwright_module(node) if node else None
+    if not node or not chrome or not playwright:
+        _unavailable("focus HTML needs Chromium and Playwright")
+    source = str(Path(__file__).parents[1] / "fixtures/synthetic_scope_disorder.cif")
+    main(["focus", source, "--focus", "0", "-o", str(tmp_path / "one.png")])
+    revision = json.loads((tmp_path / "one.anchors.json").read_text())["spec"]["revisions"][0]
+    spec = tmp_path / "compare.json"
+    ids = ["atom:source:0|disorder:0", "atom:source:4|disorder:0"]
+    spec.write_text(json.dumps({
+        "mode": "paired", "local": True, "width": 400, "height": 400,
+        "revisions": [revision, revision], "pairs": [[key, key] for key in ids],
+    }))
+    main(["focus", source, source, "--spec", str(spec), "--html", "-o", str(tmp_path / "two.png")])
+    program = r"""
+const {chromium} = require(process.argv[1]);
+const fs = require("node:fs");
+(async () => {
+    const browser = await chromium.launch({headless:true, executablePath:process.argv[2],
+        args:['--no-sandbox','--disable-dev-shm-usage','--use-angle=swiftshader','--enable-unsafe-swiftshader','--enable-webgl']});
+    try {
+        const page = await browser.newPage({viewport:{width:830, height:450}});
+        await page.context().setOffline(true);
+        await page.setContent(fs.readFileSync(process.argv[3], "utf8"));
+        await page.waitForFunction(() => {
+            const graph = document.getElementById("molecular-focus");
+            return graph?._fullLayout?.scene2?._scene && graph.data.some(t => t.meta.focus);
+        });
+        await page.screenshot({path:process.argv[4]});
+        await page.mouse.move(175,180);
+        await page.mouse.down();
+        await page.mouse.move(250,230,{steps:6});
+        await page.mouse.up();
+        await page.waitForFunction(() => {
+            const {scene,scene2} = document.getElementById("molecular-focus").layout;
+            return Math.abs(scene.camera.eye.x)>0.01 &&
+                ["x","y","z"].every(k=>Math.abs(scene.camera.eye[k]-scene2.camera.eye[k])<1e-6);
+        });
+    } finally {
+        await browser.close();
+    }
+})().catch(e => {console.error(e); process.exitCode=1;});
+"""
+    shot = tmp_path / "browser.png"
+    subprocess.run(
+        [node, "-e", program, playwright, chrome, str(tmp_path / "two.html"), str(shot)],
+        check=True, timeout=50,
+    )
+    with Image.open(shot) as image:
+        for x in (0, 400):
+            assert image.crop((x + 40, 50, x + 360, 350)).convert("L").getextrema()[0] < 170

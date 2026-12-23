@@ -215,6 +215,7 @@ class DisplaySite:
     is_boundary_replica: bool
     visible: bool
     molecule_index: int
+    opacity: float = 1.0
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -234,6 +235,7 @@ class DisplaySite:
             "is_boundary_replica": self.is_boundary_replica,
             "visible": self.visible,
             "molecule_index": self.molecule_index,
+            "opacity": self.opacity,
         }
 
 
@@ -615,6 +617,7 @@ def _display_sites(crystal: Any, *, show_minor: bool, show_hydrogen: bool, show_
                     show_boundary=show_boundary,
                 ),
                 molecule_index=int(atom.molecule_index),
+                opacity=_finite_float(atom.opacity, f"site[{index}].opacity"),
             )
         )
     return tuple(sites)

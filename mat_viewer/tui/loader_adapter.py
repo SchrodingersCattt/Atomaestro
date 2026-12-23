@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from ..capabilities import requirements_for_tui, resolve_requirements
+from .. import disorder
 from .crystal_ir import (
     AtomIR,
     BondIR,
@@ -15,6 +16,14 @@ from .crystal_ir import (
     _minimum_image_distance,
     filter_crystal,
 )
+
+
+def default_show_cell(crystal) -> bool:
+    """The shared cell-box default for a terminal crystal."""
+    from ..structure.inspect import default_show_unit_cell
+
+    metadata = getattr(crystal, "metadata", None) or {}
+    return default_show_unit_cell(metadata, str(metadata.get("display_mode") or "unit_cell"))
 
 
 def load_for_tui(
@@ -217,6 +226,7 @@ def _load_bundle(
     ir.metadata.update(
         {
             "input_format": input_format,
+            "display_mode": resolved_display_mode,
             "frame_index": frame_index,
             "pbc": source_metadata.get("pbc"),
             "synthetic_cell": source_metadata.get("synthetic_cell", False),
@@ -336,7 +346,7 @@ def _crystal_ir_from_scene(
     atoms: list[AtomIR] = []
     for index, atom in enumerate(scene.get("draw_atoms", [])):
         dg = 0
-        dg_raw = str(atom.get("dg", "") or "").strip()
+        dg_raw = str(disorder.tag_values(atom)[1] or "").strip()
         if dg_raw not in ("", ".", "?"):
             try:
                 dg = int(float(dg_raw))
@@ -369,6 +379,8 @@ def _crystal_ir_from_scene(
                 is_minor=bool(atom.get("is_minor", False)),
                 is_boundary_replica=bool(atom.get("_is_boundary_replica", False)),
                 loader_disorder=_loader_disorder(atom),
+                is_disordered=disorder.is_disordered(atom),
+                opacity=disorder.atom_opacity(atom, {}),
             )
         )
 
@@ -437,10 +449,8 @@ def _crystal_ir_from_scene(
 
 def _loader_disorder(atom: dict) -> str:
     """Copy the loader's disorder flags; occupancy alone is not read here."""
-    if "_is_minor" in atom:
-        minor = bool(atom.get("_is_minor"))
-    elif atom.get("is_minor"):
-        minor = True
+    if disorder.is_classified(atom) or disorder.is_minor(atom):
+        minor = disorder.is_minor(atom)
     elif atom.get("is_disordered"):
         return "major" if atom.get("disorder_resolved") else "unresolved"
     else:

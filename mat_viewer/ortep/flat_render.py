@@ -22,9 +22,11 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Ellipse
+from matplotlib.colors import to_rgba
 from matplotlib.lines import Line2D
 from matplotlib.collections import LineCollection, PatchCollection
 
+from .. import disorder
 from .core import (
     _as_u_matrix,
     _atom_color,
@@ -174,7 +176,7 @@ def _orbit_payload(atoms, bonds, style, policy, contour_3d):
             *np.asarray(atom["cart"], dtype=float).tolist(),
             *covariance[np.triu_indices(3)].tolist(),
             _render_atom_color(atom, style),
-            bool(atom.get("is_minor") or float(atom.get("occ", 1)) < 0.999),
+            disorder.is_disordered(atom) or disorder.is_minor(atom),
             atom.get("label", "") if style.get("show_labels", True) and not hydrogen else "",
         ])
     for bond in bonds:
@@ -183,6 +185,11 @@ def _orbit_payload(atoms, bonds, style, policy, contour_3d):
             # Boundary bonds need their image endpoints, not home cell sites.
             links.append([*map(float, bond["start"]), *map(float, bond["end"]), indices[i], indices[j]])
     return {"sites": sites, "links": links, "width": max(1.0, 12 * float(style.get("bond_radius", 0.12)))}
+
+
+def _alpha(opacity: float) -> dict:
+    """Artist kwargs; opaque artists keep Matplotlib's defaults."""
+    return {} if opacity >= 1.0 else {"alpha": opacity}
 
 
 def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
@@ -298,23 +305,24 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
             (start_2d[0], start_2d[1], midpoint, midpoint_y, ai),
             (midpoint, midpoint_y, end_2d[0], end_2d[1], aj),
         ):
+            opacity = disorder.bond_opacity(ai, aj, style, bond=bond)
             if batch:
                 segments.append(((x0, y0), (x1, y1)))
-                bond_colors.append(_render_atom_color(atom, style))
+                color = _render_atom_color(atom, style)
+                bond_colors.append(color if opacity >= 1.0 else to_rgba(color, opacity))
                 continue
             ax.add_line(Line2D(
                 [x0, x1], [y0, y1], linewidth=bond_lw,
                 color=_render_atom_color(atom, style),
                 solid_capstyle="round", zorder=1,
+                **_alpha(opacity),
             ))
 
     # ── Layer 2: Atom fills (translucent element colors to clip bonds) ──
     for atom in draw_atoms:
         idx = id(atom)
         cx, cy, w, h, angle = atom_ellipses[idx]
-        occ = float(atom.get("occ", 1.0))
-        is_minor = bool(atom.get("is_minor", False))
-        is_disordered = occ < 0.999 or is_minor
+        is_disordered = disorder.is_disordered(atom) or disorder.is_minor(atom)
 
         if is_disordered:
             # Disorder: no fill (open ellipse)
@@ -334,9 +342,7 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
     for atom in draw_atoms:
         idx = id(atom)
         cx, cy, w, h, angle = atom_ellipses[idx]
-        occ = float(atom.get("occ", 1.0))
-        is_minor = bool(atom.get("is_minor", False))
-        is_disordered = occ < 0.999 or is_minor
+        is_disordered = disorder.is_disordered(atom) or disorder.is_minor(atom)
         elem = str(atom.get("elem", "C"))
 
         if is_disordered or elem in ("H", "D"):
@@ -369,9 +375,7 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
     for atom in draw_atoms:
         idx = id(atom)
         cx, cy, w, h, angle = atom_ellipses[idx]
-        occ = float(atom.get("occ", 1.0))
-        is_minor = bool(atom.get("is_minor", False))
-        is_disordered = occ < 0.999 or is_minor
+        is_disordered = disorder.is_disordered(atom) or disorder.is_minor(atom)
 
         linestyle = "--" if is_disordered else "-"
         linewidth = 1.2
@@ -381,6 +385,7 @@ def render_ortep_flat(scene: dict, style: dict | None = None) -> plt.Figure:
             (cx, cy), w, h, angle=angle,
             facecolor="none", edgecolor=atom_color,
             linewidth=linewidth, linestyle=linestyle, zorder=4,
+            **_alpha(disorder.atom_opacity(atom, style)),
         )
         if batch:
             outlines.append(patch)

@@ -17,14 +17,15 @@ from __future__ import annotations
 import argparse
 
 
-def effective_show_cell(structure, args):
-    from ..structure.inspect import is_nonperiodic_structure
+def effective_show_cell(structure, args, display: str):
+    from ..structure.inspect import default_show_unit_cell
 
     requested = getattr(args, "show_unit_cell", None)
     if requested is not None:
         return bool(requested)
-    # The shared default (``structure.inspect.default_show_unit_cell``).
-    return not is_nonperiodic_structure(structure)
+    frames = getattr(structure, "frames", None)
+    scene = getattr(frames[0].bundle, "scene", {}) if frames else {}
+    return default_show_unit_cell(scene, display)
 
 
 def _scene_fit(
@@ -64,7 +65,7 @@ def _scene_fit(
     fit_points = np.empty((0, 3), dtype=float)
     cell_vertices = None
     if mins.shape == (3,) and maxs.shape == (3,) and np.all(np.isfinite((mins, maxs))):
-        if display == "unit_cell" or show_cell:
+        if show_cell:
             matrix = np.asarray(getattr(bundle, "M", scene.get("M")), dtype=float)
             if matrix.shape == (3, 3) and np.all(np.isfinite(matrix)):
                 fractions = np.asarray(
@@ -145,7 +146,7 @@ def _basic_plan_inputs(structure, args: argparse.Namespace, display: str) -> dic
             width=args.width,
             height=args.height,
             show_hydrogen=args.show_hydrogen,
-            show_cell=effective_show_cell(structure, args),
+            show_cell=effective_show_cell(structure, args, display),
             atom_scale=float(getattr(args, "atom_scale", 1.0)),
             bond_radius=float(getattr(args, "bond_radius", 0.15)),
             min_atom_radius=getattr(args, "min_atom_radius", None),
@@ -268,7 +269,7 @@ def _camera_spec(
             selected.bundle,
             display=display,
             show_hydrogen=args.show_hydrogen,
-            show_cell=effective_show_cell(structure, args),
+            show_cell=effective_show_cell(structure, args, display),
             include_boundary_replicas=include_boundary_replicas,
             include_cross_boundary_bond_endpoints=include_cross_boundary_bond_endpoints,
             **fit_style,
@@ -292,7 +293,7 @@ def _camera_spec(
                 frame.bundle,
                 display=display,
                 show_hydrogen=args.show_hydrogen,
-                show_cell=effective_show_cell(structure, args),
+                show_cell=effective_show_cell(structure, args, display),
                 include_boundary_replicas=include_boundary_replicas,
                 include_cross_boundary_bond_endpoints=(
                     include_cross_boundary_bond_endpoints
@@ -342,7 +343,8 @@ def _camera_spec(
             target=target,
             points=fit_points,
             radii=fit_radii,
-            includes_cell=fit_mode != "isosurface_content",
+            includes_cell=fit_mode != "isosurface_content"
+            and effective_show_cell(structure, args, display),
         )
         note_viewpoint(args, explicit="--camera-position")
         return CameraSpec(
@@ -438,7 +440,7 @@ def _camera_spec(
         points=fit_points,
         radii=fit_radii,
         includes_cell=fit_mode != "isosurface_content"
-        and (display == "unit_cell" or effective_show_cell(structure, args)),
+        and effective_show_cell(structure, args, display),
     )
     note_viewpoint(args, recommendation, explicit=explicit_flag)
     return CameraSpec.looking_along(

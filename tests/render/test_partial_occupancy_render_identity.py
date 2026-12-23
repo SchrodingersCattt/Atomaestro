@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from mat_viewer.render.style import _atom_effective_opacity, _style_trace_dicts
+from mat_viewer.render.style import _style_trace_dicts
 from mat_viewer.render.traces_atoms import (
     _atom_mesh_traces,
     _atom_scatter_traces,
@@ -14,7 +14,13 @@ from mat_viewer.render.traces_atoms import (
     _wireframe_bond_traces,
 )
 from mat_viewer.render.traces_overlays import _minor_outline_traces
-from mat_viewer.style.disorder import atom_is_disordered, bond_effective_opacity
+from mat_viewer.disorder import atom_opacity as _atom_effective_opacity
+from mat_viewer.disorder import bond_opacity
+from mat_viewer.disorder import is_disordered as atom_is_disordered
+
+
+def bond_effective_opacity(bond, style):
+    return bond_opacity(None, None, style, bond=bond)
 
 
 def _atom(label: str, *, is_minor: bool) -> dict:

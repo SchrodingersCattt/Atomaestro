@@ -258,7 +258,7 @@ def test_failed_load_summary_does_not_say_the_structure_is_ordered(monkeypatch):
 def test_verified_in_range_release_still_tags_major_and_minor(monkeypatch):
     monkeypatch.setattr(
         "mat_viewer.mck_compat.registry.installed_molcryskit_version",
-        lambda: "0.9.1",
+        lambda: "0.10.1",
     )
     parsed = load_cif(str(BOUNDARY))
 
@@ -278,7 +278,7 @@ def test_verified_in_range_release_still_tags_major_and_minor(monkeypatch):
 def test_unverified_in_range_release_tags_disorder_and_warns(monkeypatch):
     monkeypatch.setattr(
         "mat_viewer.mck_compat.registry.installed_molcryskit_version",
-        lambda: "0.9.2",
+        lambda: "0.10.2",
     )
     parsed = load_cif(str(BOUNDARY))
 

@@ -45,7 +45,10 @@ structure consumes MolCrysKit's public site and bond records. A missing public
 MolCrysKit contract is fatal and must not fall back to `.info` fields.
 
 Auto mode uses `unit_cell` with visible cell edges for periodic inputs and
-`cluster` without cell edges for nonperiodic inputs. A synthetic padding cell
+`cluster` without cell edges for nonperiodic inputs. `formula_unit` and
+`asymmetric_unit` have no cell edges by default (a box would read as the cell's
+content); `asymmetric_unit` draws only the listed atoms, so use `unit_cell` for
+cell contents. A synthetic padding cell
 created only to carry finite coordinates is nonperiodic metadata, not a box to
 draw. Override auto only for a stated scientific reason.
 

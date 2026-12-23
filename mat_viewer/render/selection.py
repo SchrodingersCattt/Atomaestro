@@ -5,6 +5,7 @@ from .radius import display_sphere_radius
 from .common import *
 from .meshes import _append_mesh, _sphere_mesh
 from .style import *
+from .. import disorder
 from .picking import (
     atom_instance_id,
     atom_parent_targets,
@@ -198,7 +199,7 @@ def _atom_selection_trace(scene: dict, style: dict, hidden_labels: set | None = 
         labels.append(atom["label"])
         radii.append(drawn)
         parents.append(atom_parent_targets(atom, fragment_labels[idx] if idx < len(fragment_labels) else None))
-        opacities.append(_atom_effective_opacity(atom, style))
+        opacities.append(disorder.atom_opacity(atom, style))
         # Phase 4: customdata schema is now ``[kind, idx, label, elem,
         # is_minor, fragment_label]`` so the right-click handler can
         # demux on ``kind`` (atom / bond / polyhedron) without having
@@ -220,7 +221,7 @@ def _atom_selection_trace(scene: dict, style: dict, hidden_labels: set | None = 
             atom_instance_id(atom, idx),
             atom.get("_source_index", idx),
             atom.get("_image_shift", atom.get("_pbc_image", "")),
-            atom.get("disorder_group", atom.get("dg", "")),
+            disorder.tag_values(atom)[1] or "",
             str(part),
         ])
     return _annotate_trace(go.Scatter3d(

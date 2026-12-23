@@ -18,7 +18,7 @@ periodic neighbour. This module only applies the render policy below.
 
 A stub is a bond between two atoms, so it follows the ordinary two-endpoint
 bond policy: it is dropped when either endpoint is hidden (``show_hydrogen``,
-``_render_visible``), its base opacity is ``bond_effective_opacity`` over both
+``_render_visible``), its base opacity is ``disorder.bond_opacity`` over both
 endpoints (minor / disordered if either is, lower occupancy), and the fade
 ramp multiplies that base. Backends that cannot express an along-bond fade
 omit the stubs and record a plan warning instead of drawing opaque fakes.
@@ -31,6 +31,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+
+from .. import disorder
 
 from .periodic_fade_style import (  # noqa: F401
     _fade_cylinder,
@@ -212,7 +214,7 @@ def _endpoint_visible(atom: Mapping[str, Any], style: Mapping[str, Any]) -> bool
     element = str(atom.get("elem") or atom.get("element") or "").strip().capitalize()
     if not bool(style.get("show_hydrogen", True)) and element in {"H", "D"}:
         return False
-    return bool(style.get("show_minor", True)) or not _public_atom_minor(atom)
+    return bool(style.get("show_minor", True)) or not disorder.is_minor(atom)
 
 
 def _scene_atoms(
@@ -284,7 +286,7 @@ def outward_periodic_stubs(
             continue
         atom = atoms[start_index]
         if minor_only and not (
-            _public_atom_minor(atom) or _public_atom_minor(stand_ins[0])
+            disorder.is_minor(atom) or disorder.is_minor(stand_ins[0])
         ):
             continue
         start = np.asarray(atom.get("cart"), dtype=float)
@@ -566,14 +568,14 @@ def periodic_fade_primitives(
         if mode == "omit":
             omitted = True
             continue
-        disorder = render_spec.disorder or (scene.get("style") or {}).get(
+        disorder_mode = render_spec.disorder or (scene.get("style") or {}).get(
             "disorder", "opacity"
         )
         resolved = resolve_stub_style(
             scene,
             stub,
             bond_radius=render_spec.bond_radius,
-            style={"disorder": disorder},
+            style={"disorder": disorder_mode},
             atom_colors=atom_colors,
             atoms=atoms,
         )
@@ -672,13 +674,6 @@ def drop_unfadable_stub_primitives(
     return kept, warnings
 
 
-def _public_atom_minor(atom: Mapping[str, Any]) -> bool:
-    """Minor flag as legacy atom traces read it (public ``is_minor``)."""
-    if isinstance(atom, Mapping):
-        return bool(atom.get("is_minor", atom.get("_is_minor", False)))
-    return bool(getattr(atom, "is_minor", getattr(atom, "_is_minor", False)))
-
-
 def stamp_minor_latency_meta(
     primitives: Sequence[Any], atoms: Sequence[Mapping[str, Any]]
 ) -> list[Any]:
@@ -697,7 +692,7 @@ def stamp_minor_latency_meta(
             index = int(index)
         except (TypeError, ValueError):
             return False
-        return 0 <= index < len(atoms) and _public_atom_minor(atoms[index])
+        return 0 <= index < len(atoms) and disorder.is_minor(atoms[index])
 
     out: list[Any] = []
     for primitive in primitives:

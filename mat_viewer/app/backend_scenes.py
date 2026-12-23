@@ -6,6 +6,7 @@ from functools import wraps
 
 from ..scenes.core import Scene
 from .shared import *
+from .display_controls import apply_cell_box_default
 from .view_updates import committed_render_kind
 
 
@@ -310,7 +311,14 @@ class _SceneBackendMixin:
     def scene_state(self, scene_id: Optional[str] = None) -> dict[str, Any]:
         scene = self.scene_store.get(scene_id)
         defaults = self.default_state(scene.structure_name)
-        return scene.state(defaults)
+        state = scene.state(defaults)
+        patch = scene.state_patch or {}
+        if "show_unit_cell" not in patch and "display_options" in patch:
+            # Scene stored without a Cell boundary choice. Only Unit cell let
+            # the user change the box, so only an uncheck there is a choice.
+            shown = ["unit_cell_box"] if state.get("display_mode") == "unit_cell" else state["display_options"]
+            apply_cell_box_default(state, patch, shown, self.get_bundle(scene.structure_name).scene)
+        return state
 
     @_scene_transaction
     def replace_scene_state_with_defaults(

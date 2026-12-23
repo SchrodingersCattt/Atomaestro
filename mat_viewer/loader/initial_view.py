@@ -12,8 +12,8 @@ lattice default from ``resolve_initial_view``: the largest-face axis, the
 fixed vertical convention and the constant tilt, reported as
 ``selection: lattice_only`` because no render plan exists yet.
 :func:`refine_initial_view` then scores the 12 candidates on the bundle's
-own initial plan, with the cell box default shared with ``mat-vis render``
-(``default_show_unit_cell``), and the bundle is assembled again only if the
+own initial plan, with the cell edges of a periodic crystal (drawn or not, as
+in ``mat-vis render``), and the bundle is assembled again only if the
 view changed. Preset and explicit views are kept, scenes above ``LARGE_SCENE_ATOMS``
 drawn atoms take the unscored large-scene path, and cube-data scenes are skipped.
 """
@@ -85,7 +85,7 @@ def refine_initial_view(bundle, recommendation, *, entry: str, view_strategy: Op
     """
     if recommendation.selection != "lattice_only" or recommendation.strategy != "axis_tilt":
         return None
-    from ..structure.inspect import default_show_unit_cell
+    from ..structure.inspect import scene_is_nonperiodic
     from ..viewpoint import drawn_from_plan
     from ..render.planning import prepare_render
 
@@ -98,7 +98,8 @@ def refine_initial_view(bundle, recommendation, *, entry: str, view_strategy: Op
         bundle,
         view={"display": str(scene.get("display_mode") or "formula_unit")},
         render={
-            "show_cell": default_show_unit_cell(scene),
+            # Scored with the cell edges of a periodic crystal, drawn or not.
+            "show_cell": not scene_is_nonperiodic(scene),
             "show_hydrogen": bool(scene.get("show_hydrogen", True)),
             "representation": "ball_stick",
         },

@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 
 from ..loader.frame_batch import FrameBatch, frame_box_corners
+from ..structure.inspect import default_show_unit_cell
 from .contracts import RENDER_RESULT_SCHEMA, CameraSpec, RenderResult
 from .gpu import (
     DrawPacket,
@@ -50,6 +51,14 @@ def _nonempty(value: Any) -> bool:
         return len(value) > 0
     except TypeError:
         return True
+
+
+def _show_cell(render_spec: Any, frame: FrameBatch) -> bool:
+    """Array frames are drawn whole, so they take the ``unit_cell`` default."""
+    requested = getattr(render_spec, "show_cell", None)
+    if requested is not None:
+        return bool(requested)
+    return default_show_unit_cell({"pbc": frame.pbc}, "unit_cell")
 
 
 def frame_batch_fast_path(
@@ -382,7 +391,7 @@ def render_gpu_animation(
                     atom_scale=float(getattr(render_spec, "atom_scale", 1.0)),
                     bond_radius=float(getattr(render_spec, "bond_radius", 0.15)),
                     show_hydrogen=bool(getattr(render_spec, "show_hydrogen", True)),
-                    show_cell=bool(getattr(render_spec, "show_cell", True)),
+                    show_cell=_show_cell(render_spec, frame),
                     min_atom_radius=getattr(render_spec, "min_atom_radius", None),
                     cell_color=str(getattr(render_spec, "cell_color", "#333333")),
                     cell_width_px=float(getattr(render_spec, "cell_width_px", 2.0)),

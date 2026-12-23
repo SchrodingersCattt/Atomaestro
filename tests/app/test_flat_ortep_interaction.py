@@ -203,7 +203,7 @@ def test_preview_batches_layers_without_dropping_disorder_or_bond_halves():
     scene = _scene()
     a, b = scene["draw_atoms"]
     a.update(elem="C", uiso=0.02)
-    b.update(elem="O", uiso=0.03, occ=0.5)
+    b.update(elem="O", uiso=0.03, occ=0.5, is_disordered=True)
     scene["bonds"] = [{"i": 0, "j": 1, "start": a["cart"], "end": b["cart"]}]
     preview = render_ortep_flat(scene, {"_batch_preview": True})
     original = render_ortep_flat(scene)

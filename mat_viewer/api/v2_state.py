@@ -1,6 +1,7 @@
 from __future__ import annotations
 # ruff: noqa: F401,F403,F405
 
+from ..app.display_controls import request_cell_box_choice
 from .shared import *
 
 
@@ -96,7 +97,7 @@ def register_state_routes(v2, backend) -> dict:
 
     @v2.post("/state")
     def post_state():
-        payload = request.get_json(force=True, silent=True) or {}
+        payload = request_cell_box_choice(request.get_json(force=True, silent=True) or {})
         try:
             state = backend.patch_state(payload, scene_id=_scene_id_from_request())
         except ValueError as exc:

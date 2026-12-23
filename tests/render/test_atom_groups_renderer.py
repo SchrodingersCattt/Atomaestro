@@ -366,7 +366,7 @@ def test_effective_opacity_replace_semantics():
     """Sev 2: per-group opacity REPLACES the disorder fade, not
     multiplies. Otherwise minor atoms set to opacity=0.5 stack with
     the minor fade and disappear."""
-    from mat_viewer.renderer import _atom_effective_opacity
+    from mat_viewer.disorder import atom_opacity as _atom_effective_opacity
 
     style = {"disorder": "opacity", "minor_opacity": 0.4, "major_opacity": 1.0}
     minor_with_override = {"is_minor": True, "_render_opacity_scale": 0.5}

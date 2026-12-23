@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import disorder
 from ..ortep.core import _atom_color
 from ..ortep.flat_render import _orbit_payload
 from .radius import DEFAULT_BOND_RADIUS_A, display_sphere_radius
@@ -43,6 +44,10 @@ def viewport_model(backend, scene_id):
             for b in bonds
             if 0 <= b["i"] < len(atoms) and 0 <= b["j"] < len(atoms)
         ]
+    links = [
+        [*link[:8], disorder.bond_opacity(atoms[int(link[6])], atoms[int(link[7])], style)]
+        for link in links
+    ]
     sites = []
     for i, atom in enumerate(atoms):
         matrix = None
@@ -59,6 +64,7 @@ def viewport_model(backend, scene_id):
                 matrix,
                 # Drawn sphere radius, from the rule every Python renderer uses.
                 display_sphere_radius(atom, style),
+                disorder.atom_opacity(atom, style),
             ]
         )
     opts = state.get("display_options", [])

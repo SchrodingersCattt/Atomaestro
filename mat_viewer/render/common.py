@@ -8,7 +8,6 @@ from typing import Dict, Iterable, Tuple
 import numpy as np
 
 from .. import perf_log
-from ..style.disorder import bond_effective_opacity, minor_opacity_for
 from ..presets import ORTEP_MODES
 
 

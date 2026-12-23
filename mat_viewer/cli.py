@@ -428,12 +428,6 @@ def _build_tui_parser(
         default=False,
         help="Hide bonds.",
     )
-    p.add_argument(
-        "--no-cell",
-        action="store_true",
-        default=False,
-        help="Hide unit cell edges.",
-    )
     return p
 
 
@@ -446,7 +440,7 @@ def _tui_main(args: argparse.Namespace) -> None:
 
     from .math.camera import Camera, ProjectionMode, project_points
     from .tui.cli import prepare_tui_renderer
-    from .tui.loader_adapter import load_for_tui
+    from .tui.loader_adapter import default_show_cell, load_for_tui
 
     columns = getattr(args, "columns_per_angstrom", None)
     if columns is not None:
@@ -477,6 +471,9 @@ def _tui_main(args: argparse.Namespace) -> None:
         repeat=getattr(args, "repeat", None),
         grow_radius=getattr(args, "grow_radius", None),
     )
+
+    if args.show_cell is None:
+        args.show_cell = default_show_cell(crystal)
 
     keep_atom_set = {
         index
@@ -540,7 +537,7 @@ def _tui_main(args: argparse.Namespace) -> None:
             initial_view=args.view,
             camera=cam,
             show_bonds=not args.no_bonds,
-            show_cell=not args.no_cell,
+            show_cell=args.show_cell,
             label_mode=label_mode,
             show_minor=args.show_minor,
             show_axes=bool(getattr(args, "axes", True)),
@@ -899,12 +896,6 @@ def _display_mode(structure, args: argparse.Namespace) -> str:
     return "unit_cell"
 
 
-def _effective_show_cell(structure, args: argparse.Namespace) -> bool:
-    from .render.cli_camera import effective_show_cell
-
-    return effective_show_cell(structure, args)
-
-
 def _animation_indices(args: argparse.Namespace) -> list[int]:
     from .loader.structure_input import count_structure_frames
     from .render.frame_selection import parse_frame_indices
@@ -1021,7 +1012,7 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                 bond_radius=args.bond_radius,
                 min_atom_radius=args.min_atom_radius,
                 show_hydrogen=args.show_hydrogen,
-                show_cell=_effective_show_cell(structure, args),
+                show_cell=args.show_unit_cell,
                 show_axes=bool(args.show_axes),
                 show_labels=args.show_labels,
                 label_placement=args.label_placement,
@@ -1095,6 +1086,10 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                 )
                 payload = _render_result_payload(result, structure, args, camera)
                 payload["polyhedra"] = polyhedron_summary(topology_data)
+            from .structure.inspect import structure_notices
+
+            if notices := structure_notices(structure.frames[0].bundle, display):
+                payload["notices"] = notices
     except Exception as exc:
         _fail_exception(exc, json_output=args.json_output)
     _emit(payload, json_output=args.json_output)

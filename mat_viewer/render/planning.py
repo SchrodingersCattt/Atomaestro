@@ -10,6 +10,7 @@ import numpy as np
 
 from ..config import atom_radius as reference_atom_radius
 from ..config import element_color as configured_element_color
+from ..structure.inspect import default_show_unit_cell
 from .bond_annotations import bond_annotation_primitives
 from .compass_overlay import attach_lattice_compass_metadata
 from .overlay.labels import apply_label_layout, atom_label_primitive
@@ -39,7 +40,7 @@ from .mesh_overlays import isosurface_primitives as _isosurface_primitives
 from .mesh_overlays import polyhedron_primitives as _polyhedron_primitives
 from .periodic_fade import drop_unfadable_stub_primitives, periodic_fade_primitives, stamp_minor_latency_meta
 from .property_planning import prepare_render_property, property_color_for_atom, reserve_property_colorbar, resolve_render_property_context
-from ..style.disorder import bond_effective_opacity
+from .. import disorder
 from .lighting import note_plan_lighting
 from .radius import (
     atom_radius_floor,
@@ -131,6 +132,7 @@ def prepare_render(
     primitives: list[Primitive] = []
 
     disorder_style = render_spec.disorder or (scene.get("style") or {}).get("disorder", "opacity")
+    policy = {**(scene.get("style") or {}), "disorder": disorder_style}
     visible_indices: set[int] = set()
     disordered_source_indices: set[int] = set()
     atom_colors: dict[int, Any] = {}
@@ -203,24 +205,12 @@ def prepare_render(
         group_color = _value(atom, "_render_color", default=None)
         color = group_color or property_color or base_color
         atom_colors[index] = color
-        occupancy = float(_value(atom, "occ", "occupancy", default=1.0))
-        disorder_group = _value(atom, "disorder_group", "dg", default=None)
-        is_disordered = bool(_value(atom, "is_disordered", default=False))
+        occupancy = disorder.occupancy(atom)
+        disorder_assembly, disorder_group = disorder.tag_values(atom)
+        is_disordered = disorder.is_disordered(atom)
         if is_disordered:
             disordered_source_indices.add(source_index)
-        opacity_scale = float(_value(atom, "_render_opacity_scale", default=1.0))
-        explicit_opacity = (
-            _value(atom, "_render_opacity_group_id", default=None) is not None
-        )
-        alpha = float(
-            np.clip(
-                opacity_scale
-                if explicit_opacity
-                else occupancy if is_disordered and disorder_style != "none" else 1.0,
-                0.0,
-                1.0,
-            )
-        )
+        alpha = disorder.atom_opacity(atom, policy)
         label = str(_value(atom, "label", default=f"{element}{index + 1}"))
         semantic_id = f"atom:{index}:{label}"
         copy_key = _display_copy_key(atom)
@@ -244,7 +234,7 @@ def prepare_render(
                 _value(atom, "disorder_resolved", default=False)
             ),
             "disorder_group": disorder_group,
-            "disorder_assembly": _value(atom, "disorder_assembly", "da", default=None),
+            "disorder_assembly": disorder_assembly,
             "image_shift": _integer_triplet(
                 _value(atom, "image_shift", "_image_shift", default=(0, 0, 0))
             ),
@@ -440,8 +430,11 @@ def prepare_render(
             # Same occupancy weight as the Plotly mesh path. An explicit
             # bond-group opacity replaces it; otherwise a disordered bond
             # uses its crystallographic occupancy instead of staying opaque.
-            alpha = bond_effective_opacity(
-                {
+            alpha = disorder.bond_opacity(
+                atoms[first_index],
+                atoms[second_index],
+                policy,
+                bond={
                     "is_minor": bool(_value(bond, "is_minor", default=False)),
                     "is_disordered": _value(bond, "is_disordered", default=None),
                     "occ": _value(bond, "occ", "occupancy", default=None),
@@ -452,9 +445,6 @@ def prepare_render(
                         bond, "_render_opacity_group_id", default=None
                     ),
                 },
-                {"disorder": disorder_style},
-                atom_i=atoms[first_index],
-                atom_j=atoms[second_index],
             )
             radius = render_spec.bond_radius * float(
                 _value(bond, "_render_radius_scale", default=1.0)
@@ -563,7 +553,10 @@ def prepare_render(
                     )
                 )
     lattice = scene.get("matrix")
-    if render_spec.show_cell and lattice is not None:
+    show_cell = render_spec.show_cell
+    if show_cell is None:
+        show_cell = default_show_unit_cell(scene, str(scene.get("display_mode") or view_spec.display))
+    if show_cell and lattice is not None:
         primitives.append(
             unit_cell_primitive(
                 "unit-cell",

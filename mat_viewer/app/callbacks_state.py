@@ -949,6 +949,9 @@ def register_state_callbacks(app, backend):
         )["state"]
         surface_periodic_fade_notice(backend, captured_state, patch)
         if display_changed:
+            checklist_out = checklist_after_reconcile(
+                display_mode, captured_state.get("display_options"), incoming_options
+            )
             # Scope changes install the structure default. The previous
             # look-at belongs to a different frustum; leaving it in place
             # clips the structure and hides a checked cell boundary.

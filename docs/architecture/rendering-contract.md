@@ -52,7 +52,13 @@ candidates as drawn, a real lattice vector standing vertical (`c` for
 pitch (candidates within a 0.05 score margin of the best are taken in the order `c*, a*, b*, c, a, b`). The score runs on a fixed 420 x 360 reference canvas, so the choice
 does not change with the output size or `--scale`. The frame is centred on,
 and sized to, the projection of the drawn atoms, bonds, fade stubs and cell
-box (margin 1.12). Projection is orthographic by default. See
+box (margin 1.12). Projection is orthographic by default. A periodic crystal
+is scored with its cell edges even when the box is not drawn, so the display
+toggle never turns the structure; the frame fits only what is drawn. The box is
+on by default only for a periodic `unit_cell` view, because a box around a
+formula or asymmetric unit reads as the content of the cell (use
+`unit_cell` for cell contents, or `--show-cell` / `show_cell=True` to force
+it). See
 [`../agents/viewpoint_api.md`](../agents/viewpoint_api.md).
 
 ## Sampling is not scale
@@ -147,6 +153,33 @@ pixel position. The conformance suite
 equals the shared set and that positions agree. Its ledger holds the backends
 that do not follow the layout yet: GPU (text primitives rejected), the numba
 batch kernel, the legacy Dash trace path and the standalone WebGL viewer.
+
+## Disorder
+
+MolCrysKit decides which sites compete
+(`molcrys_kit.analysis.disorder.group_disorder`); `mat_viewer.disorder` draws
+the answer. The loader calls it once, with the CIF tags as written, and stores
+one record per atom: assembly, alternative (none for an ordered site),
+occupancy and provenance (`cif_part`, `symmetry` or `inferred`). No chemistry
+is inferred here; the grouping rules and their limits are documented in
+MolCrysKit. An assembly id may join several CIF assemblies (`A+B`) when their
+groups cannot coexist. An inferred grouping is reported as
+`disorder_inferred`, or `disorder_inferred_ambiguous` when MolCrysKit flags
+it. Backends and the TUI ask three questions and do not
+read `occ`, PART tags or loader flags for the answer:
+
+- `may_bond(a, b)` is false only for two different alternatives of one
+  assembly. Alternatives of a site bond to the ordered atoms around it.
+- `atom_opacity(atom, policy)` is the occupancy of a disordered atom and
+  opaque for an ordered one. A lone partially occupied site is ordered.
+- `bond_opacity(a, b, policy)` is the lower occupancy of the disordered
+  ends, and opaque between ordered atoms.
+
+Explicit atom-group and bond-group opacity take precedence, and the
+`disorder` render modes are applied by the same functions. The standalone
+WebGL viewer carries the same alpha per atom and bond. The GPU backend has no
+blending: it refuses a plan with faded primitives with `GPUUnsupportedError`
+instead of drawing them opaque. Terminal glyphs do not fade.
 
 ## Unsupported scales
 

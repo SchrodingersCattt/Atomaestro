@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+import pytest
 from dash import no_update
 
 from mat_viewer.app import ViewerBackend, callbacks_state
@@ -13,16 +14,25 @@ from mat_viewer.app.display_controls import (
 
 
 def test_cell_boundary_is_disabled_outside_its_render_scope():
-    options = {item["value"]: item for item in display_option_items("formula_unit", ["axes"])}
+    options = {item["value"]: item for item in display_option_items("cluster", ["axes"])}
     assert options["unit_cell_box"]["disabled"]
     assert options["wrap_into_cell"]["disabled"]
-    assert "Unit cell" in display_option_hint("formula_unit")
-    assert "wrap" in display_option_hint("formula_unit").lower()
+    assert "cluster" in display_option_hint("cluster")
     assert all(
         not item.get("disabled", False)
         for key, item in options.items()
         if key not in {"unit_cell_box", "wrap_into_cell"}
     )
+
+
+@pytest.mark.parametrize("mode", ["formula_unit", "asymmetric_unit"])
+def test_cell_boundary_can_be_forced_on_a_partial_cell_scope(mode):
+    """The box is off there by default, so the checkbox must be able to turn it on."""
+    options = {item["value"]: item for item in display_option_items(mode, [])}
+    assert not options["unit_cell_box"]["disabled"]
+    assert options["wrap_into_cell"]["disabled"]
+    assert "wrap" in display_option_hint(mode).lower()
+    assert visible_display_options(mode, ["unit_cell_box", "wrap_into_cell"]) == ["unit_cell_box"]
 
 
 def test_cell_boundary_is_available_in_unit_cell_scope():
@@ -65,7 +75,7 @@ def test_returning_to_unit_cell_restores_a_hidden_boundary_preference():
     restored = reconcile_display_options(
         "unit_cell",
         ["labels"],
-        "formula_unit",
+        "cluster",
         ["labels", "unit_cell_box", "wrap_into_cell"],
     )
     assert restored == ["labels", "unit_cell_box", "wrap_into_cell"]
@@ -74,13 +84,13 @@ def test_returning_to_unit_cell_restores_a_hidden_boundary_preference():
 
 def test_explicit_cell_boundary_outside_unit_cell_is_stored():
     stored = reconcile_display_options(
-        "formula_unit",
+        "cluster",
         ["labels", "unit_cell_box", "wrap_into_cell"],
-        "formula_unit",
+        "cluster",
         ["labels"],
     )
     assert stored == ["labels", "unit_cell_box", "wrap_into_cell"]
-    assert visible_display_options("formula_unit", stored) == ["labels"]
+    assert visible_display_options("cluster", stored) == ["labels"]
 
 
 def test_late_checklist_keeps_a_cell_boundary_checked_while_it_ran():
@@ -222,7 +232,7 @@ class _CallbackRegistry:
 
 
 def test_cell_boundary_checkbox_returns_when_scope_returns(tmp_path, monkeypatch):
-    """Unit cell (box on) → Formula unit (unchecked, preference kept) → Unit cell (checked)."""
+    """Unit cell (box on) → Cluster (unchecked, preference kept) → Unit cell (checked)."""
     backend = ViewerBackend(
         preset_path=str(tmp_path / "preset.json"), root_dir=str(tmp_path)
     )
@@ -271,15 +281,15 @@ def test_cell_boundary_checkbox_returns_when_scope_returns(tmp_path, monkeypatch
             )
 
         items, _hint, visible = registry.callbacks["update_display_availability"](
-            "formula_unit", ["labels", "unit_cell_box", "wrap_into_cell"]
+            "cluster", ["labels", "unit_cell_box", "wrap_into_cell"]
         )
         by_value = {item["value"]: item for item in items}
         assert by_value["unit_cell_box"]["disabled"]
         assert by_value["wrap_into_cell"]["disabled"]
         assert visible == ["labels"]
-        _stored, checklist, _stamp = capture("formula_unit", visible)
+        _stored, checklist, _stamp = capture("cluster", visible)
         stored = backend.get_state()
-        assert stored["display_mode"] == "formula_unit"
+        assert stored["display_mode"] == "cluster"
         assert "unit_cell_box" in stored["display_options"]
         assert "wrap_into_cell" in stored["display_options"]
         assert checklist is no_update
@@ -410,6 +420,7 @@ def test_capture_keeps_a_boundary_written_after_the_stamp(tmp_path, monkeypatch)
             scene_id=scene_id,
             broadcast=False,
         )
+        backend.patch_state({"show_unit_cell": False}, scene_id=scene_id, broadcast=False)
         controls, stamp = _sidebar_call(backend.get_state(scene_id), ["hydrogens"])
         issued = backend.get_state(scene_id)["display_version"]
         backend.patch_state(
@@ -444,7 +455,7 @@ def test_mode_return_restores_a_boundary_the_stamp_hid(tmp_path, monkeypatch):
         scene_id = backend.active_scene_id()
         backend.patch_state(
             {
-                "display_mode": "formula_unit",
+                "display_mode": "cluster",
                 "display_options": ["axes", "unit_cell_box"],
             },
             scene_id=scene_id,

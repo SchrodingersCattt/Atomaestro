@@ -22,7 +22,7 @@ import molcrys_kit
 import numpy as np
 from molcrys_kit.utils.geometry import cart_to_frac, frac_to_cart
 
-from ..style.disorder import atom_is_minor
+from .. import disorder
 from .chemistry_records import (
     AbsoluteStructureRecord,
     AtomChemistryRecord,
@@ -151,35 +151,25 @@ def _ase_atoms_from_raw(raw_atoms, M, mk):
 
     occ = np.empty(n, dtype=float)
     for i, atom in enumerate(raw_atoms):
-        try:
-            occ[i] = float(atom.get("occ", 1.0))
-        except (TypeError, ValueError):
-            occ[i] = 1.0
+        occ[i] = disorder.occupancy(atom)
 
-    dg = np.zeros(n, dtype=int)
-    for i, atom in enumerate(raw_atoms):
-        value = str(atom.get("dg", "") or "").strip()
-        if value in ("", ".", "?"):
-            continue
-        try:
-            dg[i] = int(float(value))
-        except (TypeError, ValueError):
-            dg[i] = 0
-    for i, atom in enumerate(raw_atoms):
-        if dg[i] != 0:
-            continue
-        # Occupancy-only rotamer disorder (e.g. an NH4+ ion) has no CIF PART
-        # label, so MCK would see every alternative as group 0 and allow
-        # cross-orientation close contacts to fuse. Reuse the optimal-replica
-        # picker result as a synthetic PART label only at the MCK adapter
-        # boundary; raw atom dictionaries keep their original dg/da fields.
-        if atom.get("_is_minor") is True:
-            dg[i] = -1
-        elif atom.get("_is_major") is True or atom.get("_is_minor") is False:
-            dg[i] = 1
-
-    da = np.array([(str(atom.get("da", "") or "").strip()) for atom in raw_atoms])
-    da = np.array([("" if v in (".", "?") else v) for v in da])
+    # MCK's arrays carry one group per atom: the alternative's ordinal inside
+    # its assembly. Which pairs may bond is decided by ``disorder.may_bond``.
+    records = [disorder.record(atom) for atom in raw_atoms]
+    names: dict[str, list[str]] = {}
+    for entry in records:
+        known = names.setdefault(entry.assembly, [])
+        if entry.alternative is not None and entry.alternative not in known:
+            known.append(entry.alternative)
+    dg = np.array(
+        [
+            0 if entry.alternative is None
+            else names[entry.assembly].index(entry.alternative) + 1
+            for entry in records
+        ],
+        dtype=int,
+    )
+    da = np.array([entry.assembly for entry in records])
 
     label = np.array([atom.get("label") or atom["elem"] for atom in raw_atoms])
     sym_op_index = np.array(
@@ -218,27 +208,6 @@ def _ase_atoms_from_raw(raw_atoms, M, mk):
     from .ase_source import copy_site_annotations
     copy_site_annotations(atoms, raw_atoms)
     return atoms
-
-
-def _is_minor_atom(atom) -> bool:
-    """Return whether the loader marked this atom as a minor disorder image.
-
-    Raw CIF disorder tags are intentionally ignored here. Ordered
-    special-position atoms and unresolved PART records are not safe evidence
-    for fading or molecule exclusion without loader-side provenance.
-    """
-    return atom_is_minor(atom)
-
-
-def _minor_index_set(raw_atoms) -> set[int]:
-    """Indices into ``raw_atoms`` that should be excluded from
-    bond perception. After ``_tag_shelx_occupancy_disorder`` has run
-    on a disordered CIF, ``_is_minor`` reflects the actual chosen
-    optimal orientation -- atoms that didn't make the cut are tagged
-    minor and won't bond into any molecule, restoring the correct
-    one-orientation-per-disorder-site molecule grouping.
-    """
-    return {i for i, atom in enumerate(raw_atoms) if _is_minor_atom(atom)}
 
 
 _FORMULA_TOKEN_RE = re.compile(r"([A-Z][a-z]?)(\d*)")
@@ -839,6 +808,50 @@ def analyze_crystal(crystal, *, include_chemistry: bool = False, source_atoms=No
     )
 
 
+def crystal_parts_suffice(raw_atoms) -> bool:
+    """Whether a parsed crystal's own connectivity already obeys ``may_bond``.
+
+    MCK forbids two different non-zero groups whatever their assembly, and one
+    group across symmetry images. That agrees with the stored identifiers when
+    they are the CIF PARTs as written, of a single assembly, none spread over
+    images.
+    """
+    records = [(disorder.record(atom), atom) for atom in raw_atoms]
+    records = [(rec, atom) for rec, atom in records if rec.alternative is not None]
+    images: dict = {}
+    for rec, atom in records:
+        images.setdefault(rec.alternative, set()).add(atom.get("_symop_index", 0))
+    return (
+        all(
+            rec.provenance == "cif_part"
+            and rec.alternative == disorder.site_tags(atom)[1]
+            for rec, atom in records
+        )
+        and len({rec.assembly for rec, _atom in records}) <= 1
+        and all(len(found) <= 1 for found in images.values())
+    )
+
+
+def _identify_alternatives(ase_atoms, raw_atoms, run, mk):
+    """Identify molecules with ``disorder.may_bond`` as the only disorder rule.
+
+    The CIF groups are hidden from MCK, whose own rule reads them, and the
+    stored identifiers veto the bonds instead.
+    """
+    blank = ase_atoms.copy()
+    blank.set_array(mk["KEY_DISORDER_GROUP"], np.zeros(len(blank), dtype=int))
+    molecules = run(
+        blank,
+        bond_filter=lambda i, j: disorder.may_bond(raw_atoms[i], raw_atoms[j]),
+    )
+    groups = ase_atoms.arrays[mk["KEY_DISORDER_GROUP"]]
+    for molecule in molecules:
+        molecule.set_array(
+            mk["KEY_DISORDER_GROUP"], groups[list(molecule.info["atom_indices"])]
+        )
+    return molecules
+
+
 def analyze(
     raw_atoms,
     M,
@@ -890,13 +903,17 @@ def analyze(
         # Pass it explicitly so loading cannot follow the shell default,
         # which is major. Minor sites stay available to draw.
         identify_kwargs["disorder_policy"] = "as_refined"
-    identified = (
-        identify(ase_atoms, **identify_kwargs)
-        if molecule_indices is None
-        else identify_source_partitions(
-            ase_atoms, identify, identify_kwargs, molecule_indices
+    def run(frame, **extra):
+        if molecule_indices is None:
+            return identify(frame, **identify_kwargs, **extra)
+        return identify_source_partitions(
+            frame, identify, {**identify_kwargs, **extra}, molecule_indices
         )
-    )
+
+    if any(disorder.record(atom).alternative is not None for atom in raw_atoms):
+        identified = _identify_alternatives(ase_atoms, raw_atoms, run, mk)
+    else:
+        identified = run(ase_atoms)
 
     crystal = mk["MolecularCrystal"](
         ase_atoms.get_cell(), identified, pbc=tuple(ase_atoms.get_pbc()),

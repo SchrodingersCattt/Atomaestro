@@ -20,6 +20,14 @@ interactive HTML. The opt-in thumbnail API is
 wants a cached image and, later, one viewer. A page of live models uses
 fragments.
 
+## Boards of many structures
+
+`mat-vis board` and `mat_viewer.render.structure_board` write one page of
+rotatable cards without Plotly.js. `compact_scene(plan)` turns a RenderPlan
+into centres, radii, palette indices and the camera, and `board_html(entries)`
+builds the page. Use it for atom-and-bond scenes. Use Plotly HTML for
+polyhedra, isosurfaces, ellipsoids, labels, hover text and the host API.
+
 ## Batching structure meshes
 
 Pass `--batch-meshes` to `mat-vis render --backend plotly -o view.html`,

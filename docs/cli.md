@@ -67,6 +67,7 @@ See [MRYX entry points, dependency and limitations](mryx.md).
 | capabilities | Resolve requested features to exact optional extras |
 | skills | Discover and read bundled Agent Skills progressively |
 | render | Render a structure, one trajectory frame, or a GIF/MP4 animation |
+| board | Write many structures to one interactive HTML page |
 | serve | Launch the interactive Dash browser viewer |
 | tui | Open a supported structure or trajectory frame in the terminal |
 | operate | Commit a structural operation. `operate build-supercell` builds a new lattice. There is no `operate supercell` alias. Display repeats stay on `tui --repeat` and `POST /api/v2/state` `supercell`. |
@@ -1274,6 +1275,21 @@ payload (`mattervis.interactive-export/v1`), not a hand-built trace
 list. `viewer.resize` fits the plot to its container. Several fragments
 on one page keep separate scenes and separate compasses. The contract
 is [agents/interactive_html.md](agents/interactive_html.md).
+
+### Many structures on one interactive page
+
+```bash
+mat-vis board structures/*.cif -o board.html --title "Slab models" \
+  --captions captions.json --shading flat
+```
+
+Every card rotates by dragging. A click enlarges it, where the wheel zooms and
+Shift-drag moves it. The page switches between shaded and flat drawing and
+filters cards by title, caption and fields. `--captions` is an object keyed by
+file stem: `{"mof5": {"title": "MOF-5", "caption": "...", "fields": {"Source": "COD"}}}`.
+The file needs no network. It holds atom centres, radii and colours instead of
+meshes, so a molecular crystal takes kilobytes. Polyhedra, isosurfaces,
+ellipsoids and labels are not drawn; the command reports what it left out.
 
 ---
 

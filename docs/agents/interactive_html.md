@@ -20,6 +20,37 @@ interactive HTML. The opt-in thumbnail API is
 wants a cached image and, later, one viewer. A page of live models uses
 fragments.
 
+## Batching structure meshes
+
+Pass `--batch-meshes` to `mat-vis render --backend plotly -o view.html`,
+or use `mat_viewer.agent.render(plan, backend="plotly", batch_meshes=True)`
+for HTML. For a figure or fragment use
+`build_figure(plan, interactive=True, batch_meshes=True)`.
+The option defaults to false. The same RenderPlan can produce both views.
+
+Within a viewport, atom and bond meshes share a trace when they have the
+same kind, the same exact RGBA (alpha included), the same flat or smooth
+shading, the same surface sidedness and the same minor flag. This covers
+opaque and translucent atoms and bonds, such as disordered sites.
+Periodic fade cylinders group by the same key, so all opacity steps remain.
+Vertex-coloured meshes, meshes whose role differs from their kind, marks,
+lines, labels, isosurfaces and polyhedra keep their own traces.
+
+With atom property colouring the option has no effect. The plan keeps its
+property colour grouping. `render` then adds a warning to
+`RenderResult.warnings`, which the CLI prints. `build_figure` does not warn.
+
+This reduces trace setup and drawing overhead. Triangle counts and vertex
+positions stay unchanged. Files can grow due to per-vertex hover text.
+Overlapping translucent surfaces may composite slightly differently. Use the
+default for per-primitive traces or restyling.
+
+Each merged trace carries `meta.mv_vertex_ranges`, a list of
+`[semantic_id, start, stop]` entries with zero-based, half-open vertex
+ranges. Triangle indices refer to the joined vertex array. The hover text
+at each vertex gives its original semantic ID. A one-element group keeps
+its original trace. The option does not change the Dash viewer or CPU export.
+
 ## Script policy
 
 | `include_plotlyjs` | Meaning |

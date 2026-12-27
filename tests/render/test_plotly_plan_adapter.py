@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -69,6 +71,143 @@ def test_plotly_figure_has_one_trace_per_backend_neutral_primitive() -> None:
     figure = build_figure(_plan())
 
     assert [trace.name for trace in figure.data] == ["triangle", "line", "label"]
+
+
+def test_batch_meshes_preserves_geometry_hover_and_visibility():
+    pytest.importorskip("plotly")
+    plan = _plan()
+    view, = plan.viewports
+    mesh, line, label = view.primitives
+    meshes = tuple(
+        replace(mesh, semantic_id=f"{kind}:{idx}", vertices=mesh.vertices + idx,
+                rgba=(1., 0., 0., 1.), metadata={"kind": kind, "mv_minor": minor})
+        for idx, (kind, minor) in enumerate([
+            ("atom", False), ("bond", False), ("atom", True),
+            ("atom", False), ("bond", False), ("atom", True),
+        ])
+    )
+    plan = replace(plan, viewports=(replace(view, primitives=(*meshes, line, label)),))
+    before = plan.fingerprint()
+    original = build_figure(plan, interactive=True)
+    figure = build_figure(plan, interactive=True, batch_meshes=True)
+    assert plan.fingerprint() == before
+    assert len(original.data) == 8
+    assert len(figure.data) == 5
+    assert figure.layout.scene == original.layout.scene
+    assert len({t.uid for t in figure.data}) == 5
+    assert [t.name for t in figure.data[-2:]] == ["line", "label"]
+    for i, trace in enumerate(figure.data[:3]):
+        first, second = meshes[i], meshes[i + 3]
+        assert trace.meta["mv_role"] == first.metadata["kind"]
+        assert trace.meta["mv_minor"] is first.metadata["mv_minor"]
+        assert list(trace.text) == [first.semantic_id] * 3 + [second.semantic_id] * 3
+        assert [tuple(r) for r in trace.meta["mv_vertex_ranges"]] == [
+            (first.semantic_id, 0, 3), (second.semantic_id, 3, 6)]
+        np.testing.assert_array_equal(np.column_stack([trace.x, trace.y, trace.z]),
+                                      np.vstack([first.vertices, second.vertices]))
+        np.testing.assert_array_equal(np.column_stack([trace.i, trace.j, trace.k]),
+                                      [[0, 1, 2], [3, 4, 5]])
+
+
+def test_batch_meshes_keeps_material_and_special_traces_separate():
+    pytest.importorskip("plotly")
+    plan = _plan()
+    view, = plan.viewports
+    atom = replace(view.primitives[0], rgba=(1., 0., 0., 1.), metadata={"kind": "atom"})
+    items = (
+        atom, replace(atom, rgba=(0., 0., 1., 1.)),
+        replace(atom, vertex_normals=np.ones((3, 3))),
+        replace(atom, metadata={"kind": "atom", "mv_role": "vector"}),
+        *[replace(atom, vertex_colors=np.eye(3)) for _ in range(2)],
+    )
+    primitives = tuple(replace(m, semantic_id=f"atom:{i}") for i, m in enumerate(items))
+    plan = replace(plan, viewports=(replace(view, primitives=primitives),))
+    assert build_figure(plan, batch_meshes=True).to_json() == build_figure(plan).to_json()
+    colored = replace(plan, metadata={"atom_property_color": {"name": "charge"}})
+    # The property renderer owns its own grouping and colour scale.
+    from mat_viewer.render.plotly import _viewport_traces
+    kwargs = {"scene": "scene", "property_active": True}
+    for batch in (False, True):
+        traces = _viewport_traces(colored.viewports[0], batch_meshes=batch, **kwargs)
+        assert all("mv_vertex_ranges" not in trace.meta for trace in traces)
+
+
+@pytest.mark.parametrize("kind", ["atom", "bond"])
+def test_batch_meshes_groups_translucent_by_alpha_and_minor(kind):
+    pytest.importorskip("plotly")
+    plan = _plan()
+    view, = plan.viewports
+    base = view.primitives[0]
+    cases = [(0.5, False), (0.25, False), (0.5, True)]
+    primitives = tuple(
+        replace(base, semantic_id=f"{kind}:{i}:{copy}", rgba=(1., 0., 0., alpha),
+                metadata={"kind": kind, "mv_minor": minor})
+        for copy in range(2) for i, (alpha, minor) in enumerate(cases)
+    )
+    plan = replace(plan, viewports=(replace(view, primitives=primitives),))
+    traces = build_figure(plan, batch_meshes=True).data
+    assert [(t.opacity, t.meta["mv_minor"]) for t in traces] == cases
+    for i, trace in enumerate(traces):
+        assert trace.color == "rgba(255,0,0,1)"
+        assert [r[0] for r in trace.meta["mv_vertex_ranges"]] == [
+            f"{kind}:{i}:0", f"{kind}:{i}:1"]
+
+
+def test_batch_meshes_warns_with_property_colouring(tmp_path):
+    pytest.importorskip("plotly")
+    from mat_viewer.render.plotly import render as plotly_render
+
+    plan = replace(_plan(), metadata={"atom_property_color": {"name": "charge"}})
+
+    def batch_warnings(value, batch):
+        result = plotly_render(value, output=tmp_path / "view.html", batch_meshes=batch)
+        return [text for text in result.warnings if "batch_meshes" in text]
+
+    warning, = batch_warnings(plan, True)
+    assert "atom property colouring" in warning
+    assert not batch_warnings(plan, False)
+    assert not batch_warnings(_plan(), True)
+
+
+def test_batch_meshes_requires_html(tmp_path):
+    from mat_viewer.agent import render as agent_render
+
+    with pytest.raises(ValueError, match="Plotly HTML"):
+        agent_render(_plan(), output=tmp_path / "ignored.png", batch_meshes=True)
+
+
+def test_batch_periodic_fade_uses_exact_step_opacity_and_bond_role():
+    pytest.importorskip("plotly")
+    plan = _plan()
+    view, = plan.viewports
+    base = view.primitives[0]
+    metadata = {"kind": "periodic_fade_stub", "mv_role": "bond", "mv_minor": True}
+    steps = (0.75, 0.74999999)
+    pieces = tuple(
+        replace(base, semantic_id=f"periodic_fade:{stub}:{i}", rgba=(1., 0., 0., alpha),
+                metadata=metadata, double_sided=False)
+        for stub in range(3) for i, alpha in enumerate(steps)
+    )
+    plan = replace(plan, viewports=(replace(view, primitives=pieces),))
+    traces = build_figure(plan, batch_meshes=True).data
+    assert tuple(t.opacity for t in traces) == steps
+    for trace in traces:
+        assert trace.meta["mv_role"] == "bond" and trace.meta["mv_minor"]
+        assert trace.color == "rgba(255,0,0,1)"
+        assert len(trace.meta["mv_vertex_ranges"]) == 3
+
+
+def test_batch_meshes_cli_preflight(tmp_path, capsys):
+    import json
+    from mat_viewer.cli import main
+
+    pytest.importorskip("plotly")
+    args = ["render", str(tmp_path / "unused.cif"), "--check", "--json", "--batch-meshes"]
+    main([*args, "--backend", "plotly", "-o", str(tmp_path / "view.html")])
+    assert json.loads(capsys.readouterr().out)["render"]["batch_meshes"]
+    with pytest.raises(SystemExit):
+        main([*args, "--backend", "cpu", "-o", str(tmp_path / "view.png")])
+    assert "--batch-meshes" in capsys.readouterr().out
 
 
 def test_plotly_trace_uids_are_css_safe_for_react_updates() -> None:

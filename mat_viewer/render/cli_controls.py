@@ -315,6 +315,11 @@ def _render_ortep_mode(args: argparse.Namespace) -> str:
 def _validate_render_options(args: argparse.Namespace) -> None:
     """Reject legacy flags that the backend-neutral path cannot honour."""
 
+    if getattr(args, "batch_meshes", False) and (
+        args.backend != "plotly" or Path(args.output).suffix.lower() != ".html"
+    ):
+        raise ValueError("--batch-meshes requires --backend plotly and .html output")
+
     if args.bond_scale is not None:
         from ..structure.bonds import validate_bond_scale
 

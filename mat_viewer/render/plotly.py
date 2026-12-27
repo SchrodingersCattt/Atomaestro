@@ -181,9 +181,63 @@ def _with_shared_labels(plan, viewport):
     return replace(viewport, primitives=tuple(primitives))
 
 
-def _viewport_traces(viewport, *, scene: str, property_active: bool):
+def _mesh_batches(viewport, scene):
+    """Batch opaque atoms/bonds and like-for-like steps of periodic fade stubs."""
+    groups = {}
+    order = []
+    for item in viewport.primitives:
+        kind = item.metadata.get("kind")
+        role = item.metadata.get("mv_role", kind)
+        if (not isinstance(item, TriangleMeshPrimitive)
+                or item.vertex_colors is not None
+                or not ((kind in ("atom", "bond") and role == kind and item.rgba[3] == 1.0)
+                        or (kind == "periodic_fade_stub" and role == "bond"))):
+            order.append([item])
+            continue
+        key = (kind, item.rgba, item.vertex_normals is None, item.double_sided,
+               item.metadata.get("mv_minor"))
+        if key not in groups:
+            groups[key] = []
+            order.append(groups[key])
+        groups[key].append(item)
+
+    go, _ = _plotly()
+    for group in order:
+        first = group[0]
+        if len(group) == 1:
+            yield _primitive_trace(first, scene=scene)
+            continue
+        vertices, triangles, labels, ranges = [], [], [], []
+        offset = 0
+        for item in group:
+            count = len(item.vertices)
+            vertices.append(item.vertices)
+            triangles.append(item.triangles + offset)
+            labels.extend([item.semantic_id] * count)
+            ranges.append((item.semantic_id, offset, offset + count))
+            offset += count
+        x, y, z = np.concatenate(vertices).T
+        i, j, k = np.concatenate(triangles).T
+        kind = first.metadata["kind"]
+        batch_id = f"mv:batch:{scene}:{first.semantic_id}"
+        meta = {"mv_id": batch_id, "mv_role": first.metadata.get("mv_role", kind),
+                "mv_vertex_ranges": ranges}
+        if "mv_minor" in first.metadata:
+            meta["mv_minor"] = bool(first.metadata["mv_minor"])
+        yield go.Mesh3d(
+            x=x, y=y, z=z, i=i, j=j, k=k, scene=scene,
+            color=_rgba((*first.rgba[:3], 1.0)), opacity=first.rgba[3],
+            flatshading=first.vertex_normals is None,
+            name=kind, text=labels, hoverinfo="text", showscale=False,
+            uid=plotly_trace_uid(batch_id), meta=meta,
+        )
+
+
+def _viewport_traces(viewport, *, scene: str, property_active: bool, batch_meshes: bool = False):
     """Batch property-coloured atom meshes without changing other primitives."""
 
+    if batch_meshes and not property_active:
+        return _mesh_batches(viewport, scene)
     if not property_active:
         return [
             _primitive_trace(primitive, scene=scene)
@@ -377,8 +431,9 @@ def build_figure(
     plan: RenderPlan,
     *,
     interactive: bool = False,
+    batch_meshes: bool = False,
 ):
-    """Convert a RenderPlan to a Plotly figure without changing its geometry."""
+    """Convert a plan, optionally grouping compatible atom and bond meshes by material."""
     go, _ = _plotly()
     figure = go.Figure()
     live_compass = interactive and len(plan.viewports) == 1
@@ -393,6 +448,7 @@ def build_figure(
             _with_shared_labels(plan, viewport),
             scene=scene,
             property_active=bool(plan.metadata.get("atom_property_color")),
+            batch_meshes=batch_meshes,
         ):
             figure.add_trace(trace)
         if not live_compass:
@@ -450,12 +506,16 @@ def interactive_document(
 def render(
     plan: RenderPlan,
     output: str | Path | None = None,
+    *,
+    batch_meshes: bool = False,
 ) -> RenderResult:
     """Render a plan through Plotly; failures are never sent to another backend."""
     _, pio = _plotly()
     path = Path(output).expanduser().resolve() if output is not None else None
     output_format = path.suffix.lower().lstrip(".") if path is not None else "html"
-    figure = build_figure(plan, interactive=output_format == "html")
+    if batch_meshes and output_format != "html":
+        raise ValueError("batch_meshes requires Plotly HTML output")
+    figure = build_figure(plan, interactive=output_format == "html", batch_meshes=batch_meshes)
     if output_format not in {"html", "png", "pdf", "svg"}:
         raise ValueError("Plotly output must be HTML, PNG, PDF, or SVG")
     scale = int(plan.metadata.get("scale", 1))

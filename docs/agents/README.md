@@ -116,6 +116,7 @@ The same routing as a quick table:
 | Audit which backend-neutral render controls are available from the CLI | [`cli-api-parity.md`](cli-api-parity.md) |
 | Use the optional native GPU backend for PNG, GIF, and MP4 | [`gpu_backend.md`](gpu_backend.md) |
 | Write an offline interactive HTML document, or embed several interactive fragments on one host page | [`interactive_html.md`](interactive_html.md) |
+| Reduce Plotly trace count for a crystal with many atoms, bonds or periodic extensions | [Mesh batching](interactive_html.md#batching-structure-meshes) |
 | Show an opt-in cached PNG or WebP thumbnail, then open one Plotly viewer for that plan | [`preview_api.md`](preview_api.md) |
 | Choose CPU lighting (`studio_soft`, `unlit`) without changing the mesh/flat technique | [`lighting.md`](lighting.md) |
 | Read or override global Atomaestro defaults | [`config_api.md`](config_api.md) |

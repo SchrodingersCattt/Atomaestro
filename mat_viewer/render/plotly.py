@@ -182,7 +182,14 @@ def _with_shared_labels(plan, viewport):
 
 
 def _mesh_batches(viewport, scene):
-    """Batch opaque atoms/bonds and like-for-like steps of periodic fade stubs."""
+    """Batch atoms, bonds and periodic fade stubs that share one material.
+
+    The group key is kind, exact RGBA (alpha included), presence of normals,
+    ``double_sided`` and ``mv_minor``. Opaque and translucent atoms and bonds
+    both group; overlapping translucent surfaces may composite slightly
+    differently. A group sits where its first member was. Plotly draws all
+    opaque meshes before all translucent ones, whatever the trace order.
+    """
     groups = {}
     order = []
     for item in viewport.primitives:
@@ -190,7 +197,7 @@ def _mesh_batches(viewport, scene):
         role = item.metadata.get("mv_role", kind)
         if (not isinstance(item, TriangleMeshPrimitive)
                 or item.vertex_colors is not None
-                or not ((kind in ("atom", "bond") and role == kind and item.rgba[3] == 1.0)
+                or not ((kind in ("atom", "bond") and role == kind)
                         or (kind == "periodic_fade_stub" and role == "bond"))):
             order.append([item])
             continue
@@ -433,7 +440,13 @@ def build_figure(
     interactive: bool = False,
     batch_meshes: bool = False,
 ):
-    """Convert a plan, optionally grouping compatible atom and bond meshes by material."""
+    """Convert a plan into a Plotly figure.
+
+    ``batch_meshes`` groups atom, bond and periodic fade meshes by material,
+    opaque or translucent. Overlapping translucent surfaces may composite
+    slightly differently. A plan with atom property colouring ignores the
+    option; :func:`render` reports that in ``RenderResult.warnings``.
+    """
     go, _ = _plotly()
     figure = go.Figure()
     live_compass = interactive and len(plan.viewports) == 1
@@ -509,7 +522,11 @@ def render(
     *,
     batch_meshes: bool = False,
 ) -> RenderResult:
-    """Render a plan through Plotly; failures are never sent to another backend."""
+    """Render a plan through Plotly; failures are never sent to another backend.
+
+    ``batch_meshes`` is HTML only; see :func:`build_figure`. With atom property
+    colouring it has no effect and the result carries a warning.
+    """
     _, pio = _plotly()
     path = Path(output).expanduser().resolve() if output is not None else None
     output_format = path.suffix.lower().lstrip(".") if path is not None else "html"
@@ -549,6 +566,12 @@ def render(
         "and deterministic axis ranges, but Plotly does not expose exact "
         "CameraSpec near/far planes or field-of-view control."
     )
+    warnings = (*plan.warnings, camera_warning)
+    if batch_meshes and plan.metadata.get("atom_property_color"):
+        warnings += (
+            "batch_meshes had no effect: atom property colouring is active, "
+            "so the property colour grouping was kept.",
+        )
     return RenderResult(
         schema=RENDER_RESULT_SCHEMA,
         backend="plotly",
@@ -559,7 +582,7 @@ def render(
         output_sha256=sha256(data).hexdigest(),
         output=path,
         data=None if path is not None else data,
-        warnings=tuple(plan.warnings) + (camera_warning,),
+        warnings=warnings,
         metadata={
             "fallback": None,
             "scale": scale,

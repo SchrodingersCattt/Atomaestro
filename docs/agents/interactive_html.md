@@ -28,18 +28,22 @@ for HTML. For a figure or fragment use
 `build_figure(plan, interactive=True, batch_meshes=True)`.
 The option defaults to false. The same RenderPlan can produce both views.
 
-Within a viewport, compatible opaque atom and bond meshes share traces.
-Periodic fade cylinders group by exact RGBA, so all opacity steps remain.
-Roles, surface sidedness, flat versus smooth shading and minor visibility
-stay separate. Other translucent geometry, vertex-coloured meshes, marks,
-lines and labels keep their own traces. Plans with atom property colouring
-retain their existing property grouping.
+Within a viewport, atom and bond meshes share a trace when they have the
+same kind, the same exact RGBA (alpha included), the same flat or smooth
+shading, the same surface sidedness and the same minor flag. This covers
+opaque and translucent atoms and bonds, such as disordered sites.
+Periodic fade cylinders group by the same key, so all opacity steps remain.
+Vertex-coloured meshes, meshes whose role differs from their kind, marks,
+lines, labels, isosurfaces and polyhedra keep their own traces.
+
+With atom property colouring the option has no effect. The plan keeps its
+property colour grouping. `render` then adds a warning to
+`RenderResult.warnings`, which the CLI prints. `build_figure` does not warn.
 
 This reduces trace setup and drawing overhead. Triangle counts and vertex
 positions stay unchanged. Files can grow due to per-vertex hover text.
-As with other Plotly transparency, regrouping may change compositing where
-translucent surfaces overlap. Use the default for original draw order or
-per-primitive restyling.
+Overlapping translucent surfaces may composite slightly differently. Use the
+default for per-primitive traces or restyling.
 
 Each merged trace carries `meta.mv_vertex_ranges`, a list of
 `[semantic_id, start, stop]` entries with zero-based, half-open vertex

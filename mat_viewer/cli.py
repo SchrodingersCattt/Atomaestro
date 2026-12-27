@@ -126,6 +126,8 @@ def _build_render_parser(
     parser.add_argument(
         "--batch-meshes", action="store_true",
         help="Group compatible atom, bond and periodic fade meshes in Plotly HTML. "
+        "Translucent overlaps may composite slightly differently. "
+        "No effect with atom property colouring (the result warns). "
         "Leave off for per-primitive trace IDs.",
     )
     parser.add_argument(

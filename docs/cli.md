@@ -403,8 +403,11 @@ thumbnail. See [Interactive HTML](#interactive-html).
 
 For a standalone structure with many spheres, sticks or periodic cuts, try
 `mat-vis render structure.cif --backend plotly --batch-meshes -o view.html`.
-This groups compatible meshes into fewer WebGL traces. Hover labels still
-identify individual primitives. Hosts that address each trace by its original
+This groups compatible meshes into fewer WebGL traces. Opaque and translucent
+atoms and bonds are grouped when their exact colour and alpha match.
+Overlapping translucent surfaces may composite slightly differently. With atom
+property colouring the option has no effect and the result warns. Hover labels
+still identify individual primitives. Hosts that address each trace by its original
 ID should keep the default. See [mesh batching](agents/interactive_html.md#batching-structure-meshes)
 for the grouping rules and limitations.
 
@@ -530,7 +533,7 @@ another.
 | --shading MODE | smooth | smooth or flat mesh shading |
 | --surface-material PRESET | current matte shade | CPU Blinn–Phong preset: `matte`, `clay` (matte with stronger form shading), `hard_plastic`, `metal_like`, or `glass_like`. Separate from `--shading smooth\|flat`. `metal` and `glass` are rejected. Presets other than `matte` with `--backend plotly` or `gpu` are rejected. `--renderer batch` with those presets errors; `auto` uses the general renderer |
 | --backend BACKEND | cpu | cpu (3D), matplotlib (projected 2D), plotly, or explicit native GPU PNG/GIF/MP4; never selected by fallback |
-| --batch-meshes | off | Group compatible meshes in Plotly HTML. Independent of the CPU `--renderer batch` option. |
+| --batch-meshes | off | Group compatible opaque and translucent meshes in Plotly HTML. Warns and does nothing with atom property colouring. Independent of the CPU `--renderer batch` option. |
 | --orthogonal | yes | Orthographic projection |
 | --perspective | no | Perspective projection |
 | --isovalue VALUE | automatic | Explicit positive cube isosurface magnitude |

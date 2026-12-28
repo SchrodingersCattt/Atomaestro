@@ -124,11 +124,12 @@ def _build_render_parser(
         help="Backend: cpu 3D, matplotlib 2D, plotly WebGL, or GPU PNG.",
     )
     parser.add_argument(
-        "--batch-meshes", action="store_true",
-        help="Group compatible atom, bond and periodic fade meshes in Plotly HTML. "
-        "Translucent overlaps may composite slightly differently. "
-        "No effect with atom property colouring (the result warns). "
-        "Leave off for per-primitive trace IDs.",
+        "--batch-meshes", action=argparse.BooleanOptionalAction, default=None,
+        help="Merge atom, bond and periodic fade meshes in Plotly HTML. "
+        "Default: automatic, on for large structures without atom property "
+        "colouring. Merged files have no separate trace per atom or bond, "
+        "translucent overlaps may look slightly different, and files are "
+        "somewhat larger. Use --no-batch-meshes to switch it off.",
     )
     parser.add_argument(
         "--check",
@@ -798,7 +799,7 @@ def _render_check_payload(args: argparse.Namespace) -> dict:
             "surface_material": args.surface_material,
             "sphere_detail": list(args.sphere_detail),
             "cylinder_sides": args.cylinder_sides,
-            "batch_meshes": args.batch_meshes,
+            "batch_meshes": "auto" if args.batch_meshes is None else args.batch_meshes,
             **periodic_fade_render_fields(args),
         },
         "show_hydrogen": args.show_hydrogen,

@@ -30,11 +30,20 @@ polyhedra, isosurfaces, ellipsoids, labels, hover text and the host API.
 
 ## Batching structure meshes
 
-Pass `--batch-meshes` to `mat-vis render --backend plotly -o view.html`,
-or use `mat_viewer.agent.render(plan, backend="plotly", batch_meshes=True)`
-for HTML. For a figure or fragment use
+`mat-vis render --backend plotly -o view.html` and
+`mat_viewer.agent.render(plan, backend="plotly")` batch large structures
+automatically. The plan needs at least 400 batchable meshes (atoms, bonds and
+periodic fade stubs, counted over all viewports) and no atom property
+colouring. Smaller plans give the same document as before.
+
+`batch_meshes` in Python is `None` (automatic, the default), `True` (always) or
+`False` (never). The CLI flags are `--batch-meshes` and `--no-batch-meshes`.
+An explicit true value requires Plotly HTML output. The automatic default never
+raises or warns. `RenderResult.metadata["batch_meshes"]` records what was
+applied. `--check` reports the requested value: `"auto"`, `true` or `false`.
+
+`build_figure` and fragments do not batch unless you ask:
 `build_figure(plan, interactive=True, batch_meshes=True)`.
-The option defaults to false. The same RenderPlan can produce both views.
 
 Within a viewport, atom and bond meshes share a trace when they have the
 same kind, the same exact RGBA (alpha included), the same flat or smooth
@@ -50,8 +59,9 @@ property colour grouping. `render` then adds a warning to
 
 This reduces trace setup and drawing overhead. Triangle counts and vertex
 positions stay unchanged. Files can grow due to per-vertex hover text.
-Overlapping translucent surfaces may composite slightly differently. Use the
-default for per-primitive traces or restyling.
+Overlapping translucent surfaces may composite slightly differently. A batched
+document has no separate trace per atom or bond. To address or restyle single
+primitives, pass `batch_meshes=False` or `--no-batch-meshes`.
 
 Each merged trace carries `meta.mv_vertex_ranges`, a list of
 `[semantic_id, start, stop]` entries with zero-based, half-open vertex
@@ -140,7 +150,7 @@ from mat_viewer.render.html_export import export_payload
 payload = export_payload(figure, plan=plan)
 ```
 
-Trace defaults are unchanged: one mesh or line per primitive, the
+Fragment trace defaults are unchanged: one mesh or line per primitive, the
 existing tessellation, hover text, and trace identity. A fragment does
 not call `Plotly.newPlot` while its container has no size.
 

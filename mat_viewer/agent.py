@@ -288,9 +288,15 @@ def render(
     animation_time: Any = None,
     frame_annotation: Any = None,
     atom_property_color: Any = None,
-    batch_meshes: bool = False,
+    batch_meshes: bool | None = None,
 ) -> Any:
-    """Render with an explicit backend; no backend or representation fallback."""
+    """Render with an explicit backend; no backend or representation fallback.
+
+    ``batch_meshes`` concerns Plotly HTML output. ``None`` (default) merges
+    atom and bond meshes only for large structures; see
+    :func:`mat_viewer.render.plotly.render`. ``True`` requires Plotly HTML.
+    ``False`` keeps one trace per primitive.
+    """
 
     backend_name = str(backend).strip().lower()
     if batch_meshes and (

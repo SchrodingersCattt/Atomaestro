@@ -402,15 +402,15 @@ PNG/PDF/SVG exporter and cannot write that document. A host page that
 should stay interactive uses an embeddable fragment instead of a
 thumbnail. See [Interactive HTML](#interactive-html).
 
-For a standalone structure with many spheres, sticks or periodic cuts, try
-`mat-vis render structure.cif --backend plotly --batch-meshes -o view.html`.
-This groups compatible meshes into fewer WebGL traces. Opaque and translucent
-atoms and bonds are grouped when their exact colour and alpha match.
-Overlapping translucent surfaces may composite slightly differently. With atom
-property colouring the option has no effect and the result warns. Hover labels
-still identify individual primitives. Hosts that address each trace by its original
-ID should keep the default. See [mesh batching](agents/interactive_html.md#batching-structure-meshes)
-for the grouping rules and limitations.
+A large structure gets mesh batching in this HTML without a flag. It applies
+when the plan has at least 400 atom, bond and periodic fade meshes and no atom
+property colouring. Batched files open faster, several times faster for very
+large structures. They have no separate trace per atom or bond, translucent surfaces
+that overlap may blend slightly differently, and the files are somewhat larger.
+Hover labels still name each atom and bond. Pass `--no-batch-meshes` to switch
+it off, or `--batch-meshes` to batch a smaller structure. With atom property
+colouring the explicit flag has no effect and the result warns. See
+[mesh batching](agents/interactive_html.md#batching-structure-meshes).
 
 The native Plotly mesh represents atomic radii and bond thicknesses in Å.
 The default molecular unit-cell placement keeps finite molecules intact
@@ -534,7 +534,7 @@ another.
 | --shading MODE | smooth | smooth or flat mesh shading |
 | --surface-material PRESET | current matte shade | CPU Blinn–Phong preset: `matte`, `clay` (matte with stronger form shading), `hard_plastic`, `metal_like`, or `glass_like`. Separate from `--shading smooth\|flat`. `metal` and `glass` are rejected. Presets other than `matte` with `--backend plotly` or `gpu` are rejected. `--renderer batch` with those presets errors; `auto` uses the general renderer |
 | --backend BACKEND | cpu | cpu (3D), matplotlib (projected 2D), plotly, or explicit native GPU PNG/GIF/MP4; never selected by fallback |
-| --batch-meshes | off | Group compatible opaque and translucent meshes in Plotly HTML. Warns and does nothing with atom property colouring. Independent of the CPU `--renderer batch` option. |
+| --batch-meshes / --no-batch-meshes | automatic | Merge compatible meshes in Plotly HTML. Automatic means on from 400 batchable meshes, without atom property colouring. `--batch-meshes` needs `--backend plotly` and `.html`, and warns and does nothing with atom property colouring. Independent of the CPU `--renderer batch` option. |
 | --orthogonal | yes | Orthographic projection |
 | --perspective | no | Perspective projection |
 | --isovalue VALUE | automatic | Explicit positive cube isosurface magnitude |

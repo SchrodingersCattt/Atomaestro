@@ -987,6 +987,31 @@
   {
     "file": "tests/render/test_plotly_plan_adapter.py",
     "kind": "importorskip",
+    "reason": "plotly"
+  },
+  {
+    "file": "tests/render/test_plotly_plan_adapter.py",
+    "kind": "importorskip",
+    "reason": "plotly"
+  },
+  {
+    "file": "tests/render/test_plotly_plan_adapter.py",
+    "kind": "importorskip",
+    "reason": "plotly"
+  },
+  {
+    "file": "tests/render/test_plotly_plan_adapter.py",
+    "kind": "importorskip",
+    "reason": "plotly"
+  },
+  {
+    "file": "tests/render/test_plotly_plan_adapter.py",
+    "kind": "importorskip",
+    "reason": "plotly.io"
+  },
+  {
+    "file": "tests/render/test_plotly_plan_adapter.py",
+    "kind": "importorskip",
     "reason": "plotly.io"
   },
   {

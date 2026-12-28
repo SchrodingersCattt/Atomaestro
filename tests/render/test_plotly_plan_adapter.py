@@ -311,3 +311,130 @@ def test_plotly_html_uses_live_lattice_compass(tmp_path) -> None:
     assert "data-mattervis-compass" in html
     assert "__mvStandaloneCompass" in html
     assert '"compass":{' in html
+
+
+def _atoms(count: int) -> RenderPlan:
+    """A plan with ``count`` batchable atoms, plus one line and one label."""
+
+    plan = _plan()
+    view, = plan.viewports
+    mesh, line, label = view.primitives
+    atoms = tuple(
+        replace(mesh, semantic_id=f"atom:{i}", metadata={"kind": "atom"})
+        for i in range(count)
+    )
+    return replace(plan, viewports=(replace(view, primitives=(*atoms, line, label)),))
+
+
+def _html_traces(plan, monkeypatch, **kwargs):
+    """Render ``plan`` and return the result and the figure's trace names."""
+
+    from mat_viewer.render import plotly as adapter
+
+    names = []
+
+    def document(figure, **_):
+        names.extend(trace.name for trace in figure.data)
+        return figure.to_json().encode()
+
+    monkeypatch.setattr(adapter, "interactive_document", document)
+    return render(plan, **kwargs), names
+
+
+@pytest.mark.parametrize("count, requested, batched", [
+    (3, None, False),
+    (4, None, True),
+    (3, True, True),
+    (4, False, False),
+])
+def test_batch_meshes_default_follows_mesh_count(monkeypatch, count, requested, batched):
+    pytest.importorskip("plotly")
+    from mat_viewer.render import plotly as adapter
+
+    monkeypatch.setattr(adapter, "AUTO_BATCH_MIN_MESHES", 4)
+    plan = _atoms(count)
+    kwargs = {} if requested is None else {"batch_meshes": requested}
+    result, names = _html_traces(plan, monkeypatch, **kwargs)
+
+    assert result.metadata["batch_meshes"] is batched
+    assert len(names) == (3 if batched else count + 2)
+    assert not [text for text in result.warnings if "batch_meshes" in text]
+    expected = build_figure(plan, interactive=True, batch_meshes=batched)
+    assert result.data == expected.to_json().encode()
+
+
+def test_batch_meshes_default_at_the_real_threshold(monkeypatch):
+    pytest.importorskip("plotly")
+    from mat_viewer.render.plotly import AUTO_BATCH_MIN_MESHES, _auto_batch
+
+    assert not _auto_batch(_atoms(AUTO_BATCH_MIN_MESHES - 1))
+    result, names = _html_traces(_atoms(AUTO_BATCH_MIN_MESHES), monkeypatch)
+    assert result.metadata["batch_meshes"] is True
+    assert names == ["atom", "line", "label"]
+    assert len(build_figure(_atoms(AUTO_BATCH_MIN_MESHES)).data) == AUTO_BATCH_MIN_MESHES + 2
+
+
+def test_batch_meshes_default_skips_property_colouring(monkeypatch):
+    pytest.importorskip("plotly")
+    from mat_viewer.render import plotly as adapter
+
+    monkeypatch.setattr(adapter, "AUTO_BATCH_MIN_MESHES", 1)
+    plan = replace(_atoms(2), metadata={"atom_property_color": {"name": "charge"}})
+    result, _ = _html_traces(plan, monkeypatch)
+
+    assert result.metadata["batch_meshes"] is False
+    assert not [text for text in result.warnings if "batch_meshes" in text]
+
+
+@pytest.mark.parametrize("suffix", ["png", "svg"])
+def test_batch_meshes_default_leaves_static_plotly_output_alone(tmp_path, monkeypatch, suffix):
+    pio = pytest.importorskip("plotly.io")
+    from mat_viewer.render import plotly as adapter
+
+    monkeypatch.setattr(adapter, "AUTO_BATCH_MIN_MESHES", 1)
+    counts = []
+
+    def image(figure, **_):
+        counts.append(len(figure.data))
+        return b"<svg/>"
+
+    monkeypatch.setattr(pio, "to_image", image)
+    monkeypatch.setattr("mat_viewer.render.export.tag_plotly_png", lambda data, _: data)
+    result = render(_atoms(3), tmp_path / f"view.{suffix}")
+
+    assert counts == [5]
+    assert result.metadata["batch_meshes"] is False
+
+
+def test_batch_meshes_default_is_accepted_by_the_cpu_backend(tmp_path):
+    from mat_viewer.agent import render as agent_render
+
+    result = agent_render(_atoms(2), output=tmp_path / "view.png")
+
+    assert result.backend == "cpu"
+    assert "batch_meshes" not in result.metadata
+
+
+@pytest.mark.parametrize("flags, requested", [
+    ([], "auto"),
+    (["--batch-meshes"], True),
+    (["--no-batch-meshes"], False),
+])
+def test_batch_meshes_cli_check_reports_request(tmp_path, capsys, flags, requested):
+    import json
+    from mat_viewer.cli import main
+
+    pytest.importorskip("plotly")
+    main(["render", str(tmp_path / "unused.cif"), "--check", "--json", *flags,
+          "--backend", "plotly", "-o", str(tmp_path / "view.html")])
+    assert json.loads(capsys.readouterr().out)["render"]["batch_meshes"] == requested
+
+
+@pytest.mark.parametrize("flags", [[], ["--no-batch-meshes"]])
+def test_batch_meshes_cli_default_and_opt_out_fit_any_backend(tmp_path, capsys, flags):
+    import json
+    from mat_viewer.cli import main
+
+    main(["render", str(tmp_path / "unused.cif"), "--check", "--json", *flags,
+          "-o", str(tmp_path / "view.png")])
+    assert not json.loads(capsys.readouterr().out)["warnings"]

@@ -128,9 +128,8 @@ def _build_render_parser(
         "--batch-meshes", action=argparse.BooleanOptionalAction, default=None,
         help="Merge atom, bond and periodic fade meshes in Plotly HTML. "
         "Default: automatic, on for large structures without atom property "
-        "colouring. Merged files have no separate trace per atom or bond, "
-        "translucent overlaps may look slightly different, and files are "
-        "somewhat larger. Use --no-batch-meshes to switch it off.",
+        "colouring. Merged files are larger, have no separate trace per atom or "
+        "bond, and may blend translucent overlaps differently.",
     )
     parser.add_argument(
         "--check",

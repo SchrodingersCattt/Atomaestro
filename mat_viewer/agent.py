@@ -288,10 +288,21 @@ def render(
     animation_time: Any = None,
     frame_annotation: Any = None,
     atom_property_color: Any = None,
+    batch_meshes: bool | None = None,
 ) -> Any:
-    """Render with an explicit backend; no backend or representation fallback."""
+    """Render with an explicit backend; no backend or representation fallback.
+
+    ``batch_meshes`` concerns Plotly HTML output. ``None`` (default) merges
+    atom and bond meshes only for large structures; see
+    :func:`mat_viewer.render.plotly.render`. ``True`` requires Plotly HTML.
+    ``False`` keeps one trace per primitive.
+    """
 
     backend_name = str(backend).strip().lower()
+    if batch_meshes and (
+        backend_name != "plotly" or (output is not None and Path(output).suffix.lower() != ".html")
+    ):
+        raise ValueError("batch_meshes requires Plotly HTML output")
     from .render.contracts import RenderPlan
 
     if isinstance(source_or_plan, RenderPlan):
@@ -441,7 +452,7 @@ def render(
                 "The Plotly backend adapter is unavailable in this build; "
                 "MatterVis will not fall back to CPU implicitly."
             ) from exc
-        result = _render_plotly(plan, output=output)
+        result = _render_plotly(plan, output=output, batch_meshes=batch_meshes)
     elif backend_name == "gpu":
         from .render.gpu import render as _render_gpu
 

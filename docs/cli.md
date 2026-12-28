@@ -67,6 +67,7 @@ See [MRYX entry points, dependency and limitations](mryx.md).
 | capabilities | Resolve requested features to exact optional extras |
 | skills | Discover and read bundled Agent Skills progressively |
 | render | Render a structure, one trajectory frame, or a GIF/MP4 animation |
+| board | Write many structures to one interactive HTML page |
 | serve | Launch the interactive Dash browser viewer |
 | tui | Open a supported structure or trajectory frame in the terminal |
 | operate | Commit a structural operation. `operate build-supercell` builds a new lattice. There is no `operate supercell` alias. Display repeats stay on `tui --repeat` and `POST /api/v2/state` `supercell`. |
@@ -401,6 +402,16 @@ PNG/PDF/SVG exporter and cannot write that document. A host page that
 should stay interactive uses an embeddable fragment instead of a
 thumbnail. See [Interactive HTML](#interactive-html).
 
+A large structure gets mesh batching in this HTML without a flag. It applies
+when the plan has at least 400 atom, bond and periodic fade meshes and no atom
+property colouring. Batched files open faster, several times faster for very
+large structures. They have no separate trace per atom or bond, translucent surfaces
+that overlap may blend slightly differently, and the files are somewhat larger.
+Hover labels still name each atom and bond. Pass `--no-batch-meshes` to switch
+it off, or `--batch-meshes` to batch a smaller structure. With atom property
+colouring the explicit flag has no effect and the result warns. See
+[mesh batching](agents/interactive_html.md#batching-structure-meshes).
+
 The native Plotly mesh represents atomic radii and bond thicknesses in Å.
 The default molecular unit-cell placement keeps finite molecules intact
 through display repeats. See [interactive scale and molecular packing](agents/scene_api.md#interactive-scale-and-repeated-molecular-packing).
@@ -523,6 +534,7 @@ another.
 | --shading MODE | smooth | smooth or flat mesh shading |
 | --surface-material PRESET | current matte shade | CPU Blinn–Phong preset: `matte`, `clay` (matte with stronger form shading), `hard_plastic`, `metal_like`, or `glass_like`. Separate from `--shading smooth\|flat`. `metal` and `glass` are rejected. Presets other than `matte` with `--backend plotly` or `gpu` are rejected. `--renderer batch` with those presets errors; `auto` uses the general renderer |
 | --backend BACKEND | cpu | cpu (3D), matplotlib (projected 2D), plotly, or explicit native GPU PNG/GIF/MP4; never selected by fallback |
+| --batch-meshes / --no-batch-meshes | automatic | Merge compatible meshes in Plotly HTML. Automatic means on from 400 batchable meshes, without atom property colouring. `--batch-meshes` needs `--backend plotly` and `.html`, and warns and does nothing with atom property colouring. Independent of the CPU `--renderer batch` option. |
 | --orthogonal | yes | Orthographic projection |
 | --perspective | no | Perspective projection |
 | --isovalue VALUE | automatic | Explicit positive cube isosurface magnitude |
@@ -1263,6 +1275,31 @@ payload (`mattervis.interactive-export/v1`), not a hand-built trace
 list. `viewer.resize` fits the plot to its container. Several fragments
 on one page keep separate scenes and separate compasses. The contract
 is [agents/interactive_html.md](agents/interactive_html.md).
+
+### Many structures on one interactive page
+
+```bash
+mat-vis board structures/*.cif -o board.html --title "Slab models" \
+  --captions captions.json --shading flat
+```
+
+Every card rotates by dragging. A click enlarges it, where the wheel zooms and
+Shift-drag moves it. The page switches between shaded and flat drawing and
+filters cards by title, caption and fields. `--captions` is an object keyed by
+card name: `{"mof5": {"title": "MOF-5", "caption": "...", "fields": {"Source": "COD"}}}`.
+
+A card name is the file stem (`mof5.cif` is `mof5`). It is the default title and
+the captions key. If several inputs share a stem, parent folders are added until
+each name is different, always with `/`: `run1/POSCAR` and `run2/POSCAR`, or
+`a/x` and `b/x`. Files in one folder that differ only in suffix keep it: `x.cif`
+and `x.xyz`. A shared stem is not accepted as a captions key. Giving the same
+path twice is an error.
+
+Every card is scaled to fit on its own. Do not compare sizes between cards.
+
+The file needs no network. It holds atom centres, radii and colours instead of
+meshes, so a molecular crystal takes kilobytes. Polyhedra, isosurfaces,
+ellipsoids and labels are not drawn; the command reports what it left out.
 
 ---
 

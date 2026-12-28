@@ -181,9 +181,95 @@ def _with_shared_labels(plan, viewport):
     return replace(viewport, primitives=tuple(primitives))
 
 
-def _viewport_traces(viewport, *, scene: str, property_active: bool):
+# Automatic HTML batching starts at this many batchable meshes. Median open time
+# in headless Chrome, unbatched vs batched: 2.3 s / 1.7 s at 200 meshes,
+# 3.5 s / 1.7 s at 400, 6.4 s / 2.2 s at 1000.
+AUTO_BATCH_MIN_MESHES = 400
+
+
+def _batchable(item) -> bool:
+    """Whether ``_mesh_batches`` may merge this primitive with others."""
+
+    kind = item.metadata.get("kind")
+    role = item.metadata.get("mv_role", kind)
+    return (
+        isinstance(item, TriangleMeshPrimitive)
+        and item.vertex_colors is None
+        and ((kind in ("atom", "bond") and role == kind)
+             or (kind == "periodic_fade_stub" and role == "bond"))
+    )
+
+
+def _auto_batch(plan: RenderPlan) -> bool:
+    """Whether an HTML export of ``plan`` batches when the caller did not say."""
+
+    if plan.metadata.get("atom_property_color"):
+        return False
+    count = sum(
+        _batchable(item) for viewport in plan.viewports for item in viewport.primitives
+    )
+    return count >= AUTO_BATCH_MIN_MESHES
+
+
+def _mesh_batches(viewport, scene):
+    """Batch atoms, bonds and periodic fade stubs that share one material.
+
+    The group key is kind, exact RGBA (alpha included), presence of normals,
+    ``double_sided`` and ``mv_minor``. Opaque and translucent atoms and bonds
+    both group; overlapping translucent surfaces may composite slightly
+    differently. A group sits where its first member was. Plotly draws all
+    opaque meshes before all translucent ones, whatever the trace order.
+    """
+    groups = {}
+    order = []
+    for item in viewport.primitives:
+        if not _batchable(item):
+            order.append([item])
+            continue
+        key = (item.metadata["kind"], item.rgba, item.vertex_normals is None, item.double_sided,
+               item.metadata.get("mv_minor"))
+        if key not in groups:
+            groups[key] = []
+            order.append(groups[key])
+        groups[key].append(item)
+
+    go, _ = _plotly()
+    for group in order:
+        first = group[0]
+        if len(group) == 1:
+            yield _primitive_trace(first, scene=scene)
+            continue
+        vertices, triangles, labels, ranges = [], [], [], []
+        offset = 0
+        for item in group:
+            count = len(item.vertices)
+            vertices.append(item.vertices)
+            triangles.append(item.triangles + offset)
+            labels.extend([item.semantic_id] * count)
+            ranges.append((item.semantic_id, offset, offset + count))
+            offset += count
+        x, y, z = np.concatenate(vertices).T
+        i, j, k = np.concatenate(triangles).T
+        kind = first.metadata["kind"]
+        batch_id = f"mv:batch:{scene}:{first.semantic_id}"
+        meta = {"mv_id": batch_id, "mv_role": first.metadata.get("mv_role", kind),
+                "mv_vertex_ranges": ranges}
+        if "mv_minor" in first.metadata:
+            meta["mv_minor"] = bool(first.metadata["mv_minor"])
+        yield go.Mesh3d(
+            x=x, y=y, z=z, i=i, j=j, k=k, scene=scene,
+            color=_rgba((*first.rgba[:3], 1.0)), opacity=first.rgba[3],
+            flatshading=first.vertex_normals is None,
+            name=kind, text=labels, hoverinfo="text", showscale=False,
+            uid=plotly_trace_uid(batch_id), meta=meta,
+        )
+
+
+def _viewport_traces(viewport, *, scene: str, property_active: bool, batch_meshes: bool = False):
     """Batch property-coloured atom meshes without changing other primitives."""
 
+    if batch_meshes and not property_active:
+        return _mesh_batches(viewport, scene)
     if not property_active:
         return [
             _primitive_trace(primitive, scene=scene)
@@ -377,8 +463,18 @@ def build_figure(
     plan: RenderPlan,
     *,
     interactive: bool = False,
+    batch_meshes: bool = False,
 ):
-    """Convert a RenderPlan to a Plotly figure without changing its geometry."""
+    """Convert a plan into a Plotly figure.
+
+    ``batch_meshes`` groups atom, bond and periodic fade meshes by material,
+    opaque or translucent. Overlapping translucent surfaces may composite
+    slightly differently. A plan with atom property colouring ignores the
+    option; :func:`render` reports that in ``RenderResult.warnings``.
+
+    The default here is off, so hosts keep one trace per primitive. Only
+    :func:`render` decides automatically.
+    """
     go, _ = _plotly()
     figure = go.Figure()
     live_compass = interactive and len(plan.viewports) == 1
@@ -393,6 +489,7 @@ def build_figure(
             _with_shared_labels(plan, viewport),
             scene=scene,
             property_active=bool(plan.metadata.get("atom_property_color")),
+            batch_meshes=batch_meshes,
         ):
             figure.add_trace(trace)
         if not live_compass:
@@ -450,12 +547,28 @@ def interactive_document(
 def render(
     plan: RenderPlan,
     output: str | Path | None = None,
+    *,
+    batch_meshes: bool | None = None,
 ) -> RenderResult:
-    """Render a plan through Plotly; failures are never sent to another backend."""
+    """Render a plan through Plotly; failures are never sent to another backend.
+
+    ``batch_meshes`` applies to HTML only; see :func:`build_figure`. ``None``
+    (default) batches an HTML document that has at least
+    ``AUTO_BATCH_MIN_MESHES`` batchable meshes and no atom property colouring.
+    ``True`` always batches and ``False`` never does. ``True`` with atom
+    property colouring has no effect and the result carries a warning.
+    ``result.metadata["batch_meshes"]`` is the value that was applied.
+    """
     _, pio = _plotly()
     path = Path(output).expanduser().resolve() if output is not None else None
     output_format = path.suffix.lower().lstrip(".") if path is not None else "html"
-    figure = build_figure(plan, interactive=output_format == "html")
+    if batch_meshes and output_format != "html":
+        raise ValueError("batch_meshes requires Plotly HTML output")
+    if batch_meshes is None:
+        batched = output_format == "html" and _auto_batch(plan)
+    else:
+        batched = bool(batch_meshes) and not plan.metadata.get("atom_property_color")
+    figure = build_figure(plan, interactive=output_format == "html", batch_meshes=batched)
     if output_format not in {"html", "png", "pdf", "svg"}:
         raise ValueError("Plotly output must be HTML, PNG, PDF, or SVG")
     scale = int(plan.metadata.get("scale", 1))
@@ -489,6 +602,12 @@ def render(
         "and deterministic axis ranges, but Plotly does not expose exact "
         "CameraSpec near/far planes or field-of-view control."
     )
+    warnings = (*plan.warnings, camera_warning)
+    if batch_meshes and plan.metadata.get("atom_property_color"):
+        warnings += (
+            "batch_meshes had no effect: atom property colouring is active, "
+            "so the property colour grouping was kept.",
+        )
     return RenderResult(
         schema=RENDER_RESULT_SCHEMA,
         backend="plotly",
@@ -499,10 +618,11 @@ def render(
         output_sha256=sha256(data).hexdigest(),
         output=path,
         data=None if path is not None else data,
-        warnings=tuple(plan.warnings) + (camera_warning,),
+        warnings=warnings,
         metadata={
             "fallback": None,
             "scale": scale,
+            "batch_meshes": batched,
             "camera_mapping": "deterministic-range approximation",
         },
     )

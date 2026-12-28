@@ -27,6 +27,8 @@ rotatable cards without Plotly.js. `compact_scene(plan)` turns a RenderPlan
 into centres, radii, palette indices and the camera, and `board_html(entries)`
 builds the page. Use it for atom-and-bond scenes. Use Plotly HTML for
 polyhedra, isosurfaces, ellipsoids, labels, hover text and the host API.
+Every card is scaled to fit on its own, so sizes cannot be compared between
+cards.
 
 ## Batching structure meshes
 

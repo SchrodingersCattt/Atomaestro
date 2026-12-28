@@ -1286,7 +1286,17 @@ mat-vis board structures/*.cif -o board.html --title "Slab models" \
 Every card rotates by dragging. A click enlarges it, where the wheel zooms and
 Shift-drag moves it. The page switches between shaded and flat drawing and
 filters cards by title, caption and fields. `--captions` is an object keyed by
-file stem: `{"mof5": {"title": "MOF-5", "caption": "...", "fields": {"Source": "COD"}}}`.
+card name: `{"mof5": {"title": "MOF-5", "caption": "...", "fields": {"Source": "COD"}}}`.
+
+A card name is the file stem (`mof5.cif` is `mof5`). It is the default title and
+the captions key. If several inputs share a stem, parent folders are added until
+each name is different, always with `/`: `run1/POSCAR` and `run2/POSCAR`, or
+`a/x` and `b/x`. Files in one folder that differ only in suffix keep it: `x.cif`
+and `x.xyz`. A shared stem is not accepted as a captions key. Giving the same
+path twice is an error.
+
+Every card is scaled to fit on its own. Do not compare sizes between cards.
+
 The file needs no network. It holds atom centres, radii and colours instead of
 meshes, so a molecular crystal takes kilobytes. Polyhedra, isosurfaces,
 ellipsoids and labels are not drawn; the command reports what it left out.

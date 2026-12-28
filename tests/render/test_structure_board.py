@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +13,7 @@ import pytest
 
 from mat_viewer.agent import load_structure, prepare_render
 from mat_viewer.cli import main
+from mat_viewer.render.board_cli import _names
 from mat_viewer.render.contracts import RenderSpec, ViewSpec
 from mat_viewer.render.structure_board import (
     BOARD_CYLINDER_SIDES,
@@ -108,3 +110,50 @@ def test_command_writes_all_structures(tmp_path, capsys) -> None:
     page = output.read_text(encoding="utf-8")
     assert "Cation" in page and "synthetic_ordered_octahedron" in page
     assert len(page) < 300_000
+
+
+@pytest.mark.parametrize(
+    ("inputs", "names"),
+    [
+        (["run1/POSCAR", "run2/POSCAR", "c.cif"], ["run1/POSCAR", "run2/POSCAR", "c"]),
+        (["a/x.cif", "b/x.cif"], ["a/x", "b/x"]),
+        (["x.cif", "./x.xyz"], ["x.cif", "x.xyz"]),
+        (["a/x.cif", "a/x.xyz", "b/x.cif"], ["a/x.cif", "x.xyz", "b/x"]),
+        (["p/r/x.cif", "q/r/x.cif"], ["p/r/x", "q/r/x"]),
+        (["work/../x.cif", "./work/x.cif"], ["{root}/x", "work/x"]),
+        (["POSCAR", "POSCAR.vasp"], ["{root}/POSCAR", "POSCAR.vasp"]),
+    ],
+)
+def test_card_names(tmp_path, monkeypatch, inputs, names) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert _names([Path(item) for item in inputs]) == [n.format(root=tmp_path.name) for n in names]
+
+
+def test_card_names_reject_a_repeated_path(tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    for again in ("./x.cif", str(tmp_path / "x.cif"), f"../{tmp_path.name}/x.cif"):
+        with pytest.raises(ValueError, match="given twice.*x.cif"):
+            _names([Path("x.cif"), Path(again)])
+
+
+def test_command_names_shared_stems(tmp_path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    inputs = ["run1/x.cif", "run2/x.cif"]
+    for item in inputs:
+        Path(item).parent.mkdir()
+        shutil.copy(DISORDERED, item)
+    command = ["board", *inputs, "-o", "board.html", "--captions", "c.json"]
+    for words, message in (
+        ({"x": {}}, "use run1/x, run2/x"),
+        ({"run1/x": {"fields": "COD"}}, '"run1/x": fields must be a JSON object'),
+    ):
+        Path("c.json").write_text(json.dumps(words))
+        with pytest.raises(SystemExit) as failure:
+            main(command)
+        assert message in f"{failure.value} {failure.value.__context__}"
+    Path("c.json").write_text(json.dumps({"run2/x": {"fields": {"n": 4, "ok": True}}}))
+    main(command)
+    page = Path("board.html").read_text(encoding="utf-8")
+    data = json.loads(re.search(r'id="board-data">(.*?)</script>', page, re.S)[1])
+    assert [card["title"] for card in data] == ["run1/x", "run2/x"]
+    assert [card["fields"] for card in data] == [{}, {"n": "4", "ok": "true"}]

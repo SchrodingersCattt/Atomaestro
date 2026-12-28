@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from pathlib import Path
+from collections import Counter
+from pathlib import Path, PurePath
 from typing import Any
 
 _STYLES = ("ball_stick", "ball", "space_filling", "stick")
@@ -26,8 +27,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         default=None,
         metavar="JSON",
         help=(
-            "Object keyed by file stem. Each value may hold title, caption and "
-            "fields (an object of extra rows for the enlarged view)."
+            "Object keyed by card name: the file stem, or a longer name such as "
+            "run1/POSCAR when stems repeat. Each value may hold title, caption "
+            "and fields (an object of extra rows for the enlarged view)."
         ),
     )
     parser.add_argument(
@@ -58,10 +60,56 @@ def _captions(path: Path | None) -> dict[str, Any]:
     value = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(value, dict) or not all(isinstance(item, dict) for item in value.values()):
         raise ValueError("--captions must be a JSON object of objects")
+    for key, item in value.items():
+        if not isinstance(item.get("fields"), (dict, type(None))):
+            raise ValueError(f'--captions "{key}": fields must be a JSON object')
     return value
 
 
-def _entry(path: Path, args: argparse.Namespace, words: dict[str, Any]) -> Any:
+def _names(paths: list[Path]) -> list[str]:
+    """Give each input the shortest name that no other input shares.
+
+    A unique file stem is the name. Inputs with the same stem add parent
+    folders, joined with "/". Those that also share a folder keep the suffix.
+    """
+
+    full, seen = [], set()
+    for path in paths:
+        # Links in the parent decide what ".." means; a linked file stays distinct.
+        real = path.parent.resolve() / path.name
+        if real in seen:
+            raise ValueError(f"input given twice: {path}")
+        seen.add(real)
+        full.append(real if ".." in path.parts else path.absolute())
+    stems = Counter(path.stem for path in full)
+    folders = Counter((path.parent, path.stem) for path in full)
+
+    def tail(path: Path, leaf: str, depth: int) -> str:
+        parents = path.parent.parts
+        return PurePath(*parents[max(len(parents) - depth, 0) :], leaf).as_posix()
+
+    names = []
+    for index, path in enumerate(full):
+        if stems[path.stem] == 1:
+            names.append(path.stem)
+            continue
+        leaf = "name" if folders[path.parent, path.stem] > 1 else "stem"
+        for depth in range(len(path.parent.parts) + 1):
+            name = tail(path, getattr(path, leaf), depth)
+            if name not in stems and all(
+                name != tail(other, getattr(other, leaf), depth)
+                for position, other in enumerate(full)
+                if position != index
+            ):
+                break
+        names.append(name)
+    shared = sorted(name for name, count in Counter(names).items() if count > 1)
+    if shared:
+        raise ValueError(f"inputs cannot be told apart by name: {', '.join(shared)}")
+    return names
+
+
+def _entry(path: Path, name: str, args: argparse.Namespace, words: dict[str, Any]) -> Any:
     from ..agent import load_structure, prepare_render
     from ..structure.inspect import is_nonperiodic_structure
     from .contracts import RenderSpec, ViewSpec
@@ -85,9 +133,12 @@ def _entry(path: Path, args: argparse.Namespace, words: dict[str, Any]) -> Any:
         ),
     )
     return BoardEntry(
-        title=str(words.get("title", path.stem)),
+        title=str(words.get("title", name)),
         caption=str(words.get("caption", "")),
-        fields=dict(words.get("fields") or {}),
+        fields={
+            key: value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+            for key, value in (words.get("fields") or {}).items()
+        },
         scene=compact_scene(plan),
     )
 
@@ -98,14 +149,20 @@ def main(args: argparse.Namespace) -> None:
     if args.output.suffix.lower() != ".html":
         raise ValueError("board output must end in .html")
     captions = _captions(args.captions)
-    stems = [path.stem for path in args.inputs]
-    unknown = sorted(set(captions) - set(stems))
+    names = _names(args.inputs)
+    unknown = sorted(set(captions) - set(names))
+    for key in unknown:
+        matches = [name for path, name in zip(args.inputs, names) if path.stem == key]
+        if len(matches) > 1:
+            raise ValueError(
+                f'--captions "{key}" matches several inputs; use {", ".join(matches)}'
+            )
     if unknown:
         raise ValueError(f"--captions names no input: {', '.join(unknown)}")
     entries, failed = [], []
-    for path in args.inputs:
+    for path, name in zip(args.inputs, names):
         try:
-            entry = _entry(path, args, captions.get(path.stem, {}))
+            entry = _entry(path, name, args, captions.get(name, {}))
         except Exception as exc:
             if not args.skip_errors:
                 raise ValueError(f"{path}: {exc}") from exc

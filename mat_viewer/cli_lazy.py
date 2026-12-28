@@ -265,6 +265,7 @@ def fail_cli_exception(exc: BaseException, *, json_output: bool, fail) -> None:
 #: ``(command, summary)`` rows of the root help, in display order.
 COMMAND_HELP = (
     ("render", "Render an atomistic structure or trajectory."),
+    ("board", "Write many structures to one interactive HTML page."),
     ("focus", "Export molecular focus views and mapped comparisons."),
     ("inspect", "Inspect a structure without rendering it."),
     (
@@ -284,3 +285,10 @@ def build_focus_parser(subparsers: argparse._SubParsersAction) -> None:
     from .display.focus_export import add_arguments
 
     add_arguments(subparsers.add_parser("focus", help="Export molecular focus views and mapped comparisons."))
+
+
+def build_board_parser(subparsers: argparse._SubParsersAction) -> None:
+    """Register ``mat-vis board``; its module is imported on demand."""
+    from .render.board_cli import add_arguments
+
+    add_arguments(subparsers.add_parser("board", help="Write many structures to one interactive HTML page."))

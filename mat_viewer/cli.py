@@ -6,6 +6,7 @@ inspect       Report bounded structure metadata.
 capabilities  Resolve optional dependencies and installation hints.
 skills        Read bundled Agent Skills without loading a renderer.
 render        Generate publication-quality figures and animations.
+board         Write many structures to one interactive HTML page.
 focus         Export molecular focus views and mapped comparisons.
 serve         Launch the interactive Dash browser viewer.
 tui           Launch or print the terminal viewer.
@@ -48,7 +49,7 @@ from .cli_lazy import (
     add_bond_policy_arguments,
     add_session_arguments,
     bind_deferred_cli_symbols,
-    build_focus_parser,
+    build_board_parser, build_focus_parser,
 )
 
 bind_deferred_cli_symbols(globals())
@@ -127,9 +128,8 @@ def _build_render_parser(
         "--batch-meshes", action=argparse.BooleanOptionalAction, default=None,
         help="Merge atom, bond and periodic fade meshes in Plotly HTML. "
         "Default: automatic, on for large structures without atom property "
-        "colouring. Merged files have no separate trace per atom or bond, "
-        "translucent overlaps may look slightly different, and files are "
-        "somewhat larger. Use --no-batch-meshes to switch it off.",
+        "colouring. Merged files are larger, have no separate trace per atom or "
+        "bond, and may blend translucent overlaps differently.",
     )
     parser.add_argument(
         "--check",
@@ -1125,7 +1125,7 @@ def _parser_builders() -> dict[str, object]:
 
     return {
         "render": _build_render_parser,
-        "focus": build_focus_parser,
+        "board": build_board_parser, "focus": build_focus_parser,
         "inspect": _build_inspect_parser,
         "capabilities": _build_capabilities_parser,
         "serve": _build_serve_parser,
@@ -1244,8 +1244,10 @@ def main(argv: Optional[list[str]] = None) -> None:
             _fail(str(exc), json_output=False)
         from .app.serve_cli import serve_main
         serve_main(args)
-    elif args.command in {"focus", "operate", "science"}:
-        if args.command == "focus":
+    elif args.command in {"board", "focus", "operate", "science"}:
+        if args.command == "board":
+            from .render.board_cli import main as run_scientific_command
+        elif args.command == "focus":
             from .display.focus_export import run_focus as run_scientific_command
         elif args.command == "science":
             from .workbench.cli import main as run_scientific_command

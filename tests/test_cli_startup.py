@@ -42,14 +42,15 @@ raise SystemExit(code)
 
 ROOT_HELP = """\
 usage: mat-vis [-h]
-               {render,focus,inspect,capabilities,skills,serve,tui,operate,science}
+               {render,board,focus,inspect,capabilities,skills,serve,tui,operate,science}
                ...
 
 MatterVis: publication-quality crystal structure visualization.
 
 positional arguments:
-  {render,focus,inspect,capabilities,skills,serve,tui,operate,science}
+  {render,board,focus,inspect,capabilities,skills,serve,tui,operate,science}
     render              Render an atomistic structure or trajectory.
+    board               Write many structures to one interactive HTML page.
     focus               Export molecular focus views and mapped comparisons.
     inspect             Inspect a structure without rendering it.
     capabilities        Report installed rendering capabilities and exact
@@ -76,14 +77,15 @@ def _without_choice_quotes(text: str) -> str:
 
 UNKNOWN_ERROR = (
     "usage: mat-vis [-h]\n"
-    "               {render,focus,inspect,capabilities,skills,serve,tui,operate,science}\n"
+    "               {render,board,focus,inspect,capabilities,skills,serve,tui,operate,science}\n"
     "               ...\n"
     "mat-vis: error: argument command: invalid choice: nope "
-    "(choose from render, focus, inspect, capabilities, skills, serve, tui, operate, science)\n"
+    "(choose from render, board, focus, inspect, capabilities, skills, serve, tui, operate, science)\n"
 )
 
 _COMMANDS = (
     "render",
+    "board",
     "focus",
     "inspect",
     "capabilities",
@@ -109,7 +111,7 @@ from mat_viewer.cli import (
     _build_tui_parser,
     main,
 )
-from mat_viewer.cli_lazy import build_focus_parser
+from mat_viewer.cli_lazy import build_board_parser, build_focus_parser
 
 def _exit_code(exc: SystemExit) -> int:
     if exc.code is None:
@@ -139,6 +141,7 @@ def _full_parser() -> argparse.ArgumentParser:
     )
     subparsers = parser.add_subparsers(dest="command")
     _build_render_parser(subparsers)
+    build_board_parser(subparsers)
     build_focus_parser(subparsers)
     _build_inspect_parser(subparsers)
     _build_capabilities_parser(subparsers)

@@ -570,6 +570,9 @@ def register_state_callbacks(app, backend):
             seq = getattr(sync_agent_state, "_switch_seq", 0) + 1
             sync_agent_state._switch_seq = seq
             outputs = list(scene_control_outputs(state))
+            # The sidebar already shows this scene: keep clicks not captured yet.
+            if _stamp_scene_matches(controls_scene_id, scene_id):
+                _preserve_inflight_controls(outputs, client_controls, controls_scene_id, state)
             if fence_supplied:
                 omit_unchanged_switch_controls(outputs, client_controls)
             return (*outputs, {"seq": seq, "scene_id": scene_id})
@@ -835,11 +838,9 @@ def register_state_callbacks(app, backend):
             if item.get("prop_id")
         ]
         triggered = triggered_props[0] if triggered_props else None
-        # A tab change and the control refresh it causes can arrive in one
-        # Dash callback request. The tab is authoritative for that batch;
-        # never persist the previous scene's control values into the newly
-        # selected scene.
-        if "scene-tabs" in triggered_props:
+        # Never store the previous scene's controls on the selected one. A click
+        # merged with the tab change counts once the stamp names this scene.
+        if "scene-tabs" in triggered_props and _browser_controls is None:
             return no_update, no_update, no_update
         if scene_id and scene_id not in backend.scene_store.scenes:
             return no_update, no_update, no_update

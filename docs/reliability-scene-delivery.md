@@ -401,6 +401,18 @@ does not run the state consumers on every tick (issue 411).
   copying an envelope or reading scene state. Otherwise the newest current
   row is returned as before.
 
+## Checkbox clicks while a sync is pending
+
+Dash holds `capture_state` while a `sync_agent_state` request is in flight,
+and merges a later click into the held request. The click is then not on the
+server when that sync, or one sent after it, answers.
+
+- A held request that also names `scene-tabs` is captured when the control
+  stamp already names the selected scene. A stamp for another scene still
+  drops it.
+- A poll, or a second tab sync for the shown scene, that changes the display
+  checklist keeps the boxes the user clicked and adds the server's changes.
+
 ## Tab-switch requests
 
 Every server callback with `scene-tabs.value` as an Input is one HTTP

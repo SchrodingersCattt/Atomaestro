@@ -443,3 +443,69 @@ def test_capture_does_not_acknowledge_a_server_edit_after_its_commit(
     for _ in range(2):
         response = _poll(callbacks["sync_agent_state"], scene_id, browser, monkeypatch)
         assert response[10] == 0.24
+
+
+@pytest.mark.parametrize("sidebar_is_for_selected_scene", [True, False])
+def test_click_merged_with_a_tab_change_is_saved_only_from_that_scenes_sidebar(
+    scene_sync, monkeypatch, sidebar_is_for_selected_scene,
+):
+    # Dash holds capture_state while a sync is pending, so a checkbox click
+    # can arrive in the same request as the earlier tab change.
+    backend, previous_id, callbacks, previous = scene_sync
+    scene_id = backend.create_scene(label="second")["id"]
+    _trigger(monkeypatch, "scene-tabs.value")
+    response = callbacks["sync_agent_state"](None, None, None, scene_id)
+    stamp = response[-4] if sidebar_is_for_selected_scene else previous[0]
+    controls = _controls(response)
+    checklist = _POLL_CLIENT_CONTROL_INDEX.index(2)
+    assert "axes" in controls[checklist]
+    controls[checklist] = [item for item in controls[checklist] if item != "axes"]
+    monkeypatch.setattr(
+        callbacks_state,
+        "callback_context",
+        SimpleNamespace(triggered=[
+            {"prop_id": "scene-tabs.value"},
+            {"prop_id": "display-options.value"},
+        ]),
+    )
+    callbacks["capture_state"](scene_id, *controls, stamp)
+    saved = "axes" not in backend.get_state(scene_id)["display_options"]
+    assert saved is sidebar_is_for_selected_scene
+    assert "axes" in backend.get_state(previous_id)["display_options"]
+
+
+def test_poll_keeps_an_uncaptured_click_when_the_server_changes_the_checklist(
+    scene_sync, monkeypatch,
+):
+    # Dash holds capture_state while this poll runs, so the server has not
+    # seen the click. An external mode change adds the cell boundary.
+    backend, scene_id, callbacks, (stamp, label, controls) = scene_sync
+    checklist = _POLL_CLIENT_CONTROL_INDEX.index(2)
+    assert "axes" in controls[checklist]
+    assert "unit_cell_box" not in controls[checklist]
+    controls = list(controls)
+    controls[checklist] = [item for item in controls[checklist] if item != "axes"]
+    backend.patch_state({"display_mode": "unit_cell", "show_unit_cell": True}, broadcast=True)
+
+    response = _poll(callbacks["sync_agent_state"], scene_id, (stamp, label, controls), monkeypatch)
+    shown = _controls(response)[checklist]
+    assert "unit_cell_box" in shown and "axes" not in shown
+
+    stamp, label, controls = _apply((stamp, label, controls), response)
+    _trigger(monkeypatch, "display-options.value")
+    callbacks["capture_state"](scene_id, *controls, stamp)
+    stored = backend.get_state(scene_id)["display_options"]
+    assert "unit_cell_box" in stored and "axes" not in stored
+
+
+def test_repeated_tab_sync_keeps_an_uncaptured_click(scene_sync, monkeypatch):
+    backend, scene_id, callbacks, (stamp, label, controls) = scene_sync
+    checklist = _POLL_CLIENT_CONTROL_INDEX.index(2)
+    controls = list(controls)
+    assert "axes" in controls[checklist]
+    controls[checklist] = [item for item in controls[checklist] if item != "axes"]
+    _trigger(monkeypatch, "scene-tabs.value")
+    response = callbacks["sync_agent_state"](
+        None, None, None, scene_id, stamp, label, *controls
+    )
+    assert response[2] is no_update

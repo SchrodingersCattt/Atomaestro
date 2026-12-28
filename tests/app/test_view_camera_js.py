@@ -315,7 +315,49 @@ const gd={layout:{scene:{camera:{projection:{type:'perspective'}}},meta:{matterv
 let calls=0;
 const sandbox={Promise,Object,Array,JSON,Number,String,Date,setTimeout,clearTimeout,window:{MATTERVIS_CAMERA_TIMEOUT_MS:20,Plotly:{relayout:(_gd,patch)=>{calls+=1; if(calls===1)return new Promise(()=>{}); _gd.layout.scene.camera.projection={type:patch['scene.camera.projection.type']}; return Promise.resolve();}}},document:{getElementById:id=>id==='crystal-graph'?{querySelector:()=>gd}:null}};
 vm.createContext(sandbox);vm.runInContext(source,sandbox);
-(async()=>{const apply=sandbox.window.MatterVisViewCamera.applyAsync;const cam=t=>({eye:{x:1,y:1,z:1},center:{x:0,y:0,z:0},up:{x:0,y:0,z:1},projection:{type:t}});const first=apply(cam('perspective'),{scene_id:'a',scene_generation:1,camera_version:1,graph_generation:0});await Promise.resolve();await Promise.resolve();const newer=apply(cam('orthographic'),{scene_id:'a',scene_generation:1,camera_version:2,graph_generation:0});assert.equal(await newer,true);assert.equal(calls,2);await assert.rejects(first,/stale|timeout/);})().catch(e=>{console.error(e);process.exitCode=1;});
+// A geometry react can replace the live eye after its layout is mounted.
+// Reproduce the same scene and camera clocks as the triclinic Fit.
+async function fitDuringFrame(outcome) {
+  const meta = {scene_id: 'a', scene_generation: 1, camera_revision: 2};
+  const graph = {layout: {scene: {}, meta: {mattervis_render: meta}}, data: [],
+    __mvCameraRevisionScope: 'a:1', __mvCameraRevisionEpoch: '',
+    __mvCameraRevision: 2, __mvInFlightFrame: 'geometry'};
+  const previous = {x: .318, y: 1.517, z: .016};
+  const fitted = {x: .313, y: 1.773, z: -.072};
+  let eye = previous, finish, writes = 0;
+  const queue = graph.__mvRenderQueueState = {running: true, items: []};
+  queue.last = new Promise(resolve => {finish = () => {
+    eye = previous;
+    if (outcome === 'replace') meta.scene_generation++;
+    graph.__mvInFlightFrame = '';
+    queue.running = false;
+    resolve(graph);
+  };});
+  const world = {setTimeout, clearTimeout, window: {MATTERVIS_CAMERA_TIMEOUT_MS: 50, Plotly: {
+    relayout: (_, patch) => {writes++; eye = patch['scene.camera.eye']; return Promise.resolve();}
+  }}, document: {getElementById: id => id === "crystal-graph" ? {querySelector: () => graph} : null}};
+  vm.runInNewContext(source, world);
+  const fit = world.window.MatterVisViewCamera.applyAsync({eye: fitted},
+    {scene_id: 'a', scene_generation: 1, camera_version: 3, command: 'fit'});
+  if (outcome !== 'wedged') {
+    await new Promise(resolve => setImmediate(resolve));
+    finish();
+  }
+  if (outcome === 'replace') {
+    await assert.rejects(fit, /stale/);
+    assert.equal(writes, 0);
+  } else {
+    await fit;
+    assert.equal(meta.camera_revision, 3);
+    assert.equal(eye.y, fitted.y, 'the earlier geometry restored its eye under revision 3');
+    assert.equal(writes, 1);
+  }
+}
+(async()=>{
+await fitDuringFrame('complete');
+await fitDuringFrame('replace');
+await fitDuringFrame('wedged');
+const apply=sandbox.window.MatterVisViewCamera.applyAsync;const cam=t=>({eye:{x:1,y:1,z:1},center:{x:0,y:0,z:0},up:{x:0,y:0,z:1},projection:{type:t}});const first=apply(cam('perspective'),{scene_id:'a',scene_generation:1,camera_version:1,graph_generation:0});await Promise.resolve();await Promise.resolve();const newer=apply(cam('orthographic'),{scene_id:'a',scene_generation:1,camera_version:2,graph_generation:0});assert.equal(await newer,true);assert.equal(calls,2);await assert.rejects(first,/stale|timeout/);})().catch(e=>{console.error(e);process.exitCode=1;});
 """
     result = subprocess.run([node, "-e", program, str(source)], capture_output=True, text=True, timeout=15, check=False)
     assert result.returncode == 0, result.stderr

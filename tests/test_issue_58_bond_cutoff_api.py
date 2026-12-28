@@ -30,34 +30,47 @@ def test_issue_58_renderer_cli_exposes_pair_cutoffs() -> None:
     assert bond_thresholds_from_args(args) == {("N", "Zn"): 2.5}
 
 
-def test_public_loader_and_renderer_use_pair_cutoff_policy() -> None:
-    """The public structure/render pipeline must carry cutoffs to geometry."""
+WATER = Path(__file__).resolve().parents[1] / "benchmarks/structures/molecular_water.cif"
+
+
+def _assert_bonds(source, expected, *, pieces=1, **policy):
     from mat_viewer.agent import load_structure, prepare_render
 
-    source = (
-        Path(__file__).resolve().parents[1]
-        / "benchmarks/structures/molecular_water.cif"
-    )
-    loaded = load_structure(source, bond_thresholds={("H", "O"): 0.1})
+    loaded = load_structure(source, **policy)
     bundle = loaded.frames[0].bundle
-
-    # The strict O-H cutoff removes both O-H edges while retaining the H-H
-    # edge. This assertion exercises the public loader rather than the legacy
-    # ``find_bonds`` helper directly.
-    assert bundle.bond_thresholds == {("H", "O"): 0.1}
-    assert bundle.molcrys_analysis.bond_pairs == [(1, 2)]
-
+    assert bundle.molcrys_analysis.bond_pairs == expected
     plan = prepare_render(
         loaded,
         render_spec={"representation": "ball_stick", "show_cell": False},
     )
-    bond_primitives = [
-        primitive
+    # A two-colour O-H bond has one half-cylinder per element.
+    assert [
+        tuple(primitive.metadata["atom_indices"])
         for primitive in plan.primitives
         if primitive.metadata.get("kind") == "bond"
-    ]
-    assert len(bond_primitives) == 1
-    assert bond_primitives[0].metadata["atom_indices"] == [1, 2]
+    ] == [pair for pair in expected for _ in range(pieces)]
+    return bundle
+
+
+def test_default_water_has_only_two_oxygen_hydrogen_bonds():
+    _assert_bonds(WATER, [(0, 1), (0, 2)], pieces=2)
+
+
+def test_hydrogen_molecule_still_has_a_bond(tmp_path):
+    # Reuse the P1 cell with a separate 0.742 Å hydrogen molecule.
+    hydrogen = tmp_path / "hydrogen.cif"
+    header = WATER.read_text(encoding="utf-8").split("O1 O", 1)[0]
+    hydrogen.write_text(
+        header + "H1 H 0.50000 0.5 0.5 1\nH2 H 0.59275 0.5 0.5 1\n", encoding="utf-8"
+    )
+    _assert_bonds(hydrogen, [(0, 1)])
+    _assert_bonds(hydrogen, [(0, 1)], bond_thresholds={("H", "O"): 0.1})
+
+
+def test_public_loader_and_renderer_use_pair_cutoff_policy() -> None:
+    """A strict O-H cutoff removes both bonds from the public render plan."""
+    bundle = _assert_bonds(WATER, [], bond_thresholds={("H", "O"): 0.1})
+    assert bundle.bond_thresholds == {("H", "O"): 0.1}
 
 
 def test_batch_renderer_rejects_bond_threshold_instead_of_dropping_it() -> None:
@@ -110,8 +123,8 @@ def test_rest_policy_reload_rebuilds_direct_and_uploaded_bundles(
         )
         backend.bundles[direct.name] = direct
         backend.bundles[uploaded.name] = uploaded
-        assert len(direct.molcrys_analysis.bond_pairs) == 3
-        assert len(uploaded.molcrys_analysis.bond_pairs) == 3
+        assert direct.molcrys_analysis.bond_pairs == [(0, 1), (0, 2)]
+        assert uploaded.molcrys_analysis.bond_pairs == [(0, 1), (0, 2)]
 
         monkeypatch.setattr(
             backend_core,
@@ -131,7 +144,7 @@ def test_rest_policy_reload_rebuilds_direct_and_uploaded_bundles(
         # scene reference observes the new policy immediately.
         assert backend.bundles[direct.name] is direct
         assert backend.bundles[uploaded.name] is uploaded
-        assert direct.molcrys_analysis.bond_pairs == [(1, 2)]
-        assert uploaded.molcrys_analysis.bond_pairs == [(1, 2)]
+        assert direct.molcrys_analysis.bond_pairs == []
+        assert uploaded.molcrys_analysis.bond_pairs == []
     finally:
         backend.close(wait=False)

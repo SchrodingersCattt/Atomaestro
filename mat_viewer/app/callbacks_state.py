@@ -570,6 +570,9 @@ def register_state_callbacks(app, backend):
             seq = getattr(sync_agent_state, "_switch_seq", 0) + 1
             sync_agent_state._switch_seq = seq
             outputs = list(scene_control_outputs(state))
+            # The sidebar already shows this scene: keep clicks not captured yet.
+            if _stamp_scene_matches(controls_scene_id, scene_id):
+                _preserve_inflight_controls(outputs, client_controls, controls_scene_id, state)
             if fence_supplied:
                 omit_unchanged_switch_controls(outputs, client_controls)
             return (*outputs, {"seq": seq, "scene_id": scene_id})
@@ -692,17 +695,8 @@ def register_state_callbacks(app, backend):
                 return (no_update,) * n_outputs
         else:
             remember_filled_scene(filled_controls_scene, client_id, state.get("scene_id") or "")
-        # Defence-in-depth against the camera-snap-back bug: even when
-        # the poll path legitimately picks up an externally-driven
-        # state change (REST agent, WebSocket, scene CRUD), do NOT push
-        # the stored camera back into ``camera-state-store``. The
-        # browser already owns the camera; overwriting it with whatever
-        # was last captured (potentially several seconds stale because
-        # of Plotly's relayout debouncing) yanks the user's view
-        # mid-rotation. ``capture_camera`` is the single writer for
-        # camera-state-store on the UI path; the REST surface should
-        # use the dedicated ``/api/v2/camera`` endpoint to push a
-        # camera change to the browser.
+        # Never echo the polled camera into camera-state-store. It may
+        # predate an in-progress drag. Use /api/v2/camera for external poses.
         outputs = list(scene_control_outputs(state))
         # The rename box is not an Input of this callback, so Dash will not
         # tell us about keystrokes until some other callback reads it.
@@ -731,6 +725,14 @@ def register_state_callbacks(app, backend):
             and acknowledged_scene
         ):
             _preserve_inflight_controls(outputs, client_controls, controls_scene_id, state)
+            if fence_supplied and state is selected_state:
+                # An external edit delivers a complete stamp and store. Do
+                # not trigger display callbacks for every unchanged widget.
+                omit_unchanged_switch_controls(outputs, client_controls)
+                # A lagging browser reads live state without popping the
+                # broadcast. Other clients still catch up via their own
+                # stamps. Leave a concurrent, different snapshot queued.
+                _drop_acknowledged_pending(backend, state, exact=True)
         outputs[-1] = no_update  # camera-state-store slot
         return (*outputs, no_update)  # scene-switch-seq unchanged
 
@@ -836,11 +838,9 @@ def register_state_callbacks(app, backend):
             if item.get("prop_id")
         ]
         triggered = triggered_props[0] if triggered_props else None
-        # A tab change and the control refresh it causes can arrive in one
-        # Dash callback request. The tab is authoritative for that batch;
-        # never persist the previous scene's control values into the newly
-        # selected scene.
-        if "scene-tabs" in triggered_props:
+        # Never store the previous scene's controls on the selected one. A click
+        # merged with the tab change counts once the stamp names this scene.
+        if "scene-tabs" in triggered_props and _browser_controls is None:
             return no_update, no_update, no_update
         if scene_id and scene_id not in backend.scene_store.scenes:
             return no_update, no_update, no_update

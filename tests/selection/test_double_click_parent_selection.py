@@ -82,7 +82,7 @@ def test_molecular_crystal_promotes_to_that_molecule_instance():
     assert molecule is not None and molecule["kind"] == "molecule"
     indexes, bonds = _members(scene, molecule["id"])
     assert _labels(scene, indexes) == {"O1", "H1", "H2"}
-    assert _bond_labels(scene, bonds) == {("H1", "O1"), ("H2", "O1"), ("H1", "H2")}
+    assert _bond_labels(scene, bonds) == {("H1", "O1"), ("H2", "O1")}
     assert len(bonds) == len(scene["bonds"])
 
     image = {**atoms[0], "_image_shift": [1, 0, 0]}

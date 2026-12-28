@@ -44,7 +44,10 @@ def _cluster_axis_ranges(points: np.ndarray):
     mins = points.min(axis=0)
     maxs = points.max(axis=0)
     span = np.maximum(maxs - mins, 1e-3)
-    pad = np.maximum(span * 0.12, 0.02)
+    # The eye must clear the padded box as well as the near plane.
+    # At 12% per side the empty corners of a tilted planar molecule
+    # stop perspective zoom before its silhouette reaches the margin.
+    pad = np.maximum(span * 0.04, 0.02)
     return tuple(
         (float(mins[index] - pad[index]), float(maxs[index] + pad[index]))
         for index in range(3)

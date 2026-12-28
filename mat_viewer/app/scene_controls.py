@@ -476,8 +476,8 @@ def remember_filled_scene(filled: dict, client_id, scene_id) -> None:
 
 
 
-def _drop_acknowledged_pending(backend, state) -> None:
-    """Drop a queued snapshot the tab callback is already delivering.
+def _drop_acknowledged_pending(backend, state, *, exact=False) -> None:
+    """Drop a queued snapshot the tab or poll callback is already delivering.
 
     Duplicate arms ``pending_state`` and then selects the new tab. This
     callback writes that scene's controls, including the rename box. Leaving
@@ -495,6 +495,9 @@ def _drop_acknowledged_pending(backend, state) -> None:
             if isinstance(slot, dict) and str(slot.get("scene_id") or "") == scene_id:
                 pending = slot
         if not isinstance(pending, dict):
+            return
+        # get_state adds transport metadata absent from queued snapshots.
+        if exact and any(key not in state or state[key] != value for key, value in pending.items()):
             return
         if str(pending.get("scene_id") or "") != scene_id:
             return
@@ -678,6 +681,19 @@ def _preserve_inflight_controls(outputs, client_controls, stamp, state) -> None:
         )
         if unchanged and not _control_values_match(client, outputs[index]):
             outputs[index] = no_update
+        elif (
+            offset == _DISPLAY_OPTIONS_CONTROL
+            and isinstance(acknowledged, list)
+            and offset < len(acknowledged)
+            and not _control_values_match(client, acknowledged[offset])
+        ):
+            # The server and the browser both changed the checklist. Keep the
+            # boxes the user clicked; Dash may not have sent that capture yet.
+            seen, shown = set(acknowledged[offset] or []), list(client or [])
+            removed = seen - set(shown)
+            merged = [item for item in outputs[index] or [] if item not in removed]
+            merged += [item for item in shown if item not in seen and item not in merged]
+            outputs[index] = no_update if merged == shown else merged
 
 
 def omit_unchanged_switch_controls(outputs, client_controls):

@@ -2,6 +2,7 @@
  * Args: playwright module, chrome path, base url, screenshot directory.
  */
 const { chromium } = require(process.argv[2]);
+const {setControl} = require("./fit_display_controls");
 const chrome = process.argv[3];
 const base = process.argv[4];
 const outDir = process.argv[5];
@@ -147,6 +148,9 @@ async function fit(page, projection, boundary) {
 
 async function fitWhileSidebarEchoIsInFlight(page, sceneId) {
   const url = base + "/api/v2/state?scene_id=" + encodeURIComponent(sceneId);
+  // Unchanged controls no longer echo on a poll. Start with Axes off
+  // so the REST write below must deliver a real display-options change.
+  await setControl(page, outDir, sceneId, "axes", false);
   const before = await (await page.request.get(url)).json();
   const axisScale = before.axis_scale === 0.3 ? 0.4 : 0.3;
   const callbacks = "**/_dash-update-component*";

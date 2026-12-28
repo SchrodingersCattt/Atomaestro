@@ -50,6 +50,33 @@ class _JournalBackendMixin:
             ]
             return refs, head
 
+    def only_overlays_since(self, mounted, state) -> bool:
+        """Prove every render revision since this caller's frame is an overlay.
+
+        Read bounded references only. Missing, evicted or mixed edits need
+        normal figure delivery, as does a page without a matching stamp.
+        """
+        scope = ("scene_id", "scene_generation", "server_started_at", "camera_revision", "geometry_version")
+        if any(state.get(k) is None or mounted.get(k) != state[k] for k in scope):
+            return False
+        start, end = mounted.get("render_revision"), state.get("render_revision")
+        if type(start) is not int or type(end) is not int or not 0 <= start < end:
+            return False
+        rows, _ = self._refs_since(0)
+        expected = end
+        for row in reversed(rows):
+            if row.get("scene_id") != state["scene_id"]:
+                continue
+            snapshot = row.get("state") or {}
+            if (row.get("type") != "view_update" or row.get("update_kind") != "overlay"
+                    or snapshot.get("render_revision") != expected
+                    or any(snapshot.get(k) != state[k] for k in scope)):
+                return False
+            expected -= 1
+            if expected == start:
+                return True
+        return False
+
     def _journal_envelope(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Copy one journal row without cloning its figure graph.
 

@@ -73,3 +73,31 @@ def test_perspective_rectangle_disagrees_with_extrema_rescale():
         if x - pad <= sx <= x + pad and y - pad <= sy <= y + pad
     ]
     assert legacy_inside != [target]
+
+
+def test_fit_pan_projects_box_and_probes_once_per_step(monkeypatch):
+    from mat_viewer.render import screen_projection as screen
+
+    calls = []
+    transform = screen._gl3d_transform
+
+    def counted(*args, **kwargs):
+        calls.append(True)
+        return transform(*args, **kwargs)
+
+    monkeypatch.setattr(screen, "_gl3d_transform", counted)
+    for projection in ("perspective", "orthographic"):
+        calls.clear()
+        params = dict(
+            ranges=RANGES,
+            aspectratio={"x": 1.3, "y": 0.7, "z": 0.9},
+            width=939,
+            height=800,
+            projection=projection,
+        )
+        camera = _camera(3, projection, center=(0.03, -0.04, 0.02))
+        moved = screen._recenter_on_clear_viewport(camera, POINTS, shown_height=735, **params)
+        assert 1 <= len(calls) <= 4
+        xy = project_gl3d_pixels(POINTS, camera=moved, **params)
+        midpoint = (xy.min(axis=0) + xy.max(axis=0)) / 2
+        np.testing.assert_allclose(midpoint, [939 / 2, 735 / 2], atol=0.4)

@@ -155,6 +155,7 @@ def test_projection_radio_follows_the_selected_tab(tmp_path: Path, monkeypatch):
             {"projection": "orthographic", "ticket": 2},
         )
         assert camera["scene_id"] == scene_b
+        assert camera["projection_update"] == update
         assert update["payload"]["camera"]["projection"]["type"] == "orthographic"
         assert metadata is not no_update
         assert radio == "orthographic"

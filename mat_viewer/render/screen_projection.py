@@ -348,49 +348,22 @@ def _recenter_on_clear_viewport(
     right = np.asarray(right, dtype=float)
     screen_up = np.asarray(screen_up, dtype=float)
     current = dict(camera)
-    probe = np.array(
-        [[0.5 * (float(pair[0]) + float(pair[1])) for pair in ranges]],
-        dtype=float,
-    )
+    # Panning eye and target together preserves the view basis. The
+    # range midpoint maps to model zero, so probing that point with a
+    # translated camera is equivalent to translating the point oppositely.
+    # Project the box and all three probes with one transform per step.
+    eps = 1e-3
+    try:
+        model = model_coordinates(points, ranges, aspectratio)
+        samples = np.vstack((model, np.zeros(3), -eps * right, -eps * screen_up))
+    except (TypeError, ValueError, ZeroDivisionError):
+        return current
     for _ in range(4):
         try:
-            xy = project_gl3d_pixels(
-                points,
-                camera=current,
-                ranges=ranges,
-                aspectratio=aspectratio,
-                width=width,
-                height=height,
-                projection=projection,
-            )
-            base = project_gl3d_pixels(
-                probe,
-                camera=current,
-                ranges=ranges,
-                aspectratio=aspectratio,
-                width=width,
-                height=height,
-                projection=projection,
-            )[0]
-            eps = 1e-3
-            moved_x = project_gl3d_pixels(
-                probe,
-                camera=_pan_camera(current, eps * right),
-                ranges=ranges,
-                aspectratio=aspectratio,
-                width=width,
-                height=height,
-                projection=projection,
-            )[0]
-            moved_y = project_gl3d_pixels(
-                probe,
-                camera=_pan_camera(current, eps * screen_up),
-                ranges=ranges,
-                aspectratio=aspectratio,
-                width=width,
-                height=height,
-                projection=projection,
-            )[0]
+            transform = _gl3d_transform(current, projection=projection, width=width, height=height)
+            pixels = transform.project_world(samples).xy
+            xy = pixels[:-3]
+            base, moved_x, moved_y = pixels[-3:]
         except (TypeError, ValueError, ZeroDivisionError):
             return current
         center_x = 0.5 * (float(xy[:, 0].min()) + float(xy[:, 0].max()))

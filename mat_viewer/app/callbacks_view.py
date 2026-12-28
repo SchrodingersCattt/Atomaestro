@@ -11,7 +11,7 @@ from .editor_tables import *
 from .editor_transforms import *
 from .rightclick import *
 from ..cache_keys import topology_side_panel_cache_key
-from .view_updates import UpdateKind, classify_change, make_update, mounted_scene_id
+from .view_updates import UpdateKind, classify_change, make_update, mounted_render, mounted_scene_id
 from .projection_controls import (
     accept_projection_ticket,
     click_generation,
@@ -616,6 +616,10 @@ def register_view_callbacks(app, backend):
                 payload={"camera": camera, "command": "projection"},
                 reason="projection-command",
             ).to_dict()
+            # Dash delivers both stores independently. Give the camera
+            # book the same typed command so either arrival order shares
+            # one render operation, even if the update store is superseded.
+            camera_payload["projection_update"] = update
             return (
                 camera_payload,
                 update,
@@ -748,9 +752,7 @@ def register_view_callbacks(app, backend):
         State("camera-state-store", "data"),
     )
     def update_view(agent_state, *args):
-        # Current contract is (state, current_figure, camera_state).  Accept
-        # the pre-refactor four-argument call shape for host integrations that
-        # still invoke the callback directly in tests.
+        # Also accept the original four-argument callback used by host integrations.
         if len(args) == 2:
             current_figure, _camera_state = args
         elif len(args) >= 3:
@@ -781,10 +783,9 @@ def register_view_callbacks(app, backend):
         if not isinstance(previous_by_scene, dict):
             previous_by_scene = {}
             update_view._last_state_by_scene = previous_by_scene
-        # The first look at a scene is a complete frame, which is how a tab
-        # switch obtains a figure. After that, classify against this scene's
-        # own snapshot so a delayed edit is not compared with another scene.
-        # The last-kind override applies only before any scene has been seen.
+        # The shared snapshot can miss intermediate edits or see the same
+        # state twice. Require a complete journal chain from this browser's
+        # own mounted figure before skipping a nominal FULL update.
         previous_state = previous_by_scene.get(scene_key)
         change_kind = classify_change(previous_state, state)
         if previous_state is None and not previous_by_scene:
@@ -794,6 +795,10 @@ def register_view_callbacks(app, backend):
                 )
             except (AttributeError, ValueError):
                 pass
+        if (change_kind == UpdateKind.FULL and previous_state is not None
+                and hasattr(backend, "only_overlays_since")
+                and backend.only_overlays_since(mounted_render(current_figure), state)):
+            return (no_update,) * 4
         stored = copy.deepcopy(state)
         previous_by_scene[scene_key] = stored
         update_view._last_state = stored

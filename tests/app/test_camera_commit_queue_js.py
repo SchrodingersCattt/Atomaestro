@@ -420,3 +420,85 @@ def test_capture_store_is_written_through_the_commit_queue():
     commit = COMMIT_JS.read_text(encoding="utf-8")
     assert 'set_props(CAPTURE_STORE, {data: capture})' in commit
     assert '"camera-capture-store"' in commit
+
+
+def test_stalled_capture_aborts_before_latest_pose_is_sent():
+    _run_node(
+        r"""
+        const calls = [];
+        const page = {AbortController, AbortSignal, setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout,
+          fetch(url, init) {
+            calls.push(init);
+            return new Promise((resolve, reject) => {
+              init.signal.addEventListener('abort', () => reject(init.signal.reason), {once: true});
+            });
+          },
+          dash_clientside: {set_props(id, props) { sent.push(props.data); }},
+        };
+        vm.runInNewContext(source, {window: page, console, Promise, JSON, Math, Date});
+        const q = page.__mvCameraCommitQueue;
+        assert.ok(q.offer(pose('a', 1), 'now'));
+        const parent = new AbortController();
+        const init = {signal: parent.signal, body: JSON.stringify({changedPropIds: ['camera-capture-store.data']})};
+        const request = page.fetch('/_dash-update-component', init);
+        q.offer(pose('a', 2), 'now');
+        q.offer(pose('a', 3), 'now');
+        advance(C.REQUEST_SETTLE_TIMEOUT_MS);
+        assert.ok(calls[0].signal.aborted, 'timed-out fetch was left running');
+        assert.equal(parent.signal.aborted, false);
+        assert.equal(sent.length, 0, 'abort is not settlement');
+        request.catch(error => {
+          assert.equal(error.name, 'AbortError');
+          advance(C.ACK_DRAIN_MS);
+          assert.equal(sent.length, 1);
+          assert.equal(eyeX(sent[0]), 3);
+          page.fetch('/_dash-update-component', init);
+          parent.abort();
+          assert.ok(calls[1].signal.aborted, 'lost caller cancellation');
+          const other = {signal: new AbortController().signal, body: '{}'};
+          page.fetch('/_dash-update-component', other);
+          assert.equal(calls[2], other, 'changed an unrelated request');
+        });
+        """
+    )
+
+
+def test_projection_receipts_share_the_typed_render_in_both_orders():
+    callbacks = CAMERA_CLIENTSIDE.read_text(encoding="utf-8")
+    start = callbacks.index("function(data) {")
+    end = callbacks.index('Output("fast-view-metadata"', start)
+    book = callbacks[start:end]
+    updates = (ROOT / "frontend/assets/view_updates.js").read_text(encoding="utf-8")
+    _run_node(
+        "const bookSource = " + json.dumps(book[: book.rindex("}") + 1]) + ";\n"
+        + "const updates = " + json.dumps(updates) + ";\n" + r"""
+        (async () => {
+          for (const bookFirst of [true, false]) {
+            const gd = {layout: {meta: {mattervis_render: {scene_id: 'a', scene_generation: 2}}}};
+            const calls = [];
+            const window = {
+              dash_clientside: {no_update: 'NO'},
+              MatterVisViewCamera: {
+                graph: () => gd,
+                applyAsync: async (camera, options) => calls.push(options.camera_version),
+              },
+              __mvApplyServerCamera: id => calls.push(id),
+            };
+            const box = vm.createContext({window, console});
+            vm.runInContext(updates, box);
+            const record = vm.runInContext('(' + bookSource + ')', box);
+            const submit = window.MatterVisViewUpdates.submit;
+            const camera = {eye:{x:1,y:1,z:1},projection:{type:'orthographic'}};
+            const update = {scene_id:'a', scene_generation:2, camera_version:1,
+              update_kind:'camera', payload:{camera, command:'projection'}};
+            const entry = {scene_id:'a',scene_generation:2,camera_revision:1,camera};
+            const save = () => record({...entry, projection_update:update});
+            await Promise.all(bookFirst ? [save(), submit(update)] : [submit(update), save()]);
+            assert.deepEqual(calls, [1]);
+            assert.equal(window.__mvServerCameraByScene.a.camera_revision, 1);
+            await record({...entry, camera_revision:2});
+            assert.deepEqual(calls, [1,'a']);
+          }
+        })().catch(error => { console.error(error); process.exitCode = 1; });
+        """
+    )

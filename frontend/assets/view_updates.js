@@ -174,6 +174,15 @@
   function parkKey(scene, generation) {
     return String(scene || "") + ":" + (present(generation) ? String(generation) : "");
   }
+  function forget(sceneId) {
+    // Clocks and parked commands use scene:generation. Remove every
+    // generation of the closed scene, leaving sibling ids intact.
+    [latestVersions, latestCameraRevision, parkedCameraByScene].forEach(function (records) {
+      Object.keys(records).forEach(function (scope) {
+        if (scope.slice(0, scope.lastIndexOf(":")) === sceneId) delete records[scope];
+      });
+    });
+  }
   function commandGeneration(update) {
     var generation = envelopeGeneration(update);
     return present(generation) ? String(generation) : "";
@@ -618,6 +627,6 @@
     });
     return latest;
   }
-  root.MatterVisViewUpdates = { submit: submit, apply: submit, commit: submit, applicable: applicable, pickLatest: pickLatest, deliveredCount: function () { return Object.keys(delivered).length; }, reset: function () { delivered = Object.create(null); latestCameraRevision = Object.create(null); latestVersions = Object.create(null); parkedCameraByScene = Object.create(null); } };
+  root.MatterVisViewUpdates = { forget: forget, submit: submit, apply: submit, commit: submit, applicable: applicable, pickLatest: pickLatest, deliveredCount: function () { return Object.keys(delivered).length; }, reset: function () { delivered = Object.create(null); latestCameraRevision = Object.create(null); latestVersions = Object.create(null); parkedCameraByScene = Object.create(null); } };
   (root.__mv_pending_view_updates || []).splice(0).forEach(function (update) { submit(update); });
 })(window);

@@ -1,7 +1,45 @@
 from __future__ import annotations
 # ruff: noqa: F401,F403,F405
 
+import logging
+from socket import SHUT_RDWR, SHUT_WR
+
 from .shared import *
+
+
+_LOG = logging.getLogger(__name__)
+_CLOSE_DRAIN_SECONDS = 1
+
+
+def _finish_werkzeug_close(ws, code: int) -> None:
+    """Stop Werkzeug writing a second HTTP response after the upgrade."""
+    transport = request.environ.get("werkzeug.socket")
+    if transport is None or getattr(ws, "mode", None) != "werkzeug":
+        return
+
+    how = SHUT_RDWR
+    try:
+        if ws.connected:
+            # Flask-Sock would close only on normal return, after this handler.
+            # Send our own close synchronously and unblock the reader in recv.
+            ws.close(reason=code)
+        else:
+            # On peer close simple-websocket wakes receive() before sending
+            # the reply. Only a finished reader permits a graceful half-close.
+            reader = ws.thread
+            reader.join(timeout=_CLOSE_DRAIN_SECONDS)
+            if reader.is_alive():
+                _LOG.warning("WebSocket close reply stalled, aborting transport")
+            else:
+                how = SHUT_WR
+    except Exception:
+        # Disconnect may race close(). Preserve any original handler error.
+        _LOG.warning("WebSocket close failed, aborting transport", exc_info=True)
+    finally:
+        try:
+            transport.shutdown(how)
+        except OSError:
+            pass  # Transport already gone.
 
 
 def register_ws_routes(server, backend) -> None:
@@ -10,8 +48,16 @@ def register_ws_routes(server, backend) -> None:
 
     sock = Sock(server)
 
-    @sock.route("/api/v2/ws")
     def ws_state(socket):
+        code = 1011
+        try:
+            result = stream_state(socket)
+            code = 1000
+            return result
+        finally:
+            _finish_werkzeug_close(socket, code)
+
+    def stream_state(socket):
         from ..app.web_boundary import (
             SESSION_COOKIE,
             TOKEN_HEADER,
@@ -48,19 +94,29 @@ def register_ws_routes(server, backend) -> None:
         include_figure = False
         watched_scene = None
         while True:
-            snapshot = backend.websocket_snapshot(
-                include_figure=include_figure, scene_id=watched_scene
-            )
-            version = snapshot["version"]
-            if version != last_version:
-                socket.send(json.dumps(snapshot, ensure_ascii=False))
-                last_version = version
-            if include_figure:
+            # A snapshot stamps the backend version under its lock. Peek
+            # first so idle subscribers do not copy state, catalog and
+            # journal envelopes only to discard an unchanged snapshot.
+            # Only the version actually sent advances this client's cursor.
+            if getattr(backend, "version", None) != last_version:
+                snapshot = backend.websocket_snapshot(
+                    include_figure=include_figure, scene_id=watched_scene
+                )
+                version = snapshot["version"]
+                if version != last_version:
+                    socket.send(json.dumps(snapshot, ensure_ascii=False))
+                    last_version = version
+            # A background frame can finish without another state change.
+            # Keep its sequence independent, including after re-subscribe.
+            # Waiting a full half second also delays external state on an
+            # otherwise idle socket. Only poll the cheap version/head pair
+            # more often. No network heartbeat or extra state serialization.
+            head = getattr(backend, "figure_journal_seq", None)
+            poll_timeout = 0.1 if include_figure and head is not None else 0.5
+            if include_figure and (head is None or int(head()) > last_figure_seq):
                 last_figure_seq = _deliver_figures(backend, socket, last_figure_seq)
-            # Use a shorter poll interval when there are pending figure
-            # broadcasts to reduce latency for cache-hit tab switches.
-            has_pending = _figures_pending(backend, last_figure_seq) if include_figure else False
-            poll_timeout = 0.05 if has_pending else 0.5
+                if _figures_pending(backend, last_figure_seq):
+                    poll_timeout = 0.05
             try:
                 message = socket.receive(timeout=poll_timeout)
             except TypeError:
@@ -93,7 +149,10 @@ def register_ws_routes(server, backend) -> None:
                     continue
                 handle_ws_message(backend, payload)
 
-    sock.route("/api/v1/ws")(ws_state)
+    # Flask-Sock registers a wrapper and returns None. Keep the original
+    # callable for both routes and give Flask distinct endpoint names.
+    sock.route("/api/v2/ws")(ws_state)
+    sock.route("/api/v1/ws", endpoint="ws_state_v1")(ws_state)
 
 
 def _deliver_figures(backend, socket, last_figure_seq: int) -> int:

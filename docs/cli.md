@@ -48,6 +48,7 @@ mat-vis skills show visualize-materials
 mat-vis skills show visualize-materials --file references/camera.md
 mat-vis skills tree visualize-materials
 mat-vis skills show visualize-materials --all
+mat-vis skills tree compose-scientific-figures
 ~~~
 
 ## Mercury MRYX

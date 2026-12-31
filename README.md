@@ -201,6 +201,7 @@ mat-vis tui --help
 mat-vis skills --help
 mat-vis skills list --json
 mat-vis skills show visualize-materials --file references/quickstart.md
+mat-vis skills show compose-scientific-figures
 ```
 
 The main subcommands cover:

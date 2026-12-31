@@ -1,0 +1,124 @@
+<style>
+html,body{height:auto!important;background:#eef1f4;color:#182431;margin:0;font:14px Arial,sans-serif}
+body>div:first-of-type{height:auto!important;width:auto!important;min-width:0}
+#studio{max-width:1500px;margin:0 auto;padding:24px;box-sizing:border-box}
+#studio *{box-sizing:border-box}#studio h1{margin:0 0 6px;font-size:25px;font-weight:650}#studio h2{font-size:15px;margin:0}
+#studio .sub{color:#526575;margin:0 0 20px;line-height:1.4}#studio .columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+#studio .card{background:white;border:1px solid #d5dde4;border-radius:12px;overflow:hidden}
+#studio .bar{padding:13px 16px;border-bottom:1px solid #e4e8ed;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#studio button,#studio select,#studio input[type=number]{font:inherit;background:white;border:1px solid #c5d0d9;border-radius:6px;padding:7px 10px;color:inherit;cursor:pointer}
+#studio button:hover{background:#edf4f7}#studio button.primary{background:#246478;color:white;border-color:#246478}#studio button:disabled{opacity:.45;cursor:wait}
+#studio .plotbox{height:440px;width:100%;position:relative;background:#fff}#studio .plotbox .plotly-graph-div{height:100%!important;width:100%!important}
+#studio .preview{height:440px;background:#e8edf1;display:flex;justify-content:center;align-items:center;padding:15px}
+#studio .preview svg{max-height:100%;max-width:100%;height:auto;width:auto;background:white;box-shadow:0 2px 10px #0002}
+#studio .controls{padding:13px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}#studio .controls label{font-size:12px;color:#425466;display:flex;align-items:center;gap:5px}
+#studio .controls input[type=range]{width:85px}#studio .foot{padding:12px 16px;border-top:1px solid #e4e8ed;color:#526575;font-size:12px;line-height:1.5}
+#studio .stat{font-size:12px;padding:12px 0;color:#425466}#studio .thumbs{display:flex;gap:12px;align-items:center;padding:12px 16px;min-height:80px}
+#studio .thumb{height:66px;width:96px;object-fit:contain;background:#f5f6f8;border:1px solid #d5dde4;border-radius:5px}
+#studio .tag{background:#e1edf1;color:#24586a;padding:4px 8px;border-radius:4px;font-size:12px}
+@media(max-width:1000px){#studio .columns{grid-template-columns:1fr}#studio{padding:12px}}
+</style>
+<div id="studio" hidden>
+<h1>Structure Figure Studio</h1><p class="sub" id="source"></p>
+<div class="columns">
+<section class="card"><div class="bar"><h2>01 · Interactive crystal</h2><span class="tag" id="style"></span></div>
+<div class="bar"><button data-view="iso">Isometric</button><button data-view="x">Along X</button><button data-view="y">Along Y</button><button data-view="z">Along Z</button><button id="reset">Reset camera</button></div>
+<div class="plotbox" id="plotbox"></div>
+<div class="bar"><label><input type="checkbox" id="linkA" checked> Link live to A</label><button class="primary" id="capA">Capture A</button><button id="capB">Capture B</button><button id="pngA">Export A PNG</button><button id="pngB">Export B PNG</button></div>
+<div class="thumbs"><span>A</span><img class="thumb" id="thumbA" alt="View A"><span>B</span><img class="thumb" id="thumbB" alt=""></div>
+<div class="foot">Rotate by dragging; scroll to zoom. Capture the live orientation, then change the camera for a second panel. Snapshots are native WebGL geometry at 1800 × 1292 px, not screen grabs. White margins are fitted in the inset; the standalone PNG preserves the original frame. Camera state is recorded.</div></section>
+<section class="card"><div class="bar"><h2>02 · Publication layout</h2><span class="tag">Publication chart + structure</span></div>
+<div class="controls">
+<label>Layout <select id="layout"><option value="inset">Chart + inset</option><option value="side">Chart + structure</option><option value="pair">Two structures</option><option value="triple">Chart + two structures</option><option value="chart">Chart only</option></select></label>
+<label>View <select id="slot"><option>A</option><option>B</option></select></label>
+<label>Width (mm) <input id="width" type="number" min="85" max="250" value="180" style="width:68px"></label>
+<label>DPI <select id="dpi"><option>300</option><option>600</option></select></label>
+</div>
+<div class="controls" id="insetControls"><label>Inset size <input id="size" type="range" min="24" max="52" value="29"></label><label>X <input id="ix" type="range" min="0" max="100" value="97"></label><label>Y <input id="iy" type="range" min="0" max="100" value="79"></label><label><input id="border" type="checkbox" checked> Border</label></div>
+<div class="preview" id="preview"></div>
+<div class="bar"><button class="primary" id="saveSVG">Export SVG</button><button id="savePNG">Export PNG</button><button id="saveRecipe">Save recipe</button><button id="loadRecipe">Load recipe</button><input id="recipeFile" type="file" accept=".json,application/json" hidden></div>
+<div class="foot">SVG retains data-plot vector geometry and embeds high-resolution structure PNGs. PNG has the selected physical width and dpi metadata. Move the inset away from marks; verify labels at final print size. Save recipe to regenerate the exact captured cameras and placement.</div>
+</section></div><div class="stat" id="status" role="status">Initializing structure…</div></div>
+<script>
+(async function(){
+const cfg=window.COMPOSER,$=id=>document.getElementById(id),N="http://www.w3.org/2000/svg",XL="http://www.w3.org/1999/xlink";
+const sleep=ms=>new Promise(r=>setTimeout(r,ms)),clone=x=>JSON.parse(JSON.stringify(x));
+let gd;for(let i=0;i<100;i++){gd=document.querySelector(".plotly-graph-div");if(gd&&gd._fullLayout&&gd._fullLayout.scene&&gd._fullLayout.scene._scene)break;await sleep(100)}
+if(!gd||!gd._fullLayout){$("studio").hidden=false;$("status").textContent="Native structure failed to initialize.";return}
+const old=gd.parentElement; $("plotbox").appendChild(gd);old.style.display="none"; if(old.contains($("studio")))old.style.display="";$("studio").hidden=false;
+$("source").textContent=cfg.source+" · "+cfg.engine.split(";")[0];$("style").textContent=cfg.style+" · "+(cfg.view||"unit_cell").replaceAll("_"," ")+(cfg.show_cell===false?" · cell hidden":"");
+await Plotly.relayout(gd,{width:$("plotbox").clientWidth,height:440,"margin":{"t":0,"b":0,"l":0,"r":0}});
+const original=clone(gd.layout.scene.camera||gd._fullLayout.scene.camera);
+let slots={A:null,B:null},busy=false;
+const bytes=Uint8Array.from(atob(cfg.chart_b64),c=>c.charCodeAt(0));
+const doc=new DOMParser().parseFromString(new TextDecoder().decode(bytes),"image/svg+xml"),chart=doc.documentElement;
+const vb=chart.getAttribute("viewBox").trim().split(/[ ,]+/).map(Number),aspect=vb[2]/vb[3];
+let echart=null,exportChart=null,eHost=null,hiddenHost=null,linkedTimer=null;
+const hasE=!!(cfg.echarts_option&&window.echarts);
+function geometry(c,w,h){let ww=w*Number(c.size)/100,hh=ww*1292/1800;return {x:(w-ww-4)*Number(c.ix)/100+2,y:(h-hh-4)*Number(c.iy)/100+2,ww,hh}}
+function eOption(c,w,h,inset){let opt=clone(cfg.echarts_option);opt.animation=false;opt.backgroundColor="#fff"; opt.graphic=[];
+ if(inset){let s=slots[c.slot],g=geometry(c,w,h);opt.graphic=[{type:"rect",silent:true,z:100,shape:{x:g.x,y:g.y,width:g.ww,height:g.hh},style:{fill:"#fff",stroke:c.border?"#7c8890":"#fff",lineWidth:.9}}];if(s)opt.graphic.push({type:"image",silent:true,z:101,style:{image:s.png,x:g.x+3,y:g.y+3,width:g.ww-6,height:g.hh-6}})}
+ return opt}
+function chartHost(){let n=document.createElement("div");n.style.width="1000px";n.style.height=(1000/aspect)+"px";return n}
+function fitE(){if(!eHost||!eHost.isConnected)return;let p=$("preview"),scale=Math.min((p.clientWidth-30)/1000,(p.clientHeight-30)/(1000/aspect));eHost.style.transform="scale("+scale+")";eHost.style.transformOrigin="center center";eHost.style.flexShrink="0";}
+function eNode(c,inset){if(!hasE)return null;if(!exportChart){hiddenHost=chartHost();hiddenHost.style.cssText+=";position:fixed;left:-20000px;top:0;pointer-events:none";document.body.appendChild(hiddenHost);exportChart=echarts.init(hiddenHost,null,{renderer:"svg",width:1000,height:1000/aspect})}
+ exportChart.setOption(eOption(c,1000,1000/aspect,inset),{notMerge:true,lazyUpdate:false});
+ const uri=exportChart.getDataURL({type:"svg",excludeComponents:["toolbox"]});let str=uri.includes(";base64,")?new TextDecoder().decode(Uint8Array.from(atob(uri.split(",")[1]),v=>v.charCodeAt(0))):decodeURIComponent(uri.slice(uri.indexOf(",")+1));
+ return new DOMParser().parseFromString(str,"image/svg+xml").documentElement}
+function liveE(c){if(!echart){eHost=chartHost();$("preview").replaceChildren(eHost);echart=echarts.init(eHost,null,{renderer:"svg",width:1000,height:1000/aspect})}else if(!eHost.isConnected)$("preview").replaceChildren(eHost);echart.setOption(eOption(c,1000,1000/aspect,c.layout==="inset"),{notMerge:true,lazyUpdate:false});fitE()}
+function status(t){$("status").textContent=t}
+function el(tag,a,p){let n=document.createElementNS(N,tag);for(const [k,v] of Object.entries(a||{}))n.setAttribute(k,v);if(p)p.appendChild(n);return n}
+function camera(){return clone(gd.layout.scene.camera||gd._fullLayout.scene.camera)}
+function getControls(){return Object.fromEntries(["layout","slot","width","dpi","size","ix","iy","border"].map(k=>[k,k==="border"?$(k).checked:$(k).value]))}
+function image(s,x,y,w,h,p){if(!s)return false;let n=el("image",{x,y,width:w,height:h,preserveAspectRatio:"xMidYMid meet"},p);n.setAttributeNS(XL,"xlink:href",s.png);return true}
+function panel(p,x,y,w,h,label){if(label){let t=el("text",{x:x+11,y:y+19,"font-family":"Arial","font-size":"14","font-weight":"bold",fill:"#111"},p);t.textContent=label}}
+function chartAt(svg,x,y,w,h,inset=false){const source=hasE?eNode(getControls(),inset):chart;const node=document.importNode(source,true);if(!node.getAttribute("viewBox"))node.setAttribute("viewBox","0 0 1000 "+(1000/aspect));node.setAttribute("x",x);node.setAttribute("y",y);node.setAttribute("width",w);node.setAttribute("height",h);node.setAttribute("preserveAspectRatio","xMidYMid meet");svg.appendChild(node)}
+function composition(){
+  let c=getControls(),w=1000,h=1000/aspect;if(c.layout==="side"||c.layout==="pair"||c.layout==="triple")h=590;
+  let svg=el("svg",{xmlns:N,width:w,height:h,viewBox:`0 0 ${w} ${h}`});svg.setAttributeNS("http://www.w3.org/2000/xmlns/","xmlns:xlink",XL);
+  el("rect",{width:w,height:h,fill:"white"},svg);
+  let selected=slots[c.slot],missing=[];
+  function put(s,x,y,ww,hh,label){if(!image(s,x,y,ww,hh,svg)){missing.push(label||"selected view");el("rect",{x,y,width:ww,height:hh,fill:"#f5f7f8",stroke:"#c3cdd5","stroke-dasharray":"5 4"},svg)}if(label)panel(svg,x,y,ww,hh,label)}
+  if(c.layout==="chart")chartAt(svg,0,0,w,h);
+  if(c.layout==="inset"){if(hasE){chartAt(svg,0,0,w,h,true);if(!selected)missing.push("selected view")}else{chartAt(svg,0,0,w,h);let {x,y,ww,hh}=geometry(c,w,h);el("rect",{x,y,width:ww,height:hh,fill:"white",stroke:c.border?"#7c8890":"none","stroke-width":.9},svg);put(selected,x+3,y+3,ww-6,hh-6,"")}}
+  if(c.layout==="side"){chartAt(svg,0,0,590,h);put(selected,595,32,400,h-64,"b");panel(svg,8,8,0,0,"a")}
+  if(c.layout==="pair"){put(slots.A,8,0,484,h,"a");put(slots.B,508,0,484,h,"b")}
+  if(c.layout==="triple"){chartAt(svg,0,0,580,h);panel(svg,8,8,0,0,"a");put(slots.A,585,8,410,280,"b");put(slots.B,585,301,410,280,"c")}
+  return {svg,w,h,missing,c}
+}
+function refresh(){let v=composition();if(hasE&&["inset","chart"].includes(v.c.layout))liveE(v.c);else $("preview").replaceChildren(v.svg);$("insetControls").style.display=v.c.layout==="inset"?"flex":"none";$("saveSVG").disabled=busy||v.missing.length>0;$("savePNG").disabled=busy||v.missing.length>0;$("pngA").disabled=busy||!slots.A;$("pngB").disabled=busy||!slots.B}
+function setBusy(b){busy=b;for(const k of ["capA","capB","reset","loadRecipe","saveRecipe"])$(k).disabled=b;document.querySelectorAll("[data-view]").forEach(x=>x.disabled=b);refresh()}
+async function fitPng(png){let im=new Image();im.src=png;await im.decode();let c=document.createElement("canvas");c.width=im.width;c.height=im.height;let ctx=c.getContext("2d",{willReadFrequently:true});ctx.drawImage(im,0,0);let a=ctx.getImageData(0,0,c.width,c.height).data,x0=c.width,y0=c.height,x1=0,y1=0;for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){let k=(y*c.width+x)*4;if(a[k+3]>32&&Math.min(a[k],a[k+1],a[k+2])<230){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}}if(x1<=x0||y1<=y0)throw Error("No visible geometry in native capture");let bw=x1-x0+1,bh=y1-y0+1,scale=Math.min(c.width*.88/bw,c.height*.88/bh);let q=document.createElement("canvas");q.width=c.width;q.height=c.height;let qc=q.getContext("2d");qc.fillStyle="white";qc.fillRect(0,0,q.width,q.height);qc.imageSmoothingEnabled=true;qc.imageSmoothingQuality="high";qc.drawImage(c,x0,y0,bw,bh,(q.width-bw*scale)/2,(q.height-bh*scale)/2,bw*scale,bh*scale);return {png:q.toDataURL("image/png"),bounds:[x0,y0,bw,bh]}}
+async function capture(key,state){if(state)await Plotly.relayout(gd,{"scene.camera":state});let cam=camera();let png=await Plotly.toImage(gd,{format:"png",width:900,height:646,scale:2});if(!png.startsWith("data:image/png"))throw Error("Native image capture failed.");let fitted=await fitPng(png);slots[key]={camera:cam,png:fitted.png,raw:png,crop:fitted.bounds};$("thumb"+key).src=fitted.png;refresh()}
+async function guarded(fn){if(busy)return;setBusy(true);try{await fn()}catch(e){status("Error: "+e.message)}finally{setBusy(false)}}
+function download(blob,name){let url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000)}
+async function blobFromData(uri){return(await fetch(uri)).blob()}
+function recipe(){return {version:1,echarts:hasE,source_sha256:cfg.source_sha256,chart_sha256:cfg.chart_sha256,render_config_sha256:cfg.render_config_sha256,style:cfg.style,view:cfg.view,show_cell:cfg.show_cell,controls:getControls(),cameras:Object.fromEntries(Object.entries(slots).filter(([k,v])=>v).map(([k,v])=>[k,v.camera])),crop_bounds:Object.fromEntries(Object.entries(slots).filter(([k,v])=>v).map(([k,v])=>[k,v.crop])),live_camera:camera()}}
+function serialize(v){v.svg.setAttribute("width",v.c.width+"mm");v.svg.setAttribute("height",(Number(v.c.width)*v.h/v.w)+"mm");return new XMLSerializer().serializeToString(v.svg)}
+// PNG pHYs chunk uses pixels per metre (physical DPI) and CRC over type+data.
+function crc32(b){let c=0xffffffff;for(let x of b){c^=x;for(let j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0)}return(c^0xffffffff)>>>0}
+async function setDpi(blob,dpi){const b=new Uint8Array(await blob.arrayBuffer()),dv=new DataView(b.buffer),parts=[b.slice(0,8)];let o=8,inserted=false;
+  while(o+12<=b.length){let n=dv.getUint32(o),type=String.fromCharCode(...b.slice(o+4,o+8)),end=o+12+n;if(end>b.length)throw Error("Truncated PNG");if(type!=="pHYs")parts.push(b.slice(o,end));if(type==="IHDR"&&!inserted){let c=new Uint8Array(21),d=new DataView(c.buffer),ppm=Math.round(dpi/0.0254);d.setUint32(0,9);c.set([112,72,89,115],4);d.setUint32(8,ppm);d.setUint32(12,ppm);c[16]=1;d.setUint32(17,crc32(c.slice(4,17)));parts.push(c);inserted=true}o=end}
+  return new Blob(parts,{type:"image/png"})}
+async function savePng(){let v=composition();if(v.missing.length)throw Error("Capture missing view");let dpi=Number(v.c.dpi),w=Math.round(Number(v.c.width)*dpi/25.4),h=Math.round(w*v.h/v.w);if(w<100||w>7000)throw Error("Invalid physical width");
+  // serialize without mutating the preview
+  let svg=v.svg;svg.setAttribute("width",w);svg.setAttribute("height",h);
+  let url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)],{type:"image/svg+xml;charset=utf-8"}));try{let im=new Image();im.src=url;await im.decode();let c=document.createElement("canvas");c.width=w;c.height=h;let ctx=c.getContext("2d");ctx.fillStyle="white";ctx.fillRect(0,0,w,h);ctx.drawImage(im,0,0);let b=await new Promise(resolve=>c.toBlob(resolve,"image/png"));if(!b)throw Error("PNG encode failed");download(await setDpi(b,dpi),"figure.png")}finally{URL.revokeObjectURL(url)}}
+for(const x of document.querySelectorAll("[data-view]"))x.onclick=()=>guarded(async()=>{let c=clone(original),s=Math.hypot(c.eye.x,c.eye.y,c.eye.z);c.center={x:0,y:0,z:0};c.eye={iso:{x:s/Math.sqrt(3),y:s/Math.sqrt(3),z:s/Math.sqrt(3)},x:{x:s,y:0,z:0},y:{x:0,y:s,z:0},z:{x:0,y:0,z:s}}[x.dataset.view];c.up=x.dataset.view==="z"?{x:0,y:1,z:0}:{x:0,y:0,z:1};await Plotly.relayout(gd,{"scene.camera":c});if($("linkA").checked){await capture("A");status("Camera synchronized.")}else status("Camera changed. Capture A or B to update the layout.")});
+$("reset").onclick=()=>guarded(async()=>{await Plotly.relayout(gd,{"scene.camera":original});if($("linkA").checked)await capture("A")});
+$("capA").onclick=()=>guarded(async()=>{status("Rendering view A…");await capture("A");status("Captured A.")});$("capB").onclick=()=>guarded(async()=>{status("Rendering view B…");await capture("B");status("Captured B.")});
+for(const k of ["A","B"])$("png"+k).onclick=()=>guarded(async()=>download(await setDpi(await blobFromData(slots[k].raw),300),"structure-"+k+".png"));
+for(const k of ["layout","slot","width","dpi","size","ix","iy","border"])$(k).addEventListener("input",refresh);
+$("saveSVG").onclick=()=>{let v=composition();download(new Blob([serialize(v)],{type:"image/svg+xml"}),"figure.svg")};
+$("savePNG").onclick=()=>guarded(async()=>{status("Exporting PNG…");await savePng();status("PNG exported.")});
+$("saveRecipe").onclick=()=>download(new Blob([JSON.stringify(recipe(),null,2)],{type:"application/json"}),"figure-recipe.json");
+$("loadRecipe").onclick=()=>$("recipeFile").click();
+$("recipeFile").onchange=()=>guarded(async()=>{let f=$("recipeFile").files[0];if(!f)return;let r=JSON.parse(await f.text());if(r.version!==1||r.source_sha256!==cfg.source_sha256||r.chart_sha256!==cfg.chart_sha256||r.render_config_sha256!==cfg.render_config_sha256||r.style!==cfg.style||r.view!==cfg.view||r.show_cell!==cfg.show_cell||r.echarts!==hasE)throw Error("Recipe source/chart/style mismatch");for(let k of Object.keys(getControls()))if(k in r.controls){if(k==="border")$(k).checked=!!r.controls[k];else $(k).value=r.controls[k]}
+$("linkA").checked=false;for(let k of ["A","B"]){if(r.cameras[k])await capture(k,r.cameras[k]);else{slots[k]=null;$("thumb"+k).removeAttribute("src")}}await Plotly.relayout(gd,{"scene.camera":r.live_camera});refresh();status("Recipe restored.")});
+new ResizeObserver(()=>{if(!busy)Plotly.Plots.resize(gd).catch(()=>{})}).observe($("plotbox"));
+new ResizeObserver(fitE).observe($("preview"));
+gd.on("plotly_relayout",ev=>{if(busy||!$("linkA").checked||!Object.keys(ev).some(k=>k.startsWith("scene.camera")))return;clearTimeout(linkedTimer);linkedTimer=setTimeout(()=>guarded(async()=>{await capture("A");status("Live camera synchronized to the inset.")}),650)});
+$("linkA").onchange=()=>{if($("linkA").checked)guarded(()=>capture("A"))};
+refresh();await guarded(async()=>{status("Capturing initial view…");await capture("A");status("Ready. Rotate and capture B for a paired panel.")});
+})();
+</script>

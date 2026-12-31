@@ -1,0 +1,13 @@
+{
+  "source": "example.csv",
+  "chart": "line",
+  "x": "time_s",
+  "y": "response_V",
+  "group": "condition",
+  "x_label": "Time (s)",
+  "y_label": "Response (V)",
+  "title": "Illustrative signal trend",
+  "width_mm": 100,
+  "height_mm": 75,
+  "dpi": 300
+}

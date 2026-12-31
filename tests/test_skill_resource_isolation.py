@@ -26,6 +26,7 @@ def test_source_checkout_wins_over_foreign_top_level_skills_package(tmp_path: Pa
 from mat_viewer.skill_viewer import list_skills
 names = [item.name for item in list_skills()]
 assert names == [
+    'compose-scientific-figures',
     'inspect-structure',
     'inspect-structure-tui',
     'operate-structure',

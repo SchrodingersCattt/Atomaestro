@@ -1,0 +1,8 @@
+sample,condition,time_s,response_V
+s1,A,0,1.0
+s2,A,1,1.6
+s3,A,2,2.0
+s4,B,0,1.2
+s5,B,1,1.8
+s6,B,2,2.4
+

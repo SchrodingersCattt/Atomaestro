@@ -36,6 +36,7 @@ _INLINE_CODE_RE = re.compile(r"`+[^`\n]*`+")
 _SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _BUNDLED_SKILL_NAMES = frozenset(
     {
+        "compose-scientific-figures",
         "inspect-structure",
         "inspect-structure-tui",
         "operate-structure",

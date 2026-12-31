@@ -37,6 +37,7 @@ def test_skills_list_json_is_stable(capsys: pytest.CaptureFixture[str]) -> None:
     payload = json.loads(capsys.readouterr().out)
     assert payload["schema"] == "mattervis.skills.list/v1"
     assert [item["name"] for item in payload["skills"]] == [
+        "compose-scientific-figures",
         "inspect-structure",
         "inspect-structure-tui",
         "operate-structure",
@@ -62,6 +63,14 @@ def test_skills_show_file_and_tree_are_progressive(capsys: pytest.CaptureFixture
     assert payload["schema"] == "mattervis.skills.tree/v1"
     assert payload["resources"][0]["path"] == "SKILL.md"
     assert all("content" not in resource for resource in payload["resources"])
+
+
+def test_scientific_figure_skill_exposes_progressive_resources(capsys: pytest.CaptureFixture[str]) -> None:
+    main(["skills", "tree", "compose-scientific-figures", "--json"])
+    resources = {item["path"] for item in json.loads(capsys.readouterr().out)["resources"]}
+    assert {"SKILL.md", "references/studio-workflow.md", "references/case-contract.md", "references/structure-composition.md", "scripts/studio.py", "scripts/composer-ui.html", "scripts/plot_audit.py", "examples/MAF-4.cif", "examples/MAF-4-SOURCE.md"} <= resources
+    main(["skills", "show", "compose-scientific-figures", "--file", "references/studio-workflow.md"])
+    assert "Atomaestro Scientific Figure Studio" in capsys.readouterr().out
 
 
 def test_skills_reject_escape_and_broken_resources(capsys: pytest.CaptureFixture[str]) -> None:

@@ -23,7 +23,7 @@ def main():
  rawstep=max(float(df.observed.max()),float(df.calculated.max()))/5
  power=10**math.floor(math.log10(max(rawstep,1e-9)));nice=next(k*power for k in (1,2,5,10) if k*power>=rawstep);ymax=nice*5
  dmax=max(10,math.ceil(float(df.difference.abs().max())/10)*10)
- model={"source":m["source"]+" | "+m["block"],"header":f"{a.material}   {m['temperature_K']:.0f} K   |   Rwp = {m['Rwp_percent']:.2f}%","xmin":ymin,"xmax":xmax,"xstep":step,"ymax":ymax,"dmax":dmax,"obs":df[["two_theta_deg","observed"]].values.tolist(),"calc":df[["two_theta_deg","calculated"]].values.tolist(),"delta":df[["two_theta_deg","difference"]].values.tolist(),"ticks":ticks,"phases":phases}
+ model={"source":m["source"]+" | "+m["block"],"material":a.material,"temperatureK":f"{m['temperature_K']:.0f}","rwp":f"{m['Rwp_percent']:.2f}","xmin":ymin,"xmax":xmax,"xstep":step,"ymax":ymax,"dmax":dmax,"obs":df[["two_theta_deg","observed"]].values.tolist(),"calc":df[["two_theta_deg","calculated"]].values.tolist(),"delta":df[["two_theta_deg","difference"]].values.tolist(),"ticks":ticks,"phases":phases}
  t=Path(__file__).with_name("template.html").read_text(encoding="utf-8").replace("/*__ECHARTS__*/",a.echarts_js.read_text(encoding="utf-8")).replace("/*__MODEL__*/",json.dumps(model,separators=(',',':'),ensure_ascii=False).replace("</",r"<\/"))
  a.out.write_text(t,encoding="utf-8");print(a.out.stat().st_size)
 if __name__=="__main__":main()

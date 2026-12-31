@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Source-linked scientific chart helper. All case-specific choices live in a plan."""
 import argparse
+import csv
 import hashlib
 import json
 import math
@@ -61,7 +62,13 @@ def load_source(path, plan):
         df = pd.read_excel(path, sheet_name=plan.get("sheet", 0))
         q = None
     elif ext in (".csv", ".tsv", ".txt"):
-        df = pd.read_csv(path, sep=plan.get("delimiter", "\t" if ext == ".tsv" else ","), keep_default_na=False, na_values=plan.get("na_values", [""]), dtype=str)
+        delimiter=plan.get("delimiter", "\t" if ext == ".tsv" else ",")
+        if not isinstance(delimiter,str) or len(delimiter)!=1:raise ValueError("Use a single explicit CSV delimiter.")
+        with path.open(encoding="utf-8-sig",newline="") as src:
+            header=next(csv.reader(src,delimiter=delimiter),[])
+        if not header or any(not x.strip() for x in header) or len(header)!=len(set(header)):
+            raise ValueError("Missing or duplicate CSV column names; resolve explicitly using the data dictionary.")
+        df = pd.read_csv(path, sep=delimiter, keep_default_na=False, na_values=plan.get("na_values", [""]), dtype=str)
         q = None
     else:
         raise ValueError("Unsupported input format; convert with explicit source-linked code.")
@@ -127,10 +134,8 @@ def calculate(raw, p):
             raise ValueError("Correlation method must be pearson or spearman.")
         for a in cols:
             for b in cols:
-                pair=d[[ID,a]].copy()
-                pair["__second__"]=d[b]
-                pair=pair.dropna(subset=[a,"__second__"])
-                coeff=pair[a].corr(pair["__second__"],method=method) if len(pair)>1 and pair[a].nunique()>1 and pair["__second__"].nunique()>1 else np.nan
+                pair=pd.DataFrame({ID:d[ID],"first":d[a],"second":d[b]}).dropna(subset=["first","second"])
+                coeff=pair["first"].corr(pair["second"],method=method) if len(pair)>1 and pair["first"].nunique()>1 and pair["second"].nunique()>1 else np.nan
                 add({"x":a,"y":b,"value":coeff,"n":len(pair)},pair[ID])
         excluded=excluded.iloc[0:0]
     elif kind in ("scatter","line"):
@@ -226,7 +231,9 @@ def figure(data, links, d,p,out):
         raise ValueError("Explicit axis labels are required (include known units).")
     dpi=int(p.get("dpi",300)); w=float(p.get("width_mm",100)); h=float(p.get("height_mm",75))
     if dpi<300 or w<=0 or h<=0: raise ValueError("Invalid export dimensions or dpi.")
-    plt.rcParams.update({"font.family":pick_font(data,p),"font.size":9,"axes.labelsize":9,"axes.titlesize":10,"axes.spines.top":False,"axes.spines.right":False,"svg.fonttype":"none","pdf.fonttype":42,"axes.linewidth":0.7,"savefig.dpi":dpi})
+    fontpt=float(p.get("font_size_pt",9));
+    if not 6<=fontpt<=24:raise ValueError("font_size_pt must be a physical point size between 6 and 24.")
+    plt.rcParams.update({"font.family":pick_font(data,p),"font.size":fontpt,"axes.labelsize":fontpt,"axes.titlesize":fontpt+1,"axes.spines.top":False,"axes.spines.right":False,"svg.fonttype":"none","pdf.fonttype":42,"axes.linewidth":0.7,"savefig.dpi":dpi})
     fig,ax=plt.subplots(figsize=(w/25.4,h/25.4),layout="constrained")
     labels=[] if k=="correlation" else data["group"].drop_duplicates().tolist()
     if len(labels)>12: raise ValueError("Too many groups; use separate panels.")
@@ -295,9 +302,17 @@ def figure(data, links, d,p,out):
             (ax.set_xscale if key=="xscale" else ax.set_yscale)(scale)
     ax.set_xlabel(p["x_label"]); ax.set_ylabel(p["y_label"])
     if p.get("title"): ax.set_title(p["title"])
-    if any(labels): ax.legend(frameon=False,fontsize=8)
+    if any(labels): ax.legend(frameon=False,fontsize=fontpt)
     if k!="correlation": ax.grid(axis="y",alpha=.16,linewidth=.5)
     try:
+        fig.canvas.draw()
+        renderer=fig.canvas.get_renderer()
+        if k in ("bar","box"):
+            labels_visible=[x.get_window_extent(renderer) for x in ax.get_xticklabels() if x.get_visible() and x.get_text()]
+            for j,left in enumerate(labels_visible):
+                for right in labels_visible[j+1:]:
+                    if left.overlaps(right):
+                        raise ValueError("Category labels overlap at requested physical size; enlarge width, reduce categories per panel or use a custom faceted figure.")
         with warnings.catch_warnings(record=True) as observed:
             warnings.simplefilter("always")
             for suffix in ("svg","png","pdf"):
@@ -314,7 +329,7 @@ def echarts_option(data,p):
     if p.get("show_points") or k=="box" or (k=="bar" and p.get("error","none")!="none"):return None
     if k not in ("scatter","line","bar","hist","correlation"):return None
     # 1000 px internal chart design; scale font for physical page width.
-    fs=round(10*25.4/72*1000/float(p.get("width_mm",100)),1)
+    fs=round(float(p.get("font_size_pt",9))*25.4/72*1000/float(p.get("width_mm",100)),1)
     if fs<11:fs=11
     symbols=["circle","rect","triangle","diamond","pin","roundRect"]
     axes={"axisLine":{"show":True,"lineStyle":{"color":"#222","width":1.2}},"axisTick":{"show":True,"length":5},"axisLabel":{"color":"#111","fontSize":fs*.92},"splitLine":{"show":False},"nameTextStyle":{"fontSize":fs,"color":"#111"}}

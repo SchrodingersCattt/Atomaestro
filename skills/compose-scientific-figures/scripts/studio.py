@@ -2,7 +2,7 @@
 """Run task-selected analysis and multiple publication figures with one explicit plan."""
 import argparse,json,sys
 from pathlib import Path
-from analyze_table import analyze
+from analyze_table import analyze, verify as verify_analysis
 from plot_audit import render,verify,sha
 
 def write(path,data):
@@ -37,7 +37,7 @@ def run(plan_path,output,resume=False):
         item["source"]=str((plan_path.parent/Path(item["source"])).resolve())
         return item
     def previous_analysis_ok(ap):
-        if not prior or not prior.get("analysis") or prior["analysis"].get("status")!="complete":return False
+        if not prior or not prior.get("analysis") or prior["analysis"].get("status") not in ("complete","partial"):return False
         old=json.loads((impl/"analysis.json").read_text(encoding="utf-8"))
         if ap!=old:raise ValueError("Analysis plan changed; use a new output directory.")
         if sha(Path(ap["source"]))!=prior["analysis"]["source_sha256"]:raise ValueError("Analysis source changed; use a new output directory.")
@@ -45,6 +45,7 @@ def run(plan_path,output,resume=False):
         for name,expected in m.items():
             q=output/"analysis"/name
             if not q.resolve().is_relative_to((output/"analysis").resolve()) or sha(q)!=expected:raise ValueError("Saved analysis evidence changed.")
+        verify_analysis(output/"analysis")
         return True
     cleaned=None
     if prior and ("analysis" in plan)!=(prior.get("analysis") is not None):
@@ -56,12 +57,14 @@ def run(plan_path,output,resume=False):
             if not previous_analysis_ok(ap):raise ValueError("Previous analysis failed; choose a new directory.")
             cleaned=output/"analysis"/"cleaned.csv"
             report["analysis"]={**prior["analysis"],"reused":True}
+            if report["analysis"]["status"]=="partial":report["issues"].append({"analysis":"Prior analysis contains failed operations; see analysis.json."})
         else:
             write(af,ap)
             try:
                 a=analyze(af,output/"analysis")
                 cleaned=output/"analysis"/"cleaned.csv"
-                report["analysis"]={"status":"complete","path":"analysis/analysis.json","data_path":"analysis/cleaned.csv","rows_input":a["rows_input"],"rows_retained":a["rows_retained"],"operations":list(a["operations"]),"source_sha256":a["source_sha256"],"reused":False}
+                report["analysis"]={"status":a["status"],"replay":verify_analysis(output/"analysis"),"path":"analysis/analysis.json","data_path":"analysis/cleaned.csv","rows_input":a["rows_input"],"rows_retained":a["rows_retained"],"operations":list(a["operations"]),"source_sha256":a["source_sha256"],"reused":False}
+                if a["issues"]:report["issues"].append({"analysis":a["issues"]})
             except Exception as exc:report["issues"].append({"analysis":str(exc)})
     if prior and not set(prior["figures"])<=set(x["id"] for x in plan.get("figures",[])):
         raise ValueError("Resume plan must retain previously attempted figure IDs.")

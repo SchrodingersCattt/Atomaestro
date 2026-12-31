@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Declarative source-linked table analysis. No dataset-specific assumptions."""
-import argparse, hashlib, json, math, shutil, sys
+import argparse, hashlib, json, math, shutil, sys, tempfile
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -71,8 +71,8 @@ def corr(d,op):
     z,invalid=num(d,cs);rows=[];links=[]
     for x in cs:
         for y in cs:
-            pair=z[[x]].copy();pair["__other__"]=z[y];pair=pair.dropna()
-            a=pair[x]; b=pair["__other__"];n=len(pair)
+            pair=pd.concat([z[x].rename("first"),z[y].rename("second")],axis=1).dropna()
+            a=pair["first"]; b=pair["second"];n=len(pair)
             val=float(a.corr(b,method=method)) if n>1 and a.nunique()>1 and b.nunique()>1 else None
             rows.append({"x":x,"y":y,"r":scalar(val),"n":n});links.extend([{"result_row":len(rows),ID:int(d.loc[i,ID])} for i in pair.index])
     return rows,links,{"numeric_invalid":invalid,"method":method,"missing_policy":"pairwise complete"}
@@ -112,6 +112,7 @@ def pca(d,op):
 
 def analyze(plan_file,out):
     p=json.loads(plan_file.read_text(encoding="utf-8"));src=(plan_file.parent/p["source"]).resolve();out.mkdir(parents=True,exist_ok=True)
+    if any(out.iterdir()):raise ValueError("Choose a new empty analysis output directory.")
     raw,q=load_source(src,p);d=raw.copy();ex=[]
     # No silent data deletion. Explicit operation order is numeric coercion, drop missing, drop duplicates.
     cleaning=p.get("cleaning",{});unknown=set(cleaning)-{"numeric_columns","drop_missing","drop_duplicates_on"}
@@ -128,31 +129,79 @@ def analyze(plan_file,out):
     pd.DataFrame(ex,columns=[ID,"reason"]).to_csv(out/"exclusions.csv",index=False)
     if src.stat().st_size<=64*1024**2: shutil.copyfile(src,out/("original_input"+src.suffix.lower()))
     prof=profile(d);write_json(out/"profile.json",prof)
-    result={"source":src.name,"source_sha256":sha(src),"query":q,"rows_input":len(raw),"rows_retained":len(d),"duplicates_input":int(raw.drop(columns=ID).duplicated().sum()),"cleaning":cleaning,"numeric_coercion_failures":invalid,"excluded":len(ex),"operations":{}}
+    result={"source":src.name,"source_sha256":sha(src),"query":q,"rows_input":len(raw),"rows_retained":len(d),"duplicates_input":int(raw.drop(columns=ID).duplicated().sum()),"cleaning":cleaning,"numeric_coercion_failures":invalid,"excluded":len(ex),"operations":{},"status":"partial","issues":[]}
+    seen=set();occupied={x.name for x in out.iterdir()}
     for op in p.get("operations",[]):
-        name=op["id"];kind=op["op"]
-        if not name or not all(c.isalnum() or c in "_-" for c in name) or name in result["operations"]:raise ValueError("Invalid or duplicate operation ID.")
-        if kind=="describe":r,l,m=describe(d,op);extra=[]
-        elif kind=="frequency":r,l,m=frequency(d,op);extra=[]
-        elif kind=="correlation":r,l,m=corr(d,op);extra=[]
-        elif kind=="ols":r,l,m,f=ols(d,op);extra=[("predictions",f)]
-        elif kind=="pca":r,l,m,f,g=pca(d,op);extra=[("scores",f),("loadings",g)]
-        else:raise ValueError("Unknown operation: "+kind)
-        pd.DataFrame(r).to_csv(out/(name+".csv"),index=False)
-        pd.DataFrame(l,columns=["result_row",ID]).to_csv(out/(name+"-mapping.csv"),index=False)
-        files=[name+".csv",name+"-mapping.csv"]
-        for suffix,df in extra:
-            fn=name+"-"+suffix+".csv";df.to_csv(out/fn,index=False);files.append(fn)
-        result["operations"][name]={"op":kind,"rules":m,"results":r,"artifacts":files}
+        name=op.get("id");kind=op.get("op")
+        if not isinstance(name,str) or not name or len(name)>70 or not all(c.isascii() and (c.isalnum() or c in "_-") for c in name) or name in seen:
+            result["issues"].append({"operation":str(name),"reason":"Invalid or duplicate operation ID."});continue
+        seen.add(name)
+        proposed={name+".csv",name+"-mapping.csv",*[name+"-"+x+".csv" for x in (("predictions",) if kind=="ols" else ("scores","loadings") if kind=="pca" else ())]}
+        if occupied&proposed:
+            result["issues"].append({"operation":name,"reason":"Operation output would overwrite existing evidence."})
+            result["operations"][name]={"op":kind,"status":"failed","reason":"Operation output would overwrite existing evidence.","artifacts":[]};continue
+        occupied.update(proposed)
+        try:
+            if kind=="describe":r,l,m=describe(d,op);extra=[]
+            elif kind=="frequency":r,l,m=frequency(d,op);extra=[]
+            elif kind=="correlation":r,l,m=corr(d,op);extra=[]
+            elif kind=="ols":r,l,m,f=ols(d,op);extra=[("predictions",f)]
+            elif kind=="pca":r,l,m,f,g=pca(d,op);extra=[("scores",f),("loadings",g)]
+            else:raise ValueError("Unknown operation: "+str(kind))
+            pd.DataFrame(r).to_csv(out/(name+".csv"),index=False,lineterminator="\n")
+            pd.DataFrame(l,columns=["result_row",ID]).to_csv(out/(name+"-mapping.csv"),index=False,lineterminator="\n")
+            files=[name+".csv",name+"-mapping.csv"]
+            for suffix,df in extra:
+                fn=name+"-"+suffix+".csv";df.to_csv(out/fn,index=False,lineterminator="\n");files.append(fn)
+            result["operations"][name]={"op":kind,"status":"complete","rules":m,"results":r,"artifacts":files}
+        except Exception as exc:
+            result["operations"][name]={"op":kind,"status":"failed","reason":str(exc),"artifacts":[]}
+            result["issues"].append({"operation":name,"reason":str(exc)})
         write_json(out/"analysis.json",result)
-    write_json(out/"analysis.json",result);write_json(out/"analysis-plan.json",p)
+    result["status"]="partial" if result["issues"] else "complete"
+    write_json(out/"analysis.json",result);write_json(out/"analysis-plan.json",{**p,"source":str(src)})
     for file in [Path(__file__),Path(__file__).with_name("plot_audit.py")]:
         if file.resolve()!=(out/file.name).resolve():shutil.copyfile(file,out/file.name)
     write_json(out/"manifest.json",{f.name:sha(f) for f in out.iterdir() if f.is_file() and f.name!="manifest.json"})
     return result
 
+def verify(out):
+    """Re-execute the saved analysis using original source bytes and compare scientific artifacts."""
+    out=out.resolve();manifest=json.loads((out/"manifest.json").read_text(encoding="utf-8"))
+    for name,h in manifest.items():
+        path=out/name
+        if not path.resolve().is_relative_to(out) or not path.is_file() or sha(path)!=h:
+            raise ValueError("Analysis evidence hash mismatch: "+name)
+    plan=json.loads((out/"analysis-plan.json").read_text(encoding="utf-8"))
+    report=json.loads((out/"analysis.json").read_text(encoding="utf-8"))
+    copied=list(out.glob("original_input.*"))
+    if len(copied)>1:raise ValueError("Ambiguous original source copies.")
+    source=copied[0] if copied else Path(plan["source"])
+    if not source.is_file() or sha(source)!=report["source_sha256"]:raise ValueError("Original source unavailable or changed.")
+    with tempfile.TemporaryDirectory() as t:
+        root=Path(t); replay=root/"replay"; plan["source"]=str(source.resolve())
+        pf=root/"plan.json";write_json(pf,plan)
+        actual=analyze(pf,replay)
+        saved=dict(report);actual=dict(actual);saved.pop("source",None);actual.pop("source",None)
+        if actual!=saved:raise ValueError("Recomputed analysis.json differs from saved values or rules.")
+        evidence={"raw_snapshot.csv","cleaned.csv","exclusions.csv","profile.json"}
+        for op in saved["operations"].values():
+            if op["status"]=="complete":evidence.update(op["artifacts"])
+        for name in sorted(evidence):
+            lhs=out/name;rhs=replay/name
+            if not lhs.resolve().is_relative_to(out) or not lhs.is_file() or not rhs.is_file() or lhs.read_bytes()!=rhs.read_bytes():
+                raise ValueError("Recomputed scientific artifact differs: "+name)
+    return {"status":"verified_replay","analysis_status":report["status"],"source_sha256":report["source_sha256"],"operations":{k:v["status"] for k,v in report["operations"].items()},"compared_artifacts":sorted(evidence),"issues":report["issues"]}
+
 def main():
+    if len(sys.argv)>1 and sys.argv[1]=="verify":
+        a=argparse.ArgumentParser(description="Re-read source and reproduce every analysis artifact.");a.add_argument("out",type=Path);n=a.parse_args(sys.argv[2:])
+        try:print(json.dumps(verify(n.out),ensure_ascii=False,allow_nan=False))
+        except Exception as exc:print(json.dumps({"status":"failed","reason":str(exc)},ensure_ascii=False),file=sys.stderr);raise SystemExit(1)
+        return
     a=argparse.ArgumentParser(description=__doc__);a.add_argument("plan",type=Path);a.add_argument("--out",required=True,type=Path);ns=a.parse_args()
-    try:r=analyze(ns.plan,ns.out);print(json.dumps({"status":"complete","rows":r["rows_retained"],"analysis":str(ns.out/"analysis.json"),"operations":list(r["operations"])},ensure_ascii=False,allow_nan=False))
+    try:
+        r=analyze(ns.plan,ns.out);print(json.dumps({"status":r["status"],"rows":r["rows_retained"],"analysis":str(ns.out/"analysis.json"),"operations":{k:v["status"] for k,v in r["operations"].items()},"issues":r["issues"]},ensure_ascii=False,allow_nan=False))
     except Exception as exc:print(json.dumps({"status":"failed","reason":str(exc)},ensure_ascii=False),file=sys.stderr);raise SystemExit(1)
+    if r["status"]!="complete":raise SystemExit(2)
 if __name__=="__main__":main()

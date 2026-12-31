@@ -63,11 +63,12 @@ def check(root,out,draft,commit,manual_required=None):
     missing=[k for k in req if k not in r]
     if missing:raise ValueError("Missing detected contract keys (inspect original if field-map-review): "+str(missing))
     schema=c.get("schema",c) if isinstance(c,dict) else c
+    schema_validation="not_applicable"
     if isinstance(schema,dict) and ("properties" in schema or "$schema" in schema):
         try:
             from jsonschema import validate
-            validate(r,schema)
-        except ImportError:pass
+            validate(r,schema);schema_validation="passed"
+        except ImportError: schema_validation="jsonschema_unavailable_manual_review_required"
     # Validate explicit local output artifact references only; descriptions are not paths.
     issues=[];refs=[]
     exts={".csv",".tsv",".json",".jsonl",".png",".svg",".pdf",".py",".sql",".txt",".md",".html",".xlsx",".db",".sqlite",".npz"}
@@ -112,7 +113,7 @@ def check(root,out,draft,commit,manual_required=None):
     visit(r)
     if issues:raise ValueError("Referenced artifacts missing, empty or malformed in input/output: "+str(issues))
     if commit:write(out/"result.json",r)
-    print(json.dumps({"status":"validated_structure_not_scientific_accuracy","contract_detection":mode,"required_keys_detected":req,"referenced_files":refs,"missing_review_candidates":missing,"manual_contract_review":mode in ("unrecognized","field-map-review","schema-no-explicit-required")},ensure_ascii=False))
+    print(json.dumps({"status":"validated_structure_not_scientific_accuracy","contract_detection":mode,"required_keys_detected":req,"referenced_files":refs,"schema_validation":schema_validation,"missing_review_candidates":missing,"manual_contract_review":mode in ("unrecognized","field-map-review","schema-no-explicit-required")},ensure_ascii=False))
 def main():
     p=argparse.ArgumentParser(description=__doc__);s=p.add_subparsers(dest="cmd",required=True)
     a=s.add_parser("prepare");a.add_argument("--input",type=Path,default=Path("/input"));a.add_argument("--work",type=Path,default=Path("/app/work"))

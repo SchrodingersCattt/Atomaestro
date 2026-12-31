@@ -40,3 +40,5 @@ Style flags: --style ball_stick/ortep/wireframe/space_filling, --view, --directi
 - Preserve source CIF and chart generation code and actual plotted values. Report uncertainties, ADP fallback and crop/panel placement in caption. The user should inspect publication-scale figure and manually verify no overlap; no automatic scientific correctness claim.
  
 For benchmark or other contract-based tasks, this optional example does not substitute for requested figures or demonstrate an improvement on arbitrary data. Use the actual assigned sources and requested outputs.
+
+For a real compound-phase diffraction workflow, see the optional [PXRD live inset example](../examples/pxrd-insets/README.md): a published observed/calculated chart with two distinct native Atomaestro phase scenes placed inside the ECharts plotting area. This is not a substitute for refinement or a pure-tabular case.

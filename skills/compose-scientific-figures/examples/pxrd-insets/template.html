@@ -1,0 +1,95 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Atomaestro · PXRD refinement</title>
+<style>
+:root{font-family:Arial,sans-serif;color:#202124;background:#f3f4f5}
+body{margin:0;padding:22px}#app{width:1000px;max-width:100%;margin:auto}
+#bar{display:flex;align-items:center;gap:9px;padding:0 0 12px;font-size:14px}#bar h1{font-size:17px;letter-spacing:.01em;font-weight:600;margin:0 auto 0 0}button{font:inherit;background:#fff;color:#222;border:1px solid #d0d4d8;border-radius:5px;padding:7px 10px;cursor:pointer}button:disabled{opacity:.5}
+#viewport{width:100%;overflow:auto}#stage{position:relative;width:1000px;height:620px;background:white;box-shadow:0 1px 7px #0001;overflow:hidden}
+#chart{position:absolute;inset:0} .inset{position:absolute;background:rgba(255,255,255,.97);width:212px;height:192px;display:flex;flex-direction:column;z-index:4}
+.inset .name{font-size:16px;line-height:22px;white-space:nowrap;text-align:center;cursor:grab;user-select:none;touch-action:none}
+.inset .view{position:relative;flex:1;min-height:0;overflow:hidden}.inset img,.inset iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:transparent;object-fit:contain}
+.inset iframe{visibility:hidden;inset:auto;left:50%;top:50%;width:540px;height:430px;transform:translate(-50%,-50%)}.inset.live iframe{visibility:visible}.inset.live img{visibility:hidden}.inset .hint{position:absolute;bottom:1px;left:0;right:0;text-align:center;font-size:11px;color:#71777e;pointer-events:none}.inset.live .hint{display:none}
+#status{font-size:12px;color:#6b7178;margin:9px 0;line-height:1.5}.tag{font-size:11px;color:#58606a;background:#eef1f2;border-radius:3px;padding:3px 6px}
+</style><script>/*__ECHARTS__*/</script></head><body>
+<div id="app"><div id="bar"><h1>Atomaestro <span class="tag">PXRD figure studio</span></h1><button id="reset">Reset</button><button id="svg">Export SVG</button><button id="png">Export 300 dpi PNG</button><button id="recipe">Save cameras</button></div>
+<div id="viewport"><div id="stage"><div id="chart"></div></div></div><div id="status">Drag each structure to rotate; drag phase label to move inset. Scroll over the diffraction chart to zoom all three aligned axes. Exports capture current views and refuse covered data. Source: Rowles (2022) pdCIFplotter supplementary example.</div></div>
+<script>
+const MODEL=/*__MODEL__*/;const W=1000,H=620,WIDTH_MM=180,DPI=300;
+const chart=echarts.init(document.getElementById("chart"),null,{renderer:"svg",width:W,height:H});
+const axis={axisLine:{show:true,lineStyle:{color:"#222",width:1.2}},axisTick:{show:true,length:5,lineStyle:{color:"#222"}},axisLabel:{color:"#222",fontFamily:"Arial",fontSize:18},splitLine:{show:false},nameTextStyle:{fontFamily:"Arial",fontSize:19,color:"#222"}};
+const xx=(i,show)=>({...axis,type:"value",gridIndex:i,min:MODEL.xmin,max:MODEL.xmax,interval:MODEL.xstep,axisLabel:{...axis.axisLabel,show,showMaxLabel:false},axisTick:{...axis.axisTick,show},axisLine:{...axis.axisLine,show:i!==1},name:show?"2θ (°)":"",nameLocation:"middle",nameGap:34});
+const opt={animation:false,backgroundColor:"#fff",textStyle:{fontFamily:"Arial",fontSize:18,color:"#202124"},color:["#252525","#B3413F","#41657C"],
+grid:[{left:93,right:27,top:44,height:337},{left:93,right:27,top:392,height:48},{left:93,right:27,top:459,height:95}],
+legend:{data:["Observed","Calculated"],right:30,top:14,itemWidth:20,itemHeight:7,itemGap:18,textStyle:{fontSize:16,color:"#222"},selectedMode:false},
+graphic:[{type:"text",left:94,top:14,style:{text:MODEL.header,fill:"#222",font:"18px Arial"}}],
+tooltip:{trigger:"axis",axisPointer:{type:"line",lineStyle:{color:"#a0a0a0",type:"dashed"}},formatter:(items)=>"2θ = "+Number(items[0].value[0]).toFixed(4)+"°<br>"+items.filter(p=>p.seriesName==="Observed"||p.seriesName==="Calculated"||p.seriesName==="Obs. − calc.").map(p=>p.seriesName+": "+Number(p.value[1]).toFixed(2)).join("<br>")},
+xAxis:[xx(0,false),{...xx(1,false),axisLine:{show:false}},xx(2,true)],
+yAxis:[{...axis,type:"value",gridIndex:0,min:0,max:MODEL.ymax,interval:MODEL.ymax/5,name:"Intensity (a.u.)",nameLocation:"middle",nameGap:57,nameRotate:90},
+{gridIndex:1,type:"value",min:-.6,max:1.6,show:false},
+{...axis,type:"value",gridIndex:2,min:-MODEL.dmax,max:MODEL.dmax,interval:MODEL.dmax,name:"Obs. − calc.",nameLocation:"middle",nameGap:57,nameRotate:90}],
+dataZoom:[{type:"inside",xAxisIndex:[0,1,2],filterMode:"none",zoomOnMouseWheel:true,moveOnMouseMove:true,moveOnMouseWheel:false}],
+series:[{name:"Observed",type:"scatter",xAxisIndex:0,yAxisIndex:0,data:MODEL.obs,symbol:"circle",symbolSize:2.3,itemStyle:{color:"#252525",opacity:.68},silent:false},
+{name:"Calculated",type:"line",xAxisIndex:0,yAxisIndex:0,data:MODEL.calc,showSymbol:false,lineStyle:{color:"#B3413F",width:1.4},itemStyle:{color:"#B3413F"}},
+{name:MODEL.phases[0].name,type:"scatter",xAxisIndex:1,yAxisIndex:1,data:MODEL.ticks[0],symbol:"rect",symbolSize:[1.5,11],itemStyle:{color:MODEL.phases[0].color},silent:true},
+{name:MODEL.phases[1].name,type:"scatter",xAxisIndex:1,yAxisIndex:1,data:MODEL.ticks[1],symbol:"rect",symbolSize:[1.5,11],itemStyle:{color:MODEL.phases[1].color},silent:true},
+{name:"Obs. − calc.",type:"line",xAxisIndex:2,yAxisIndex:2,data:MODEL.delta,showSymbol:false,lineStyle:{color:"#41657C",width:.72},itemStyle:{color:"#41657C"}}]};
+chart.setOption(opt);const stage=document.getElementById("stage");const displayed=[];
+function decode(s){return new TextDecoder().decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0)))}
+function stageInset(p,i){
+ const el=document.createElement("div");el.className="inset";el.style.left=(498+i*224)+"px";el.style.top="83px";
+ const label=document.createElement("div");label.className="name";label.textContent=p.name+" "+p.percent+" wt%";label.style.color=p.color;
+ const view=document.createElement("div");view.className="view";const img=new Image();img.src=p.thumbnail;const frame=document.createElement("iframe");frame.title=p.name+" · Atomaestro native viewer";
+ const hint=document.createElement("div");hint.className="hint";hint.textContent="Loading native 3D…";
+ view.append(img,frame,hint);el.append(label,view);stage.append(el);
+ let x0,y0,l,t;label.addEventListener("pointerdown",e=>{label.setPointerCapture(e.pointerId);x0=e.clientX;y0=e.clientY;l=el.offsetLeft;t=el.offsetTop});
+ label.addEventListener("pointermove",e=>{if(label.hasPointerCapture(e.pointerId)){el.style.left=Math.max(0,Math.min(W-el.clientWidth,l+e.clientX-x0))+"px";el.style.top=Math.max(0,Math.min(H-el.clientHeight,t+e.clientY-y0))+"px"}});
+ const item={p,el,view,img,frame,gd:null,plotly:null,camera:null};displayed.push(item);
+ async function init(){
+  try{frame.srcdoc=decode(p.native);for(let tries=0;tries<240;tries++){
+   await new Promise(r=>setTimeout(r,120));let w=frame.contentWindow,gd=w?.document.querySelector(".js-plotly-plot");
+   if(w?.Plotly&&gd&&gd._fullLayout?.scene){
+    w.document.body.style.margin="0";const style=w.document.createElement("style");style.textContent=".modebar-container{display:none!important}";w.document.head.append(style);
+    await w.Plotly.relayout(gd,{width:540,height:430,margin:{l:0,r:0,t:0,b:0},"scene.dragmode":"orbit"});
+    item.gd=gd;item.plotly=w.Plotly;item.camera=gd._fullLayout.scene.camera;el.classList.add("live");return;
+   }
+  }throw Error("native scene did not become ready")}catch(e){hint.textContent="Native viewer unavailable; static fallback";console.warn(p.name,e.message)}
+ }
+ setTimeout(init,i*350);
+}
+MODEL.phases.forEach(stageInset);
+function cropData(data){
+ return new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>{const c=document.createElement("canvas");c.width=im.width;c.height=im.height;const ctx=c.getContext("2d");ctx.drawImage(im,0,0);const a=ctx.getImageData(0,0,c.width,c.height).data;let x0=c.width,y0=c.height,x1=-1,y1=-1;
+ for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){let j=(y*c.width+x)*4;if(a[j+3]>12&&Math.min(a[j],a[j+1],a[j+2])<242){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y)}}
+ if(x1<x0)return reject(Error("blank structure capture"));const pad=8;x0=Math.max(0,x0-pad);y0=Math.max(0,y0-pad);x1=Math.min(c.width-1,x1+pad);y1=Math.min(c.height-1,y1+pad);
+ const out=document.createElement("canvas");out.width=x1-x0+1;out.height=y1-y0+1;out.getContext("2d").drawImage(c,x0,y0,out.width,out.height,0,0,out.width,out.height);resolve(out.toDataURL("image/png"))};im.onerror=reject;im.src=data});
+}
+async function capture(i){if(!i.gd||!i.plotly)throw Error(i.p.name+" live native viewer is not ready");let cam=i.gd._fullLayout.scene.camera;i.camera=JSON.parse(JSON.stringify(cam));const png=await i.plotly.toImage(i.gd,{format:"png",width:850,height:680});return await cropData(png)}
+const NS="http://www.w3.org/2000/svg";
+function coveredMarks(){
+ let n=0;for(const series of [MODEL.obs,MODEL.calc])for(const point of series){
+  const q=chart.convertToPixel({xAxisIndex:0,yAxisIndex:0},point);if(!q||q[0]<93||q[0]>973||q[1]<44||q[1]>381)continue;
+  if(displayed.some(i=>q[0]>=i.el.offsetLeft-2&&q[0]<=i.el.offsetLeft+i.el.clientWidth+2&&q[1]>=i.el.offsetTop-2&&q[1]<=i.el.offsetTop+i.el.clientHeight+2))n++;
+ }return n;
+}
+async function svgText(physical=true,requireLive=true){
+ if(requireLive&&coveredMarks())throw Error("An inset obscures plotted data; drag the phase label into blank space before export.");
+ let root=new DOMParser().parseFromString(chart.renderToSVGString(),"image/svg+xml").documentElement;
+ root.setAttribute("xmlns",NS);root.setAttribute("viewBox","0 0 "+W+" "+H);root.setAttribute("width",physical?WIDTH_MM+"mm":W);root.setAttribute("height",physical?(WIDTH_MM*H/W)+"mm":H);
+ for(const i of displayed){const data=requireLive?await capture(i):i.img.src,x=i.el.offsetLeft,y=i.el.offsetTop,w=i.el.clientWidth,h=i.el.clientHeight;
+  const t=document.createElementNS(NS,"text");t.setAttribute("x",x+w/2);t.setAttribute("y",y+17);t.setAttribute("font-family","Arial");t.setAttribute("font-size","16");t.setAttribute("text-anchor","middle");t.setAttribute("fill",i.p.color);t.textContent=i.p.name+" "+i.p.percent+" wt%";
+  const im=document.createElementNS(NS,"image");im.setAttribute("x",x);im.setAttribute("y",y+22);im.setAttribute("width",w);im.setAttribute("height",h-22);im.setAttribute("preserveAspectRatio","xMidYMid meet");im.setAttribute("href",data);root.append(t,im);
+ }
+ return new XMLSerializer().serializeToString(root)
+}
+function crc32(b){let c=0xffffffff;for(let x of b){c^=x;for(let j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0)}return(c^0xffffffff)>>>0}
+async function setDpi(blob,dpi){const b=new Uint8Array(await blob.arrayBuffer()),dv=new DataView(b.buffer),parts=[b.slice(0,8)];let o=8,inserted=false;
+  while(o+12<=b.length){let n=dv.getUint32(o),type=String.fromCharCode(...b.slice(o+4,o+8)),end=o+12+n;if(end>b.length)throw Error("Truncated PNG");if(type!=="pHYs")parts.push(b.slice(o,end));if(type==="IHDR"&&!inserted){let c=new Uint8Array(21),d=new DataView(c.buffer),ppm=Math.round(dpi/0.0254);d.setUint32(0,9);c.set([112,72,89,115],4);d.setUint32(8,ppm);d.setUint32(12,ppm);c[16]=1;d.setUint32(17,crc32(c.slice(4,17)));parts.push(c);inserted=true}o=end}
+  return new Blob(parts,{type:"image/png"})}
+async function pngData(requireLive=true){let svg=await svgText(false,requireLive);return await new Promise((ok,fail)=>{const blob=URL.createObjectURL(new Blob([svg],{type:"image/svg+xml;charset=utf-8"}));const im=new Image();im.onload=()=>{const c=document.createElement("canvas");c.width=Math.round(WIDTH_MM/25.4*DPI);c.height=Math.round(WIDTH_MM*H/W/25.4*DPI);const ctx=c.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(blob);c.toBlob(async b=>{try{const dp=await setDpi(b,DPI),reader=new FileReader();reader.onload=()=>ok(reader.result);reader.onerror=fail;reader.readAsDataURL(dp)}catch(e){fail(e)}},"image/png")};im.onerror=fail;im.src=blob});}
+function download(data,name){const a=document.createElement("a");a.download=name;a.href=data.click?data:typeof data==="string"&&data.startsWith("data:")?data:URL.createObjectURL(data);a.click()}
+async function action(btn,fn){btn.disabled=true;document.getElementById("status").textContent="Capturing current native camera views…";try{await fn();document.getElementById("status").textContent="Export complete. Current cameras and inset positions are preserved."}catch(e){document.getElementById("status").textContent=e.message}finally{btn.disabled=false}}
+document.getElementById("svg").onclick=e=>action(e.currentTarget,async()=>download(new Blob([await svgText()],{type:"image/svg+xml"}),"pxrd-insets.svg"));
+document.getElementById("png").onclick=e=>action(e.currentTarget,async()=>download(await pngData(),"pxrd-insets.png"));
+document.getElementById("recipe").onclick=e=>action(e.currentTarget,async()=>{for(const i of displayed)await capture(i);download(new Blob([JSON.stringify({source:MODEL.source,cameras:displayed.map(i=>({phase:i.p.name,camera:i.camera,left:i.el.offsetLeft,top:i.el.offsetTop})),dataZoom:chart.getOption().dataZoom},null,2)],{type:"application/json"}),"pxrd-camera-recipe.json")});
+document.getElementById("reset").onclick=()=>location.reload();
+window.demo={chart,displayed,svgText,pngData,capture,coveredMarks,ready:()=>displayed.every(x=>x.gd)};
+</script></body></html>

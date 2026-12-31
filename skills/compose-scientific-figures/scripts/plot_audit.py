@@ -16,11 +16,15 @@ import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator
 import numpy as np
 import pandas as pd
-from PIL import Image
+from PIL import Image, ImageStat
+from xml.etree import ElementTree as ET
+from matplotlib import font_manager, ft2font
+import warnings
 
 ID = "__source_row__"
 COLORS = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#000000"]
-MARKERS = ["o", "s", "^", "D", "v", "P"]
+MARKERS = ["o", "s", "^", "D", "v", "P", "X", "*", "<", ">", "h", "+"]
+HATCHES = ["", "//", "..", "xx", "\\", "++", "oo", "--", "||", "OO", "**", "/o"]
 LINES = ["-", "--", "-.", ":"]
 
 def sha(path):
@@ -138,12 +142,15 @@ def calculate(raw, p):
     elif kind=="bar":
         agg=p.get("aggregation")
         err=p.get("error","none")
-        if agg not in ("count","mean","median","sum") or err not in ("none","sd","sem") or (err!="none" and agg!="mean"):
+        if agg not in ("count","mean","median","sum") or err not in ("none","sd","sem","ci95") or (err!="none" and agg!="mean"):
             raise ValueError("Choose a documented aggregation and supported error definition.")
         for label,z in groups(valid):
             for category,w in z.groupby(x,sort=False,dropna=False):
                 n=len(w); value=float(n if agg=="count" else getattr(w[y],agg)())
-                error=float(w[y].std(ddof=1) / (math.sqrt(n) if err=="sem" else 1)) if err!="none" and n>1 else np.nan
+                error=float(w[y].std(ddof=1) / (math.sqrt(n) if err in ("sem","ci95") else 1)) if err!="none" and n>1 else np.nan
+                if err=="ci95" and n>1:
+                    from scipy.stats import t
+                    error*=float(t.ppf(.975,n-1))
                 add({"group":label,"x":str(category),"y":value,"error":error,"n":n},w[ID])
     elif kind=="hist":
         if not len(valid): raise ValueError("No valid histogram values.")
@@ -167,13 +174,59 @@ def calculate(raw, p):
     stats={"rows_input":len(raw),"rows_complete_for_selected_columns":len(valid),"duplicates_retained":int(raw.drop(columns=ID).duplicated().sum()),"missing_by_column":{c:int(raw[c].isna().sum()) for c in cols},"numeric_or_date_coercion_failures":bad,"excluded_row_count":len(excluded),"pairwise_complete":kind=="correlation"}
     return pd.DataFrame(rows),pd.DataFrame(links,columns=["primitive",ID]),excluded,stats,d
 
+def overlay_points(data,links,d,p):
+    if not p.get("show_points"):return None
+    if p["chart"] not in ("bar","box") or not p.get("y") or p["chart"]=="bar" and p.get("aggregation") not in ("mean","median"):
+        raise ValueError("Raw point overlay needs a box or mean/median bar, not count/sum.")
+    cats=data.x.drop_duplicates().tolist();groups=data.group.drop_duplicates().tolist();width=.8/max(len(groups),1)
+    vals=d.set_index(ID)[p["y"]];rows=[]
+    for r in data.itertuples():
+        ids=sorted((int(x) for x in links.loc[links.primitive==r.primitive,ID]),key=lambda i:hashlib.sha256(f"{r.primitive}:{i}".encode()).digest())
+        pos=cats.index(r.x)+(groups.index(r.group)-(len(groups)-1)/2)*width
+        offsets=np.linspace(-width*.24,width*.24,len(ids)) if len(ids)>1 else [0.]
+        rows.extend({"primitive":int(r.primitive),ID:i,"category":r.x,"group":r.group,"x_position":pos+float(dx),"y":float(vals.loc[i])} for i,dx in zip(ids,offsets))
+    return pd.DataFrame(rows)
+
+def visible_labels(data,p):
+    labels=[str(p["x_label"]),str(p["y_label"])]
+    if p.get("title"):labels.append(str(p["title"]))
+    k=p["chart"]
+    if k in ("bar","box"):labels.extend(str(x) for x in data.x.drop_duplicates())
+    elif k=="correlation":labels.extend(str(x) for x in p["columns"]);labels.append(p.get("method","pearson").capitalize()+" r")
+    if k!="correlation":labels.extend(str(x) for x in data.group.drop_duplicates() if str(x))
+    return list(dict.fromkeys(labels))
+
+def pick_font(data,p):
+    labels=visible_labels(data,p)
+    chars={ord(c) for text in labels for c in text if ord(c)>31 and not c.isspace()}
+    candidates=[p["font_family"]] if p.get("font_family") else ["DejaVu Sans","Arial","Noto Sans CJK SC","Microsoft YaHei","SimHei","PingFang SC","WenQuanYi Zen Hei","Noto Sans","Arial Unicode MS"]
+    for family in candidates:
+        try:
+            path=font_manager.findfont(font_manager.FontProperties(family=[family]),fallback_to_default=False)
+            if chars<=set(ft2font.FT2Font(path).get_charmap()):return family
+        except ValueError:pass
+    raise ValueError("No installed font covers requested labels; install/select a font with the needed glyphs (font_family), do not silently replace text.")
+
+def audit_rendered_text(out,data,p):
+    root=ET.parse(out/"figure.svg").getroot()
+    texts=["".join(el.itertext()).strip() for el in root.iter() if el.tag.rsplit("}",1)[-1]=="text"]
+    if not texts:raise ValueError("Rendered SVG has no editable text.")
+    labels=visible_labels(data,p)
+    math_labels=[x for x in labels if "$" in x]
+    missing=[x for x in labels if x not in math_labels and not all(part.strip() in texts for part in x.splitlines() if part.strip())]
+    if missing:raise ValueError("Rendered SVG dropped or changed expected category/axis/legend label(s): "+str(missing))
+    pdf=(out/"figure.pdf").read_bytes()
+    if not pdf.startswith(b"%PDF-") or not any(x in pdf for x in (b"/FontFile2",b"/FontFile3",b"/FontFile ")):
+        raise ValueError("PDF missing a font-embedding record; inspect export.")
+    return {"svg_text_count":len(texts),"exact_plain_labels":len(labels)-len(math_labels),"math_labels_to_review":math_labels,"pdf_embedded_font_record":True}
+
 def figure(data, links, d,p,out):
     k=p["chart"]
     if not p.get("x_label") or not p.get("y_label"):
         raise ValueError("Explicit axis labels are required (include known units).")
     dpi=int(p.get("dpi",300)); w=float(p.get("width_mm",100)); h=float(p.get("height_mm",75))
     if dpi<300 or w<=0 or h<=0: raise ValueError("Invalid export dimensions or dpi.")
-    plt.rcParams.update({"font.family":"DejaVu Sans","font.size":9,"axes.labelsize":9,"axes.titlesize":10,"axes.spines.top":False,"axes.spines.right":False,"svg.fonttype":"none","pdf.fonttype":42,"axes.linewidth":0.7,"savefig.dpi":dpi})
+    plt.rcParams.update({"font.family":pick_font(data,p),"font.size":9,"axes.labelsize":9,"axes.titlesize":10,"axes.spines.top":False,"axes.spines.right":False,"svg.fonttype":"none","pdf.fonttype":42,"axes.linewidth":0.7,"savefig.dpi":dpi})
     fig,ax=plt.subplots(figsize=(w/25.4,h/25.4),layout="constrained")
     labels=[] if k=="correlation" else data["group"].drop_duplicates().tolist()
     if len(labels)>12: raise ValueError("Too many groups; use separate panels.")
@@ -190,20 +243,31 @@ def figure(data, links, d,p,out):
             z=data[data.group==label]; pos=[cats.index(v) + (i-(len(labels)-1)/2)*width for v in z.x]
             color=COLORS[i%len(COLORS)]
             if k=="bar":
-                ax.bar(pos,z.y,width=width*.9,color=color,edgecolor="black",linewidth=.5,hatch=["","//","..","xx","\\\\"][i%5],label=label or None)
+                ax.bar(pos,z.y,width=width*.9,color=color,edgecolor="black",linewidth=.5,hatch=HATCHES[i],alpha=.55 if p.get("show_points") else 1,label=label or None)
                 for xx,(_,r) in zip(pos,z.iterrows()):
                     if pd.notna(r.error): ax.errorbar(xx,r.y,yerr=r.error,fmt="none",ecolor="black",capsize=2)
             else:
                 yy=p["y"]
                 vals=[d.loc[d[ID].isin(links.loc[links.primitive==r.primitive,ID]),yy].to_numpy(dtype=float) for _,r in z.iterrows()]
-                b=ax.boxplot(vals,positions=pos,widths=width*.75,patch_artist=True,manage_ticks=False,medianprops={"color":"black"})
-                for patch in b["boxes"]: patch.set_facecolor(color); patch.set_alpha(.6); patch.set_hatch(["","//","..","xx"][i%4])
+                b=ax.boxplot(vals,positions=pos,widths=width*.75,patch_artist=True,manage_ticks=False,showfliers=not p.get("show_points"),medianprops={"color":"black"})
+                for patch in b["boxes"]: patch.set_facecolor(color); patch.set_alpha(.6); patch.set_hatch(HATCHES[i])
                 if label: b["boxes"][0].set_label(label)
+        points=overlay_points(data,links,d,p)
+        if points is not None:
+            ax.scatter(points.x_position,points.y,s=9,color="#222222",alpha=.7,linewidths=0,zorder=5)
         ax.set_xticks(range(len(cats)),cats)
         if k=="bar":
             if p.get("yscale","linear")!="linear": raise ValueError("Bars require linear zero baseline; use other chart.")
-            if data.y.min()>=0: ax.set_ylim(bottom=0)
-            elif data.y.max()<=0: ax.set_ylim(top=0)
+            # Include zero without clipping visible raw points or uncertainty endpoints.
+            low=float(data.y.min());high=float(data.y.max())
+            valid_error=data.error.notna()
+            if valid_error.any():
+                low=min(low,float((data.y[valid_error]-data.error[valid_error]).min()))
+                high=max(high,float((data.y[valid_error]+data.error[valid_error]).max()))
+            if points is not None and len(points):
+                low=min(low,float(points.y.min()));high=max(high,float(points.y.max()))
+            if low>=0: ax.set_ylim(bottom=0)
+            elif high<=0: ax.set_ylim(top=0)
         if len(cats)>5: ax.tick_params(axis="x",labelrotation=35)
     elif k=="hist":
         for i,label in enumerate(labels):
@@ -225,20 +289,29 @@ def figure(data, links, d,p,out):
         if scale not in ("linear","log"): raise ValueError("Unsupported axis scaling.")
         if scale=="log" and (values is None or p.get("x_kind")=="datetime" and key=="xscale" or not (pd.to_numeric(values,errors="coerce")>0).all()):
             raise ValueError("Log axes require positive numeric plotted values.")
-        (ax.set_xscale if key=="xscale" else ax.set_yscale)(scale)
+        # Reassigning a linear scale resets FixedLocator/Formatter and date locators.
+        # Leaving the default scale alone preserves the categorical labels.
+        if scale=="log":
+            (ax.set_xscale if key=="xscale" else ax.set_yscale)(scale)
     ax.set_xlabel(p["x_label"]); ax.set_ylabel(p["y_label"])
     if p.get("title"): ax.set_title(p["title"])
     if any(labels): ax.legend(frameon=False,fontsize=8)
     if k!="correlation": ax.grid(axis="y",alpha=.16,linewidth=.5)
-    for suffix in ("svg","png","pdf"):
-        fig.savefig(out/("figure."+suffix),dpi=dpi)
-    plt.close(fig)
+    try:
+        with warnings.catch_warnings(record=True) as observed:
+            warnings.simplefilter("always")
+            for suffix in ("svg","png","pdf"):
+                fig.savefig(out/("figure."+suffix),dpi=dpi)
+        if any("Glyph" in str(w.message) and "missing from font" in str(w.message) for w in observed):
+            raise ValueError("Rendered figure contains missing font glyphs.")
+    finally:
+        plt.close(fig)
 
 def echarts_option(data,p):
     """Publication-style SVG renderer option derived from exactly the saved visual primitives.
     Return None rather than silently omit uncertainty/box outlier or unsupported encodings."""
     k=p["chart"]
-    if k=="box" or (k=="bar" and p.get("error","none")!="none"):return None
+    if p.get("show_points") or k=="box" or (k=="bar" and p.get("error","none")!="none"):return None
     if k not in ("scatter","line","bar","hist","correlation"):return None
     # 1000 px internal chart design; scale font for physical page width.
     fs=round(10*25.4/72*1000/float(p.get("width_mm",100)),1)
@@ -284,6 +357,17 @@ def echarts_option(data,p):
     return opt
 
 
+def caption_counts(data,p):
+    k=p["chart"]
+    if k=="correlation":
+        return f"Pairwise sample n ranges {int(data.n.min())}–{int(data.n.max())}; undefined coefficients are labeled NA."
+    if k in ("bar","box"):
+        if len(data)<=12:
+            return "Observation counts: "+", ".join(f"{r.group+' / ' if r.group else ''}{r.x}: n={int(r.n)}" for r in data.itertuples())+"."
+        return f"Per-category observation n ranges {int(data.n.min())}–{int(data.n.max())}; full counts in plot_data.csv."
+    grouped=data.groupby("group",sort=False).n.sum()
+    return "Observation counts: "+", ".join(f"{g or 'all'}: n={int(n)}" for g,n in grouped.items())+"."
+
 def render(plan_path,out,snapshot=None):
     p=json.loads(plan_path.read_text(encoding="utf-8"))
     out.mkdir(parents=True,exist_ok=True)
@@ -303,13 +387,19 @@ def render(plan_path,out,snapshot=None):
     raw.to_csv(out/"raw_snapshot.csv",index=False,lineterminator="\n")
     data,links,excluded,stats,d=calculate(raw,p)
     data.to_csv(out/"plot_data.csv",index=False); links.to_csv(out/"mapping.csv",index=False); excluded.to_csv(out/"exclusions.csv",index=False)
+    points=overlay_points(data,links,d,p)
+    if points is not None:points.to_csv(out/"overlay_points.csv",index=False)
     figure(data,links,d,p,out)
     option=echarts_option(data,p)
     if option is not None: write_json(out/"echarts-option.json",option)
     write_json(out/"plan.json",p)
-    (out/"caption.txt").write_text(f"{p.get('title',p['chart'])}. Source: {Path(p['source']).name}; {stats['rows_input']} input rows, {stats['rows_complete_for_selected_columns']} complete across selected columns; {stats['excluded_row_count']} excluded rows. {('Pairwise complete observations; '+p.get('method','pearson')+' r.') if p['chart']=='correlation' else ''} {('Aggregation: '+p['aggregation']+'. Error: '+p.get('error','none')+'.') if p['chart']=='bar' else ''} {('Histogram counts; last bin includes right edge.') if p['chart']=='hist' else ''} {('Boxes show median, quartiles, 1.5 IQR whiskers.') if p['chart']=='box' else ''}\n",encoding="utf-8")
+    (out/"caption.txt").write_text(f"{p.get('title',p['chart'])}. {p['x_label']} and {p['y_label']}. Source: {Path(p['source']).name}; {stats['rows_input']} input rows, {stats['rows_complete_for_selected_columns']} complete across selected columns; {stats['excluded_row_count']} excluded rows. {('Pairwise complete observations; '+p.get('method','pearson')+' r.') if p['chart']=='correlation' else ''} {('Aggregation: '+p['aggregation']+'. Error bars: '+{'none':'none','sd':'sample standard deviation (ddof=1)','sem':'standard error of mean (sample SD / sqrt(n); independent observations assumed)','ci95':'two-sided 95% Student-t interval of mean (independent observations assumed)'}[p.get('error','none')]+'. Sample counts in plot_data.csv; n<2 uncertainty undefined.') if p['chart']=='bar' else ''} {('Histogram counts; last bin includes right edge.') if p['chart']=='hist' else ''} {('Boxes show median, quartiles, 1.5 IQR whiskers.') if p['chart']=='box' else ''}\n",encoding="utf-8")
+    with (out/"caption.txt").open("a",encoding="utf-8") as cap:cap.write(caption_counts(data,p)+"\n")
+    if points is not None:
+        with (out/"caption.txt").open("a",encoding="utf-8") as cap:cap.write("Black dots: individual source observations; deterministic horizontal jitter only, exact y values and source IDs in overlay_points.csv.\n")
     if Path(__file__).resolve()!=(out/"plot.py").resolve(): shutil.copyfile(__file__,out/"plot.py")
     tracked=["raw_snapshot.csv","plot_data.csv","mapping.csv","exclusions.csv","figure.png","figure.svg","figure.pdf","plan.json","caption.txt","plot.py"]
+    if points is not None:tracked.append("overlay_points.csv")
     if original: tracked.append(original)
     if option is not None:tracked.append("echarts-option.json")
     write_json(out/"audit.json",{"original_copy":original,"status":"complete","source":str(p["source"]),"source_sha256":source_hash,"snapshot_replay":bool(snapshot),"query":q,"plan":p,"statistics":stats,"versions":{"python":sys.version.split()[0],"pandas":pd.__version__,"numpy":np.__version__,"matplotlib":matplotlib.__version__},"artifacts":{f:sha(out/f) for f in tracked}})
@@ -327,9 +417,12 @@ def verify(out):
     else:
         raw=pd.read_csv(out/"raw_snapshot.csv",keep_default_na=False,na_values=[""],dtype=str)
         raw[ID]=pd.to_numeric(raw[ID],errors="raise").astype(int)
-    data,links,excluded,stats,_=calculate(raw,p)
+    data,links,excluded,stats,d=calculate(raw,p)
     # Compare the persisted CSV representation, including datetime and blanks, then hash-check figures.
-    for name,df in [("plot_data.csv",data),("mapping.csv",links),("exclusions.csv",excluded)]:
+    tables=[("plot_data.csv",data),("mapping.csv",links),("exclusions.csv",excluded)]
+    points=overlay_points(data,links,d,p)
+    if points is not None:tables.append(("overlay_points.csv",points))
+    for name,df in tables:
         from io import StringIO
         expected=pd.read_csv(StringIO(df.to_csv(index=False)),keep_default_na=False,dtype=str)
         actual=pd.read_csv(out/name,keep_default_na=False,dtype=str)
@@ -342,7 +435,11 @@ def verify(out):
         px=im.size; dpi=im.info.get("dpi",(0,0))
     target=(p.get("width_mm",100)/25.4*p.get("dpi",300),p.get("height_mm",75)/25.4*p.get("dpi",300))
     if max(abs(x-y) for x,y in zip(px,target))>2 or min(dpi)<299: raise ValueError("Export size/dpi mismatch.")
-    return {"status":"verified","chart":p["chart"],"primitives":len(data),"mapping_rows":len(links),"png_pixels":px,"dpi":dpi,"warnings":{"excluded_rows":stats["excluded_row_count"],"invalid":stats["numeric_or_date_coercion_failures"]}}
+    with Image.open(out/"figure.png") as im:
+        extrema=ImageStat.Stat(im.convert("RGB")).extrema
+        if max(hi-lo for lo,hi in extrema)<10:raise ValueError("Blank or nearly uniform raster output.")
+    appearance=audit_rendered_text(out,data,p)
+    return {"appearance":appearance,"status":"verified","chart":p["chart"],"primitives":len(data),"mapping_rows":len(links),"png_pixels":px,"dpi":dpi,"warnings":{"excluded_rows":stats["excluded_row_count"],"invalid":stats["numeric_or_date_coercion_failures"]}}
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)

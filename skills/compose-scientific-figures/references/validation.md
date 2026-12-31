@@ -18,3 +18,8 @@ The tests use synthetic data only. Closed SQLite connections and deterministic L
 
 ## Added studio batch regression
 On a new synthetic table (four rows, two groups), one declared plan produced group statistics, scatter and box plots, with an exact artifact index, verified nonblank raster and editable SVG text. A missing requested column failed honestly while retaining independently verified analysis and figures. All former plot and case-workflow regression suites passed again. No formal case score was measured by these local checks.
+
+Run the [refined quality regression](../scripts/test_refined_quality.py) to verify rendered category labels, CI95, malformed output references and incremental recovery.
+
+## Rendered artifact and recovery regression
+A 54-row independent synthetic table exposed a real label fault: prior bar and box axes rendered numeric positions instead of actual category names. The fixed regression verifies the SVG text itself against category/axis/legend values, and rejects a deliberately changed label even when its artifact hash was updated. CI95 and singleton undefined uncertainty, source-linked raw observations with deterministic value-independent horizontal jitter, vector/raster panel composition, empty/malformed artifact rejection and resume without overwriting accepted outputs all passed. Separate visual QA: 85 mm 300 dpi Chinese axes with Student-t CI; 175 mm double-column 2067×827 px PNG and nested vector SVG, with all 54 observations linked to the original table and per-group n=18 in captions. The structural inset implementation and previously verified public MAF-4 local-view demo are unchanged. These are synthetic/public demonstrations, not formal case or baseline Agent scores.

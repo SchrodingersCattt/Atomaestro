@@ -600,6 +600,11 @@
     "reason": "Node.js is needed to exercise frontend startup"
   },
   {
+    "file": "tests/app/test_ws_recovery_cycles_js.py",
+    "kind": "skip",
+    "reason": "Node.js is needed to execute the frontend regression"
+  },
+  {
     "file": "tests/ci/test_node_required.py",
     "kind": "skip",
     "reason": "Node.js is needed to execute the frontend regression"

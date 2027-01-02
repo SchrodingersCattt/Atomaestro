@@ -3633,6 +3633,10 @@
     function startHttpFallback() {
       if (window.__mattervisFigureFallbackActive || !window.fetch) return;
       window.__mattervisFigureFallbackActive = true;
+      // A fetch from a stopped poll can outlive a restart. Only the newest
+      // chain may schedule its next poll.
+      var epoch = window.__mattervisFigureFallbackEpoch =
+        Number(window.__mattervisFigureFallbackEpoch || 0) + 1;
       function parkFallbackFigure(payload) {
         if (!payload || typeof payload !== "object" || !payload.figure || !payload.scene_id) return;
         if (isPendingFigure(payload.figure) || !has3DScene(payload.figure)) return;
@@ -3699,7 +3703,9 @@
           })
           .catch(function(){})
           .then(function(){
-            if (window.__mattervisFigureFallbackActive) window.__mattervisFigureFallbackTimer = setTimeout(poll, 1000);
+            if (window.__mattervisFigureFallbackActive && window.__mattervisFigureFallbackEpoch === epoch) {
+              window.__mattervisFigureFallbackTimer = setTimeout(poll, 1000);
+            }
           });
       }
       poll();
@@ -3873,11 +3879,12 @@
       }
       if (p.scene_catalog) reconcileSceneCatalog(p.scene_catalog);
       if (!p.type && !p.figure && p.figure_seq === undefined && p.seq === undefined) return;
+      window.__mattervisFigureWsProven = true;
       stopHttpFallback();
       handleFigurePayload(p);
     });
     ws.addEventListener("error",function(){
-      if (!opened) {
+      if (!opened && !window.__mattervisFigureWsProven) {
         // A failed upgrade is commonly surfaced as "Invalid frame header".
         // Stop reconnecting that broken endpoint and keep the HTTP journal
         // delivering frames instead of flooding the browser console.
@@ -3891,7 +3898,7 @@
         census.socketsOpen = Math.max(0, Number(census.socketsOpen || 0) - 1);
       }
       if (window.__mattervisFigureSocket === ws) window.__mattervisFigureSocket = null;
-      if (!opened) {
+      if (!opened && !window.__mattervisFigureWsProven) {
         window.__mattervisFigureWsDisabled = true;
         startHttpFallback();
         return;
@@ -3899,7 +3906,9 @@
       startHttpFallback();
       // A cleanly established socket may be retried once the endpoint has
       // recovered.  The fallback remains active until the new handshake is
-      // confirmed, so no frame is lost during the transition.
+      // confirmed, so no frame is lost during the transition.  An endpoint
+      // that has delivered frames stays retryable after a failed retry: the
+      // server may still be restarting.
       setTimeout(connectWS,5000);
     });
   })();

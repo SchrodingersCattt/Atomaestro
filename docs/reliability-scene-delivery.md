@@ -368,6 +368,14 @@ does not run the state consumers on every tick (issue 411).
   paths keep running at their previous cadence, so HTTP-only pages still
   receive frames. After a reconnect the first real view envelope stops
   both; no second loop is left running.
+  The journal fallback keeps one poll chain: a response left over from a
+  stopped chain does not schedule another request. Once a socket has
+  delivered a real view envelope, a refused reconnect (for example during
+  a server restart) is retried every five seconds while the fallback
+  delivers. An endpoint that never delivered is not retried.
+- Closing a scene drops its last-edit and recommendation records, and the
+  render worker keeps a scene's build key only while that build is queued
+  or running.
 - The scene controls (`sync_agent_state`), the source-frame panel and the
   extension focus poll are woken by `state_sync_probe`. That one request
   reads the selected scene's control stamp against its live clocks, the

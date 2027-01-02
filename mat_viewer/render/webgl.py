@@ -8,11 +8,38 @@ import numpy as np
 from .. import disorder
 from ..ortep.core import _atom_color
 from ..ortep.flat_render import _orbit_payload
+from ..style.atom_groups import tag_atoms_with_groups
+from ..style.bond_groups import tag_bonds_with_groups
 from .radius import DEFAULT_BOND_RADIUS_A, display_sphere_radius
 from .ortep_policy import (
     OrtepPolicy,
     outline_projects_ellipsoid,
 )
+from .style.resolver import apply_scene_style_overrides
+
+# World-space radii (Å) of the viewer's line-like tubes.
+CELL_EDGE_RADIUS_A = 0.025
+HULL_EDGE_RADIUS_A = 0.042
+
+
+def _styled_records(scene, atoms, bonds, style):
+    """Copies of ``atoms`` and ``bonds`` carrying their size overrides.
+
+    Atom groups, bond groups and style overrides apply in the order the
+    Plotly figure applies them. Only radii are read from the result.
+    """
+    if style.get("atom_groups"):
+        atoms = tag_atoms_with_groups(
+            atoms,
+            list(style["atom_groups"]),
+            fragment_labels=list(scene.get("atom_fragment_labels") or []),
+        )
+    if style.get("bond_groups"):
+        bonds = tag_bonds_with_groups(bonds, list(style["bond_groups"]), atoms=atoms)
+    styled = apply_scene_style_overrides(
+        {**scene, "draw_atoms": atoms, "bonds": bonds}, style
+    )
+    return styled["draw_atoms"], styled["bonds"]
 
 
 def viewport_model(backend, scene_id):
@@ -20,7 +47,11 @@ def viewport_model(backend, scene_id):
     scene = backend.scene_for_state(state)
     style = dict(backend.style_for_state(state, scene=scene))
     atoms = scene["draw_atoms"]
-    bonds = scene.get("bonds", [])
+    bonds = [
+        b
+        for b in scene.get("bonds", [])
+        if 0 <= b["i"] < len(atoms) and 0 <= b["j"] < len(atoms)
+    ]
     style["show_hydrogen"] = True
     ellipsoids = state["style"] == "ortep"
     if ellipsoids:
@@ -42,11 +73,17 @@ def viewport_model(backend, scene_id):
         links = [
             [*map(float, b["start"]), *map(float, b["end"]), int(b["i"]), int(b["j"])]
             for b in bonds
-            if 0 <= b["i"] < len(atoms) and 0 <= b["j"] < len(atoms)
         ]
+    sized_atoms, sized_bonds = _styled_records(scene, atoms, bonds, style)
+    bond_radius = float(style.get("bond_radius") or DEFAULT_BOND_RADIUS_A)
+    # One link per kept bond, in order, in both branches above.
     links = [
-        [*link[:8], disorder.bond_opacity(atoms[int(link[6])], atoms[int(link[7])], style)]
-        for link in links
+        [
+            *link[:8],
+            disorder.bond_opacity(atoms[int(link[6])], atoms[int(link[7])], style),
+            bond_radius * float(bond.get("_render_radius_scale", 1.0)),
+        ]
+        for link, bond in zip(links, sized_bonds, strict=True)
     ]
     sites = []
     for i, atom in enumerate(atoms):
@@ -63,7 +100,7 @@ def viewport_model(backend, scene_id):
                 str(atom.get("label", "")),
                 matrix,
                 # Drawn sphere radius, from the rule every Python renderer uses.
-                display_sphere_radius(atom, style),
+                display_sphere_radius(sized_atoms[i], style),
                 disorder.atom_opacity(atom, style),
             ]
         )
@@ -100,7 +137,9 @@ def viewport_model(backend, scene_id):
         box="unit_cell_box" in opts,
         hydrogen="hydrogens" in opts,
         ellipsoids=ellipsoids,
-        bond_radius=float(style.get("bond_radius") or DEFAULT_BOND_RADIUS_A),
+        bond_radius=bond_radius,
+        cell_radius=CELL_EDGE_RADIUS_A,
+        edge_radius=HULL_EDGE_RADIUS_A,
     )
 
 

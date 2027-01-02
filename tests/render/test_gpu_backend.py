@@ -1235,3 +1235,98 @@ def test_ortep_axis_stays_in_front_of_a_cell_edge_inside_each_viewport() -> None
     assert not np.any((painted[: height // 2, :, 1] > 200) & (painted[: height // 2, :, 0] < 30))
 
 
+
+
+def _animation_cli_args(tmp_path: Path, suffix: str, *extra: str) -> list[str]:
+    source = tmp_path / "motion.extxyz"
+    source.write_text(
+        "".join(
+            f"2\nProperties=species:S:1:pos:R:3\nC 0 0 0\nO {x} 0 0\n"
+            for x in (1.2, 1.5)
+        ),
+        encoding="utf-8",
+    )
+    return [
+        "render", str(source), "-o", str(tmp_path / f"motion.{suffix}"),
+        "--backend", "gpu", "--width", "64", "--height", "48", "--json", *extra,
+    ]
+
+
+def _fake_gpu_capability(monkeypatch, *, available: bool) -> None:
+    import mat_viewer.capabilities as capability_module
+
+    monkeypatch.setattr(
+        capability_module, "gpu_probe", lambda: {"available": available}
+    )
+
+
+@pytest.mark.parametrize("suffix", ["gif", "mp4"])
+def test_gpu_cli_animation_reports_gpu_receipt(
+    capsys, tmp_path: Path, monkeypatch, suffix: str
+) -> None:
+    pytest.importorskip("imageio_ffmpeg")
+    _fake_gpu_capability(monkeypatch, available=True)
+    monkeypatch.setattr(gpu, "probe", lambda: gpu.GPUProbe(True, adapter_name="test"))
+    drawn = []
+
+    def fake_rgba(lowered, probe_info, cache=None):
+        drawn.append(lowered.plan_sha256)
+        shade = 40 * len(drawn)
+        return bytes((shade, shade, shade, 255)) * (lowered.width * lowered.height), {}
+
+    monkeypatch.setattr(gpu, "_wgpu_rgba", fake_rgba)
+
+    main(_animation_cli_args(tmp_path, suffix))
+
+    payload = json.loads(capsys.readouterr().out)
+    assert len(drawn) == 2
+    assert payload["backend"] == "gpu"
+    assert payload["result"]["backend"] == "gpu"
+    metadata = payload["result"]["metadata"]
+    assert metadata["requested_backend"] == metadata["actual_backend"] == "gpu"
+    assert metadata["fallback"] is None
+    assert metadata["frame_count"] == 2
+    assert (tmp_path / f"motion.{suffix}").stat().st_size > 0
+
+
+def test_gpu_cli_animation_fails_preflight_without_a_device(
+    capsys, tmp_path: Path, monkeypatch
+) -> None:
+    _fake_gpu_capability(monkeypatch, available=False)
+
+    with pytest.raises(SystemExit) as raised:
+        main(_animation_cli_args(tmp_path, "gif"))
+
+    assert raised.value.code == 2
+    assert "required capability is unavailable" in capsys.readouterr().out
+    assert not (tmp_path / "motion.gif").exists()
+
+
+@pytest.mark.parametrize("suffix", ["gif", "mp4"])
+def test_gpu_cli_animation_fails_when_the_device_is_lost(
+    capsys, tmp_path: Path, monkeypatch, suffix: str
+) -> None:
+    pytest.importorskip("imageio_ffmpeg")
+    _fake_gpu_capability(monkeypatch, available=True)
+    monkeypatch.setattr(
+        gpu, "probe", lambda: gpu.GPUProbe(False, reason="adapter went away")
+    )
+
+    with pytest.raises(SystemExit) as raised:
+        main(_animation_cli_args(tmp_path, suffix))
+
+    assert raised.value.code == 2
+    assert "adapter went away" in capsys.readouterr().out
+    assert not (tmp_path / f"motion.{suffix}").exists()
+
+
+def test_cli_animation_still_rejects_non_native_backends(
+    capsys, tmp_path: Path
+) -> None:
+    args = _animation_cli_args(tmp_path, "gif")
+    args[args.index("gpu")] = "plotly"
+
+    with pytest.raises(SystemExit):
+        main(args)
+
+    assert "--backend cpu or --backend gpu" in capsys.readouterr().out

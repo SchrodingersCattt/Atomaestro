@@ -376,8 +376,8 @@ def _validate_render_options(args: argparse.Namespace) -> None:
 
     animation = _is_animation_output(args)
     if animation:
-        if args.backend != "cpu":
-            raise ValueError("GIF/MP4 output requires --backend cpu")
+        if args.backend not in {"cpu", "gpu"}:
+            raise ValueError("GIF/MP4 output requires --backend cpu or --backend gpu")
         if args.frame is not None:
             raise ValueError(
                 "--frame is for static output; use --frame-range for GIF/MP4"

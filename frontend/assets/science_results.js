@@ -174,9 +174,24 @@
     box.append(actions);
     const contactReport = Array.isArray(m.data.contacts) && Array.isArray(m.data.segments);
     if (contactReport) filterContacts(box, m, api);
+    // Highlighting only selects drawn atoms; the report itself is not edited.
+    function highlightable(node, siteIds) {
+      if (!siteIds?.length || !api.canHighlight(m)) return node;
+      const row=el("div");
+      row.append(node, button("Highlight "+siteIds.length+" sites", () => api.highlight(siteIds)));
+      return row;
+    }
+    if (m.data.rings?.length) {
+      const rings=el("div",null,{"aria-label":"Rings"});
+      m.data.rings.forEach((item,i) => rings.append(highlightable(
+        record("Ring " + (i+1) + " · " + item.symbols.join("-"), item), item.cycle_site_ids)));
+      box.append(rings);
+    }
     if (m.data.checks) {
       const checks=el("div",null,{"aria-label":"Validation checks"});
-      for (const item of m.data.checks) checks.append(record(item.name + " · " + item.status, item));
+      for (const item of m.data.checks) {
+        checks.append(highlightable(record(item.name + " · " + item.status, item), item.site_ids));
+      }
       box.append(checks);
     }
     const fidelity=m.capability==="scientific_io" && Array.isArray(m.data.fields);
@@ -254,7 +269,7 @@
       box.append(assemblyControls(m,api));
     }
     for (const [key,value] of rows(m.data)) {
-      if (!["segments","checks","frames"].includes(key) && (key!=="contacts" || !contactReport) &&
+      if (!["segments","checks","frames","rings"].includes(key) && (key!=="contacts" || !contactReport) &&
           (!fidelity || !["fields","reason","outcome","format"].includes(key))) box.append(record(key,value));
     }
     if (rows(m.files).length) {

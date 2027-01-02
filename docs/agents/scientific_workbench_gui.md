@@ -28,6 +28,14 @@ lost, absent or unverified. A strict export exposes the reason for a refusal.
 The native scientific JSON companion can be uploaded into a new Scene with
 the same underlying scientific fingerprint.
 
+A chemistry report lists its rings in MolCrysKit cycle order, and a
+validation report lists its checks. **Highlight N sites** on a ring or finding
+selects every drawn atom of those source sites in the viewport, including
+periodic copies. The status line counts sites that are not drawn. The button is
+offered only while the report matches the current source; it changes the
+selection, not the report or structure. Target-validation findings have no
+button because their site IDs belong to the other structure.
+
 For interaction and polyhedron-network reports, select a contact to inspect
 its source identities, periodic image and geometry. Filter by interaction
 kind or conditional network. A network result exposes its translation rank
@@ -85,7 +93,8 @@ Routes below use the `/api/v2` prefix.
 
 | Route | Request and result |
 |---|---|
-| `GET /science/scenes/<scene_id>` | Scientific ref, fingerprint, current artifact ID, viewport-selected scientific site IDs/images and paged source-site options. Supply `q`, `offset` and `limit` (1–200) to search them. |
+| `GET /science/scenes/<scene_id>` | Scientific ref, fingerprint, current artifact ID, viewport-selected scientific site IDs/images and paged source-site options. Supply `q`, `offset` and `limit` (1–200) to search them. An image is the lattice translation from the source site to the drawn atom, including the translation of a compact formula unit. |
+| `POST /science/scenes/<scene_id>/targets` | `{"site_ids":[...],"fingerprint":"..."}` returns `targets` (viewport atom selection targets for every drawn copy) and `missing_site_ids`. A fingerprint other than the current source is refused. Read-only; post the targets to `/selection/targets` to select them. |
 | `POST /science/artifacts/<id>/views` | `{"index":0,"reference":"source"}` draws a source/output pair. An integer reference compares two generated members. A source-free construction shows its selected output. Two-input reports can compare their inputs. Use `{"view_mode":"native"}` for the signed periodic graph, symmetry groups or marginal occupancy projection. For paths, the index selects one archived frame, and `view_mode` selects `motion` or `cell`. Pass `contact_id` for a source-linked contact view and `format` of `png`, `svg` or `pdf` for its output. `{"mode":"gif"}` schedules a labelled GIF for up to 128 path images. Poll the returned scientific job ID. |
 | `GET /science/artifacts/<id>/views/<job_id>/export` | A ZIP for the completed view job, including the scientific manifest and view recipe |
 | `POST /science/artifacts/<id>/figure` | Bind the result first. Supply its Scene ID, structure ID, expected revision, render revision, actual page camera and a base64-encoded PNG. For a Plotly frame carrying ORTEP metadata, include the optional `captured_ortep_adp` object from its layout. The download records it in `view.json` under `captured_render_metadata.ortep_adp` alongside the browser camera and image. The server checks the source binding and frame revisions for every capture. |

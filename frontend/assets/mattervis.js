@@ -2902,7 +2902,7 @@
     } else if (nextMode === "toggle") {
       const found = targets.findIndex(function(item){return item.kind===target.kind&&item.id===target.id;});
       if (found >= 0) targets.splice(found, 1); else targets.push(target);
-    } else targets = [target];
+    } else targets = [].concat(target);
     if (!synchronizeSelection(targets, true, nextMode)) return false;
     if (gd && window.MatterVisScenePicking) window.MatterVisScenePicking.paint(gd, targets, lastHovered);
     return true;

@@ -8,7 +8,7 @@ from struct import unpack
 
 from flask import jsonify, request, send_file
 
-from ..app.science_views import artifact_views, figure_package, path_movie, scene_context
+from ..app.science_views import artifact_views, figure_package, path_movie, scene_context, site_targets
 from ..effects.errors import RevisionConflict, ValidationError
 from .v2_science import required_ref, workbench
 
@@ -42,6 +42,11 @@ def register_science_view_routes(v2, backend):
     def scientific_scene_context(scene_id):
         return jsonify(scene_context(backend, scene_id, request.args.get("q", ""),
                                      int(request.args.get("offset", 0)), int(request.args.get("limit", 80))))
+
+    @v2.post("/science/scenes/<scene_id>/targets")
+    def scientific_site_targets(scene_id):
+        body = request.get_json() or {}
+        return jsonify(site_targets(backend, scene_id, body.get("site_ids"), body.get("fingerprint")))
 
     @v2.post("/science/artifacts/<artifact_id>/views")
     def scientific_artifact_views(artifact_id):

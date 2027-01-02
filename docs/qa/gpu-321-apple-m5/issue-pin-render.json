@@ -1,0 +1,224 @@
+{
+  "backend": "gpu",
+  "camera": {
+    "far": 17.718879761429616,
+    "fov_y_deg": 45.0,
+    "near": 1.6108072510390556,
+    "ortho_scale": 3.4720000000000004,
+    "position": [
+      2.8199999999999994,
+      2.8199999999999994,
+      12.484843506234336
+    ],
+    "projection": "orthographic",
+    "target": [
+      2.82,
+      2.82,
+      2.8200000000000003
+    ],
+    "up": [
+      -3.749399456654644e-33,
+      1.0,
+      6.123233995736766e-17
+    ]
+  },
+  "install": "python -m pip install \"matter-vis[gpu]\"",
+  "ok": true,
+  "output": {
+    "bytes": 22157,
+    "format": "png",
+    "path": "<out>/nacl-gpu.png",
+    "sha256": "304bd2472023dc13ed5807047297092c1ee17b9160194a9b57e3092303e799ba"
+  },
+  "polyhedra": [],
+  "result": {
+    "backend": "gpu",
+    "format": "png",
+    "height": 720,
+    "metadata": {
+      "actual_backend": "gpu",
+      "atom_property_color": null,
+      "camera": {
+        "far": 17.718879761429616,
+        "fov_y_deg": 45.0,
+        "near": 1.6108072510390556,
+        "ortho_scale": 3.4720000000000004,
+        "position": [
+          2.8199999999999994,
+          2.8199999999999994,
+          12.484843506234336
+        ],
+        "projection": "orthographic",
+        "target": [
+          2.82,
+          2.82,
+          2.8200000000000003
+        ],
+        "up": [
+          -3.749399456654644e-33,
+          1.0,
+          6.123233995736766e-17
+        ]
+      },
+      "fallback": null,
+      "formats": {
+        "color": "rgba8unorm",
+        "depth": "depth32float"
+      },
+      "gpu": {
+        "adapter_backend": "Metal",
+        "adapter_name": "Apple M5",
+        "available": true,
+        "backend": "wgpu",
+        "device_name": "Apple M5",
+        "hardware_accelerated": true,
+        "reason": null,
+        "wgpu_version": "0.31.0"
+      },
+      "install": "python -m pip install \"matter-vis[gpu]\"",
+      "packet_count": 29,
+      "raster_passes": {
+        "cpu_overlay": [
+          "unit-cell"
+        ],
+        "cpu_overlay_is_fallback": false,
+        "cpu_overlay_reason": "Intended composite for lines wider than one pixel, depth-disabled strokes, ORTEP hatch, and ORTEP principal axes. Unsupported geometry raises GPUUnsupportedError instead of moving to this pass.",
+        "gpu": [
+          "atom:0:Na1",
+          "atom:10:Cl1",
+          "atom:11:Cl1",
+          "atom:1:Na1",
+          "atom:2:Na1",
+          "atom:3:Na1",
+          "atom:4:Na1",
+          "atom:5:Na1",
+          "atom:6:Na1",
+          "atom:7:Na1",
+          "atom:8:Cl1",
+          "atom:9:Cl1",
+          "bond:0:0-8:a",
+          "bond:0:0-8:b",
+          "bond:1:1-9:a",
+          "bond:1:1-9:b",
+          "bond:2:2-10:a",
+          "bond:2:2-10:b",
+          "bond:3:3-11:a",
+          "bond:3:3-11:b",
+          "bond:4:4-8:a",
+          "bond:4:4-8:b",
+          "bond:5:5-9:a",
+          "bond:5:5-9:b",
+          "bond:6:6-10:a",
+          "bond:6:6-10:b",
+          "bond:7:7-11:a",
+          "bond:7:7-11:b"
+        ]
+      },
+      "requested_backend": "gpu",
+      "requirements": {
+        "available": true,
+        "capabilities": [
+          "core",
+          "gpu"
+        ],
+        "capability_details": [
+          {
+            "available": true,
+            "description": "CPU 3D and Matplotlib 2D PNG/PDF/SVG, structure inspection, ORTEP, rings, and polyhedra",
+            "extra": null,
+            "includes": [],
+            "install": "python -m pip install \"matter-vis\"",
+            "name": "core",
+            "note": "Requires BondRecord.role and MolecularCrystal.get_connectivity_report(). The published window is molcrys-kit>=0.8.0,<0.9.0 once that API is on PyPI. This checkout pins the commit in pyproject.toml; PyPI 0.8.0 does not provide those fields.",
+            "packages": [
+              "numpy",
+              "ase",
+              "matplotlib",
+              "pillow",
+              "molcrys-kit"
+            ]
+          },
+          {
+            "available": true,
+            "description": "Optional native offscreen GPU PNG renderer (wgpu)",
+            "extra": "gpu",
+            "includes": [],
+            "install": "python -m pip install \"matter-vis[gpu]\"",
+            "name": "gpu",
+            "note": "Requires a wgpu adapter and device that can render offscreen; hardware and software adapters are reported separately.",
+            "packages": [
+              "wgpu"
+            ],
+            "probe": {
+              "adapter": {
+                "adapter_type": "IntegratedGPU",
+                "device": "Apple M5",
+                "summary": "Apple M5 (IntegratedGPU) via Metal"
+              },
+              "adapter_detected": true,
+              "available": true,
+              "device_initialized": true,
+              "error": null,
+              "hardware_accelerated": true,
+              "installed": true
+            }
+          }
+        ],
+        "extras": [
+          "gpu"
+        ],
+        "install": "python -m pip install \"matter-vis[gpu]\"",
+        "missing_capabilities": [],
+        "notes": [
+          "Requires BondRecord.role and MolecularCrystal.get_connectivity_report(). The published window is molcrys-kit>=0.8.0,<0.9.0 once that API is on PyPI. This checkout pins the commit in pyproject.toml; PyPI 0.8.0 does not provide those fields.",
+          "Requires a wgpu adapter and device that can render offscreen; hardware and software adapters are reported separately."
+        ],
+        "requested": [
+          "png",
+          "gpu"
+        ],
+        "schema": "mattervis.requirements/v1"
+      },
+      "source": {
+        "frame": 0,
+        "input_format": "cif",
+        "path": "<repo>/benchmarks/structures/ionic_nacl.cif",
+        "selected_frames": [
+          0
+        ],
+        "sha256": "66877bf6cf76c914ca5bb6027e9b92bc6d8854a8d68b6d338102c0d55fbf9aee"
+      },
+      "timing_s": {
+        "device_render": 2.9726078340318054,
+        "draw": 0.051736250054091215,
+        "overlay_encode": 0.12905750004574656,
+        "packet_assembly": 0.005147292045876384,
+        "plan": 0.005147292045876384,
+        "probe": 0.020648916950449347,
+        "readback": 0.46168670803308487,
+        "total": 3.140742292162031,
+        "upload": 1.797777917003259
+      }
+    },
+    "output_sha256": "304bd2472023dc13ed5807047297092c1ee17b9160194a9b57e3092303e799ba",
+    "plan_sha256": "ea9ffd58e7cd0100500b8d547378431dc32088d33dbb45ef2aa913ad2bbbe95d",
+    "schema": "mattervis.render-result/v1",
+    "warnings": [],
+    "width": 900
+  },
+  "schema": "mattervis.render-result/v1",
+  "source": {
+    "frame": 0,
+    "input_format": "cif",
+    "path": "<repo>/benchmarks/structures/ionic_nacl.cif",
+    "selected_frames": [
+      0
+    ],
+    "sha256": "66877bf6cf76c914ca5bb6027e9b92bc6d8854a8d68b6d338102c0d55fbf9aee"
+  },
+  "style_groups": {
+    "atom": [],
+    "bond": []
+  },
+  "warnings": []
+}

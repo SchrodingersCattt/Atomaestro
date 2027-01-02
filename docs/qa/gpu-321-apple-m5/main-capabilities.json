@@ -1,0 +1,65 @@
+{
+  "available": true,
+  "capabilities": [
+    "core",
+    "gpu"
+  ],
+  "capability_details": [
+    {
+      "available": true,
+      "description": "CPU 3D and Matplotlib 2D PNG/PDF/SVG, structure inspection, ORTEP, rings, and polyhedra",
+      "extra": null,
+      "includes": [],
+      "install": "python -m pip install \"atomaestro\"",
+      "name": "core",
+      "note": "Requires BondRecord.role and MolecularCrystal.get_connectivity_report(). Install molcrys-kit[desktop]>=0.11.2,<0.12.0. The desktop extra supplies ASE, pymatgen, SciPy, spglib, and defusedxml; core MolCrysKit does not.",
+      "packages": [
+        "numpy",
+        "ase",
+        "matplotlib",
+        "pillow",
+        "molcrys-kit",
+        "pydantic",
+        "platformdirs"
+      ]
+    },
+    {
+      "available": true,
+      "description": "Optional native offscreen GPU PNG renderer (wgpu)",
+      "extra": "gpu",
+      "includes": [],
+      "install": "python -m pip install \"atomaestro[gpu]\"",
+      "name": "gpu",
+      "note": "Requires a wgpu adapter and device that can render offscreen; hardware and software adapters are reported separately.",
+      "packages": [
+        "wgpu"
+      ],
+      "probe": {
+        "adapter": {
+          "adapter_type": "IntegratedGPU",
+          "device": "Apple M5",
+          "summary": "Apple M5 (IntegratedGPU) via Metal"
+        },
+        "adapter_detected": true,
+        "available": true,
+        "device_initialized": true,
+        "error": null,
+        "hardware_accelerated": true,
+        "installed": true
+      }
+    }
+  ],
+  "extras": [
+    "gpu"
+  ],
+  "install": "python -m pip install \"atomaestro[gpu]\"",
+  "missing_capabilities": [],
+  "notes": [
+    "Requires BondRecord.role and MolecularCrystal.get_connectivity_report(). Install molcrys-kit[desktop]>=0.11.2,<0.12.0. The desktop extra supplies ASE, pymatgen, SciPy, spglib, and defusedxml; core MolCrysKit does not.",
+    "Requires a wgpu adapter and device that can render offscreen; hardware and software adapters are reported separately."
+  ],
+  "requested": [
+    "gpu"
+  ],
+  "schema": "mattervis.requirements/v1"
+}

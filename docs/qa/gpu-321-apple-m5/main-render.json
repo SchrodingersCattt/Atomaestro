@@ -1,0 +1,289 @@
+{
+  "backend": "gpu",
+  "camera": {
+    "far": 19.458367622546458,
+    "fov_y_deg": 45.0,
+    "near": 1.7689425111405868,
+    "ortho_scale": 3.778962263223523,
+    "position": [
+      3.190185575499736,
+      3.190411220006789,
+      13.420727901692327
+    ],
+    "projection": "orthographic",
+    "target": [
+      2.8200000000000003,
+      2.820000000000001,
+      2.8200000000000007
+    ],
+    "up": [
+      -0.0012179748700879352,
+      0.9993908270190958,
+      -0.034878236872062596
+    ]
+  },
+  "camera_fit": {
+    "aabb_max": [
+      6.093999999999999,
+      6.093999999999999,
+      6.094
+    ],
+    "aabb_min": [
+      -0.45400000000000035,
+      -0.454,
+      -0.454
+    ],
+    "includes_cell": true,
+    "mode": "structure",
+    "target": [
+      2.8200000000000003,
+      2.820000000000001,
+      2.8200000000000007
+    ],
+    "viewpoint": {
+      "axis": "c*",
+      "best_score": 0.7203313697319138,
+      "candidates_scored": 6,
+      "defaults_version": 2,
+      "direction": [
+        0.03487823687206259,
+        0.03489949670250091,
+        0.9987820251299122
+      ],
+      "entry": "render",
+      "pitch": 2.0,
+      "preference_margin": 0.05,
+      "reason": null,
+      "reference_canvas": {
+        "height": 360,
+        "scale": 1.0,
+        "width": 420
+      },
+      "requested_strategy": "axis_tilt",
+      "score": 0.7203313697319138,
+      "selection": "scored",
+      "sense": "+",
+      "strategy": "axis_tilt",
+      "terms": {
+        "cE": 0.0019577873568153324,
+        "fill": 0.8562855458680481,
+        "hA": 0.32001236497277985,
+        "hE": 0.7248652077386616
+      },
+      "tilt_weight": null,
+      "up": [
+        -0.001217974870087935,
+        0.9993908270190957,
+        -0.03487823687206259
+      ],
+      "vertical": "b",
+      "warnings": [],
+      "yaw": 2.0
+    }
+  },
+  "install": "python -m pip install \"atomaestro[gpu]\"",
+  "ok": true,
+  "output": {
+    "bytes": 41959,
+    "format": "png",
+    "path": "<out>/nacl-gpu.png",
+    "sha256": "d95cf1b43570bab6041d0b015dd1d9de00ef92b18193eb157fae687ff3b441a4"
+  },
+  "polyhedra": [],
+  "result": {
+    "backend": "gpu",
+    "format": "png",
+    "height": 720,
+    "metadata": {
+      "actual_backend": "gpu",
+      "atom_property_color": null,
+      "camera": {
+        "far": 19.458367622546458,
+        "fov_y_deg": 45.0,
+        "near": 1.7689425111405868,
+        "ortho_scale": 3.778962263223523,
+        "position": [
+          3.190185575499736,
+          3.190411220006789,
+          13.420727901692327
+        ],
+        "projection": "orthographic",
+        "target": [
+          2.8200000000000003,
+          2.820000000000001,
+          2.8200000000000007
+        ],
+        "up": [
+          -0.0012179748700879352,
+          0.9993908270190958,
+          -0.034878236872062596
+        ]
+      },
+      "fallback": null,
+      "formats": {
+        "color": "rgba8unorm",
+        "depth": "depth32float"
+      },
+      "gpu": {
+        "adapter_backend": "Metal",
+        "adapter_name": "Apple M5",
+        "available": true,
+        "backend": "wgpu",
+        "device_name": "Apple M5",
+        "hardware_accelerated": true,
+        "reason": null,
+        "wgpu_version": "0.31.0"
+      },
+      "install": "python -m pip install \"atomaestro[gpu]\"",
+      "packet_count": 29,
+      "raster_passes": {
+        "cpu_overlay": [
+          "unit-cell"
+        ],
+        "cpu_overlay_is_fallback": false,
+        "cpu_overlay_reason": "Intended composite for lines wider than one pixel, depth-disabled strokes, ORTEP hatch, and ORTEP principal axes. Unsupported geometry raises GPUUnsupportedError instead of moving to this pass.",
+        "gpu": [
+          "atom:0:Na1",
+          "atom:10:Cl1",
+          "atom:11:Cl1",
+          "atom:1:Na1",
+          "atom:2:Na1",
+          "atom:3:Na1",
+          "atom:4:Na1",
+          "atom:5:Na1",
+          "atom:6:Na1",
+          "atom:7:Na1",
+          "atom:8:Cl1",
+          "atom:9:Cl1",
+          "bond:0:0-8:a",
+          "bond:0:0-8:b",
+          "bond:1:1-9:a",
+          "bond:1:1-9:b",
+          "bond:2:2-10:a",
+          "bond:2:2-10:b",
+          "bond:3:3-11:a",
+          "bond:3:3-11:b",
+          "bond:4:4-8:a",
+          "bond:4:4-8:b",
+          "bond:5:5-9:a",
+          "bond:5:5-9:b",
+          "bond:6:6-10:a",
+          "bond:6:6-10:b",
+          "bond:7:7-11:a",
+          "bond:7:7-11:b"
+        ]
+      },
+      "requested_backend": "gpu",
+      "requirements": {
+        "available": true,
+        "capabilities": [
+          "core",
+          "gpu"
+        ],
+        "capability_details": [
+          {
+            "available": true,
+            "description": "CPU 3D and Matplotlib 2D PNG/PDF/SVG, structure inspection, ORTEP, rings, and polyhedra",
+            "extra": null,
+            "includes": [],
+            "install": "python -m pip install \"atomaestro\"",
+            "name": "core",
+            "note": "Requires BondRecord.role and MolecularCrystal.get_connectivity_report(). Install molcrys-kit[desktop]>=0.11.2,<0.12.0. The desktop extra supplies ASE, pymatgen, SciPy, spglib, and defusedxml; core MolCrysKit does not.",
+            "packages": [
+              "numpy",
+              "ase",
+              "matplotlib",
+              "pillow",
+              "molcrys-kit",
+              "pydantic",
+              "platformdirs"
+            ]
+          },
+          {
+            "available": true,
+            "description": "Optional native offscreen GPU PNG renderer (wgpu)",
+            "extra": "gpu",
+            "includes": [],
+            "install": "python -m pip install \"atomaestro[gpu]\"",
+            "name": "gpu",
+            "note": "Requires a wgpu adapter and device that can render offscreen; hardware and software adapters are reported separately.",
+            "packages": [
+              "wgpu"
+            ],
+            "probe": {
+              "adapter": {
+                "adapter_type": "IntegratedGPU",
+                "device": "Apple M5",
+                "summary": "Apple M5 (IntegratedGPU) via Metal"
+              },
+              "adapter_detected": true,
+              "available": true,
+              "device_initialized": true,
+              "error": null,
+              "hardware_accelerated": true,
+              "installed": true
+            }
+          }
+        ],
+        "extras": [
+          "gpu"
+        ],
+        "install": "python -m pip install \"atomaestro[gpu]\"",
+        "missing_capabilities": [],
+        "notes": [
+          "Requires BondRecord.role and MolecularCrystal.get_connectivity_report(). Install molcrys-kit[desktop]>=0.11.2,<0.12.0. The desktop extra supplies ASE, pymatgen, SciPy, spglib, and defusedxml; core MolCrysKit does not.",
+          "Requires a wgpu adapter and device that can render offscreen; hardware and software adapters are reported separately."
+        ],
+        "requested": [
+          "png",
+          "gpu"
+        ],
+        "schema": "mattervis.requirements/v1"
+      },
+      "source": {
+        "frame": 0,
+        "input_format": "cif",
+        "path": "<repo>/benchmarks/structures/ionic_nacl.cif",
+        "selected_frames": [
+          0
+        ],
+        "sha256": "66877bf6cf76c914ca5bb6027e9b92bc6d8854a8d68b6d338102c0d55fbf9aee"
+      },
+      "timing_s": {
+        "device_render": 5.641615374945104,
+        "draw": 0.04178433399647474,
+        "overlay_encode": 2.2912231672089547,
+        "packet_assembly": 0.003365582786500454,
+        "plan": 0.003365582786500454,
+        "probe": 0.004952667048200965,
+        "readback": 0.3424445001874119,
+        "total": 7.945298999780789,
+        "upload": 3.892015957972035
+      }
+    },
+    "output_sha256": "d95cf1b43570bab6041d0b015dd1d9de00ef92b18193eb157fae687ff3b441a4",
+    "plan_sha256": "5dcbec3a0083759614ac11e8e2cf6d44b93e2a00319b7aa0e8673d4c732b04e8",
+    "schema": "mattervis.render-result/v1",
+    "warnings": [
+      "periodic bond fade omitted: backend 'gpu' cannot express along-bond opacity"
+    ],
+    "width": 900
+  },
+  "schema": "mattervis.render-result/v1",
+  "source": {
+    "frame": 0,
+    "input_format": "cif",
+    "path": "<repo>/benchmarks/structures/ionic_nacl.cif",
+    "selected_frames": [
+      0
+    ],
+    "sha256": "66877bf6cf76c914ca5bb6027e9b92bc6d8854a8d68b6d338102c0d55fbf9aee"
+  },
+  "style_groups": {
+    "atom": [],
+    "bond": []
+  },
+  "warnings": [
+    "periodic bond fade omitted: backend 'gpu' cannot express along-bond opacity"
+  ]
+}

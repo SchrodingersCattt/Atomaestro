@@ -438,6 +438,7 @@ jobs:
         run: |
           python -m mat_viewer.perf.runner --smoke \
             --output benchmark-smoke.json --csv benchmark-smoke.csv
+          python -m mat_viewer.perf.stages --smoke --output benchmark-stages.json
 
       - name: Measure scientific cache replay and cell scaling
         env:
@@ -453,6 +454,7 @@ jobs:
           path: |
             benchmark-smoke.json
             benchmark-smoke.csv
+            benchmark-stages.json
             scientific-benchmark.json
             ci-diagnostics/
           if-no-files-found: ignore

@@ -354,6 +354,15 @@ class AsyncRenderWorker:
         # request created for a build that was already in flight.
         return bool(self._request_render(current, reason=reason, force=True))
 
+    def _release_topology(self, cache_key: tuple[Any, ...]) -> None:
+        """Forget one finished or abandoned topology build."""
+        with self._lock:
+            self._pending.discard(cache_key)
+            self._topology_futures.pop(cache_key, None)
+            for scene_key, latest in list(self._latest_topology_by_scene.items()):
+                if latest == cache_key:
+                    del self._latest_topology_by_scene[scene_key]
+
     def request_topology(self, state: dict[str, Any], context: dict[str, Any]) -> bool:
         state = copy.deepcopy(state)
         cache_key = context["cache_key"]
@@ -389,17 +398,14 @@ class AsyncRenderWorker:
             try:
                 future = self._finalize_pool.submit(compute_topology_geometry_payload, payload)
             except Exception as exc:
-                with self._lock:
-                    self._pending.discard(cache_key)
-                    self._topology_futures.pop(cache_key, None)
+                self._release_topology(cache_key)
                 self._report_error(state, exc)
                 return False
 
         def finish(fut: Future) -> None:
             with self._lock:
                 if self._closed or fut.cancelled():
-                    self._pending.discard(cache_key)
-                    self._topology_futures.pop(cache_key, None)
+                    self._release_topology(cache_key)
                     return
             try:
                 finalizer = self._finalize_pool.submit(
@@ -407,16 +413,12 @@ class AsyncRenderWorker:
                 )
                 finalizer.add_done_callback(cleanup)
             except Exception as exc:
-                with self._lock:
-                    self._pending.discard(cache_key)
-                    self._topology_futures.pop(cache_key, None)
+                self._release_topology(cache_key)
                 self._report_error(state, exc)
 
         def cleanup(fut: Future) -> None:
             if fut.cancelled():
-                with self._lock:
-                    self._pending.discard(cache_key)
-                    self._topology_futures.pop(cache_key, None)
+                self._release_topology(cache_key)
 
         future.add_done_callback(finish)
         return True
@@ -454,9 +456,7 @@ class AsyncRenderWorker:
         except Exception as exc:
             self._report_error(state, exc)
         finally:
-            with self._lock:
-                self._pending.discard(cache_key)
-                self._topology_futures.pop(cache_key, None)
+            self._release_topology(cache_key)
 
     def prewarm(self, state: dict[str, Any]) -> None:
         self._request_render(state, reason="prewarm-ready")
@@ -561,6 +561,10 @@ class AsyncRenderWorker:
             with self._lock:
                 self._pending_render.discard(render_key)
                 self._render_futures.pop(render_key, None)
+                # Only a queued or running build needs this; keeping it
+                # would retain one state key per scene ever rendered.
+                if self._latest_render_by_scene.get(scene_id) == render_key:
+                    del self._latest_render_by_scene[scene_id]
             if not future.cancelled():
                 exc = future.exception()
                 if exc is not None:

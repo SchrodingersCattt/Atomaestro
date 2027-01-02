@@ -50,6 +50,11 @@ class _SceneBackendMixin:
         )
         del stack[:-8]
 
+    def _drop_scene_diagnostics(self, scene_id: str) -> None:
+        """Forget the last-edit and recommendation records of a closed scene."""
+        self._last_update_kind_by_scene.pop(str(scene_id), None)
+        getattr(self, "_view_recommendations", {}).pop(str(scene_id), None)
+
     @_scene_transaction
     def undo_scene_close(self) -> dict[str, Any]:
         """Restore the most recently closed scene set, if one exists."""
@@ -468,6 +473,7 @@ class _SceneBackendMixin:
         self._camera_revisions.pop(str(scene_id), None)
         from .camera_helpers import _drop_camera_commit_seq
         _drop_camera_commit_seq(self, scene_id)
+        self._drop_scene_diagnostics(scene_id)
         pending_map = getattr(self, "_pending_by_scene", None)
         if isinstance(pending_map, dict):
             pending_map.pop(str(scene_id), None)
@@ -508,6 +514,7 @@ class _SceneBackendMixin:
             self._camera_revisions.pop(str(scene_id), None)
             from .camera_helpers import _drop_camera_commit_seq
             _drop_camera_commit_seq(self, scene_id)
+            self._drop_scene_diagnostics(scene_id)
             pending_map = getattr(self, "_pending_by_scene", None)
             if isinstance(pending_map, dict):
                 pending_map.pop(str(scene_id), None)

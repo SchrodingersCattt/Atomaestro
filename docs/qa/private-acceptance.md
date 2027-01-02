@@ -60,7 +60,10 @@ coordinates, raw diagnostics, identifiers and filenames.
 ## Second physical GPU (#321)
 
 [Physical Intel Iris Xe evidence for the 0.0.8 release and the issue pin](https://github.com/SchrodingersCattt/Atomaestro/issues/321#issuecomment-7830378709)
-is recorded separately. The following is a blank reproduction template.
+and
+[Apple M5 (Metal) receipts for the issue pin and main](gpu-321-apple-m5/README.md)
+are recorded separately.
+The following is a blank reproduction template.
 
 Run on a verified physical GPU other than NVIDIA A800-SXM4-80GB. Make
 separate clean worktrees and Python environments for the issue pin

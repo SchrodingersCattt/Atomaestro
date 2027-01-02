@@ -1,6 +1,7 @@
 """Scientific truth and portability of chemistry, interactions and periodic networks."""
 
 from pathlib import Path
+from types import SimpleNamespace
 import json
 
 import numpy as np
@@ -15,6 +16,7 @@ from molcrys_kit.structures.crystal import MolecularCrystal
 from mat_viewer.effects import EffectSession
 from mat_viewer.cli import main
 from mat_viewer.structure.molcrys_bridge import chemistry_records
+from mat_viewer.workbench.analysis import ValidationOptions, validate
 from mat_viewer.workbench.artifact_projection import artifact_views
 from mat_viewer.workbench.service import ScientificWorkbench, import_file
 
@@ -155,6 +157,26 @@ def test_explicit_validation_profiles_and_reference_checks(contacts):
         ]
         == "failed"
     )
+
+
+def test_a_source_molecule_outside_the_home_cell_is_the_same_crystal():
+    atoms = molecule("H2O", cell=[10.0, 10.0, 10.0], pbc=True)
+    atoms.positions += (-0.5, 5.0, 5.0) - atoms.positions.mean(axis=0)
+    crystal = MolecularCrystal(atoms.cell.array, [atoms], (True, True, True))
+    assert not check_cell_integrity(crystal).checks["molecule_centroids_in_cell"]
+    inputs = SimpleNamespace(
+        crystal=crystal,
+        target=None,
+        snapshot=SimpleNamespace(
+            sites=[SimpleNamespace(global_index=i, site_id=f"s{i}") for i in range(3)]
+        ),
+    )
+
+    product = validate(inputs, ValidationOptions())
+
+    assert product.data["status"] == "passed", product.data["checks"]
+    assert product.warnings
+    assert not product.data["cell_integrity"]["checks"]["molecule_centroids_in_cell"]
 
 
 def test_cli_returns_the_same_contact_geometry(contacts, capsys):

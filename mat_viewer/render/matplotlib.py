@@ -276,14 +276,22 @@ def render(plan: RenderPlan, output: str | Path | None = None) -> RenderResult:
     dpi = 100.0 * max(1, int(plan.metadata.get("scale", 1)))
     figure = build_figure(plan, dpi=dpi)
     buffer = BytesIO()
-    figure.savefig(
-        buffer,
-        format=output_format,
-        dpi=dpi,
-        facecolor=_rgba(plan.background),
-        edgecolor="none",
-        metadata={"Creator": "MatterVis", **ortep_figure_metadata(plan.metadata.get("ortep_adp"), output_format)},
-    )
+    # Without a date and with element ids drawn from the plan, the same plan
+    # writes the same bytes and ``output_sha256`` can be checked later.
+    undated = {"svg": {"Date": None}, "pdf": {"CreationDate": None}}.get(output_format, {})
+    with plt.rc_context({"svg.hashsalt": plan.fingerprint()}):
+        figure.savefig(
+            buffer,
+            format=output_format,
+            dpi=dpi,
+            facecolor=_rgba(plan.background),
+            edgecolor="none",
+            metadata={
+                "Creator": "MatterVis",
+                **undated,
+                **ortep_figure_metadata(plan.metadata.get("ortep_adp"), output_format),
+            },
+        )
     plt.close(figure)
     data = buffer.getvalue()
     if destination is not None:

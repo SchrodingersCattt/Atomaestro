@@ -494,7 +494,7 @@ molecule clipping.
 | --stride N | 1 | Keep every Nth selected animation frame |
 | --fps FPS | 12 | Video playback rate; never used as physical simulation time |
 | --frame-duration SECONDS | - | Alternative to `--fps`; seconds per frame |
-| --repeat NX NY NZ | 1 1 1 | Repeat each periodic frame before workload selection |
+| --repeat NX NY NZ | 1 1 1 | Repeat each periodic frame before workload selection, in both the general and batch renderers. Cube and non-periodic input are rejected by the general renderer |
 | --workers N | automatic | Bound CPU animation workers |
 | --display-time UNIT | off | Draw physical time in `fs`, `ps`, or `ns` on every frame |
 | --time-step DT | - | MD integrator timestep |

@@ -184,6 +184,12 @@ def _fade_cylinder(
     stamped = dict(metadata)
     if ramp is not None:
         stamped[PERIODIC_FADE_RAMP] = (float(ramp[0]), float(ramp[1]))
+    # An uncapped end is a joint with the other half. The raster cylinder has
+    # round ends by default, which would composite that joint twice.
+    if not cap_start:
+        stamped["_raster_flat_start"] = True
+    if not cap_end:
+        stamped["_raster_flat_end"] = True
     return cylinder_primitive(
         semantic_id,
         start,

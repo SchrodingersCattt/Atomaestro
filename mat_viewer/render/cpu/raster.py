@@ -636,6 +636,11 @@ def _rasterize_cylinder(
     inside = distance_squared <= half_width * half_width
     if primitive.metadata.get("_raster_flat_ends"):
         inside &= (along >= 0.0) & (along <= 1.0)
+    # Half-open, so a pixel centre on a shared joint is painted once.
+    if primitive.metadata.get("_raster_flat_start"):
+        inside &= along >= 0.0
+    if primitive.metadata.get("_raster_flat_end"):
+        inside &= along < 1.0
     if transform.spec.projection == "perspective":
         reciprocal = (1.0 - parameter) / projected.depth[
             0

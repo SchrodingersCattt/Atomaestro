@@ -52,6 +52,8 @@ ZOOM_REACH_TOLERANCE = 0.05
 
 def _model() -> dict:
     sites = [list(site) for site in CANONICAL.sites]
+    from mat_viewer.render import webgl
+
     return {
         "edges": [],
         "name": "scale pair",
@@ -61,6 +63,8 @@ def _model() -> dict:
             [*sites[1], ATOM_B_WEBGL, "C", "B1", None, CANONICAL.atom_radius],
         ],
         "bond_radius": CANONICAL.bond_radius,
+        "cell_radius": webgl.CELL_EDGE_RADIUS_A,
+        "edge_radius": webgl.HULL_EDGE_RADIUS_A,
         "bonds": [[*sites[0], *sites[1], 0, 1]],
         "cell": CANONICAL.cell_matrix.tolist(),
         "camera": {

@@ -170,5 +170,66 @@ def test_webgl_model_ships_the_drawn_radius_and_the_bond_radius():
     assert model["atoms"][0][7] == pytest.approx(0.24)
     assert model["atoms"][1][7] == pytest.approx(0.35)
     script = (webgl.Path(webgl.__file__).with_name("assets") / "crystal_gl.js").read_text(encoding="utf8")
-    assert "const r=a[7];" in script and "s.bond_radius" in script
+    assert "const r=a[7];" in script and "b[9]??s.bond_radius" in script
     assert ".087" not in script and ".47:" not in script
+
+
+def test_webgl_model_radii_match_the_render_plan_under_group_overrides():
+    import re
+
+    from mat_viewer.render import webgl
+    from mat_viewer.render.planning import prepare_render
+
+    atoms = [
+        {"elem": "C", "label": "C1", "cart": [0.0, 0.0, 0.0], "atom_radius": atom_radius("C")},
+        {"elem": "O", "label": "O1", "cart": [1.4, 0.0, 0.0], "atom_radius": atom_radius("O")},
+        {"elem": "H", "label": "H1", "cart": [-1.1, 0.0, 0.0], "atom_radius": atom_radius("H")},
+    ]
+    bonds = [
+        {"i": i, "j": j, "start": atoms[i]["cart"], "end": atoms[j]["cart"]}
+        for i, j in ((0, 1), (0, 2))
+    ]
+    atom_groups = [{"selector": {"elements": ["O"]}, "style": "stick"}]
+    bond_groups = [{"selector": {"between_elements": ["C", "O"]}, "radius_scale": 2.0}]
+    style = {
+        "style": "ball_stick", "atom_scale": 1.0, "bond_radius": 0.12,
+        "atom_groups": atom_groups, "bond_groups": bond_groups,
+    }
+    backend = SimpleNamespace(
+        get_state=lambda key: {"style": "ball_stick", "structure": "s", "display_options": []},
+        scene_for_state=lambda state: {"draw_atoms": atoms, "bonds": bonds},
+        style_for_state=lambda state, scene=None: style,
+        get_camera=lambda key: {},
+    )
+    model = webgl.viewport_model(backend, "a")
+    plan = prepare_render(
+        {"draw_atoms": atoms, "bonds": bonds},
+        atom_groups=atom_groups,
+        bond_groups=bond_groups,
+        render={"representation": "ball_stick", "bond_radius": 0.12, "show_cell": False},
+    )
+    sphere, stick = {}, {}
+    for primitive in plan.primitives:
+        kind, _, key = primitive.semantic_id.partition(":")
+        if kind == "atom":
+            centre = np.mean(primitive.vertices, axis=0)
+            radius = np.linalg.norm(primitive.vertices - centre, axis=1).max()
+            sphere[key.split(":")[0]] = float(radius)
+        elif kind == "bond":
+            ends = key.split(":")[1]
+            i, j = map(int, ends.split("-")[:2])
+            start = np.asarray(atoms[i]["cart"])
+            axis = np.asarray(atoms[j]["cart"]) - start
+            axis /= np.linalg.norm(axis)
+            offset = primitive.vertices - start
+            radial = np.linalg.norm(offset - np.outer(offset @ axis, axis), axis=1)
+            stick[f"{i}-{j}"] = max(stick.get(f"{i}-{j}", 0.0), float(radial.max()))
+    for index, site in enumerate(model["atoms"]):
+        assert site[7] == pytest.approx(sphere[str(index)], rel=1e-3)
+    for link in model["bonds"]:
+        assert link[9] == pytest.approx(stick[f"{link[6]}-{link[7]}"], rel=1e-3)
+    assert [link[9] for link in model["bonds"]] == pytest.approx([0.24, 0.12])
+    script = (webgl.Path(webgl.__file__).with_name("assets") / "crystal_gl.js").read_text(encoding="utf8")
+    # Every tube radius comes from the payload; the script holds no radius literal.
+    for call in re.findall(r"line\((?:cell|edges|sticks),[^;]*;", script):
+        assert re.match(r"line\(\w+,\w+,\w+,(s\.cell_radius|s\.edge_radius|r),", call), call

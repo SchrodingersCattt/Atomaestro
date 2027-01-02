@@ -125,7 +125,7 @@ function prepare(gl,shapes,s){
     const p=add(mul(s.cell[(i+1)%3],j&1),mul(s.cell[(i+2)%3],j>>1));
     const q=add(p,s.cell[i]);
     if(s.box)points.push(p,q);
-    line(cell,p,q,.025,[.38,.45,.53]);
+    line(cell,p,q,s.cell_radius,[.38,.45,.53]);
   }
   const center=axes.map((_,i)=>{
     let lo=Infinity,hi=-Infinity;
@@ -134,7 +134,7 @@ function prepare(gl,shapes,s){
   });
   const radius=points.reduce((r,p)=>Math.max(r,Math.hypot(...sub(p,center))+.55),1);
   const edges=[];
-  for(const [a,b] of s.edges||[])line(edges,a,b,.042,[.46,.29,.74]);
+  for(const [a,b] of s.edges||[])line(edges,a,b,s.edge_radius,[.46,.29,.74]);
   const groups=[false,true].map(hydrogen=>{
     const balls=[],ell=[],sticks=[];
     s.atoms.forEach((a,i)=>{
@@ -149,8 +149,11 @@ function prepare(gl,shapes,s){
       const i=b[6],j=b[7];
       if((h(i)||h(j))!==hydrogen)continue;
       const a=b.slice(0,3),c=b.slice(3,6),mid=mul(add(a,c),.5),alpha=b[8]??1;
-      line(sticks,a,mid,s.bond_radius,[...colors[i],alpha]);
-      line(sticks,mid,c,s.bond_radius,[...colors[j],alpha]);
+      // Per-bond radius in Å from the server (bond groups can rescale it).
+      const r=b[9]??s.bond_radius;
+      if(!(r>0))continue;
+      line(sticks,a,mid,r,[...colors[i],alpha]);
+      line(sticks,mid,c,r,[...colors[j],alpha]);
     }
     return {balls:layers(gl,shapes[0],balls),ell:layers(gl,shapes[0],ell),sticks:layers(gl,shapes[1],sticks)};
   });

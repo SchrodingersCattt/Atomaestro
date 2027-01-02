@@ -34,10 +34,25 @@ WebGL and excludes compositor latency.
 
 The viewer draws ball-and-stick models, optional displacement ellipsoids
 with the loaded display policy, cell edges and cached coordination hull
-edges. Atom and bond sizes come from the server: each entry of a model's
-`atoms` list ends with that atom's drawn radius in Å, and the model carries
-`bond_radius`, both from the same
-[atom radius policy](agents/scene_api.md#atom-radius-policy) as every
-Python renderer. The viewer no longer uses fixed radii of its own. Missing cold topology is not calculated on a page request.
+edges. Missing cold topology is not calculated on a page request.
+
+## Radii
+
+Every drawn radius comes from the server payload, in Å; the viewer holds no
+element radius table or radius of its own.
+
+- Each entry of a model's `atoms` list has the atom's sphere radius at index
+  7, from the [atom radius policy](agents/scene_api.md#atom-radius-policy)
+  of every Python renderer, including atom-group and per-atom
+  representation overrides.
+- Each entry of `bonds` has its stick radius at index 9: `bond_radius` times
+  the bond group's `radius_scale`, as in the Plotly and CPU paths. The
+  model's `bond_radius` is the unscaled value.
+- `cell_radius` and `edge_radius` size the cell and hull tubes.
+
+Group visibility, colour, opacity and bond-group styles are not yet applied by
+this viewer, and it still draws sticks to atoms shown as `ball` or
+space-filling spheres.
+
 Use the workbench for scientific analysis, editing and publication export.
 The viewer requires WebGL 2 and keeps uploaded buffers for all open scenes.

@@ -541,13 +541,13 @@ def materialize_selection(crystal, params: Mapping[str, Any]) -> Outcome:
 
 
 def commit_disorder_candidate(crystal, params: Mapping[str, Any]) -> Outcome:
+    from ..mck_compat.disorder_resolver import DISORDER_RESOLVER_LOCK, refuse_incomplete
     retained = params.get("crystal")
     if retained is None:
         from molcrys_kit.analysis.disorder.process import (
             generate_ordered_replicas_from_disordered_sites,
         )
 
-        from ..mck_compat.disorder_resolver import DISORDER_RESOLVER_LOCK, refuse_incomplete
         from ..mck_compat.registry import require_supported_molcryskit
 
         # Regenerating a candidate runs the solver, so it takes the same gate.
@@ -574,12 +574,11 @@ def commit_disorder_candidate(crystal, params: Mapping[str, Any]) -> Outcome:
         if not 0 <= index < len(replicas):
             raise ValidationError(f"candidate_index {index} is outside the generated set")
         retained, kept = replicas[index]
-        refuse_incomplete(retained, ValidationError)
-        retained = retained.copy()
         kept_indices = [int(item) for item in kept]
     else:
-        retained = retained.copy()
         kept_indices = [int(item) for item in params.get("kept_indices") or []]
+    refuse_incomplete(retained, ValidationError)
+    retained = retained.copy()
     mappings = _match_ids(crystal, retained, command="commit_disorder_candidate")
     return Outcome(
         crystal=retained,

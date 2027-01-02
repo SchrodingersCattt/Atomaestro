@@ -5,15 +5,17 @@ nitrogen sits on an inversion centre with eight H sites of occupancy 1/2, so
 any ordered cell holds 8 C6H14N2, 8 NH4 and 24 ClO4.
 """
 
+from base64 import b64encode
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
+from mat_viewer.app.backend import ViewerBackend
 from mat_viewer.effects import EffectSession
-from mat_viewer.effects.errors import OperationRejected
-from mat_viewer.operations import disorder_ensemble
+from mat_viewer.effects.errors import OperationRejected, ValidationError
+from mat_viewer.operations import disorder as resolver, disorder_ensemble
 from mat_viewer.operations.disorder_ensemble import disorder_request, generate_realizations
 from mat_viewer.workbench.service import import_file
 
@@ -62,8 +64,9 @@ def test_dap4_realizations_keep_every_ammonium_whole(dap4, method, independent):
 
 
 def _with_findings(crystal, *causes):
-    crystal.disorder_provenance = SimpleNamespace(
-        composition_findings=tuple({"check": "hydrogen", "cause": cause} for cause in causes)
+    crystal.disorder_provenance = replace(
+        crystal.disorder_provenance,
+        composition_findings=tuple({"check": "hydrogen", "cause": cause} for cause in causes),
     )
     return crystal
 
@@ -99,3 +102,51 @@ def test_only_the_faulty_realization_is_left_out(dap4, monkeypatch):
     realizations, warnings = generate_realizations(source, snapshot, request)
     assert len(realizations) == 1
     assert [w["category"] for w in warnings].count("IncompleteRealization") == 1
+
+
+@pytest.fixture
+def viewer(tmp_path):
+    backend = ViewerBackend(preset_path=str(tmp_path / "preset.json"), root_dir=str(tmp_path))
+    contents = "data:text/plain;base64," + b64encode(DAP4.read_bytes()).decode()
+    bundle = backend.add_uploaded_bundle(contents, DAP4.name)
+    yield backend, backend.create_scene(label="dap4", structure=bundle.name)["id"]
+    backend.close()
+
+
+def _resolve_in_viewer(viewer, monkeypatch, *causes):
+    original = resolver._call_mck_replicas
+
+    def call(*args, **kwargs):
+        batch = original(*args, **kwargs)
+        # The resolver caches its crystals, so mark copies.
+        marked = [(_with_findings(crystal.copy(), *causes), kept) for crystal, kept in batch.replicas]
+        return replace(batch, replicas=marked)
+
+    monkeypatch.setattr(resolver, "_call_mck_replicas", call)
+    backend, scene = viewer
+    rows = backend.resolve_disorder(scene, method="enumerate", count=1)
+
+    def commit(**options):
+        return backend.operate(
+            "commit_disorder_candidate",
+            {"candidate_id": rows[0]["candidate_id"]},
+            scene_id=scene,
+            **options,
+        )
+
+    return rows, commit
+
+
+def test_the_viewer_cannot_commit_a_retained_incomplete_candidate(viewer, monkeypatch):
+    rows, commit = _resolve_in_viewer(viewer, monkeypatch, "resolver")
+    assert rows[0]["incomplete"] == "check=hydrogen"
+    assert "IncompleteRealization" in {w["category"] for w in rows.resolution.warnings}
+    for preview in (True, False):
+        with pytest.raises(ValidationError, match="incomplete ordered structure: check=hydrogen"):
+            commit(preview=preview)
+
+
+def test_the_viewer_commits_a_retained_complete_candidate(viewer, monkeypatch):
+    rows, commit = _resolve_in_viewer(viewer, monkeypatch, "input_disagreement")
+    assert "incomplete" not in rows[0]
+    assert commit()["status"] == "committed"

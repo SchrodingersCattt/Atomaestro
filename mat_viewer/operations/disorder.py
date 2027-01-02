@@ -9,6 +9,7 @@ from functools import lru_cache
 from typing import Any
 from .. import disorder
 
+from ..mck_compat.disorder_resolver import DISORDER_RESOLVER_LOCK
 from ..mck_compat.registry import (
     MolCrysKitCompatibilityError,
     installed_version_token,
@@ -167,7 +168,7 @@ def _invoke_mck_replicas(
     )
 
     require_supported_molcryskit()
-    with warnings.catch_warnings():
+    with DISORDER_RESOLVER_LOCK, warnings.catch_warnings():
         # MCK's resolver currently trips NumPy 2.5's shape-assignment
         # deprecation inside its geometry path. The warning is unrelated to
         # the caller's operation and pytest treats deprecations as errors.

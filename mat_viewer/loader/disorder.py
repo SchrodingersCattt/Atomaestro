@@ -515,6 +515,7 @@ generate_ordered_replicas_from_disordered_sites` for the optimal
     try:
         from molcrys_kit.analysis.disorder import generate_ordered_replicas_from_disordered_sites
 
+        from ..mck_compat.disorder_resolver import DISORDER_RESOLVER_LOCK
         from ..mck_compat.registry import require_supported_molcryskit
 
         require_supported_molcryskit()
@@ -524,9 +525,10 @@ generate_ordered_replicas_from_disordered_sites` for the optimal
             crystal = load_cif(cif_path).crystal
         else:
             crystal = _solver_crystal(crystal)
-        replicas = generate_ordered_replicas_from_disordered_sites(
-            method="optimal", crystal=crystal, return_kept_indices=True
-        )
+        with DISORDER_RESOLVER_LOCK:
+            replicas = generate_ordered_replicas_from_disordered_sites(
+                method="optimal", crystal=crystal, return_kept_indices=True
+            )
         # Recognised disorder with no usable solver output is a failure, as in
         # Resolve (see the decision table in docs/agents/effects_api.md).
         if not replicas:

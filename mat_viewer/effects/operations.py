@@ -547,6 +547,7 @@ def commit_disorder_candidate(crystal, params: Mapping[str, Any]) -> Outcome:
             generate_ordered_replicas_from_disordered_sites,
         )
 
+        from ..mck_compat.disorder_resolver import DISORDER_RESOLVER_LOCK, refuse_incomplete
         from ..mck_compat.registry import require_supported_molcryskit
 
         # Regenerating a candidate runs the solver, so it takes the same gate.
@@ -562,19 +563,18 @@ def commit_disorder_candidate(crystal, params: Mapping[str, Any]) -> Outcome:
         seed = None if seed in (None, "") else int(seed)
         if method == "random" and seed is None:
             raise ValidationError("unseeded random disorder generation cannot be committed reproducibly; store the candidate first")
-        replicas = generate_ordered_replicas_from_disordered_sites(
-            crystal=crystal.copy(),
-            generate_count=count,
-            method=method,
-            random_seed=seed,
-            return_kept_indices=True,
-        )
+        with DISORDER_RESOLVER_LOCK:
+            replicas = generate_ordered_replicas_from_disordered_sites(
+                crystal=crystal.copy(), generate_count=count, method=method,
+                random_seed=seed, return_kept_indices=True,
+            )
         if not replicas:
             raise ValidationError("disorder generation produced no scientific candidate")
         index = int(params.get("candidate_index") or 0)
         if not 0 <= index < len(replicas):
             raise ValidationError(f"candidate_index {index} is outside the generated set")
         retained, kept = replicas[index]
+        refuse_incomplete(retained, ValidationError)
         retained = retained.copy()
         kept_indices = [int(item) for item in kept]
     else:

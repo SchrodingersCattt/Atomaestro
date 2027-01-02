@@ -130,25 +130,26 @@ def test_enumerate_is_deterministic_and_ordered(cif):
     assert first["unique_count"] == 4
 
 
-def test_random_is_seed_reproducible_and_honest_about_duplicates(cif):
+def test_random_is_seed_reproducible_and_reports_a_shortfall(cif):
     result = _gen(cif, method="random", count=5, seed=42)
     assert result["seed"] == 42 and result["method"] == "random"
-    assert result["actual_count"] == 5
     assert result == _gen(cif, method="random", count=5, seed=42)
-    kept = _kept(result)
-    assert kept.count([0, 1, 2]) >= 2  # occupancy-weighted sampling repeats
-    assert result["unique_count"] == len({tuple(k) for k in kept}) < 5
-    seen = {}
-    for candidate in result["candidates"]:
-        key = tuple(candidate["kept_indices"])
-        assert candidate["duplicate_of"] == seen.get(key)
-        seen.setdefault(key, candidate["candidate_id"])
+    # MolCrysKit 0.11 returns each ordered structure once, so five requests
+    # cannot be met here. The shortfall is reported, never padded.
+    kept = {tuple(k) for k in _kept(result)}
+    assert 1 <= result["actual_count"] == result["unique_count"] == len(kept) < 5
+    assert all(candidate["duplicate_of"] is None for candidate in result["candidates"])
+    assert any("MolCrysKit returned 2; none were fabricated" in m for m in _messages(result))
+
+
+def test_a_repeated_realization_is_reported_as_a_duplicate(cif, monkeypatch):
+    _patch_generate(monkeypatch, lambda replicas: [*replicas, replicas[0]])
+    result = _gen(cif, method="random", count=5, seed=42)
+    first, dup = result["candidates"][0], result["candidates"][-1]
+    assert result["unique_count"] == result["actual_count"] - 1
+    assert dup["duplicate_of"] == first["candidate_id"] != dup["candidate_id"]
+    assert dup["index"] > first["index"] and dup["cif"] == first["cif"]
     assert any("repeat an earlier kept_indices" in m for m in _messages(result))
-    # Duplicates keep their own position and ID, and identical content.
-    dup = next(c for c in result["candidates"] if c["duplicate_of"])
-    first = next(c for c in result["candidates"] if c["candidate_id"] == dup["duplicate_of"])
-    assert dup["candidate_id"] != first["candidate_id"] and dup["index"] > first["index"]
-    assert dup["cif"] == first["cif"]
 
 
 def test_coupled_flag_is_forwarded(cif):

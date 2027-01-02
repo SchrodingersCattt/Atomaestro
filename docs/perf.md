@@ -111,6 +111,47 @@ The test verifies the fixture hash and skips when the installed MolCrysKit
 revision differs from the baseline entry. It must not be enabled in the normal
 fast test suite.
 
+## Stage-isolated cold/warm benchmarks
+
+One command measures each stage of the corpus in
+`benchmarks/mattervis_manifest.json` (checksums are verified before any run):
+
+```bash
+python -m mat_viewer.perf.stages --output benchmark-stages.json
+```
+
+Filter with repeatable `--stage` and `--fixture`, and set the sample counts
+with `--cold` (default 3) and `--warm` (default 3). `--smoke` runs every stage
+once cold and once warm on the first fixture; CI uses it. The full matrix
+includes the large `dap4-stress` fixture and can take a long time.
+
+| Stage | Timed call | Untimed prerequisites |
+| --- | --- | --- |
+| `parse` | CIF read and parse | none |
+| `load` | full loader, CIF to bundle | none |
+| `bonds` | MolCrysKit molecule and bond analysis | parse, disorder resolution |
+| `scene` | unit-cell scene build | load |
+| `figure` | Plotly figure assembly | scene |
+| `plan` | backend-neutral `prepare_render` | scene |
+| `export_png`, `export_svg`, `export_pdf` | CPU backend render to file | scene, plan |
+
+A cold sample is the first call in a fresh interpreter, including imports the
+call triggers lazily. It does not clear the operating system file cache or
+on-disk compiler caches. Warm samples repeat the call in that process and may
+hit in-process caches (a warm `scene` is a cache lookup). `peak_rss_mib` is the
+largest peak of the per-stage processes and includes prerequisites.
+
+The `mattervis.perf.stages/v1` JSON records revision and dirty state, Python and
+package versions, OS, CPU, memory, thread variables, fixture checksums, the raw
+samples with median/mean/min/max/stdev, atom and bond counts, primitive or trace
+counts, and output bytes. A failing stage is reported with `status: "error"`
+and the command exits non-zero. No regression thresholds are defined yet.
+
+Browser stages (server startup, payload size, first render, interaction timing)
+are not covered by this command and remain open in issue #129, as do Matplotlib
+ORTEP and HTML export stages here, rendered-image checks, replicated-cell and
+costly-option matrices, and a baseline scaling report.
+
 ## Baseline
 
 Captured on 2026-05-01 with:

@@ -7,7 +7,13 @@ fingerprint frozen for this process.
 
 from __future__ import annotations
 
+import numpy as np
+
 from ..effects.errors import RevisionConflict, ValidationError
+
+
+# Fractional residual below which a drawn offset counts as a lattice vector.
+_LATTICE_TOLERANCE = 1e-3
 
 
 def _membership_state(state):
@@ -38,7 +44,23 @@ def _display_image(atom):
     return image
 
 
-def _member_atom_targets(backend, state, targets):
+def _drawn_image(atom, sites, inverse):
+    """Lattice translation measured from the source site to the drawn atom.
+
+    Scientific sites are unwrapped by connectivity and the display may fold
+    them back into the cell without recording it, so the geometry decides.
+    The recorded shifts are kept only when the offset is not a lattice vector.
+    """
+    site = sites.get(atom.get("_source_index"))
+    if site is not None and inverse is not None and atom.get("cart") is not None:
+        offset = (np.asarray(atom["cart"], float) - np.asarray(site.cartesian, float)) @ inverse
+        image = np.rint(offset)
+        if np.abs(offset - image).max() < _LATTICE_TOLERANCE:
+            return [int(value) for value in image]
+    return _display_image(atom)
+
+
+def _member_atom_targets(backend, state, targets, sites):
     """Yield ``(atom_target, parent_id)`` for each selected atom.
 
     A molecule or disorder PART target expands to the atoms whose loader
@@ -56,10 +78,14 @@ def _member_atom_targets(backend, state, targets):
     fragments = scene.get("atom_fragment_labels") or []
     wanted = {str(t.get("id")) for t in targets if t.get("kind") in {"molecule", "part"}}
     members, images = {}, {}
+    matrix = scene.get("M")
+    inverse = None
+    if matrix is not None and abs(np.linalg.det(np.asarray(matrix, float))) > 1e-9:
+        inverse = np.linalg.inv(np.asarray(matrix, float))
     for index, atom in enumerate(scene.get("draw_atoms") or []):
         fragment = fragments[index] if index < len(fragments) else None
         picked = _selection_target(atom, index)
-        picked["image_shift"] = _display_image(atom)
+        picked["image_shift"] = _drawn_image(atom, sites, inverse)
         images[picked["id"]] = picked["image_shift"]
         for parent in atom_parent_targets(atom, fragment):
             if parent["id"] in wanted:
@@ -123,7 +149,7 @@ def scene_context(backend, scene_id, query="", offset=0, limit=80):
     seen = set()
     by_index = {s.global_index: s for s in snap.sites}
     targets = (state.get("selection") or {}).get("targets", [])
-    for target, parent_id in _member_atom_targets(backend, state, targets):
+    for target, parent_id in _member_atom_targets(backend, state, targets, by_index):
         index = target.get("source_index")
         if not isinstance(index, int) or index not in by_index:
             continue

@@ -18,6 +18,7 @@ WATER = Path("benchmarks/structures/molecular_water.cif")
 CATION = Path("tests/fixtures/synthetic_disordered_cation.cif")
 DAP4 = Path("scripts/data/DAP-4.cif")
 WRAPPED = Path("tests/fixtures/scientific_wrapped_water.cif")
+CAF2 = Path("tests/fixtures/cod_1000043.cif")
 _KEYS = ("site_id", "molecule_index", "image")
 
 
@@ -186,6 +187,7 @@ def test_periodic_molecule_copies_keep_their_images(tmp_path: Path):
 @pytest.mark.filterwarnings("ignore:Structure contains disorder:UserWarning")
 @pytest.mark.parametrize("cif,mode,repeat", [
     (DAP4, "formula_unit", False), (DAP4, "formula_unit", True), (WRAPPED, "unit_cell", False),
+    (CAF2, "formula_unit", False), (CAF2, "unit_cell", False),
 ])
 def test_selected_molecule_images_reproduce_drawn_positions(tmp_path: Path, cif, mode, repeat):
     """Source site position plus the listed image is where the member is drawn."""

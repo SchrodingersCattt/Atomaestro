@@ -83,14 +83,31 @@ async function main() {
       const before=await get("/api/v2/state?scene_id="+scene);
       await post("/api/v2/state?scene_id="+scene,{display_mode:"unit_cell",
         display_options:before.display_options.filter(o=>o!=="hydrogens")});
-      const oxygen=await page.waitForFunction(()=>{
+      const findOxygen=()=>page.waitForFunction(()=>{
         const gd=document.querySelector("#crystal-graph .js-plotly-plot");
         const indexed=gd && window.MatterVisScenePicking.index(gd);
         const atoms=(indexed?.primitives || []).filter(p=>p.type==="atom");
         const hit=atoms.length===2 && atoms.find(p=>String(p.target.image_shift)==="-1,0,0");
         return hit ? [hit.p[0],hit.p[1]] : null;
-      },null,{timeout:90000});
-      await page.mouse.dblclick(...await oxygen.jsonValue());
+      },null,{timeout:90000}).then(h=>h.jsonValue());
+      // Known gap: a first selection opens the dock, which can cover an atom near
+      // the right edge before the second press lands. Open the dock first.
+      await page.mouse.click(...await findOxygen());
+      const opened=Date.now()+30000;
+      let first=[];
+      while(Date.now()<opened && first[0]?.kind!=="atom") {
+        await new Promise(resolve=>setTimeout(resolve,150));
+        first=(await get("/api/v2/selection?scene_id="+scene)).selection.targets;
+      }
+      assert.deepEqual(first.map(t=>t.kind),["atom"]);
+      // Wait out the double-click window and the canvas refit.
+      let point=await findOxygen(), previous=null;
+      while(String(point)!==String(previous)) {
+        await new Promise(resolve=>setTimeout(resolve,1000));
+        previous=point;
+        point=await findOxygen();
+      }
+      await page.mouse.dblclick(...point);
       const deadline=Date.now()+30000;
       let targets=[];
       while(Date.now()<deadline && targets[0]?.kind!=="molecule") {

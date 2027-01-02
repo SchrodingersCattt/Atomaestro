@@ -807,6 +807,16 @@
   {
     "file": "tests/render/test_gpu_backend.py",
     "kind": "importorskip",
+    "reason": "imageio_ffmpeg"
+  },
+  {
+    "file": "tests/render/test_gpu_backend.py",
+    "kind": "importorskip",
+    "reason": "imageio_ffmpeg"
+  },
+  {
+    "file": "tests/render/test_gpu_backend.py",
+    "kind": "importorskip",
     "reason": "wgpu"
   },
   {

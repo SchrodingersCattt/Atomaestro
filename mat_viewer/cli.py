@@ -959,6 +959,7 @@ def _agent_render_main(args: argparse.Namespace) -> None:
         return
     from .agent import load_structure, render
     from .render.cli_controls import isosurface_render_fields, periodic_fade_render_fields
+    from .render.cli_repeat import repeated_source
     from .render.contracts import RenderSpec, ViewSpec
     try:
         context = (
@@ -1049,7 +1050,6 @@ def _agent_render_main(args: argparse.Namespace) -> None:
             )
             atom_groups, bond_groups = _style_groups(args)
             from .render.fast_cli import asset_requested
-
             if asset_requested(args):
                 from .render.publication_assets import render_asset_from_cli
 
@@ -1065,8 +1065,9 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                     "cell_overlays": _load_overlay_file(args.cell_overlays, "--cell-overlays"),
                     "vector_overlays": _load_overlay_file(args.vector_overlays, "--vector-overlays"),
                 }
+                source = repeated_source(structure, args, view)
                 camera = _camera_spec(
-                    structure,
+                    source,
                     args,
                     display=display,
                     topology_data=topology_data,
@@ -1082,7 +1083,7 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                 animation_time = _animation_time_from_args(args)
                 frame_annotation = _frame_annotation_from_args(args)
                 result = render(
-                    structure,
+                    source,
                     output=Path(args.output).expanduser().resolve(),
                     backend=args.backend,
                     batch_meshes=args.batch_meshes,
@@ -1101,7 +1102,6 @@ def _agent_render_main(args: argparse.Namespace) -> None:
                 payload = _render_result_payload(result, structure, args, camera)
                 payload["polyhedra"] = polyhedron_summary(topology_data)
             from .structure.inspect import structure_notices
-
             if notices := structure_notices(structure.frames[0].bundle, display):
                 payload["notices"] = notices
     except Exception as exc:

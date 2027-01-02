@@ -79,8 +79,13 @@ writes the mapped CF0 or its refusal evidence. Use `structure_inventory` to
 resolve stable molecule and site selectors. Parameters and measured comparison
 outputs are documented in [Frozen geometry edits and packing transfer](agents/scientific_counterfactual.md).
 
-`mat-vis science list --json` lists scientific capabilities and their parameter
-schemas. For example, `mat-vis science composition sample.cif -o composition.zip`
+`mat-vis science list` prints one line for each scientific capability, and
+`mat-vis science describe NAME` prints its parameter and result schema. `science
+list --json` prints every schema at once, about 400 kB. Complete reports repeat
+each site and can exceed 1 MB. `--brief` prints a bounded view in which every
+shortened part names its path, `--select PATH` prints the part at a path such
+as `data.contacts.0` or `data.contacts.*.id`, and `--report FILE` writes the
+complete JSON. `operate` accepts `--brief` and `--select` as well. For example, `mat-vis science composition sample.cif -o composition.zip`
 writes a manifest with the source fingerprint, cell and species counts. Pass
 `--target other.cif` for a two-input capability and `--params-file params.json`
 for structured parameters. Pass `--repository DIRECTORY` on each call to retain
@@ -168,8 +173,13 @@ mat-vis operate reperceive-bonds structure.cif \
 
 ### skills — bundled Agent Skills
 
-The `skills` viewer is read-only and uses the installed skill resources, so it
-also works from a different current directory after installing a wheel. It does
+`mat-vis skills install DIRECTORY` copies every bundled skill into an agent's
+skills directory, for example `.claude/skills`. It writes nothing when a skill
+folder is already there, unless `--force` is given. `analyze-structure` covers
+the `science` command and `operate-structure` covers `operate`.
+
+The other `skills` commands are read-only. They use the installed skill resources, so they
+also work from a different current directory after installing a wheel. They do
 not import the renderer or optional numeric dependencies. The
 default `show` command prints only the raw `SKILL.md` entrypoint. Use
 `--file` for one referenced resource, `tree` to inspect local links without

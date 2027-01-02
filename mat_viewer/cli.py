@@ -49,7 +49,7 @@ from .cli_lazy import (
     add_bond_policy_arguments,
     add_session_arguments,
     bind_deferred_cli_symbols,
-    build_board_parser, build_focus_parser,
+    build_board_parser, build_focus_parser, run_for_reader,
 )
 
 bind_deferred_cli_symbols(globals())
@@ -1255,7 +1255,7 @@ def main(argv: Optional[list[str]] = None) -> None:
             from .effects.cli import operate_main as run_scientific_command
 
         try:
-            run_scientific_command(args)
+            run_for_reader(run_scientific_command, args)
         except Exception as exc:
             _fail(str(exc), json_output=getattr(args, "json_output", False))
     elif args.command == "tui":

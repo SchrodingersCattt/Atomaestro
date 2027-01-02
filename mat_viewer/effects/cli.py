@@ -11,6 +11,8 @@ import argparse
 import json
 from pathlib import Path
 
+from ..workbench.cli_view import add_view_arguments
+
 
 def build_operate_parser(subparsers: argparse._SubParsersAction) -> argparse.ArgumentParser:
     parser = subparsers.add_parser(
@@ -47,8 +49,34 @@ def build_operate_parser(subparsers: argparse._SubParsersAction) -> argparse.Arg
                           help="Commit this listed scientific realization; omit to list candidates.")
     parser.add_argument("--preview", action="store_true")
     parser.add_argument("-o", "--output", help="Write the committed CIF, or a ZIP with CIF and provenance for disorder-candidates.")
+    add_view_arguments(parser)
     parser.add_argument("--json", action="store_true", dest="json_output")
     return parser
+
+
+def _print_report(args, payload, *, indent=2) -> None:
+    from ..workbench.cli_view import brief_fields, select
+
+    if args.select:
+        payload = select(json.loads(json.dumps(payload, default=str)), args.select)
+    elif args.brief:
+        payload, indent = brief_fields(json.loads(json.dumps(payload, default=str))), None
+    print(json.dumps(payload, indent=indent, default=str))
+
+
+def _check_command(operation: str) -> None:
+    from difflib import get_close_matches
+
+    from .operations import IMPLEMENTED_COMMANDS
+
+    known = [name.replace("_", "-") for name in IMPLEMENTED_COMMANDS] + ["disorder-candidates"]
+    if operation in known:
+        return
+    near = get_close_matches(operation, known, n=3, cutoff=0.5)
+    hint = f"Did you mean {' or '.join(near)}? " if near else ""
+    raise ValueError(
+        f"unknown structural command {operation!r}. {hint}Commands are {', '.join(known)}."
+    )
 
 
 def operate_main(args: argparse.Namespace) -> None:
@@ -60,6 +88,7 @@ def operate_main(args: argparse.Namespace) -> None:
         raise SystemExit("use 'mat-vis operate build-supercell'; 'operate supercell' is not a command")
     if not args.structure:
         raise SystemExit("operate requires a structure file")
+    _check_command(operation)
     source_path = Path(args.structure)
     session = EffectSession()
     ref = import_file(session, source_path, input_format="cif")
@@ -103,8 +132,8 @@ def operate_main(args: argparse.Namespace) -> None:
         Path(args.output).write_text(exported["text"], encoding="utf-8")
         payload["output_path"] = str(args.output)
         payload["export_warnings"] = exported["warnings"]
-    if args.json_output:
-        print(json.dumps(payload, indent=2, default=str))
+    if args.json_output or args.brief or args.select:
+        _print_report(args, payload)
     else:
         print(
             json.dumps(
@@ -157,7 +186,7 @@ def _disorder_candidates(args, session, ref):
             finally:
                 staging.unlink(missing_ok=True)
             result["output_path"] = str(destination)
-    print(json.dumps(result, indent=2 if args.json_output else None))
+    _print_report(args, result, indent=2 if args.json_output else None)
 
 
 __all__ = ["build_operate_parser", "operate_main"]

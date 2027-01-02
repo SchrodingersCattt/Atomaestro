@@ -16,7 +16,7 @@ and result schema. Discover the complete parameter and result schemas with
 
 ## Inspect a selected site
 
-Pass `{"site_ids":["m0:a0"]}` with `chemistry` to inspect the selected atom,
+Pass `{"site_ids":["atom~m0:a0"]}` with `chemistry` to inspect the selected atom,
 its incident bonds, its ordered ring cycles and its chemical entity. Read
 source site IDs from the current revision. The chemistry report preserves
 MolCrysKit's unknown charges, ambiguous stereochemistry, line-notation

@@ -37,6 +37,7 @@ def test_skills_list_json_is_stable(capsys: pytest.CaptureFixture[str]) -> None:
     payload = json.loads(capsys.readouterr().out)
     assert payload["schema"] == "mattervis.skills.list/v1"
     assert [item["name"] for item in payload["skills"]] == [
+        "analyze-structure",
         "inspect-structure",
         "inspect-structure-tui",
         "operate-structure",

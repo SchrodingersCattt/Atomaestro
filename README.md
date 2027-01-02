@@ -44,8 +44,8 @@ can use the revision/write APIs directly without adopting the catalog.
 
 - **ASCII-first chemistry TUI** — A non-visual model can rotate the projected structure, select stable atom IDs, traverse bonds, and read MolCrysKit names, line notation, CIP descriptors, crystal enantiomer composition, warnings, and evidence without treating JSON as the primary observation
 - **Stateful agent sessions** — Python and JSONL callers can choose each next semantic camera or selection action from the latest deterministic Unicode or ASCII-7 observation without driving a browser or PTY
-- **Agent-ready CLI** — Six explicit subcommands (`inspect`, `capabilities`, `skills`, `render`, `serve`, `tui`) separate bounded diagnosis, skill discovery, dependency preflight, browser-free static output, Web service, and terminal interaction
-- **Bundled Agent Skills** — `mat-vis skills list|show|tree` exposes progressive, read-only access to the shipped skill entrypoints and references
+- **Agent-ready CLI** — Explicit subcommands separate bounded diagnosis (`inspect`), scientific analysis and construction (`science`), structural commits (`operate`), skill discovery (`skills`), dependency preflight (`capabilities`), browser-free static output (`render`), Web service (`serve`), and terminal interaction (`tui`)
+- **Bundled Agent Skills** — `mat-vis skills list|show|tree` exposes progressive, read-only access to the shipped skill entrypoints and references, and `mat-vis skills install .claude/skills` copies them into an agent's skills directory
 - **Browser Viewer** — Drag-and-drop CIF upload and interactive 3D display with `Mesh3d` atoms and bonds. `Scatter3d` fast rendering is used only when explicitly selected; atom count never changes the representation
 - **Coordination Topology** — Automatic coordination-number detection via the nearest-neighbour gap, continuous shape measure (CShM) classification against 12 ideal polyhedra (CN 4–12), planarity RMS, and prism/antiprism twist analysis
 - **Publication Export** — The base CPU backend renders PNG with per-pixel depth handling and emits true-vector PDF/SVG from the same backend-neutral geometry. Cube journal figures use that CPU export: Taubin-smoothed isosurfaces at stride 1. `build_cube_figure` is a raw marching-cubes preview, not that publication mesh
@@ -116,7 +116,7 @@ Extended versus molecular presentation comes from
 ``MolecularCrystal.get_connectivity_report()``. Ball-and-stick strokes both
 ``covalent`` and ``coordination`` edges from ``BondRecord.role``; ball and
 space-filling do not draw those sticks. This checkout requires
-``molcrys-kit[desktop]>=0.10.1,<0.11.0`` for that contract.
+``molcrys-kit[desktop]>=0.11.2,<0.12.0`` for that contract.
 
 ## Quick Start
 

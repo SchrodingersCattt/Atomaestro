@@ -9,6 +9,7 @@ from functools import lru_cache
 from typing import Any
 from .. import disorder
 
+from ..mck_compat.disorder_resolver import DISORDER_RESOLVER_LOCK, resolver_composition_fault
 from ..mck_compat.registry import (
     MolCrysKitCompatibilityError,
     installed_version_token,
@@ -167,7 +168,7 @@ def _invoke_mck_replicas(
     )
 
     require_supported_molcryskit()
-    with warnings.catch_warnings():
+    with DISORDER_RESOLVER_LOCK, warnings.catch_warnings():
         # MCK's resolver currently trips NumPy 2.5's shape-assignment
         # deprecation inside its geometry path. The warning is unrelated to
         # the caller's operation and pytest treats deprecations as errors.
@@ -682,6 +683,17 @@ def resolve_disorder_with_crystals(
         if crystal is None:
             continue
         summary["candidate_id"] = str(summary["id"])
+        fault = resolver_composition_fault(crystal)
+        if fault:
+            # The row stays so that the user can see it; the commit is refused.
+            summary["incomplete"] = fault
+            diagnostics.append(
+                {
+                    "category": "IncompleteRealization",
+                    "source": "molcrys_kit",
+                    "message": f"{summary['label']} cannot be committed: {fault}",
+                }
+            )
         retained[str(summary["id"])] = {
             "crystal": crystal.copy() if callable(getattr(crystal, "copy", None)) else crystal,
             "kept_indices": list(kept_tuple),

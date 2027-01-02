@@ -139,24 +139,31 @@ def generate_disorder_candidates(
         generate_ordered_replicas_from_disordered_sites,
     )
 
+    from mat_viewer.mck_compat.disorder_resolver import (
+        DISORDER_RESOLVER_LOCK,
+        refuse_incomplete,
+    )
     from mat_viewer.mck_compat.registry import require_supported_molcryskit
     from mat_viewer.phone.snapshot import _read
 
     require_supported_molcryskit()
     with capture_scientific_warnings() as captured:
         source = _read(source_path)
-        replicas = generate_ordered_replicas_from_disordered_sites(
-            str(source_path),
-            method=method,
-            generate_count=count,
-            random_seed=seed,
-            return_kept_indices=True,
-            coupled=coupled,
-            independent_assemblies=independent_assemblies,
-        )
+        with DISORDER_RESOLVER_LOCK:
+            replicas = generate_ordered_replicas_from_disordered_sites(
+                str(source_path),
+                method=method,
+                generate_count=count,
+                random_seed=seed,
+                return_kept_indices=True,
+                coupled=coupled,
+                independent_assemblies=independent_assemblies,
+            )
 
     if not replicas:
         raise CandidateRequestError("disorder generation produced no candidate")
+    for replica in replicas:
+        refuse_incomplete(replica[0], CandidateRequestError)
     if len(replicas) > count:
         raise CandidateRequestError(
             f"MolCrysKit returned {len(replicas)} candidates for count={count}"

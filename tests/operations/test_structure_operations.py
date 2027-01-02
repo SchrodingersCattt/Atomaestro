@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from effect_builders import F1_LATTICE, WATER, f1_ordered_nonorthogonal, f4_disorder, f5_host
 from mat_viewer.effects import EffectSession
@@ -691,6 +692,11 @@ def test_t13_slab_preview_does_not_edit_bulk_and_keeps_angles():
     assert session.snapshot(ref).n_sites == 3
 
 
+# Two distinct ordered structures exist; MolCrysKit says so when four are asked for.
+@pytest.mark.filterwarnings(
+    "ignore:2 of the 4 requested enumerate replicas returned:"
+    "molcrys_kit.analysis.disorder.diagnostics.UnresolvedDisorderWarning"
+)
 def test_t14_disorder_candidate_is_the_scientific_structure():
     session, ref = _session(f4_disorder(), name="disorder")
     partial = [site for site in session.snapshot(ref).sites if site.symbol == "O"]

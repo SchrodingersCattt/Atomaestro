@@ -153,6 +153,9 @@ def validation_check(item, sites) -> dict:
     }
 
 
+HOME_CELL_CHECK = "molecule_centroids_in_cell"
+
+
 def validate(inputs: Inputs, params: ValidationOptions) -> Product:
     from molcrys_kit.analysis.cell_integrity import check_cell_integrity
     from molcrys_kit.analysis.sanity_check import (
@@ -178,9 +181,18 @@ def validate(inputs: Inputs, params: ValidationOptions) -> Product:
             )
         )
     statuses = {item["status"] for item in checks}
+    # A source molecule drawn just outside the home cell is the same crystal as
+    # its image inside. Only a transformed target promises a wrapped image.
+    warnings = []
+    decisive = dict(cell.checks)
+    if not paired and not decisive.pop(HOME_CELL_CHECK, True):
+        warnings.append(
+            "Some molecule centroids lie outside the home cell. This is a choice of "
+            "periodic image, so it does not fail validation."
+        )
     status = (
         "failed"
-        if not cell.passed or "failed" in statuses
+        if not all(decisive.values()) or "failed" in statuses
         else ("indeterminate" if "indeterminate" in statuses else "passed")
     )
     return Product(
@@ -190,7 +202,8 @@ def validate(inputs: Inputs, params: ValidationOptions) -> Product:
             "checks": checks,
             "cell_integrity": cell.to_dict(),
             "validated_input": "target" if paired else "source",
-        }
+        },
+        warnings=warnings,
     )
 
 

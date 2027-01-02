@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import sqrt
 from typing import Iterable
 
 import numpy as np
 
 from ..contracts import RGBA
+
+# Weight of one cut polygon against one polygon of front/back imbalance.
+SPLIT_COST = 8.0
+# Lists shorter than this go straight to facet planes.
+AXIS_PLANE_MINIMUM = 64
+AXIS_PLANE_QUANTILES = (0.3, 0.4, 0.5, 0.6, 0.7)
+AXIS_PLANE_LARGEST_SIDE = 0.8
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +25,10 @@ class BSPPolygon:
     semantic_id: str
     source_order: int
     fragment_order: int = 0
+    # Polygons sharing a group are the viewer-facing facets of one convex
+    # closed surface. Their projections never overlap, so they need no
+    # ordering among themselves.
+    convex_group: str | None = None
 
     def __post_init__(self) -> None:
         vertices = np.array(self.vertices, dtype=float, copy=True)
@@ -156,16 +168,35 @@ def _build(polygons: list[BSPPolygon], epsilon: float, depth: int) -> BSPNode:
         raise RuntimeError(
             "BSP exceeded safe recursion depth; geometry is numerically degenerate"
         )
-    splitter = _choose_splitter(polygons, epsilon)
-    normal, offset = _polygon_plane(splitter.vertices)
+    if len(polygons) > 1 and _one_convex_group(polygons):
+        normal, offset = _polygon_plane(polygons[0].vertices)
+        return BSPNode(
+            normal=normal, offset=float(offset), polygons=sorted(polygons, key=_polygon_key)
+        )
+    packed = _PackedVertices(polygons)
+    plane = _axis_plane(packed, epsilon) if len(polygons) >= AXIS_PLANE_MINIMUM else None
+    if plane is None:
+        splitter = _choose_splitter(polygons, packed, epsilon)
+        plane = _polygon_plane(splitter.vertices)
+    normal, offset = plane
+    low, high = packed.signed_range(normal, offset)
     front: list[BSPPolygon] = []
     back: list[BSPPolygon] = []
     coplanar: list[BSPPolygon] = []
-    for polygon in polygons:
-        ahead, behind, same = split_polygon(polygon, normal, offset, epsilon=epsilon)
-        front.extend(ahead)
-        back.extend(behind)
-        coplanar.extend(same)
+    for polygon, ahead, behind in zip(
+        polygons, (high > epsilon).tolist(), (low < -epsilon).tolist()
+    ):
+        if ahead and behind:
+            pieces = split_polygon(polygon, normal, offset, epsilon=epsilon)
+            front.extend(pieces[0])
+            back.extend(pieces[1])
+            coplanar.extend(pieces[2])
+        elif ahead:
+            front.append(polygon)
+        elif behind:
+            back.append(polygon)
+        else:
+            coplanar.append(polygon)
     node = BSPNode(
         normal=normal,
         offset=float(offset),
@@ -178,7 +209,57 @@ def _build(polygons: list[BSPPolygon], epsilon: float, depth: int) -> BSPNode:
     return node
 
 
-def _choose_splitter(polygons: list[BSPPolygon], epsilon: float) -> BSPPolygon:
+def _one_convex_group(polygons: list[BSPPolygon]) -> bool:
+    group = polygons[0].convex_group
+    return group is not None and all(item.convex_group == group for item in polygons)
+
+
+class _PackedVertices:
+    """All vertices of a polygon list in one array, for whole-list classification."""
+
+    __slots__ = ("points", "starts")
+
+    def __init__(self, polygons: list[BSPPolygon]) -> None:
+        self.points = np.concatenate([item.vertices for item in polygons])
+        lengths = np.fromiter((len(item.vertices) for item in polygons), int, len(polygons))
+        self.starts = np.concatenate(([0], np.cumsum(lengths)[:-1]))
+
+    def signed_range(self, normal: np.ndarray, offset: float) -> tuple[np.ndarray, np.ndarray]:
+        """Lowest and highest signed plane distance of each polygon."""
+        distances = self.points @ normal - float(offset)
+        return (
+            np.minimum.reduceat(distances, self.starts),
+            np.maximum.reduceat(distances, self.starts),
+        )
+
+
+def _axis_plane(packed: _PackedVertices, epsilon: float) -> tuple[np.ndarray, float] | None:
+    """Axis-aligned plane that halves a large list and cuts few polygons.
+
+    A facet plane of a tessellated sphere leaves the rest of the sphere on one
+    side, so facet planes alone give a tree as deep as the facet count. Returns
+    ``None`` when no axis plane shrinks both sides enough to guarantee progress.
+    """
+    count = len(packed.starts)
+    best: tuple[float, int, float] | None = None
+    for axis in range(3):
+        normal = np.eye(3)[axis]
+        low, high = packed.signed_range(normal, 0.0)
+        for offset in np.unique(np.quantile(0.5 * (low + high), AXIS_PLANE_QUANTILES)):
+            ahead = int(np.count_nonzero(high - offset > epsilon))
+            behind = int(np.count_nonzero(low - offset < -epsilon))
+            if max(ahead, behind) > AXIS_PLANE_LARGEST_SIDE * count:
+                continue
+            split = max(0, ahead + behind - count)
+            score = (split * SPLIT_COST + abs(ahead - behind), axis, float(offset))
+            if best is None or score < best:
+                best = score
+    return None if best is None else (np.eye(3)[best[1]], best[2])
+
+
+def _choose_splitter(
+    polygons: list[BSPPolygon], packed: _PackedVertices, epsilon: float
+) -> BSPPolygon:
     ordered = sorted(polygons, key=_polygon_key)
     if len(ordered) <= 1:
         return ordered[0]
@@ -188,20 +269,12 @@ def _choose_splitter(polygons: list[BSPPolygon], epsilon: float) -> BSPPolygon:
     for sample_index in sample_indices:
         candidate = ordered[int(sample_index)]
         normal, offset = _polygon_plane(candidate.vertices)
-        front = back = split = 0
-        for polygon in ordered:
-            distances = polygon.vertices @ normal - offset
-            positive = bool(np.any(distances > epsilon))
-            negative = bool(np.any(distances < -epsilon))
-            if positive and negative:
-                split += 1
-                front += 1
-                back += 1
-            elif positive:
-                front += 1
-            elif negative:
-                back += 1
-        score = (split * 8.0 + abs(front - back), split, _polygon_key(candidate))
+        low, high = packed.signed_range(normal, offset)
+        positive, negative = high > epsilon, low < -epsilon
+        front = int(np.count_nonzero(positive))
+        back = int(np.count_nonzero(negative))
+        split = int(np.count_nonzero(positive & negative))
+        score = (split * SPLIT_COST + abs(front - back), split, _polygon_key(candidate))
         if best_score is None or score < best_score:
             best, best_score = candidate, score
     return best
@@ -235,11 +308,14 @@ def _split_vertices(
 
 
 def _deduplicate(vertices: list[np.ndarray], epsilon: float) -> np.ndarray:
-    result: list[np.ndarray] = []
-    for vertex in vertices:
-        if not result or float(np.linalg.norm(vertex - result[-1])) > epsilon:
-            result.append(np.asarray(vertex, dtype=float))
-    if len(result) > 1 and float(np.linalg.norm(result[0] - result[-1])) <= epsilon:
+    def apart(first, second) -> bool:
+        return sum((u - v) ** 2 for u, v in zip(first, second)) > epsilon * epsilon
+
+    result: list[list[float]] = []
+    for vertex in (item.tolist() for item in vertices):
+        if not result or apart(vertex, result[-1]):
+            result.append(vertex)
+    if len(result) > 1 and not apart(result[0], result[-1]):
         result.pop()
     return np.asarray(result, dtype=float).reshape(-1, 3)
 
@@ -257,28 +333,36 @@ def _fragment(
         semantic_id=source.semantic_id,
         source_order=source.source_order,
         fragment_order=source.fragment_order * 3 + branch,
+        convex_group=source.convex_group,
     )
 
 
+def _fan_normals(vertices: np.ndarray):
+    """Unnormalized normals of the triangle fan, in plain floats.
+
+    Polygons here have three to six vertices. NumPy call overhead on arrays
+    that small dominated large scenes.
+    """
+    (ox, oy, oz), *rest = vertices.tolist()
+    for (ax, ay, az), (bx, by, bz) in zip(rest, rest[1:]):
+        ax, ay, az, bx, by, bz = ax - ox, ay - oy, az - oz, bx - ox, by - oy, bz - oz
+        yield ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+
+
 def _polygon_plane(vertices: np.ndarray) -> tuple[np.ndarray, float]:
-    origin = vertices[0]
-    for index in range(1, len(vertices) - 1):
-        normal = np.cross(vertices[index] - origin, vertices[index + 1] - origin)
-        length = float(np.linalg.norm(normal))
+    for x, y, z in _fan_normals(vertices):
+        length = sqrt(x * x + y * y + z * z)
         if length > 1e-14:
-            normal /= length
-            return normal, float(normal @ origin)
+            normal = np.array((x / length, y / length, z / length))
+            return normal, float(normal @ vertices[0])
     raise ValueError("polygon is degenerate")
 
 
 def _polygon_area(vertices: np.ndarray) -> float:
     if len(vertices) < 3:
         return 0.0
-    normal_sum = np.zeros(3)
-    origin = vertices[0]
-    for index in range(1, len(vertices) - 1):
-        normal_sum += np.cross(vertices[index] - origin, vertices[index + 1] - origin)
-    return 0.5 * float(np.linalg.norm(normal_sum))
+    x, y, z = (sum(parts) for parts in zip(*_fan_normals(vertices)))
+    return 0.5 * sqrt(x * x + y * y + z * z)
 
 
 def _polygon_key(polygon: BSPPolygon) -> tuple:

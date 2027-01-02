@@ -36,6 +36,7 @@ _INLINE_CODE_RE = re.compile(r"`+[^`\n]*`+")
 _SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _BUNDLED_SKILL_NAMES = frozenset(
     {
+        "analyze-structure",
         "inspect-structure",
         "inspect-structure-tui",
         "operate-structure",
@@ -396,9 +397,18 @@ def main(argv: list[str] | None = None) -> None:
     tree_parser.add_argument("name", metavar="SKILL_NAME")
     tree_parser.add_argument("--json", action="store_true", dest="json_output")
 
+    install_parser = commands.add_parser(
+        "install", help="Copy the bundled skills into an agent's skills directory."
+    )
+    install_parser.add_argument("directory", type=Path, help="For example .claude/skills")
+    install_parser.add_argument(
+        "--force", action="store_true", help="Replace files of an earlier copy."
+    )
+    install_parser.add_argument("--json", action="store_true", dest="json_output")
+
     args = parser.parse_args(argv)
     if args.skills_command is None:
-        print("Use one of: mat-vis skills list, show, tree", file=sys.stderr)
+        print("Use one of: mat-vis skills list, show, tree, install", file=sys.stderr)
         raise SystemExit(2)
     try:
         if args.skills_command == "list":
@@ -410,6 +420,8 @@ def main(argv: list[str] | None = None) -> None:
                 all_files=args.all_files,
                 as_json=args.json_output,
             )
+        elif args.skills_command == "install":
+            emit_install(args.directory, force=args.force, as_json=args.json_output)
         else:
             emit_tree(get_skill(args.name), as_json=args.json_output)
     except SkillError as exc:
@@ -436,14 +448,55 @@ def emit_tree(skill: Skill, *, as_json: bool) -> None:
             print(f"    -> {link['target']}{suffix}")
 
 
+def install(directory: Path, *, force: bool = False) -> list[Path]:
+    """Copy every bundled skill below ``directory`` and return the skill folders.
+
+    Nothing is written when a folder of the same name exists, unless ``force``
+    is set. ``force`` overwrites the files of this release and deletes none.
+    """
+    skills = list_skills()
+    existing = [skill.name for skill in skills if (directory / skill.name).exists()]
+    if existing and not force:
+        raise SkillError(
+            f"{directory} already has {', '.join(existing)}; pass --force to replace them"
+        )
+    try:
+        for skill in skills:
+            _copy_tree(skill.root, directory / skill.name)
+    except OSError as exc:
+        raise SkillError(f"unable to write skills to {directory}: {exc}") from exc
+    return [directory / skill.name for skill in skills]
+
+
+def _copy_tree(source: Any, destination: Path) -> None:
+    destination.mkdir(parents=True, exist_ok=True)
+    for child in source.iterdir():
+        if child.name == "__pycache__":
+            continue
+        if child.is_dir():
+            _copy_tree(child, destination / child.name)
+        else:
+            (destination / child.name).write_bytes(child.read_bytes())
+
+
+def emit_install(directory: Path, *, force: bool, as_json: bool) -> None:
+    written = [str(path) for path in install(directory, force=force)]
+    if as_json:
+        print(json_payload({"schema": "mattervis.skills.install/v1", "ok": True, "skills": written}))
+        return
+    print("\n".join(written))
+
+
 __all__ = [
     "Skill",
     "SkillError",
     "all_documents",
+    "emit_install",
     "emit_list",
     "emit_show",
     "emit_tree",
     "get_skill",
+    "install",
     "list_skills",
     "main",
 ]

@@ -783,6 +783,10 @@ def _json_safe(value: Any) -> Any:
         return value.item()
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
+    if type(value).__repr__ is object.__repr__:
+        # The default repr is a process address, which would give the same
+        # plan a new fingerprint in every run.
+        return f"{type(value).__module__}.{type(value).__qualname__}"
     return repr(value)
 
 

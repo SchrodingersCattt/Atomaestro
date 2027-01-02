@@ -49,4 +49,5 @@ diagnosis, read
 
 For an interactive terminal JSONL perception session, use the
 `inspect-structure-tui` skill. For structural commits, use
-`operate-structure`. For drawings, use `visualize-materials`.
+`operate-structure`. For validation, contacts, coordination or chemistry, use
+`analyze-structure`. For drawings, use `visualize-materials`.

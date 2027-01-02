@@ -20,7 +20,7 @@ from ..capabilities import MOLCRYSKIT_MINIMUM, MOLCRYSKIT_UPPER
 # only an outside or unparseable release is refused.
 PIN = "0.9.0"
 DECLARED_RANGE = f">={MOLCRYSKIT_MINIMUM},<{MOLCRYSKIT_UPPER}"
-SUPPORTED_RELEASES = ("0.10.1",)
+SUPPORTED_RELEASES = ("0.11.2",)
 
 # ``MolCrysKitCompatibilityError.reason`` values.
 NOT_INSTALLED = "not_installed"
@@ -137,8 +137,8 @@ _VERIFIED = frozenset(_required(release).key for release in SUPPORTED_RELEASES)
 def _within_declared_range(found: _Version) -> bool:
     """``>=floor,<ceiling`` with PEP 440 rules; an installed pre-release counts.
 
-    ``<ceiling`` excludes pre-releases of the ceiling itself (``0.11.0rc1``,
-    ``0.11.0.dev0``) because the ceiling is a final release.
+    ``<ceiling`` excludes pre-releases of the ceiling itself (``0.12.0rc1``,
+    ``0.12.0.dev0``) because the ceiling is a final release.
     """
 
     if found.key < _FLOOR.key or not found.key < _CEILING.key:

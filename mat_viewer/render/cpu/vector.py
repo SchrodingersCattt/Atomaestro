@@ -27,6 +27,7 @@ from ..lighting import STUDIO_SOFT_DIRECTION, lighting_id_for_cpu
 from ..property_colorbar import draw_matplotlib_colorbar
 from ..surface_material import shade_blinn_phong
 from .bsp import BSPPolygon, build_bsp, traverse_back_to_front
+from .convex_facets import ConvexSolid, convex_solid, shadowed_triangles
 from .ramp_bands import primitive_ramp_axis, ramp_band_polygons
 from .raster_lines import _clipped_endpoint_rgb, endpoint_screen_weight
 from .visibility import anchor_occluded, projected_polygon_depth
@@ -37,6 +38,10 @@ from .visibility import anchor_occluded, projected_polygon_depth
 VECTOR_GRADIENT_STEP_PX = 4.0
 
 _EPSILON = 1.0e-8
+# Screen distance, in pixels, within which a boundary sample still counts as touching.
+_SCREEN_PAD = 1.0e-6
+# Stroke that closes antialiasing seams between facets of one opaque solid.
+FACET_SEAM_PX = 0.5
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +127,38 @@ def _draw_line_piece(axes, piece: VectorLinePiece, *, dpi: float) -> None:
         )
 
 
+def _fill_polygons(axes, polygons: list[ProjectedPolygon], *, dpi: float) -> None:
+    """Fill polygons in painter order; one artist, still one path for each.
+
+    Facets of an opaque solid have nothing of the same solid painted under
+    them, so antialiasing would let the background through along every shared
+    edge. A hairline of the facet's own color closes the seam.
+    """
+    if not polygons:
+        return
+    from matplotlib.collections import PolyCollection
+
+    colors = [projected.polygon.rgba for projected in polygons]
+    sealed = [projected.polygon.convex_group is not None for projected in polygons]
+    hairline = FACET_SEAM_PX * 72.0 / dpi
+    axes.add_collection(
+        PolyCollection(
+            [projected.xy for projected in polygons],
+            closed=True,
+            facecolors=colors,
+            edgecolors=[
+                color if seal else (0.0, 0.0, 0.0, 0.0)
+                for color, seal in zip(colors, sealed)
+            ],
+            linewidths=[hairline if seal else 0.0 for seal in sealed],
+            antialiaseds=True,
+            rasterized=False,
+            zorder=1,
+        ),
+        autolim=False,
+    )
+
+
 def _plot_stroke(axes, start, end, rgba, width: float, dash: tuple[float, ...]) -> None:
     (line,) = axes.plot(
         [start[0], end[0]],
@@ -158,7 +195,6 @@ def render_vector(
 
     matplotlib.use("Agg", force=True)
     import matplotlib.pyplot as plt
-    from matplotlib.patches import Polygon
 
     background = plan.background
     figure_color = background[:3] if background[3] > 0.0 else "none"
@@ -214,18 +250,12 @@ def render_vector(
                 ):
                     _draw_line_piece(axes, piece, dpi=dpi)
 
-            for painter_index, projected in enumerate(polygons):
-                draw_lines(painter_index)
-                patch = Polygon(
-                    projected.xy,
-                    closed=True,
-                    facecolor=projected.polygon.rgba,
-                    edgecolor="none",
-                    linewidth=0.0,
-                    antialiased=True,
-                    rasterized=False,
-                )
-                axes.add_patch(patch)
+            first = 0
+            for index in sorted(key for key in buckets if key < len(polygons)):
+                _fill_polygons(axes, polygons[first:index], dpi=dpi)
+                draw_lines(index)
+                first = index
+            _fill_polygons(axes, polygons[first:], dpi=dpi)
             draw_lines(len(polygons))
             _draw_vector_text(
                 axes,
@@ -329,6 +359,8 @@ def _mesh_polygons(
         ),
         key=lambda item: item.semantic_id,
     )
+    solids = _opaque_solids(meshes, transform)
+    hidden_by_mesh = _hidden_triangles(meshes, solids, transform)
     for primitive_order, primitive in enumerate(meshes):
         camera_vertices = transform.world_to_camera(primitive.vertices)
         material = primitive.metadata.get("material", {})
@@ -339,7 +371,11 @@ def _mesh_polygons(
             ambient = float(surface.ambient)
             diffuse = float(surface.diffuse)
         ramp_axis = primitive_ramp_axis(primitive.metadata, transform.world_to_camera)
+        solid = solids.get(primitive_order)
+        hidden = hidden_by_mesh[primitive_order]
         for triangle_index, indices in enumerate(primitive.triangles):
+            if hidden[triangle_index]:
+                continue
             world_triangle = primitive.vertices[indices]
             normal = np.cross(
                 world_triangle[1] - world_triangle[0],
@@ -391,7 +427,8 @@ def _mesh_polygons(
             fragment_index = 0
             for piece, alpha_scale in pieces:
                 piece_rgba = (rgba[0], rgba[1], rgba[2], rgba[3] * alpha_scale)
-                clipped = transform.clip_polygon_camera(piece)
+                # A solid lies within the depth limits, so nothing cuts it.
+                clipped = piece if solid is not None else transform.clip_polygon_camera(piece)
                 # A band slice is convex and the BSP takes convex polygons, so
                 # keep it whole: fanning it into triangles doubles the BSP work.
                 if ramp_axis is None:
@@ -406,35 +443,80 @@ def _mesh_polygons(
                             semantic_id=primitive.semantic_id,
                             source_order=primitive_order * 1_000_000 + triangle_index,
                             fragment_order=fragment_index,
+                            convex_group=None if solid is None else primitive.semantic_id,
                         )
                     )
                     fragment_index += 1
     return result
 
 
+def _opaque_solids(
+    meshes: list[TriangleMeshPrimitive], transform: CameraTransform
+) -> dict[int, ConvexSolid]:
+    """Closed convex meshes that hide what lies behind or inside them, by order."""
+    solids = {}
+    for order, primitive in enumerate(meshes):
+        if float(primitive.rgba[3]) < 1.0:
+            continue
+        if primitive_ramp_axis(primitive.metadata, transform.world_to_camera) is not None:
+            continue
+        solid = convex_solid(
+            transform.world_to_camera(primitive.vertices),
+            primitive.triangles,
+            perspective=transform.spec.projection == "perspective",
+            near=transform.spec.near,
+            far=transform.spec.far,
+        )
+        if solid is not None:
+            solids[order] = solid
+    return solids
+
+
+def _hidden_triangles(
+    meshes: list[TriangleMeshPrimitive],
+    solids: dict[int, ConvexSolid],
+    transform: CameraTransform,
+) -> list[np.ndarray]:
+    """Per mesh, the triangles on the far side or in the shadow of a solid."""
+    if not solids:
+        return [np.zeros(len(mesh.triangles), dtype=bool) for mesh in meshes]
+    starts = np.cumsum([0] + [len(mesh.vertices) for mesh in meshes])
+    shadowed = shadowed_triangles(
+        transform.world_to_camera(np.concatenate([mesh.vertices for mesh in meshes])),
+        np.concatenate([mesh.triangles + start for mesh, start in zip(meshes, starts)]),
+        solids.values(),
+        perspective=transform.spec.projection == "perspective",
+    )
+    hidden = np.split(shadowed, np.cumsum([len(mesh.triangles) for mesh in meshes])[:-1])
+    return [
+        mask | ~solids[order].facing if order in solids else mask
+        for order, mask in enumerate(hidden)
+    ]
+
+
 def _project_polygons(
     polygons: Iterable[BSPPolygon],
     transform: CameraTransform,
 ) -> list[ProjectedPolygon]:
-    result = []
-    for painter_index, polygon in enumerate(polygons):
-        projection = transform.project_camera(polygon.vertices)
-        if not np.all(np.isfinite(projection.xy)):
-            continue
-        result.append(
-            ProjectedPolygon(
-                polygon=polygon,
-                xy=projection.xy,
-                depths=projection.depth,
-                painter_index=painter_index,
+    items = list(polygons)
+    if not items:
+        return []
+    projection = transform.project_camera(np.concatenate([item.vertices for item in items]))
+    finite = np.all(np.isfinite(projection.xy), axis=1)
+    # Painter indices count kept polygons only, so line insertion buckets stay
+    # contiguous when a numerically unprojectable polygon is discarded.
+    result: list[ProjectedPolygon] = []
+    start = 0
+    for polygon in items:
+        span = slice(start, start + len(polygon.vertices))
+        start = span.stop
+        if finite[span].all():
+            result.append(
+                ProjectedPolygon(
+                    polygon, projection.xy[span], projection.depth[span], len(result)
+                )
             )
-        )
-    # BSP indices may have gaps when a numerically unprojectable polygon was
-    # discarded.  Reindex so line insertion buckets remain contiguous.
-    return [
-        ProjectedPolygon(item.polygon, item.xy, item.depths, index)
-        for index, item in enumerate(result)
-    ]
+    return result
 
 
 def _line_pieces(
@@ -472,7 +554,6 @@ def _line_pieces(
                     "breaks": {0.0, 1.0},
                     "order": primitive_order * 1_000_000 + segment_index,
                     "rgb": endpoint_rgb,
-                    "bounds": _screen_bounds(projection.xy),
                 }
             )
 
@@ -488,15 +569,11 @@ def _line_pieces(
                 first["breaks"].add(first_parameter)
                 second["breaks"].add(second_parameter)
 
-    # A segment whose screen box misses a triangle cannot enter it. The pad
-    # in ``_screen_bounds`` keeps a sample on the boundary. Skipping the
-    # miss does not change the breakpoints the depth search would add.
-    polygon_bounds = [_screen_bounds(polygon.xy) for polygon in polygons]
+    outlines = _PolygonOutlines(polygons)
     for segment in raw:
-        for polygon, box in zip(polygons, polygon_bounds):
-            if _outside_box(segment["bounds"], box):
-                continue
-            _add_polygon_breakpoints(segment, polygon, transform)
+        segment["near"] = near = outlines.near(segment["xy"])
+        for index, reach in zip(*near):
+            _add_polygon_breakpoints(segment, polygons[index], reach, transform)
 
     result: list[VectorLinePiece] = []
     for segment in raw:
@@ -515,9 +592,9 @@ def _line_pieces(
                 perspective=transform.spec.projection == "perspective",
             )
             covering: list[tuple[ProjectedPolygon, float]] = []
-            for polygon, box in zip(polygons, polygon_bounds):
-                if _outside_box(segment["bounds"], box):
-                    continue
+            indices, reaches = segment["near"]
+            spans_midpoint = (reaches[:, 0] <= midpoint_t) & (midpoint_t <= reaches[:, 1])
+            for polygon in (polygons[index] for index in indices[spans_midpoint]):
                 polygon_depth = _polygon_depth_at(
                     polygon,
                     midpoint,
@@ -576,11 +653,65 @@ def _line_pieces(
     return result
 
 
+class _PolygonOutlines:
+    """Screen outlines of all polygons, packed to find those near a segment."""
+
+    def __init__(self, polygons: list[ProjectedPolygon]) -> None:
+        counts = np.asarray([len(polygon.xy) for polygon in polygons], dtype=int)
+        self._starts = np.concatenate(([0], np.cumsum(counts)[:-1])).astype(int)
+        self._points = (
+            np.concatenate([polygon.xy for polygon in polygons])
+            if polygons
+            else np.empty((0, 2))
+        )
+
+    def near(self, segment: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Polygons the segment may touch, with the parameter range each spans.
+
+        A polygon is left out only when it lies wholly to one side of the
+        segment, or wholly beyond one of its ends, by more than the pad.
+        """
+        if not len(self._points):
+            return np.empty(0, dtype=int), np.empty((0, 2))
+        direction = segment[1] - segment[0]
+        length = float(np.hypot(*direction))
+        offsets = self._points - segment[0]
+        on_end = length < 1e-9
+        if on_end:
+            along, across, limit = offsets[:, 0], offsets[:, 1], 0.0
+        else:
+            direction = direction / length
+            along = offsets @ direction
+            across = offsets @ np.asarray([-direction[1], direction[0]])
+            limit = length
+        low, high = (
+            extreme.reduceat(along, self._starts) for extreme in (np.minimum, np.maximum)
+        )
+        left, right = (
+            extreme.reduceat(across, self._starts) for extreme in (np.minimum, np.maximum)
+        )
+        kept = np.flatnonzero(
+            (low <= limit + _SCREEN_PAD)
+            & (high >= -_SCREEN_PAD)
+            & (left <= _SCREEN_PAD)
+            & (right >= -_SCREEN_PAD)
+        )
+        if on_end:  # every parameter is the same screen point
+            return kept, np.tile((0.0, 1.0), (len(kept), 1))
+        reach = np.column_stack((low[kept] - _SCREEN_PAD, high[kept] + _SCREEN_PAD))
+        return kept, reach / length
+
+
 def _add_polygon_breakpoints(
     segment: dict,
     polygon: ProjectedPolygon,
+    reach: np.ndarray,
     transform: CameraTransform,
 ) -> None:
+    """Split a segment where it enters, leaves or pierces one polygon.
+
+    ``reach`` is the parameter range of the segment that the polygon spans.
+    """
     first, second = segment["xy"]
     for edge_index, edge_start in enumerate(polygon.xy):
         edge_end = polygon.xy[(edge_index + 1) % len(polygon.xy)]
@@ -594,6 +725,8 @@ def _add_polygon_breakpoints(
         if end_t - start_t <= 1e-9:
             continue
         middle = 0.5 * (start_t + end_t)
+        if not reach[0] <= middle <= reach[1]:
+            continue
         middle_point = _interpolate_xy(segment["xy"], middle)
         if (
             _polygon_depth_at(
@@ -749,24 +882,6 @@ def _projected_text_strokes(
                 )
             )
     return tuple(strokes)
-
-
-def _screen_bounds(xy: np.ndarray) -> tuple[float, float, float, float]:
-    """Inclusive screen box with a 1e-6 px pad so a boundary sample is kept."""
-    return (
-        float(np.min(xy[:, 0])) - 1e-6,
-        float(np.min(xy[:, 1])) - 1e-6,
-        float(np.max(xy[:, 0])) + 1e-6,
-        float(np.max(xy[:, 1])) + 1e-6,
-    )
-
-
-def _outside_box(
-    bounds: tuple[float, float, float, float],
-    box: tuple[float, float, float, float],
-) -> bool:
-    min_x, min_y, max_x, max_y = bounds
-    return max_x < box[0] or min_x > box[2] or max_y < box[1] or min_y > box[3]
 
 
 def _segment_intersection_parameters(

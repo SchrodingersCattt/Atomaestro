@@ -121,19 +121,25 @@ def _commit_major(path: str | Path) -> tuple[dict[str, Any], Any]:
     )
 
     from mat_viewer.effects import EffectSession
+    from mat_viewer.mck_compat.disorder_resolver import (
+        DISORDER_RESOLVER_LOCK,
+        refuse_incomplete,
+    )
     from mat_viewer.mck_compat.registry import require_supported_molcryskit
 
     require_supported_molcryskit()
     source = _read(path)
-    replicas = generate_ordered_replicas_from_disordered_sites(
-        str(path),
-        method="optimal",
-        generate_count=1,
-        return_kept_indices=True,
-    )
+    with DISORDER_RESOLVER_LOCK:
+        replicas = generate_ordered_replicas_from_disordered_sites(
+            str(path),
+            method="optimal",
+            generate_count=1,
+            return_kept_indices=True,
+        )
     if not replicas:
         raise ValueError("disorder generation produced no candidate")
     major, kept = replicas[0]
+    refuse_incomplete(major, ValueError)
     session = EffectSession()
     ref = session.register(source, structure_id="phone")
     committed = session.operate(

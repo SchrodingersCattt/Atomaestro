@@ -15,6 +15,7 @@ from typing import NamedTuple
 from molcrys_kit.analysis.disorder import generate_ordered_replicas_from_disordered_sites
 
 from ..effects.errors import OperationRejected, ValidationError
+from ..mck_compat.disorder_resolver import DISORDER_RESOLVER_LOCK, resolver_composition_fault
 from ..mck_compat.registry import require_supported_molcryskit
 from .budgets import MAX_DISORDER_SITES
 from .disorder import MAX_CANDIDATES_PER_SET, MAX_DISORDER_SEED, confirmed_disorder_sites
@@ -66,11 +67,12 @@ def generate_realizations(source, snapshot, request, *, check_current=lambda: No
     with capture_scientific_warnings() as warnings:
         confirmed = confirmed_disorder_sites(source)
         if confirmed:
-            replicas = generate_ordered_replicas_from_disordered_sites(
-                crystal=source, generate_count=1 if request["method"] == "optimal" else request["count"],
-                method=request["method"], random_seed=request["seed"], coupled=request["coupled"],
-                independent_assemblies=request["independent_assemblies"], return_kept_indices=True,
-            )
+            with DISORDER_RESOLVER_LOCK:
+                replicas = generate_ordered_replicas_from_disordered_sites(
+                    crystal=source, generate_count=1 if request["method"] == "optimal" else request["count"],
+                    method=request["method"], random_seed=request["seed"], coupled=request["coupled"],
+                    independent_assemblies=request["independent_assemblies"], return_kept_indices=True,
+                )
         else:
             replicas = []
     check_current()
@@ -83,9 +85,13 @@ def generate_realizations(source, snapshot, request, *, check_current=lambda: No
     if len(replicas) > request["count"]:
         raise OperationRejected("MolCrysKit returned more candidates than requested")
     inputs = {s.site_id: s for s in snapshot.sites}
-    results = []
+    results, refused = [], []
     for crystal, kept in replicas:
         check_current()
+        reason = resolver_composition_fault(crystal)
+        if reason:
+            refused.append(reason)
+            continue
         sites = crystal.get_site_records()
         ids = [str(s.site_id) for s in sites]
         occupancies = {str(s.site_id): s.occupancy for s in sites}
@@ -96,4 +102,9 @@ def generate_realizations(source, snapshot, request, *, check_current=lambda: No
             if occupancies.get(site_id) != inputs[site_id].occupancy:
                 raise OperationRejected(f"the resolver changed unselected refined site {site_id}")
         results.append(Realization(crystal, [int(i) for i in kept], ids, _realization_id(snapshot.fingerprint, ids)))
+    if not results:
+        raise OperationRejected(f"MolCrysKit reports an incomplete ordered structure: {refused[0]}")
+    for reason in refused:
+        warnings.append({"category": "IncompleteRealization", "source": "molcrys_kit",
+                         "message": f"An ordered candidate was left out: {reason}"})
     return results, warnings

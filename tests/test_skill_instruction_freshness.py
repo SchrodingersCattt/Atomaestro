@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 
 EXPECTED_SKILLS = (
+    "analyze-structure",
     "inspect-structure",
     "inspect-structure-tui",
     "operate-structure",
@@ -209,6 +210,7 @@ def test_mentioned_skill_names_exist() -> None:
     known = set(EXPECTED_SKILLS)
     # Prefix fragments that are not skill names.
     ignored = {
+        "analyze-structure",
         "inspect-structure-tui",
         "operate-structure",
         "serve-viewer",

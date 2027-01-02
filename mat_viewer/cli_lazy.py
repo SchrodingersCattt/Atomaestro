@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import argparse
 import inspect
+import os
+import sys
 from functools import update_wrapper
 from importlib import import_module
 from pathlib import Path
@@ -237,6 +239,16 @@ def bind_deferred_cli_symbols(namespace: dict[str, Any]) -> None:
     """Install lazy command helpers into ``namespace`` (``cli`` globals)."""
     for key, (module, name) in _BINDINGS.items():
         namespace[key] = _Deferred(module, name)
+
+
+def run_for_reader(command, args) -> None:
+    """Run a command; a reader that stops early, such as ``head``, is no error."""
+    try:
+        command(args)
+        sys.stdout.flush()
+    except BrokenPipeError:
+        # Point stdout at nothing so that the exit flush cannot fail again.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
 
 def fail_cli(message: str, *, json_output: bool, emit, code: int = 2, details: dict | None = None) -> None:

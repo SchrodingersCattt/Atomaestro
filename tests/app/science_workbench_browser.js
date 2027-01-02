@@ -78,6 +78,53 @@ async function main() {
       await page.waitForFunction(s=>window.MatterVisCurrentScene()===s,start.id);
     }
     const scene=await page.evaluate(()=>window.MatterVisCurrentScene());
+    if(mode==="molecule") {
+      // Unit-cell scope draws a second copy of the water at image (-1,0,0); hydrogens are hidden.
+      const before=await get("/api/v2/state?scene_id="+scene);
+      await post("/api/v2/state?scene_id="+scene,{display_mode:"unit_cell",
+        display_options:before.display_options.filter(o=>o!=="hydrogens")});
+      const findOxygen=()=>page.waitForFunction(()=>{
+        const gd=document.querySelector("#crystal-graph .js-plotly-plot");
+        const indexed=gd && window.MatterVisScenePicking.index(gd);
+        const atoms=(indexed?.primitives || []).filter(p=>p.type==="atom");
+        const hit=atoms.length===2 && atoms.find(p=>String(p.target.image_shift)==="-1,0,0");
+        return hit ? [hit.p[0],hit.p[1]] : null;
+      },null,{timeout:90000}).then(h=>h.jsonValue());
+      // Known gap: a first selection opens the dock, which can cover an atom near
+      // the right edge before the second press lands. Open the dock first.
+      await page.mouse.click(...await findOxygen());
+      const opened=Date.now()+30000;
+      let first=[];
+      while(Date.now()<opened && first[0]?.kind!=="atom") {
+        await new Promise(resolve=>setTimeout(resolve,150));
+        first=(await get("/api/v2/selection?scene_id="+scene)).selection.targets;
+      }
+      assert.deepEqual(first.map(t=>t.kind),["atom"]);
+      // Wait out the double-click window and the canvas refit.
+      let point=await findOxygen(), previous=null;
+      while(String(point)!==String(previous)) {
+        await new Promise(resolve=>setTimeout(resolve,1000));
+        previous=point;
+        point=await findOxygen();
+      }
+      await page.mouse.dblclick(...point);
+      const deadline=Date.now()+30000;
+      let targets=[];
+      while(Date.now()<deadline && targets[0]?.kind!=="molecule") {
+        await new Promise(resolve=>setTimeout(resolve,150));
+        targets=(await get("/api/v2/selection?scene_id="+scene)).selection.targets;
+      }
+      assert.deepEqual(targets.map(t=>t.kind),["molecule"]);
+    }
+    if(mode==="highlight") {
+      // The formula unit omits some molecules; the unit cell draws every site.
+      await post("/api/v2/state?scene_id="+scene,{display_mode:"unit_cell"});
+      const shown=await get("/api/v2/state?scene_id="+scene);
+      await page.waitForFunction(revision=>{
+        const g=document.querySelector("#crystal-graph .js-plotly-plot");
+        return g?.layout?.meta?.mattervis_render?.render_revision===revision;
+      },shown.render_revision,{timeout:90000});
+    }
     await page.locator("#science-open").click();
     await page.waitForFunction(()=>document.querySelector("#science-capability")?.options.length>0);
     const ctx=await get("/api/v2/science/scenes/"+scene);
@@ -325,6 +372,48 @@ async function main() {
       assert.equal(ordered.data.representation,"ordered_realization");
       assert.deepEqual(ordered.data.selected_alternatives,selected);
       assert.equal((await get("/api/v2/science/scenes/"+scene)).ref.revision,1);
+    } else if(mode==="molecule") {
+      await cap.selectOption("materialize_selection");
+      await page.locator("#science-parameter-instances").locator("..")
+        .getByRole("button",{name:"Use viewport selection"}).click();
+      await page.waitForFunction(()=>document.getElementById("science-parameter-instances").value.includes("site_id"));
+      const picked=JSON.parse(await page.locator("#science-parameter-instances").inputValue());
+      assert.deepEqual(picked.map(p=>p.site_id).sort(),ctx.sites.map(s=>s.site_id).sort());
+      assert.equal(picked.length,3,"hidden hydrogens stay in the molecule");
+      for(const row of picked) assert.deepEqual(row.image,[-1,0,0]);
+      const made=await run("materialize_selection");
+      assert.equal(made.status,"constructed");
+      assert.equal(made.structures.length,1);
+      assert.equal(made.data.n_sites,3);
+    } else if(mode==="highlight") {
+      const selectedSites=async expected=>{
+        const deadline=Date.now()+30000;
+        let found=[];
+        while(Date.now()<deadline) {
+          // Periodic copies repeat a site ID with another image.
+          found=[...new Set((await get("/api/v2/science/scenes/"+scene)).selected.map(s=>s.site_id))].sort();
+          if(found.join()===expected.join()) break;
+          await new Promise(resolve=>setTimeout(resolve,150));
+        }
+        assert.deepEqual(found,expected);
+      };
+      const chemistry=await run("chemistry");
+      const ring=chemistry.data.rings[0];
+      await page.getByRole("button",{name:"Highlight "+ring.cycle_site_ids.length+" sites"}).first().click();
+      await selectedSites([...ring.cycle_site_ids].sort());
+      assert.equal(await result.getAttribute("data-artifact"),chemistry.artifact_id);
+      await parameters("validate",{intermolecular_clash_scale:2});
+      const report=await run("validate");
+      const finding=report.data.checks.find(c=>c.status==="failed" && c.site_ids.length);
+      assert.ok(finding);
+      await page.getByRole("button",{name:"Highlight "+finding.site_ids.length+" sites"}).click();
+      await selectedSites([...finding.site_ids].sort());
+      await page.screenshot({path:directory+"/highlight.png"});
+      assert.equal(await result.getAttribute("data-artifact"),report.artifact_id);
+      const after=await get("/api/v2/science/scenes/"+scene);
+      assert.equal(after.ref.revision,1);
+      assert.equal(after.fingerprint,ctx.fingerprint);
+      assert.deepEqual(await get("/api/v2/science/artifacts/"+report.artifact_id),report);
     } else if(mode==="io") {
       await parameters("scientific_io",{format:"xyz",mode:"export",strict:true});
       const rejected=await run("scientific_io");

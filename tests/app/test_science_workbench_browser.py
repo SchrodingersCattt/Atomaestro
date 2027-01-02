@@ -34,6 +34,8 @@ HERE = Path(__file__).resolve().parent
     ("bundle", ["structures/synthetic_nacl.cif"], "build_periodic_chains"),
     ("statistical", ["structures/synthetic_nacl.cif"], "construct_statistical_disorder"),
     ("io", ["scientific_io.cif"], "scientific_io"),
+    ("molecule", ["scientific_wrapped_water.cif"], "materialize_selection"),
+    ("highlight", ["scientific_contacts.cif"], "chemistry"),
 ])
 @pytest.mark.filterwarnings("ignore:Structure contains disorder:UserWarning")
 def test_scientific_result_drawer(tmp_path, monkeypatch, mode, fixtures, capability):

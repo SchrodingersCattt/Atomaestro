@@ -91,6 +91,17 @@
       }
     }
   }
+  async function highlight(m,siteIds) {
+    const ctx=context;
+    const found=await json(base+"scenes/"+encodeURIComponent(ctx.scene_id)+"/targets","POST",
+      {site_ids:siteIds,fingerprint:ctx.fingerprint});
+    if(current()!==ctx.scene_id || active!==m) return;
+    const hidden=found.missing_site_ids.length;
+    if(found.targets.length && !window.MatterVisSemantic.select(found.targets,"replace")) {
+      throw new Error("Wait for the source structure to finish drawing.");
+    }
+    message("Highlighted "+found.targets.length+" drawn atoms."+(hidden?" "+hidden+" sites are not drawn.":""));
+  }
   async function showById(id) {
     const sceneAtStart=scene, generation=++resultGeneration;
     try {
@@ -104,6 +115,9 @@
     renderResult(box,m,{
       title:friendly, has:name=>specs.some(s=>s.name===name && s.available),
       canCapture:sameSource,
+      // Site IDs of a target validation belong to the other structure.
+      canHighlight:m=>sameSource(m) && m.data.validated_input!=="target",
+      highlight:ids=>highlight(m,ids).catch(fail),
       canStage:m=>Boolean(context?.ref && (!m.inputs.length || sameSource(m))),
       bind:opts=>bind(m,opts).catch(fail), capture:()=>capture(m).catch(fail),
       view:(index,ref,pane,mode)=>view(m,index,ref,pane,null,mode), movie:mode=>movie(m,mode).catch(fail),

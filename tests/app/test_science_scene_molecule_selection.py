@@ -5,16 +5,20 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from mat_viewer.app import ViewerBackend
 from mat_viewer.app.backend_selection import _selection_target
-from mat_viewer.app.science_views import scene_context
+from mat_viewer.app.science_views import scene_context, site_targets
+from mat_viewer.effects.errors import RevisionConflict, ValidationError
 from mat_viewer.render.picking import atom_parent_targets
 
 WATER = Path("benchmarks/structures/molecular_water.cif")
 CATION = Path("tests/fixtures/synthetic_disordered_cation.cif")
 DAP4 = Path("scripts/data/DAP-4.cif")
+WRAPPED = Path("tests/fixtures/scientific_wrapped_water.cif")
+CAF2 = Path("tests/fixtures/cod_1000043.cif")
 _KEYS = ("site_id", "molecule_index", "image")
 
 
@@ -176,5 +180,56 @@ def test_periodic_molecule_copies_keep_their_images(tmp_path: Path):
         assert sorted(tuple(row["image"]) for row in selected) == sorted(_images(members))
         assert any(tuple(row["image"]) != (0, 0, 0) for row in selected)
         assert len({row["molecule_index"] for row in selected}) == 1
+    finally:
+        backend.close()
+
+
+@pytest.mark.filterwarnings("ignore:Structure contains disorder:UserWarning")
+@pytest.mark.parametrize("cif,mode,repeat", [
+    (DAP4, "formula_unit", False), (DAP4, "formula_unit", True), (WRAPPED, "unit_cell", False),
+    (CAF2, "formula_unit", False), (CAF2, "unit_cell", False),
+])
+def test_selected_molecule_images_reproduce_drawn_positions(tmp_path: Path, cif, mode, repeat):
+    """Source site position plus the listed image is where the member is drawn."""
+    backend = _backend(tmp_path, cif, "case")
+    try:
+        scene_id = backend.active_scene_id()
+        transforms = [{"kind": "repeat", "params": {"a": 2}}] if repeat else []
+        backend.patch_state({"display_mode": mode, "transforms": transforms}, scene_id=scene_id, broadcast=False)
+        snap = backend.effect_session().snapshot(backend.scientific_scene_ref(scene_id))
+        sites = {site.site_id: site for site in snap.sites}
+        matrix = np.asarray(backend.scene_for_state(backend.get_state(scene_id))["M"], dtype=float)
+        for parent, members, atoms in _parents(backend, scene_id, "molecule"):
+            for targets in ([parent], members):  # double-click and atom by atom
+                selected = _select(backend, scene_id, targets)
+                assert len(selected) == len(atoms)
+                for row in selected:
+                    position = np.asarray(sites[row["site_id"]].cartesian) + np.asarray(row["image"]) @ matrix
+                    assert min(np.linalg.norm(position - atom["cart"]) for atom in atoms) < 1e-6
+    finally:
+        backend.close()
+
+
+def test_report_sites_map_to_drawn_atoms_without_editing(tmp_path: Path):
+    backend = _backend(tmp_path)
+    try:
+        scene_id = backend.active_scene_id()
+        before = scene_context(backend, scene_id)
+        ids = [site["site_id"] for site in before["sites"]][:3]
+
+        found = site_targets(backend, scene_id, ids, before["fingerprint"])
+
+        assert found["missing_site_ids"] == []
+        assert {row["site_id"] for row in _select(backend, scene_id, found["targets"])} == set(ids)
+        options = [item for item in backend.get_state(scene_id)["display_options"] if item != "hydrogens"]
+        backend.patch_state({"display_options": options}, scene_id=scene_id, broadcast=False)
+        hidden = site_targets(backend, scene_id, ids, before["fingerprint"])
+        assert hidden["missing_site_ids"]
+        assert len(hidden["targets"]) < len(found["targets"])
+        assert scene_context(backend, scene_id)["ref"] == before["ref"]
+        with pytest.raises(RevisionConflict):
+            site_targets(backend, scene_id, ids, "stale")
+        with pytest.raises(ValidationError):
+            site_targets(backend, scene_id, ["absent"], before["fingerprint"])
     finally:
         backend.close()
